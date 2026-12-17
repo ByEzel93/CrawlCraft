@@ -1,26 +1,58 @@
-//! The parts the Settings and Crawl Config dialogs share: a page list on the left, the page's
-//! header and notes on the right, and a footer with the status line, Cancel and OK. Each dialog
-//! keeps only what its pages hold.
+//! The parts the Settings and Crawl Config dialogs share: the window, a page list on the left, the
+//! page on the right (header, notes, cards of settings) and a footer with the status line, Cancel
+//! and OK. Each dialog keeps only what its pages hold.
 
-use egui::{Align2, Color32, Rect, Sense, Ui, pos2, vec2};
+use egui::{Align2, Color32, Margin, Rect, RichText, Sense, Ui, pos2, vec2};
 
 use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{triangle_down, triangle_right};
 
+/// A page dialog's window: centred, with no margin of its own (the panes draw their own).
+pub fn window<'a>(title: impl Into<egui::WidgetText>, ctx: &egui::Context) -> egui::Window<'a> {
+    let style = ctx.global_style();
+    // Keep the margin's height, which sizes the title bar, but none at the sides or bottom.
+    let m = style.spacing.window_margin;
+    let margin = Margin { left: 0, right: 0, top: m.top, bottom: 0 };
+    crate::widgets::dialog(title, ctx).frame(egui::Frame::window(&style).inner_margin(margin)).resizable(true)
+}
+
+/// The dialog's body: the footer strip, the page list on the left and the page on the right.
+/// `state` is handed to each part in turn, so all three can change it.
+pub fn panes<S>(
+    ui: &mut Ui,
+    id: &str,
+    state: &mut S,
+    footer: impl FnOnce(&mut Ui, &mut S),
+    list: impl FnOnce(&mut Ui, &mut S),
+    page: impl FnOnce(&mut Ui, &mut S),
+) {
+    egui::Panel::bottom(egui::Id::unique((id, "footer")))
+        .frame(egui::Frame::new().fill(Theme::DIALOG_FOOTER).inner_margin(Margin::symmetric(16, 10)))
+        .show_separator_line(true)
+        .show(ui, |ui| footer(ui, state));
+    egui::Panel::left(egui::Id::unique((id, "list")))
+        .frame(egui::Frame::new().fill(Theme::DIALOG_SIDEBAR).inner_margin(Margin::symmetric(10, 0)))
+        .default_size(Theme::CFG_TREE_DEFAULT)
+        .size_range(Theme::CFG_TREE_MIN..=Theme::CFG_TREE_MAX)
+        .show(ui, |ui| list(ui, state));
+    egui::CentralPanel::default()
+        .frame(egui::Frame::new().fill(Theme::DIALOG_PAGE).inner_margin(Margin { left: 24, right: 12, top: 0, bottom: 0 }))
+        .show(ui, |ui| page(ui, state));
+}
+
 /// The search field over a page list; returns whether its text changed.
 pub fn search(ui: &mut Ui, text: &mut String) -> bool {
-    ui.add_space(Theme::CFG_INSET);
-    let changed = ui.add(egui::TextEdit::singleline(text).hint_text(tr("Search...")).desired_width(f32::INFINITY)).changed();
-    ui.add_space(6.0);
+    ui.add_space(12.0);
+    let edit = egui::TextEdit::singleline(text).hint_text(format!("🔍 {}", tr("Search..."))).margin(vec2(8.0, 5.0)).desired_width(f32::INFINITY);
+    let changed = ui.add(edit).changed();
+    ui.add_space(8.0);
     changed
 }
 
 /// One row of a page list.
 pub struct PageRow<'a> {
     pub label: &'a str,
-    /// Its place in the list, for the stripes.
-    pub index: usize,
     /// How deep in the tree (0 for a top-level page).
     pub depth: usize,
     pub chosen: bool,
@@ -42,19 +74,17 @@ pub struct RowClick {
     pub toggled: bool,
 }
 
-/// Draws a 30 pt row: striped, in the accent with white text when chosen, a red "!" when the page
-/// has errors and a dot when it was changed.
+/// Draws a row: a rounded pill in the accent with white text when chosen, a light one on hover, a
+/// red "!" when the page has errors and a dot when it was changed.
 pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), Theme::PAGE_ROW_HEIGHT), Sense::click());
-    let fill = if row.chosen {
-        Theme::accent()
-    } else if row.index.is_multiple_of(2) {
-        Theme::PAGE_ROW
-    } else {
-        Theme::PAGE_ROW_ALT
-    };
+    let pill = rect.shrink2(vec2(0.0, 1.0));
     let p = ui.painter();
-    p.rect_filled(rect, 0.0, fill);
+    if row.chosen {
+        p.rect_filled(pill, Theme::ROW_RADIUS, Theme::accent());
+    } else if resp.hovered() {
+        p.rect_filled(pill, Theme::ROW_RADIUS, Theme::PAGE_ROW_HOVER);
+    }
     let color = if row.chosen {
         Theme::TEXT_ON_ACCENT
     } else if row.available {
@@ -62,7 +92,7 @@ pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
     } else {
         Theme::TEXT_DISABLED
     };
-    let x = rect.left() + 8.0 + 14.0 * row.depth as f32;
+    let x = rect.left() + 6.0 + 14.0 * row.depth as f32;
     let arrow = Rect::from_min_size(pos2(x, rect.top()), vec2(14.0, rect.height()));
     match row.group {
         Some(true) => triangle_down(p, arrow.center(), 4.0, color),
@@ -70,13 +100,8 @@ pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
         None => {}
     }
     let text_right = rect.right() - if row.error || row.changed { 26.0 } else { 6.0 };
-    p.with_clip_rect(rect.with_max_x(text_right)).text(
-        pos2(arrow.right() + 4.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        row.label,
-        Theme::font(Theme::FONT),
-        color,
-    );
+    let font = if row.group.is_some() { Theme::bold(Theme::FONT) } else { Theme::font(Theme::FONT) };
+    p.with_clip_rect(rect.with_max_x(text_right)).text(pos2(arrow.right() + 4.0, rect.center().y), Align2::LEFT_CENTER, row.label, font, color);
     let mark = pos2(rect.right() - 14.0, rect.center().y);
     if row.error {
         p.circle_filled(mark, 8.0, Theme::DANGER);
@@ -94,15 +119,84 @@ pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
     RowClick { chosen: resp.clicked() && !(row.group.is_some() && on_arrow), toggled: resp.clicked() && row.group.is_some() && on_arrow }
 }
 
-/// The page's header: its title ("Settings › Network"), one line on what it is for, a rule.
-pub fn header(ui: &mut Ui, title: &str, description: &str) {
-    ui.add_space(Theme::CFG_INSET);
-    ui.label(egui::RichText::new(title).font(Theme::bold(Theme::FONT_CFG_TITLE)));
+/// The page's header: where it sits (the group, if any) in small type, its title, and one line on
+/// what it is for.
+pub fn header(ui: &mut Ui, group: Option<&str>, title: &str, description: &str) {
+    ui.add_space(18.0);
+    if let Some(g) = group {
+        ui.label(RichText::new(g).color(Theme::TEXT_MUTED));
+        ui.add_space(2.0);
+    }
+    ui.label(RichText::new(title).font(Theme::bold(Theme::FONT_PAGE_TITLE)).color(Theme::TEXT));
     ui.add_space(4.0);
-    ui.label(egui::RichText::new(description).color(Theme::TEXT_MUTED));
+    ui.label(RichText::new(description).color(Theme::TEXT_MUTED));
+    ui.add_space(16.0);
+}
+
+/// A white card holding related settings, with its title above it; `width` fixes its width.
+pub fn card<R>(ui: &mut Ui, title: &str, width: Option<f32>, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::new()
+        .outer_margin(Margin { left: 0, right: 8, top: 0, bottom: 14 })
+        .show(ui, |ui| {
+            ui.vertical(|ui| {
+                if !title.is_empty() {
+                    ui.label(RichText::new(tr(title)).font(Theme::bold(Theme::FONT)).color(Theme::TEXT));
+                    ui.add_space(6.0);
+                }
+                egui::Frame::new()
+                    .fill(Theme::CARD)
+                    .stroke(egui::Stroke::new(1.0, Theme::CARD_BORDER))
+                    .corner_radius(Theme::CARD_RADIUS)
+                    .inner_margin(Margin::same(Theme::CARD_PAD))
+                    .show(ui, |ui| {
+                        if let Some(w) = width {
+                            ui.set_min_width(w);
+                            ui.set_max_width(w);
+                        }
+                        // Controls stack top to bottom, whatever layout the card sits in.
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Min), add).inner
+                    })
+                    .inner
+            })
+            .inner
+        })
+        .inner
+}
+
+/// One setting in a card: its name and a line of help on the left, its control on the right.
+pub fn setting(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        let text_width = (ui.available_width() * 0.55).max(180.0);
+        ui.vertical(|ui| {
+            ui.set_max_width(text_width);
+            ui.label(RichText::new(label).color(Theme::TEXT));
+            if !help.is_empty() {
+                ui.label(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::TEXT_MUTED));
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control);
+    });
+}
+
+/// One of a group of choices in a card: a radio button with a line of help under it.
+pub fn choice(ui: &mut Ui, selected: bool, label: &str, help: &str) -> egui::Response {
+    let resp = ui.radio(selected, RichText::new(label).color(Theme::TEXT));
+    if !help.is_empty() {
+        ui.horizontal(|ui| {
+            ui.add_space(Theme::CFG_INDENT);
+            ui.label(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::TEXT_MUTED));
+        });
+    }
+    resp
+}
+
+/// The thin line between two settings in a card.
+pub fn divider(ui: &mut Ui) {
     ui.add_space(6.0);
-    ui.separator();
-    ui.add_space(Theme::CFG_INSET);
+    let y = ui.cursor().top();
+    let r = ui.available_rect_before_wrap();
+    ui.painter().hline(r.left()..=r.right(), y, egui::Stroke::new(1.0, Theme::CARD_DIVIDER));
+    ui.add_space(7.0);
 }
 
 /// The kind of a [`note`].
@@ -116,20 +210,21 @@ pub enum Note {
 
 /// A coloured note across the page; `add` puts controls after the text (a button, say).
 pub fn note(ui: &mut Ui, kind: Note, text: &str, add: impl FnOnce(&mut Ui)) {
-    let fill = match kind {
-        Note::Info => Theme::NOTE_INFO,
-        Note::Warning => Theme::NOTE_WARNING,
-        Note::Success => Theme::NOTE_SUCCESS,
-        Note::Error => Theme::NOTE_ERROR,
+    let (fill, mark) = match kind {
+        Note::Info => (Theme::NOTE_INFO, "ℹ"),
+        Note::Warning => (Theme::NOTE_WARNING, "⚠"),
+        Note::Success => (Theme::NOTE_SUCCESS, "✔"),
+        Note::Error => (Theme::NOTE_ERROR, "✖"),
     };
-    egui::Frame::new().fill(fill).corner_radius(Theme::RADIUS).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+    egui::Frame::new().fill(fill).corner_radius(Theme::CARD_RADIUS).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new(text).color(Theme::TEXT));
+            ui.label(RichText::new(mark).color(Theme::TEXT));
+            ui.label(RichText::new(text).color(Theme::TEXT));
             add(ui);
         });
     });
-    ui.add_space(Theme::CFG_INSET);
+    ui.add_space(14.0);
 }
 
 /// The note on a page this version doesn't have yet.
@@ -141,7 +236,6 @@ pub fn not_yet(ui: &mut Ui) {
 /// and OK on the right. OK is off while there are errors. Returns (OK, Cancel).
 pub fn footer<S: AsRef<str>>(ui: &mut Ui, errors: &[S]) -> (bool, bool) {
     let mut out = (false, false);
-    ui.add_space(6.0);
     ui.horizontal(|ui| {
         if errors.is_empty() {
             ui.colored_label(Theme::accent(), format!("✔ {}", tr("Valid configuration")));
@@ -155,6 +249,5 @@ pub fn footer<S: AsRef<str>>(ui: &mut Ui, errors: &[S]) -> (bool, bool) {
             None => {}
         }
     });
-    ui.add_space(4.0);
     out
 }

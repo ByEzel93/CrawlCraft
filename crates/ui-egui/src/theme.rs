@@ -24,9 +24,15 @@ impl Theme {
     pub const BACKGROUND: Color32 = Color32::from_rgb(0xec, 0xec, 0xec);
     pub const INNER: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
     pub const INNER_ALT: Color32 = Color32::from_rgb(0xf9, 0xf9, 0xf9);
-    // The page lists of the Settings and Crawl Config dialogs: striped 30 pt rows.
-    pub const PAGE_ROW: Color32 = Color32::from_rgb(0xfa, 0xfa, 0xfa);
-    pub const PAGE_ROW_ALT: Color32 = Color32::from_rgb(0xf6, 0xf6, 0xf6);
+    // The Settings and Crawl Config dialogs: a sidebar with the page list, a lighter page with
+    // white cards of settings, and a footer strip.
+    pub const DIALOG_SIDEBAR: Color32 = Color32::from_rgb(0xee, 0xee, 0xee);
+    pub const DIALOG_PAGE: Color32 = Color32::from_rgb(0xf7, 0xf7, 0xf7);
+    pub const DIALOG_FOOTER: Color32 = Color32::from_rgb(0xf0, 0xf0, 0xf0);
+    pub const PAGE_ROW_HOVER: Color32 = Color32::from_rgb(0xe0, 0xe0, 0xe0);
+    pub const CARD: Color32 = Color32::WHITE;
+    pub const CARD_BORDER: Color32 = Color32::from_rgb(0xe2, 0xe2, 0xe2);
+    pub const CARD_DIVIDER: Color32 = Color32::from_rgb(0xec, 0xec, 0xec);
     // The coloured notes at the top of a dialog page.
     pub const NOTE_INFO: Color32 = Color32::from_rgb(0xdf, 0xe1, 0xea);
     pub const NOTE_WARNING: Color32 = Color32::from_rgb(0xf4, 0xe9, 0xd4);
@@ -103,6 +109,14 @@ impl Theme {
     pub const SETTINGS_TREE: f32 = 200.0;
     pub const CFG_INSET: f32 = 10.0;
     pub const PAGE_ROW_HEIGHT: f32 = 30.0;
+    pub const ROW_RADIUS: u8 = 6;
+    pub const CARD_RADIUS: u8 = 8;
+    pub const CARD_PAD: i8 = 14;
+    pub const FONT_PAGE_TITLE: f32 = 20.0;
+    /// Help lines under a setting.
+    pub const FONT_SMALL: f32 = 11.5;
+    /// The switch that turns a setting on or off.
+    pub const TOGGLE: [f32; 2] = [34.0, 20.0];
     /// The least width of a dialog's OK and Cancel buttons.
     pub const DIALOG_BUTTON: f32 = 72.0;
     pub const CFG_GAP: f32 = 15.0;

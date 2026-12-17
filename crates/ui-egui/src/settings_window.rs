@@ -4,9 +4,8 @@
 
 use crate::Shell;
 use crate::app_settings::{AppSettings, DEFAULT_EXPORT_NAME, NameParts, TOKENS, export_file_name};
-use crate::config_pages::section;
 use crate::i18n::{Lang, choose_language, choose_system_language, follows_system, language, tr};
-use crate::pages_dialog::{self, Note, note};
+use crate::pages_dialog::{self, Note, card, choice, divider, note, setting};
 use crate::theme::Theme;
 use egui::{Color32, Rect, Sense, Ui, pos2, vec2};
 
@@ -128,22 +127,21 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
     }
     let (mut open, mut ok, mut cancel) = (true, false, false);
     let errors = shell.settings.draft.errors();
-    crate::widgets::dialog(tr("Settings"), ctx)
-        .id(egui::Id::unique("app_settings"))
-        .open(&mut open)
-        .resizable(true)
-        .default_size([960.0, 640.0])
-        .min_size([760.0, 480.0])
-        .show(ctx, |ui| {
-            egui::Panel::bottom("settings_footer").show_separator_line(true).show(ui, |ui| (ok, cancel) = pages_dialog::footer(ui, &errors));
-            egui::Panel::left("settings_list")
-                .default_size(Theme::SETTINGS_TREE)
-                .size_range(Theme::CFG_TREE_MIN..=Theme::CFG_TREE_MAX)
-                .show(ui, |ui| list(shell, ui));
-            egui::CentralPanel::default().show(ui, |ui| {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| page(shell, ui));
-            });
-        });
+    pages_dialog::window(tr("Settings"), ctx).id(egui::Id::unique("app_settings")).open(&mut open).default_size([900.0, 620.0]).min_size([720.0, 480.0]).show(
+        ctx,
+        |ui| {
+            pages_dialog::panes(
+                ui,
+                "settings",
+                shell,
+                |ui, _| (ok, cancel) = pages_dialog::footer(ui, &errors),
+                list,
+                |ui, shell| {
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| page(shell, ui));
+                },
+            );
+        },
+    );
     // Escape works as Cancel.
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         cancel = true;
@@ -188,7 +186,7 @@ fn page_errors(draft: &AppSettings, p: SettingsPage) -> bool {
 }
 
 /// The page list. A search matches a page's name and the words on it, and picks the first match.
-fn list(shell: &mut Shell, ui: &mut Ui) {
+fn list(ui: &mut Ui, shell: &mut Shell) {
     let searched = pages_dialog::search(ui, &mut shell.settings.search);
     let q = shell.settings.search.trim().to_lowercase();
     let matches = |p: SettingsPage| {
@@ -200,11 +198,10 @@ fn list(shell: &mut Shell, ui: &mut Ui) {
         shell.settings.page = first;
     }
     ui.spacing_mut().item_spacing.y = 0.0;
-    for (index, p) in shown.into_iter().enumerate() {
+    for p in shown {
         let label = tr(p.label());
         let row = pages_dialog::PageRow {
             label: &label,
-            index,
             depth: 0,
             chosen: shell.settings.page == p,
             available: p.available(),
@@ -220,7 +217,7 @@ fn list(shell: &mut Shell, ui: &mut Ui) {
 
 fn page(shell: &mut Shell, ui: &mut Ui) {
     let p = shell.settings.page;
-    pages_dialog::header(ui, &format!("{} › {}", tr("Settings"), tr(p.label())), &tr(p.description()));
+    pages_dialog::header(ui, None, &tr(p.label()), &tr(p.description()));
     match p {
         SettingsPage::UserInterface => user_interface(shell, ui),
         SettingsPage::Language => language_page(shell, ui),
@@ -234,32 +231,58 @@ fn page(shell: &mut Shell, ui: &mut Ui) {
 
 fn user_interface(shell: &mut Shell, ui: &mut Ui) {
     let d = &mut shell.settings.draft;
-    section(ui, "Theme", None, |ui| {
-        egui::ComboBox::from_id_salt("settings_theme").selected_text(tr("Light")).width(220.0).show_ui(ui, |ui| {
-            let _ = ui.selectable_label(true, tr("Light"));
-            crate::widgets::not_yet(ui, egui::Button::selectable(false, tr("Dark")));
+    card(ui, "Appearance", None, |ui| {
+        setting(ui, &tr("Theme"), &tr("Light or dark colours for the whole window."), |ui| {
+            egui::ComboBox::from_id_salt("settings_theme").selected_text(tr("Light")).width(160.0).show_ui(ui, |ui| {
+                let _ = ui.selectable_label(true, tr("Light"));
+                crate::widgets::not_yet(ui, egui::Button::selectable(false, tr("Dark")));
+            });
         });
-    });
-    section(ui, "Accent Colour", None, |ui| {
-        ui.horizontal(|ui| {
-            let mut hue = d.accent_hue.unwrap_or_else(Theme::default_hue);
-            let (swatch, _) = ui.allocate_exact_size(vec2(26.0, 18.0), Sense::hover());
-            ui.painter().rect_filled(swatch, Theme::radius(), Theme::accent_at(hue));
-            ui.add_space(8.0);
-            hue_slider(ui, &mut hue);
-            if (hue - d.accent_hue.unwrap_or_else(Theme::default_hue)).abs() > f32::EPSILON {
-                d.accent_hue = Some(hue);
-            }
-            ui.add_space(8.0);
+        divider(ui);
+        let hue = d.accent_hue.unwrap_or_else(Theme::default_hue);
+        setting(ui, &tr("Accent Colour"), &tr("The colour of buttons, selections and the chosen tab."), |ui| {
             if ui.add_enabled(d.accent_hue.is_some(), egui::Button::new(tr("Reset to default"))).clicked() {
                 d.accent_hue = None;
             }
         });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            for h in std::iter::once(Theme::default_hue()).chain(ACCENT_PRESETS) {
+                if swatch(ui, h, (h - hue).abs() < 0.5).clicked() {
+                    d.accent_hue = (h != Theme::default_hue()).then_some(h);
+                }
+            }
+            ui.add_space(12.0);
+            let mut h = hue;
+            hue_slider(ui, &mut h);
+            if (h - hue).abs() > f32::EPSILON {
+                d.accent_hue = Some(h);
+            }
+        });
+        divider(ui);
+        setting(ui, &tr("Focus mode"), &tr(crate::widgets::NOT_YET), |ui| {
+            let mut off = false;
+            ui.add_enabled_ui(false, |ui| crate::widgets::toggle(ui, &mut off, &tr("Focus mode")));
+        });
     });
-    section(ui, "Focus Mode", None, |ui| {
-        let mut off = false;
-        crate::widgets::not_yet(ui, egui::Checkbox::new(&mut off, tr("Focus mode")));
-    });
+}
+
+/// Hues offered as ready-made accent colours, after the default green.
+const ACCENT_PRESETS: [f32; 7] = [150.0, 185.0, 210.0, 255.0, 290.0, 330.0, 25.0];
+
+/// A round colour to pick, ringed when chosen.
+fn swatch(ui: &mut Ui, hue: f32, chosen: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+    let c = rect.center();
+    if chosen {
+        ui.painter().circle_stroke(c, 11.5, egui::Stroke::new(2.0, Theme::accent_at(hue)));
+    }
+    ui.painter().circle_filled(c, if chosen { 8.0 } else { 10.0 }, Theme::accent_at(hue));
+    if resp.hovered() && !chosen {
+        ui.painter().circle_stroke(c, 10.5, egui::Stroke::new(1.0, Theme::CONTROL_BORDER));
+    }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, tr("Accent Colour")));
+    resp
 }
 
 /// A slider over the colour wheel: the bar shows every hue, the handle the chosen one.
@@ -293,118 +316,120 @@ fn language_page(shell: &mut Shell, ui: &mut Ui) {
         LangChoice::System => tr("System"),
         LangChoice::Fixed(l) => l.native_name().to_string(),
     };
-    ui.horizontal(|ui| {
-        ui.label(tr("Language"));
-        egui::ComboBox::from_id_salt("settings_language").selected_text(name(current)).width(220.0).show_ui(ui, |ui| {
-            for c in std::iter::once(LangChoice::System).chain(Lang::ALL.into_iter().map(LangChoice::Fixed)) {
-                if ui.selectable_label(current == c, name(c)).clicked() {
-                    shell.settings.language = Some(c);
+    card(ui, "", None, |ui| {
+        setting(ui, &tr("Language"), &tr("System follows your computer's language."), |ui| {
+            egui::ComboBox::from_id_salt("settings_language").selected_text(name(current)).width(180.0).show_ui(ui, |ui| {
+                for c in std::iter::once(LangChoice::System).chain(Lang::ALL.into_iter().map(LangChoice::Fixed)) {
+                    if ui.selectable_label(current == c, name(c)).clicked() {
+                        shell.settings.language = Some(c);
+                    }
                 }
-            }
+            });
         });
     });
 }
 
 fn network(shell: &mut Shell, ui: &mut Ui) {
     let d = &mut shell.settings.draft;
-    section(ui, "Proxy", None, |ui| {
-        ui.checkbox(&mut d.proxy, tr("Use proxy server"));
-        ui.add_enabled_ui(d.proxy, |ui| {
-            egui::Grid::new("proxy_grid").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                ui.label(tr("Address"));
-                ui.add(egui::TextEdit::singleline(&mut d.proxy_host).hint_text("proxy.example.com").desired_width(280.0));
-                ui.end_row();
-                ui.label(tr("Port"));
-                ui.add(egui::DragValue::new(&mut d.proxy_port).range(1..=65535));
-                ui.end_row();
-            });
-            ui.add_space(6.0);
-            ui.checkbox(&mut d.proxy_credentials, tr("Use proxy credentials"));
-            ui.add_enabled_ui(d.proxy_credentials, |ui| {
-                egui::Grid::new("proxy_auth_grid").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                    ui.label(tr("User name"));
-                    ui.add(egui::TextEdit::singleline(&mut d.proxy_user).desired_width(280.0));
-                    ui.end_row();
-                    ui.label(tr("Password"));
-                    ui.add(egui::TextEdit::singleline(&mut d.proxy_password).password(true).desired_width(280.0));
-                    ui.end_row();
-                });
-                ui.label(egui::RichText::new(tr("The password is kept until CrawlCraft quits; it is never saved.")).color(Theme::TEXT_MUTED));
-            });
+    let field = |ui: &mut Ui, text: &mut String, hint: &str, password: bool| {
+        ui.add(egui::TextEdit::singleline(text).hint_text(hint).password(password).desired_width(260.0));
+    };
+    card(ui, "Proxy", None, |ui| {
+        setting(ui, &tr("Use proxy server"), &tr("Send every request through an HTTP proxy."), |ui| {
+            crate::widgets::toggle(ui, &mut d.proxy, &tr("Use proxy server"));
         });
+        if d.proxy {
+            divider(ui);
+            setting(ui, &tr("Address"), "", |ui| field(ui, &mut d.proxy_host, "proxy.example.com", false));
+            divider(ui);
+            setting(ui, &tr("Port"), "", |ui| {
+                ui.add(egui::DragValue::new(&mut d.proxy_port).range(1..=65535));
+            });
+            divider(ui);
+            setting(ui, &tr("Use proxy credentials"), &tr("The password is kept until CrawlCraft quits; it is never saved."), |ui| {
+                crate::widgets::toggle(ui, &mut d.proxy_credentials, &tr("Use proxy credentials"));
+            });
+            if d.proxy_credentials {
+                divider(ui);
+                setting(ui, &tr("User name"), "", |ui| field(ui, &mut d.proxy_user, "", false));
+                divider(ui);
+                setting(ui, &tr("Password"), "", |ui| field(ui, &mut d.proxy_password, "", true));
+            }
+        }
     });
-    section(ui, "Connection", None, |ui| {
-        ui.checkbox(&mut d.ipv4_only, tr("Use IPv4 only"));
+    card(ui, "Connection", None, |ui| {
+        setting(ui, &tr("Use IPv4 only"), &tr("Connect over IPv4 even when a site also has an IPv6 address."), |ui| {
+            crate::widgets::toggle(ui, &mut d.ipv4_only, &tr("Use IPv4 only"));
+        });
     });
 }
 
 fn export_name(shell: &mut Shell, ui: &mut Ui) {
     let start = shell.session.start_url();
     let d = &mut shell.settings.draft;
-    ui.horizontal(|ui| {
-        ui.label(tr("File name"));
-        ui.add(egui::TextEdit::singleline(&mut d.export_name).desired_width(320.0));
-        egui::ComboBox::from_id_salt("export_token").selected_text(tr("Add token")).width(150.0).show_ui(ui, |ui| {
-            for (token, label) in TOKENS {
-                if ui.selectable_label(false, tr(label)).clicked() {
-                    d.export_name.push_str(token);
-                }
+    card(ui, "", None, |ui| {
+        setting(ui, &tr("File name"), &tr("Tokens in braces are filled in when you export."), |ui| {
+            if ui.add_enabled(d.export_name != DEFAULT_EXPORT_NAME, egui::Button::new(tr("Reset to default"))).clicked() {
+                d.export_name = DEFAULT_EXPORT_NAME.into();
             }
+            ui.add(egui::TextEdit::singleline(&mut d.export_name).desired_width(240.0));
         });
-        if ui.add_enabled(d.export_name != DEFAULT_EXPORT_NAME, egui::Button::new(tr("Reset to default"))).clicked() {
-            d.export_name = DEFAULT_EXPORT_NAME.into();
-        }
+        divider(ui);
+        setting(ui, &tr("Add token"), "", |ui| {
+            egui::ComboBox::from_id_salt("export_token").selected_text(tr("Add token")).width(160.0).show_ui(ui, |ui| {
+                for (token, label) in TOKENS {
+                    if ui.selectable_label(false, tr(label)).clicked() {
+                        d.export_name.push_str(token);
+                    }
+                }
+            });
+        });
+        divider(ui);
+        let parts = NameParts { report: "internal_all", start: Some(start.as_deref().unwrap_or("https://www.example.com/")), now: chrono::Local::now() };
+        setting(ui, &tr("Example:"), "", |ui| {
+            ui.label(egui::RichText::new(export_file_name(&d.export_name, &parts, "csv")).monospace().color(Theme::TEXT));
+        });
     });
-    ui.add_space(6.0);
-    let parts = NameParts { report: "internal_all", start: Some(start.as_deref().unwrap_or("https://www.example.com/")), now: chrono::Local::now() };
-    ui.label(egui::RichText::new(format!("{} {}", tr("Example:"), export_file_name(&d.export_name, &parts, "csv"))).color(Theme::TEXT_MUTED));
-    ui.add_space(Theme::CFG_INSET);
     note(ui, Note::Info, &tr("Exports are written to the Downloads folder. A file with the same name is replaced."), |_| {});
 }
 
 fn storage(ui: &mut Ui) {
-    note(
-        ui,
-        Note::Info,
-        &tr("Crawls are kept in memory while CrawlCraft is open. Saving crawls to a database on disk isn't available in this version yet."),
-        |_| {},
-    );
-    let mut memory = true;
-    ui.radio_value(&mut memory, true, tr("Memory"));
-    crate::widgets::not_yet(ui, egui::RadioButton::new(false, tr("Database")));
+    card(ui, "", None, |ui| {
+        let _ = choice(ui, true, &tr("Memory"), &tr("Crawls are kept in memory while CrawlCraft is open."));
+        divider(ui);
+        ui.add_enabled_ui(false, |ui| choice(ui, false, &tr("Database"), &tr("Saving crawls to a database on disk isn't available in this version yet.")));
+    });
 }
 
 fn browser(shell: &mut Shell, ui: &mut Ui) {
     let d = &mut shell.settings.draft;
     let found = crawlcraft_engine::render::installed_browser();
-    let mut auto = d.browser.is_empty();
-    let was = auto;
-    ui.radio_value(&mut auto, true, tr("Find an installed Chrome or Chromium"));
-    ui.indent("auto_browser", |ui| match &found {
-        Some(p) => ui.label(egui::RichText::new(format!("{} {}", tr("Found:"), p.display())).color(Theme::TEXT_MUTED)),
-        None => ui.label(egui::RichText::new(tr("None found on this computer.")).color(Theme::DANGER)),
-    });
-    ui.add_space(6.0);
-    ui.radio_value(&mut auto, false, tr("Use this browser"));
-    if auto && !was {
-        d.browser.clear();
-    }
-    if !auto && was {
-        // Start from the one found, or a space so the choice holds until a path is typed.
-        d.browser = found.as_ref().map_or_else(|| " ".into(), |p| p.display().to_string());
-    }
-    ui.indent("chosen_browser", |ui| {
-        ui.add_enabled_ui(!auto, |ui| {
+    let auto = d.browser.is_empty();
+    card(ui, "", None, |ui| {
+        let help = match &found {
+            Some(p) => format!("{} {}", tr("Found:"), p.display()),
+            None => tr("None found on this computer."),
+        };
+        if choice(ui, auto, &tr("Find an installed Chrome or Chromium"), &help).clicked() {
+            d.browser.clear();
+        }
+        divider(ui);
+        if choice(ui, !auto, &tr("Use this browser"), "").clicked() && auto {
+            // Start from the one found, or a space so the choice holds until a path is typed.
+            d.browser = found.as_ref().map_or_else(|| " ".into(), |p| p.display().to_string());
+        }
+        if !d.browser.is_empty() {
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut d.browser).desired_width(420.0));
+                ui.add_space(24.0);
+                ui.add(egui::TextEdit::singleline(&mut d.browser).desired_width(360.0));
                 if ui.button(tr("Browse...")).clicked()
                     && let Some(p) = rfd::FileDialog::new().pick_file()
                 {
                     d.browser = p.display().to_string();
                 }
             });
-        });
+        }
     });
-    ui.add_space(Theme::CFG_INSET);
     note(ui, Note::Info, &tr("The browser is used when Configuration › Spider › Rendering is set to JavaScript."), |_| {});
 }

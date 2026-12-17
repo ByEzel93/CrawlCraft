@@ -30,10 +30,9 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
     let crawling = shell.state() != crawlcraft_engine::SpiderState::Idle;
     let mut choice = Choice::None;
     let mut open = true;
-    egui::Window::new(tr("Software Update"))
+    crate::widgets::dialog(tr("Software Update"), ctx)
         .id(egui::Id::unique("software_update"))
         .open(&mut open)
-        .collapsible(false)
         .resizable(false)
         .default_width(Theme::UPDATE_WIDTH)
         .show(ctx, |ui| {
@@ -136,7 +135,7 @@ fn available(ui: &mut Ui, r: &Release, crawling: bool) -> Choice {
     let mut c = Choice::None;
     buttons(ui, |ui| {
         let label = if installable { tr("Install and Restart") } else { tr("Download") };
-        if ui.add(egui::Button::new(egui::RichText::new(label).color(Theme::TEXT_ON_ACCENT)).fill(Theme::ACCENT)).clicked() {
+        if ui.add(egui::Button::new(egui::RichText::new(label).color(Theme::TEXT_ON_ACCENT)).fill(Theme::accent())).clicked() {
             c = if installable { Choice::Install(r.clone()) } else { Choice::Page(r.page.clone()) };
         }
         if ui.button(tr("Remind Me Later")).clicked() {
@@ -154,7 +153,7 @@ fn downloading(ui: &mut Ui, got: u64, total: u64) -> Choice {
     let mb = |b: u64| crate::i18n::decimal(b as f64 / 1_048_576.0, 1);
     let (fraction, text) =
         if total > 0 { (got as f32 / total as f32, tr_args("{0} MB of {1} MB", &[&mb(got), &mb(total)])) } else { (0.0, tr_args("{0} MB", &[&mb(got)])) };
-    ui.add(egui::ProgressBar::new(fraction).text(text).fill(Theme::ACCENT));
+    ui.add(egui::ProgressBar::new(fraction).text(text).fill(Theme::accent()));
     let mut c = Choice::None;
     buttons(ui, |ui| {
         if ui.button(tr("Cancel")).clicked() {

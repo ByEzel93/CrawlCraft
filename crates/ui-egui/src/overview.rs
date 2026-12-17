@@ -35,9 +35,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         OverviewTab::Issues => issues_list(shell, ui),
         OverviewTab::SiteStructure => depth(shell, ui),
         OverviewTab::ResponseTimes => response_times(shell, ui),
-        OverviewTab::Segments | OverviewTab::Api | OverviewTab::Spelling | OverviewTab::SemanticSearch => {
-            placeholder(ui, &tr("Not available in this version yet."))
-        }
+        OverviewTab::Segments | OverviewTab::Api | OverviewTab::Spelling | OverviewTab::SemanticSearch => placeholder(ui, &tr(crate::widgets::NOT_YET)),
     }
 }
 
@@ -239,7 +237,7 @@ fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<St
                 resp.scroll_to_me(Some(egui::Align::Center));
             }
             let p = ui.painter();
-            p.rect_filled(r, 0.0, if selected { Theme::ACCENT } else { Theme::TREE_ROW });
+            p.rect_filled(r, 0.0, if selected { Theme::accent() } else { Theme::TREE_ROW });
             p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, Theme::TREE_LINE));
             for x in [label_r, url_r] {
                 p.line_segment([pos2(x - 0.5, r.top()), pos2(x - 0.5, r.bottom())], Stroke::new(1.0, Theme::TREE_LINE));
@@ -335,7 +333,7 @@ fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
         let y = area.top() + i as f32 * bh;
         let w = area.width() * *n as f32 / max as f32;
         let bar = Rect::from_min_size(pos2(area.left(), y + 2.0), vec2(w.max(1.0), bh - 4.0));
-        ui.painter().rect_filled(bar, 1.0, Theme::ACCENT);
+        ui.painter().rect_filled(bar, 1.0, Theme::accent());
         ui.painter().with_clip_rect(Rect::from_min_max(pos2(rect.left(), y), pos2(area.left() - 6.0, y + bh))).text(
             pos2(area.left() - 6.0, y + bh / 2.0),
             Align2::RIGHT_CENTER,
@@ -475,7 +473,7 @@ fn bars_table(ui: &mut Ui, title: &str, rows: &[(String, usize)]) {
         ui.painter().text(pos2(rect.left() + 12.0, y), Align2::LEFT_CENTER, label, Theme::font(Theme::FONT), Theme::TEXT);
         let bar_x = rect.left() + 120.0;
         let w = (rect.width() - 230.0).max(40.0) * *n as f32 / max as f32;
-        ui.painter().rect_filled(Rect::from_min_size(pos2(bar_x, y - 7.0), vec2(w.max(1.0), 14.0)), 1.0, Theme::ACCENT);
+        ui.painter().rect_filled(Rect::from_min_size(pos2(bar_x, y - 7.0), vec2(w.max(1.0), 14.0)), 1.0, Theme::accent());
         ui.painter().text(
             pos2(rect.right() - 12.0, y),
             Align2::RIGHT_CENTER,

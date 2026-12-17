@@ -37,11 +37,26 @@ pub struct Renderer {
     browser: Browser,
 }
 
+/// The Chrome or Chromium JavaScript rendering finds by itself (the `CRAWLCRAFT_CHROME` or `CHROME`
+/// variable, then the usual install places), if any.
+pub fn installed_browser() -> Option<std::path::PathBuf> {
+    cdp::find_browser()
+}
+
 impl Renderer {
     /// Starts the browser, or says why it can't.
     pub fn launch(config: &CrawlConfig) -> Result<Renderer, String> {
-        let path =
-            cdp::find_browser().ok_or_else(|| "JavaScript rendering needs Google Chrome or Chromium, and neither was found on this computer.".to_string())?;
+        let path = match config.system.browser.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+            Some(chosen) => {
+                let p = std::path::PathBuf::from(chosen);
+                if !p.is_file() {
+                    return Err(format!("The browser chosen in Settings › Embedded Browser wasn't found: {chosen}"));
+                }
+                p
+            }
+            None => installed_browser()
+                .ok_or_else(|| "JavaScript rendering needs Google Chrome or Chromium, and neither was found on this computer.".to_string())?,
+        };
         let (width, height) = config.render.window();
         Ok(Renderer { browser: Browser::launch(&path, width, height)? })
     }

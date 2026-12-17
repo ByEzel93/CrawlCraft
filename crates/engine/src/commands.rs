@@ -145,8 +145,10 @@ impl Session {
             Command::LoadConfig(path) => {
                 let text = std::fs::read_to_string(&path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
                 let mut c = crawlcraft_core::CrawlConfig::from_json(&text).map_err(|e| format!("{} isn't a configuration profile: {e}", path.display()))?;
-                // Passwords never travel in a profile; keep the ones already entered.
-                c.auth = self.config().auth;
+                // Passwords and the app's own settings never travel in a profile; keep the current ones.
+                let current = self.config();
+                c.auth = current.auth;
+                c.system = current.system;
                 self.set_config(c);
                 Ok(format!("Loaded the configuration from {}", path.display()))
             }

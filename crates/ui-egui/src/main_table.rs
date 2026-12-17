@@ -103,7 +103,7 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     ui.add_space(5.0);
     // View toggles: the list is the only view this version has; the tree view isn't available.
     let (lr, _) = ui.allocate_exact_size(vec2(31.5, Theme::CONTROL_HEIGHT), Sense::hover());
-    ui.painter().rect_filled(lr, Theme::radius(), Theme::ACCENT);
+    ui.painter().rect_filled(lr, Theme::radius(), Theme::accent());
     glyph(ui.painter(), Glyph::List, lr.center(), egui::Color32::WHITE);
     ui.add_space(3.5);
     let (tr_rect, tree_resp) = ui.allocate_exact_size(vec2(31.5, Theme::CONTROL_HEIGHT), Sense::hover());
@@ -117,7 +117,7 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     let has_rows = counts.get(tab, current) > 0;
     let export = light_button(ui, &tr("Export"), 94.5, Glyph::Upload, has_rows);
     if export.on_hover_text(tr("Export this tab and filter to a CSV file in Downloads")).clicked() {
-        let path = crate::downloads(&format!("{}_{}.csv", tab.id(), current.label_in(tab, &th, &a).to_lowercase().replace([' ', '(', ')', '/'], "_")));
+        let path = shell.export_path(&format!("{}_{}", tab.id(), current.label_in(tab, &th, &a).to_lowercase().replace([' ', '(', ')', '/'], "_")), "csv");
         shell.run(Command::ExportCsv { tab, filter: current, path });
     }
     ui.add_space(11.0);
@@ -202,7 +202,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     };
     let menu_cell = state.menu_cell;
     shell.tables.insert(tab, state);
-    ui.painter().rect_stroke(frame, 0.0, Stroke::new(1.0, Theme::ACCENT), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(frame, 0.0, Stroke::new(1.0, Theme::accent()), egui::StrokeKind::Inside);
     pick_rows(shell, &ev, &rows, selected_row);
     if let Some(row) = ev.double_clicked_row
         && let Some(col) = ev.clicked_col
@@ -277,9 +277,7 @@ fn row_menu(shell: &mut Shell, ui: &mut Ui, cell: &str) {
         ui.ctx().copy_text(cell.to_string());
     }
     if ui.button(tr("Open in Browser")).clicked() {
-        for u in urls.iter().take(MAX_TABS) {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(u));
-        }
+        crate::widgets::open_in_browser(ui.ctx(), &urls);
     }
     if ui.button(tr("Crawl Again")).clicked() {
         shell.run(Command::Respider(urls.clone()));
@@ -292,12 +290,12 @@ fn row_menu(shell: &mut Shell, ui: &mut Ui, cell: &str) {
     ui.separator();
     ui.menu_button(tr("Export"), |ui| {
         if ui.button(tr("URL Details")).clicked() {
-            let path = crate::downloads(&format!("{}_selected.csv", shell.tab.id()));
+            let path = shell.export_path(&format!("{}_selected", shell.tab.id()), "csv");
             shell.run(Command::ExportRows { tab: shell.tab, urls: urls.clone(), path });
         }
         for (table, label) in LINK_TABLES {
             if ui.button(tr(label)).clicked() {
-                let path = crate::downloads(&format!("{}.csv", table.id()));
+                let path = shell.export_path(table.id(), "csv");
                 shell.run(Command::ExportLinks { table, urls: urls.clone(), path });
             }
         }
@@ -326,12 +324,9 @@ fn row_menu(shell: &mut Shell, ui: &mut Ui, cell: &str) {
     if ui.button(tr("Open robots.txt")).clicked()
         && let Ok(u) = url::Url::parse(&first)
     {
-        ui.ctx().open_url(egui::OpenUrl::new_tab(format!("{}/robots.txt", u.origin().ascii_serialization())));
+        crate::widgets::open_in_browser(ui.ctx(), &[format!("{}/robots.txt", u.origin().ascii_serialization())]);
     }
 }
-
-/// The most browser tabs one menu click opens.
-const MAX_TABS: usize = 20;
 
 /// The lower window's link tables, as the Export submenu lists them.
 pub const LINK_TABLES: [(LinkTable, &str); 4] =
@@ -353,9 +348,8 @@ const VALIDATORS: [(&str, &str); 3] = [
 ];
 
 fn open_each(ui: &Ui, urls: &[String], to: impl Fn(&str) -> String) {
-    for u in urls.iter().take(MAX_TABS) {
-        ui.ctx().open_url(egui::OpenUrl::new_tab(to(u)));
-    }
+    let built: Vec<String> = urls.iter().take(crate::widgets::MAX_TABS).map(|u| to(u)).collect();
+    crate::widgets::open_in_browser(ui.ctx(), &built);
 }
 
 /// Percent-encodes text for a query string.

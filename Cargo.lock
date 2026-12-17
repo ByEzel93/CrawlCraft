@@ -925,11 +925,13 @@ name = "crawlcraft-ui-egui"
 version = "0.1.2"
 dependencies = [
  "arboard",
+ "chrono",
  "crawlcraft-core",
  "crawlcraft-engine",
  "egui",
  "image",
  "rfd",
+ "serde",
  "serde_json",
  "sha2",
  "sys-locale",

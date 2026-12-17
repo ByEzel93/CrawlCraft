@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 use crate::Shell;
 use crate::i18n::tr;
+use crate::pages_dialog;
 use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::rules::UrlRules;
@@ -154,7 +155,7 @@ impl Page {
                 "Answer a site's sign-in request (HTTP Basic) with the credentials entered here. Passwords are kept only while the app is open."
             }
             P::Profiles => "Save the configuration to a file, load one, or make it the default for new crawls. Passwords are never saved.",
-            _ => "Not available in this version yet.",
+            _ => crate::widgets::NOT_YET,
         }
     }
 
@@ -309,15 +310,17 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
     }
     let (mut open, mut apply, mut cancel) = (true, false, false);
     let errs = errors(&shell.config_draft);
-    egui::Window::new(tr("Crawl Config"))
+    crate::widgets::dialog(tr("Crawl Config"), ctx)
         .id(egui::Id::unique("crawl_config"))
         .open(&mut open)
-        .collapsible(false)
         .resizable(true)
         .default_size([960.0, 660.0])
         .min_size([700.0, 480.0])
         .show(ctx, |ui| {
-            egui::Panel::bottom("cfg_footer").show_separator_line(true).show(ui, |ui| (apply, cancel) = footer(ui, &errs));
+            egui::Panel::bottom("cfg_footer").show_separator_line(true).show(ui, |ui| {
+                let list: Vec<&str> = errs.iter().map(|(_, e)| e.as_str()).collect();
+                (apply, cancel) = pages_dialog::footer(ui, &list);
+            });
             egui::Panel::left("cfg_tree")
                 .default_size(Theme::CFG_TREE_DEFAULT)
                 .size_range(Theme::CFG_TREE_MIN..=Theme::CFG_TREE_MAX)
@@ -334,52 +337,48 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
     }
 }
 
-/// The validation label on the left; Cancel and OK on the right.
-fn footer(ui: &mut Ui, errs: &[(Page, String)]) -> (bool, bool) {
-    let mut out = (false, false);
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        if errs.is_empty() {
-            ui.colored_label(Theme::ACCENT, format!("✔ {}", tr("Valid config")));
-        } else {
-            let msg = tr("{n} unresolved error(s)").replace("{n}", &errs.len().to_string());
-            ui.colored_label(Theme::DANGER, format!("✖ {msg}")).on_hover_text(errs.iter().map(|(_, e)| e.as_str()).collect::<Vec<_>>().join("\n"));
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let ok = ui.add_enabled(errs.is_empty(), egui::Button::new(tr("OK")).min_size(egui::vec2(72.0, 0.0)));
-            out.0 = ok.on_disabled_hover_text(tr("Fix the errors in the configuration before saving it.")).clicked();
-            out.1 = ui.add(egui::Button::new(tr("Cancel")).min_size(egui::vec2(72.0, 0.0))).clicked();
-        });
-    });
-    ui.add_space(4.0);
-    out
-}
-
 /// The search field and the page tree.
 fn tree(shell: &mut Shell, ui: &mut Ui, errs: &[(Page, String)]) {
-    ui.add_space(Theme::CFG_INSET);
-    ui.add(egui::TextEdit::singleline(&mut shell.config_ui.search).hint_text(tr("Search...")).desired_width(f32::INFINITY));
-    ui.add_space(6.0);
+    pages_dialog::search(ui, &mut shell.config_ui.search);
     let now = serde_json::to_value(&shell.config_draft).unwrap_or_default();
     let default = serde_json::to_value(CrawlConfig::default()).unwrap_or_default();
     let query = shell.config_ui.search.trim().to_lowercase();
     let matches = |p: Page| query.is_empty() || tr(p.label()).to_lowercase().contains(&query) || p.label().to_lowercase().contains(&query);
+    // The rows to draw: (page, depth, Some(open) for a group).
+    let mut rows: Vec<(Page, usize, Option<bool>)> = Vec::new();
+    for (top, kids) in TREE {
+        let shown: Vec<Page> = kids.iter().copied().filter(|k| matches(*k)).collect();
+        if !matches(*top) && shown.is_empty() {
+            continue;
+        }
+        let open = !query.is_empty() || !shell.config_ui.collapsed.contains(top);
+        rows.push((*top, 0, (!kids.is_empty()).then_some(open)));
+        if open {
+            rows.extend((if query.is_empty() { kids.to_vec() } else { shown }).into_iter().map(|k| (k, 1, None)));
+        }
+    }
     egui::ScrollArea::vertical().id_salt("cfg_tree_scroll").auto_shrink([false, false]).show(ui, |ui| {
-        for (top, kids) in TREE {
-            let shown: Vec<Page> = kids.iter().copied().filter(|k| matches(*k)).collect();
-            if !matches(*top) && shown.is_empty() {
-                continue;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (index, (p, depth, group)) in rows.into_iter().enumerate() {
+            let error = errs.iter().any(|(e, _)| *e == p || (depth == 0 && e.parent() == Some(p)));
+            let label = tr(p.label());
+            let row = pages_dialog::PageRow {
+                label: &label,
+                index,
+                depth,
+                chosen: shell.config_ui.page == p,
+                available: p.available(),
+                error,
+                changed: modified(p, &shell.config_draft, &now, &default),
+                group,
+            };
+            let click = pages_dialog::page_row(ui, &row);
+            if click.toggled {
+                toggle_group(&mut shell.config_ui.collapsed, p);
             }
-            let open = !query.is_empty() || !shell.config_ui.collapsed.contains(top);
-            let flags = (modified(*top, &shell.config_draft, &now, &default), errs.iter().any(|(p, _)| p == top || p.parent() == Some(*top)));
-            if let Some(toggle) = row(ui, shell, *top, 0.0, (!kids.is_empty()).then_some(open), flags) {
-                toggle_group(&mut shell.config_ui.collapsed, toggle);
-            }
-            if open {
-                for k in if query.is_empty() { kids.to_vec() } else { shown } {
-                    let flags = (modified(k, &shell.config_draft, &now, &default), errs.iter().any(|(p, _)| *p == k));
-                    row(ui, shell, k, 16.0, None, flags);
-                }
+            if click.chosen {
+                shell.config_ui.page = p;
+                shell.config_ui.row = None;
             }
         }
     });
@@ -391,72 +390,29 @@ fn toggle_group(collapsed: &mut HashSet<Page>, p: Page) {
     }
 }
 
-/// One tree row: disclosure arrow, label, changed marker and error glyph. Returns the page whose
-/// group should open or close.
-fn row(ui: &mut Ui, shell: &mut Shell, p: Page, indent: f32, open: Option<bool>, (changed, error): (bool, bool)) -> Option<Page> {
-    let mut toggle = None;
-    ui.horizontal(|ui| {
-        ui.add_space(indent);
-        match open {
-            Some(o) => {
-                if ui.add(egui::Button::new(if o { "▾" } else { "▸" }).frame(false).small()).on_hover_text(tr(if o { "Collapse" } else { "Expand" })).clicked()
-                {
-                    toggle = Some(p);
-                }
-            }
-            None => ui.add_space(14.0),
-        }
-        let mut text = egui::RichText::new(tr(p.label()));
-        if !p.available() {
-            text = text.color(Theme::TEXT_DISABLED);
-        }
-        let resp = ui.selectable_label(shell.config_ui.page == p, text);
-        if resp.clicked() {
-            shell.config_ui.page = p;
-            shell.config_ui.row = None;
-        }
-        if error {
-            ui.colored_label(Theme::DANGER, "!").on_hover_text(tr("This page has errors."));
-        }
-        if changed {
-            ui.colored_label(Theme::ACCENT, "●").on_hover_text(tr("Changed from the default"));
-        }
-    });
-    toggle
-}
-
 /// The page title (with its parent, "Spider › Crawl"), introduction, separator and content.
 fn page(shell: &mut Shell, ui: &mut Ui) {
     let p = shell.config_ui.page;
-    ui.add_space(Theme::CFG_INSET);
     let title = match p.parent() {
         Some(parent) => format!("{} › {}", tr(parent.label()), tr(p.label())),
         None => tr(p.label()),
     };
-    ui.label(egui::RichText::new(title).font(Theme::bold(Theme::FONT_CFG_TITLE)));
-    ui.add_space(4.0);
-    ui.label(tr(p.intro()));
-    ui.add_space(6.0);
-    ui.separator();
+    pages_dialog::header(ui, &title, &tr(p.intro()));
     let lock = locked(shell) && p != P::Speed && p.available();
     if lock {
         locked_note(shell, ui);
     }
     egui::ScrollArea::both().id_salt(("cfg_page", p)).auto_shrink([false, false]).show(ui, |ui| {
-        ui.add_space(Theme::CFG_INSET);
         ui.add_enabled_ui(!lock, |ui| crate::config_pages::content(shell, ui, p));
     });
 }
 
 /// The note shown while a crawl is loaded, with the Clear Crawl action.
 fn locked_note(shell: &mut Shell, ui: &mut Ui) {
-    egui::Frame::new().fill(Theme::INNER_ALT).stroke(egui::Stroke::new(1.0, Theme::BORDER)).inner_margin(8).corner_radius(Theme::RADIUS).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(tr("The configuration can't be changed while a crawl is running or loaded."));
-            if ui.button(tr("Clear Crawl")).clicked() {
-                shell.config_ui.confirm_clear = true;
-            }
-        });
+    pages_dialog::note(ui, pages_dialog::Note::Info, &tr("The configuration can't be changed while a crawl is running or loaded."), |ui| {
+        if ui.button(tr("Clear Crawl")).clicked() {
+            shell.config_ui.confirm_clear = true;
+        }
     });
 }
 

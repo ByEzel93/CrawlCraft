@@ -16,13 +16,28 @@ pub struct Fetched {
 }
 
 pub fn agent(config: &CrawlConfig) -> ureq::Agent {
-    ureq::Agent::config_builder()
+    let sys = &config.system;
+    let family = if sys.ipv4_only { ureq::config::IpFamily::Ipv4Only } else { ureq::config::IpFamily::Any };
+    let mut builder = ureq::Agent::config_builder()
         .max_redirects(0)
         .http_status_as_error(false)
         .user_agent(config.user_agent.as_str())
         .timeout_global(Some(Duration::from_secs(config.response_timeout_secs)))
-        .build()
-        .into()
+        .ip_family(family);
+    if let Some(p) = &sys.proxy {
+        builder = builder.proxy(proxy(p));
+    }
+    builder.build().into()
+}
+
+/// The proxy for the Settings' address, or none when it doesn't make one (the Settings dialog
+/// refuses such an address, so this is only a guard).
+fn proxy(p: &crawlcraft_core::ProxySettings) -> Option<ureq::Proxy> {
+    let mut b = ureq::Proxy::builder(ureq::ProxyProtocol::Http).host(p.host.trim()).port(p.port);
+    if let Some((user, password)) = &p.credentials {
+        b = b.username(user).password(password);
+    }
+    b.build().ok()
 }
 
 /// GETs `url`. `Err` carries the reason there was no response (shown as the Status).

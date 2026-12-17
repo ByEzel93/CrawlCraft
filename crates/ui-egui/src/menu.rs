@@ -28,7 +28,8 @@ pub enum MenuAction {
     /// Configuration > Crawl Config: the dialog at the page last shown.
     CrawlConfig,
     /// Opens the Settings dialog at a page.
-    Settings(SettingsPage),
+    /// Settings, at a page or (`None`) at the page shown last.
+    Settings(Option<SettingsPage>),
     ProfileLoad,
     ProfileSaveAs,
     ProfileSetDefault,
@@ -42,6 +43,36 @@ pub enum MenuAction {
     CheckUpdates,
     /// Help > Auto Check for Updates (ticked when on).
     AutoUpdates,
+    /// Help > User Guide, Support, Feedback: a page of the project on GitHub.
+    Link(HelpLink),
+}
+
+/// The project pages the Help menu opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpLink {
+    UserGuide,
+    Support,
+    Feedback,
+}
+
+impl HelpLink {
+    pub const ALL: [HelpLink; 3] = [HelpLink::UserGuide, HelpLink::Support, HelpLink::Feedback];
+
+    pub fn url(self) -> &'static str {
+        match self {
+            HelpLink::UserGuide => "https://github.com/ByEzel93/CrawlCraft#readme",
+            HelpLink::Support => "https://github.com/ByEzel93/CrawlCraft/issues",
+            HelpLink::Feedback => "https://github.com/ByEzel93/CrawlCraft/issues/new/choose",
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            HelpLink::UserGuide => "user_guide",
+            HelpLink::Support => "support",
+            HelpLink::Feedback => "feedback",
+        }
+    }
 }
 
 impl MenuAction {
@@ -68,7 +99,9 @@ impl MenuAction {
         ];
         v.extend(Page::all().into_iter().map(A::Config));
         v.extend(CrawlMode::ALL.map(A::Mode));
-        v.extend(SettingsPage::ALL.map(A::Settings));
+        v.push(A::Settings(None));
+        v.extend(SettingsPage::ALL.map(|p| A::Settings(Some(p))));
+        v.extend(HelpLink::ALL.map(A::Link));
         v.extend(TabId::ALL.into_iter().filter(|t| t.supported()).map(A::BulkExport));
         v
     }
@@ -80,7 +113,8 @@ impl MenuAction {
             A::New => "file.new".into(),
             A::NewWindow => "file.new_window".into(),
             A::CrawlConfig => "config.window".into(),
-            A::Settings(p) => format!("settings.{}", p.id()),
+            A::Settings(Some(p)) => format!("settings.{}", p.id()),
+            A::Settings(None) => "settings.open".into(),
             A::Exit => "file.exit".into(),
             A::ResetColumns => "view.reset_columns".into(),
             A::ResetTabs => "view.reset_tabs".into(),
@@ -97,6 +131,7 @@ impl MenuAction {
             A::About => "help.about".into(),
             A::CheckUpdates => "help.check_updates".into(),
             A::AutoUpdates => "help.auto_check_updates".into(),
+            A::Link(l) => format!("help.{}", l.id()),
         }
     }
 
@@ -145,8 +180,8 @@ fn page_sub(p: Page) -> Entry {
 
 /// File > Settings (and, on macOS, the application menu's Settings): the Settings dialog's pages.
 pub fn settings_menu() -> Vec<Entry> {
-    let mut v = vec![Entry::Action(tr("Settings"), MenuAction::Settings(SettingsPage::Licence), Some("CmdOrCtrl+Comma")), Entry::Separator];
-    v.extend(SettingsPage::ALL.into_iter().map(|p| act(p.label(), MenuAction::Settings(p))));
+    let mut v = vec![Entry::Action(tr("Settings"), MenuAction::Settings(None), Some("CmdOrCtrl+Comma")), Entry::Separator];
+    v.extend(SettingsPage::ALL.into_iter().map(|p| act(p.label(), MenuAction::Settings(Some(p)))));
     v
 }
 
@@ -262,10 +297,10 @@ fn reports_menu() -> Vec<Entry> {
 
 fn help_menu() -> Vec<Entry> {
     vec![
-        off("User Guide"),
+        act("User Guide", MenuAction::Link(HelpLink::UserGuide)),
         off("FAQ"),
-        off("Support"),
-        off("Feedback"),
+        act("Support", MenuAction::Link(HelpLink::Support)),
+        act("Feedback", MenuAction::Link(HelpLink::Feedback)),
         Entry::Separator,
         act("Check for Updates", MenuAction::CheckUpdates),
         Entry::Check(tr("Auto Check for Updates"), MenuAction::AutoUpdates),
@@ -314,7 +349,6 @@ pub fn model() -> Vec<(String, Vec<Entry>)> {
         ),
         (tr("Crawl Analysis"), vec![off("Start"), off("Stop"), Entry::Separator, off("Configure")]),
         (tr("MCP"), vec![off("Start MCP Server"), off("Stop MCP Server"), Entry::Separator, off("Configure")]),
-        (tr("Licence"), vec![off("Buy a Licence"), off("Enter Licence...")]),
         (tr("Help"), help_menu()),
     ]
 }
@@ -390,16 +424,17 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
             shell.run(Command::SetConfig(Box::new(crawlcraft_core::CrawlConfig { auth, ..Default::default() })));
             shell.message = Some((tr("The default configuration was cleared."), false));
         }
-        A::BulkExport(tab) => shell.run(Command::ExportCsv { tab, filter: FilterId::All, path: downloads().join(format!("{}_all.csv", tab.id())) }),
-        A::CrawlOverview => shell.run(Command::ExportOverview(downloads().join("crawl_overview.csv"))),
-        A::IssuesOverview => shell.run(Command::ExportIssues(downloads().join("issues_overview.csv"))),
-        A::XmlSitemap => shell.run(Command::ExportSitemap(downloads().join("sitemap.xml"))),
+        A::BulkExport(tab) => shell.run(Command::ExportCsv { tab, filter: FilterId::All, path: shell.export_path(&format!("{}_all", tab.id()), "csv") }),
+        A::CrawlOverview => shell.run(Command::ExportOverview(shell.export_path("crawl_overview", "csv"))),
+        A::IssuesOverview => shell.run(Command::ExportIssues(shell.export_path("issues_overview", "csv"))),
+        A::XmlSitemap => shell.run(Command::ExportSitemap(shell.export_path("sitemap", "xml"))),
         A::About => shell.show_about = true,
         A::CheckUpdates => shell.updates.check(true, ctx),
         A::AutoUpdates => {
             let on = !shell.updates.prefs.auto;
             shell.updates.set_auto(on);
         }
+        A::Link(l) => crate::widgets::open_in_browser(ctx, &[l.url()]),
     }
 }
 
@@ -434,7 +469,7 @@ fn draw(shell: &Shell, ui: &mut Ui, entries: &[Entry], chosen: &mut Option<MenuA
             }
             Entry::Disabled(label, key) => {
                 let b = egui::Button::new(label.as_str()).shortcut_text(key.map(shortcut_text).unwrap_or_default());
-                ui.add_enabled(false, b).on_disabled_hover_text(tr("Not available in this version yet."));
+                crate::widgets::not_yet(ui, b);
             }
             Entry::Separator => {
                 ui.separator();
@@ -455,7 +490,7 @@ fn shortcut_text(key: &str) -> String {
 
 pub fn about(shell: &mut Shell, ctx: &egui::Context) {
     let mut open = shell.show_about;
-    egui::Window::new(tr("About CrawlCraft")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+    crate::widgets::dialog(tr("About CrawlCraft"), ctx).open(&mut open).resizable(false).show(ctx, |ui| {
         ui.label(egui::RichText::new("CrawlCraft").font(Theme::bold(18.0)));
         ui.label(format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION")));
         ui.label(tr("A website crawler and on-page audit tool, written in Rust."));

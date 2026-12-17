@@ -2,6 +2,7 @@
 //! draws one part of the window and asks for changes through [`Shell::run`], which dispatches
 //! engine commands.
 
+pub mod app_settings;
 pub mod config_more;
 pub mod config_pages;
 pub mod config_window;
@@ -15,6 +16,7 @@ pub mod list_mode;
 pub mod main_table;
 pub mod menu;
 pub mod overview;
+pub mod pages_dialog;
 pub mod settings_window;
 pub mod status_bar;
 pub mod theme;
@@ -191,6 +193,8 @@ pub struct Shell {
     pub lower_height: f32,
     /// The menus live in the system menu bar (macOS), so the window draws none.
     pub native_menu: bool,
+    /// The Settings dialog's saved settings, in use.
+    pub app: app_settings::AppSettings,
     rows: RowCache,
     /// The spider state last frame, to notice a crawl ending.
     last_state: SpiderState,
@@ -205,6 +209,13 @@ impl Default for Shell {
         if let Some(c) = config_more::default_profile_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| CrawlConfig::from_json(&t).ok()) {
             session.set_config(c);
         }
+        // The Settings dialog's choices: the accent before anything is drawn, the network and
+        // browser in the crawl configuration.
+        let app = app_settings::AppSettings::load();
+        Theme::set_accent(app.accent());
+        let mut c = session.config();
+        c.system = app.system();
+        session.set_config(c);
         let config_draft = session.config();
         Shell {
             session,
@@ -242,6 +253,7 @@ impl Default for Shell {
             list_dialog: None,
             lower_height: Theme::LOWER_PANE,
             native_menu: false,
+            app,
             rows: RowCache::default(),
             last_state: SpiderState::Idle,
             title: String::new(),
@@ -342,6 +354,29 @@ impl Shell {
         self.rows.rows.clone()
     }
 
+    /// Puts the app settings to use: the accent, and the network and browser for crawls.
+    pub fn use_app_settings(&mut self, app: app_settings::AppSettings, ctx: Option<&egui::Context>) {
+        if app.accent() != Theme::accent() {
+            Theme::set_accent(app.accent());
+            if let Some(ctx) = ctx {
+                Theme::apply(ctx);
+            }
+        }
+        let mut c = self.session.config();
+        c.system = app.system();
+        self.config_draft.system = c.system.clone();
+        self.session.set_config(c);
+        self.app = app;
+    }
+
+    /// Where an export of `report` goes: the Downloads folder, named as Settings › Export File
+    /// Name says.
+    pub fn export_path(&self, report: &str, ext: &str) -> std::path::PathBuf {
+        let start = self.session.start_url();
+        let parts = app_settings::NameParts { report, start: start.as_deref(), now: chrono::Local::now() };
+        menu::downloads().join(app_settings::export_file_name(&self.app.export_name, &parts, ext))
+    }
+
     /// The selected URLs in table order; the focus row alone when no more are selected.
     pub fn selected_urls(&mut self) -> Vec<String> {
         if self.selection.len() <= 1 {
@@ -426,18 +461,12 @@ impl Shell {
     }
 }
 
-/// A file in the Downloads folder (the temporary folder when there is no home).
-pub fn downloads(name: &str) -> std::path::PathBuf {
-    let dir = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_else(std::env::temp_dir);
-    dir.join(name)
-}
-
 /// The value of a double-clicked cell in a small window, whole and selectable.
 fn cell_popup(shell: &mut Shell, ctx: &egui::Context) {
     let Some((title, value)) = shell.cell_popup.as_ref() else { return };
     let mut open = true;
     let mut text = value.as_str();
-    egui::Window::new(title.as_str()).collapsible(false).resizable(true).default_width(420.0).open(&mut open).show(ctx, |ui| {
+    crate::widgets::dialog(title.as_str(), ctx).resizable(true).default_width(420.0).open(&mut open).show(ctx, |ui| {
         ui.add(egui::TextEdit::multiline(&mut text).desired_width(f32::INFINITY).desired_rows(3));
     });
     if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -465,13 +494,19 @@ fn sort_rows(v: &mut [usize], col: Column, asc: bool, records: &[crawlcraft_core
 pub fn window_title(start: Option<&str>) -> String {
     let app = format!("CrawlCraft {}", env!("CARGO_PKG_VERSION"));
     let Some(url) = start.filter(|u| !u.is_empty()) else { return app };
-    let mut name = String::with_capacity(url.len());
-    for c in url.chars() {
+    format!("{} - {app}", crawl_name(url))
+}
+
+/// A crawl's name: its start address with every run of characters other than letters and digits
+/// made one "-" ("https-example-com-").
+pub fn crawl_name(start: &str) -> String {
+    let mut name = String::with_capacity(start.len());
+    for c in start.chars() {
         if c.is_alphanumeric() {
             name.push(c);
         } else if !name.ends_with('-') {
             name.push('-');
         }
     }
-    format!("{name} - {app}")
+    name
 }

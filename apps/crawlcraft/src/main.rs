@@ -186,7 +186,6 @@ fn main() -> eframe::Result<()> {
         "CrawlCraft",
         options,
         Box::new(move |cc| {
-            Theme::apply(&cc.egui_ctx);
             if let Some(code) = lang {
                 match crawlcraft_ui_egui::i18n::Lang::from_code(&code) {
                     Some(l) => crawlcraft_ui_egui::i18n::set_language(l),
@@ -195,6 +194,8 @@ fn main() -> eframe::Result<()> {
             }
             cc.egui_ctx.set_theme(egui::Theme::Light);
             let mut shell = Shell::default();
+            // After the shell: it sets the saved accent colour the visuals are made from.
+            Theme::apply(&cc.egui_ctx);
             if let Some(t) = tab {
                 shell.tab = t;
             }
@@ -202,7 +203,7 @@ fn main() -> eframe::Result<()> {
                 shell.updates.check(true, &cc.egui_ctx);
             }
             if let Some(p) = settings_page {
-                crawlcraft_ui_egui::settings_window::open(&mut shell, p);
+                crawlcraft_ui_egui::settings_window::open(&mut shell, Some(p));
             }
             if let Some(p) = config_page {
                 crawlcraft_ui_egui::config_window::open(&mut shell, p);

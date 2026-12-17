@@ -15,7 +15,7 @@ those are left out for now.
 
 | Part | What it does | Source |
 |---|---|---|
-| Menu bar | File, View, Mode, Configuration, Bulk Export, Reports, Sitemaps, Visualisations, Crawl Analysis, Licence, Help. On macOS they sit in the system menu bar at the top of the screen, after an application menu (About, Services, Hide, Quit ⌘Q), as the person's picture of the original shows; elsewhere they're a bar inside the window. Both are drawn from one menu list. Reports writes the crawl overview and the issues list as CSV; Sitemaps writes an XML sitemap of the indexable pages (all into Downloads). Items with no feature yet are greyed out. | jar (menu names); person's picture |
+| Menu bar | File, View, Mode, Configuration, Bulk Export, Reports, Sitemaps, Visualisations, Crawl Analysis, MCP, Help (the original's Licence menu is left out: CrawlCraft is open source and needs no licence). On macOS they sit in the system menu bar at the top of the screen, after an application menu (About, Services, Hide, Quit ⌘Q), as the person's picture of the original shows; elsewhere they're a bar inside the window. Both are drawn from one menu list. Reports writes the crawl overview and the issues list as CSV; Sitemaps writes an XML sitemap of the indexable pages (all into Downloads). Items with no feature yet are greyed out. | jar (menu names); person's picture |
 | Toolbar | Dark strip: logo tile, URL field ("Enter URL to spider"), scope menu, Start / Pause / Resume, Clear, then "Crawl" and a percentage bar. | jar (toolbar style) |
 | Main tabs | 21 tabs: Internal, External, Security, Response Codes, URL, Page Titles, Meta Description, Meta Keywords, H1, H2, Content, Images, Canonicals, Pagination, Directives, Hreflang, JavaScript, Links, Structured Data, Sitemaps, PageSpeed. Those that don't fit go in a ▾ menu. | jar |
 | Filter bar | "Filter:" menu with counts, Export, view toggles, search box. | jar |
@@ -457,11 +457,13 @@ and writes one CSV per supported tab, then prints the issues.
   - Commands `config.load` and `config.save`; the CLI takes `--config FILE`, plus `--include`,
     `--exclude`, `--user-agent` and `--header`.
 - **Menus**, in the original's bar order: File, View, Mode, Configuration, Bulk Export, Reports,
-  Sitemaps, Visualisations, Crawl Analysis, MCP, Licence, Help. Each menu has the original's items,
-  in order. Items this version doesn't have are disabled.
+  Sitemaps, Visualisations, Crawl Analysis, MCP, Help. Each menu has the original's items,
+  in order. Items this version doesn't have are disabled. There is no Licence menu, and no Licence
+  or Memory Allocation page in Settings: CrawlCraft is open source, free, and a native app with no
+  memory setting.
   - From the operator's screenshots of the original on macOS (database storage, its default):
     - **Application menu:** About, a separator, Settings ▸ (Settings ⌘, then a separator, then
-      Licence … MCP Server), Hide ⌘H, Hide Others ⌥⌘H, Show All, a separator and Quit ⌘Q. There is
+      User Interface … MCP Server), Hide ⌘H, Hide Others ⌥⌘H, Show All, a separator and Quit ⌘Q. There is
       no Services item.
     - **File:** New ⌘N, New Window ⇧⌘N, Crawls… ⌘O, Open Recent ▸; Close ⌘W, Rename…, Delete;
       Import…, Import Recent ▸, Export…; Crawl Recent ▸; Scheduling ⌘T. Settings and Exit appear in
@@ -471,8 +473,24 @@ and writes one CSV per supported tab, then prints the issues.
   - What works here:
     - New clears the crawl.
     - New Window starts a second copy of the app.
-    - Settings opens our Settings dialog: a 200 px page list on the left, as the original's settings
-      windows have. Only its Language page is built.
+    - Settings ⌘, opens our Settings dialog at the page shown last; the items under it open it at
+      their page. The dialog and Crawl Config share one layout (`pages_dialog.rs`): a search field
+      over a list of 30 pt striped rows, the chosen row in the accent with white text, a red "!" on
+      a page with errors and a dot on a changed one; on the right the title ("Settings › Network"),
+      one line on the page, a rule, then coloured notes (info, warning, success, error) and the
+      controls; a footer with "Valid configuration" or the error count on the left and Cancel, OK
+      on the right (OK is off while there are errors). Escape is Cancel.
+    - Every dialog opens centred on the window (`widgets::dialog`), as the original's do.
+    - Settings pages that work: User Interface (accent colour from a hue slider, with Reset to
+      default; the dark theme and Focus mode are disabled), Language (System follows the
+      computer's language, or a fixed one), Network (an HTTP proxy with address, port and optional
+      user name and password; Use IPv4 only, on by default), Export Filename (a pattern with the
+      tokens Date, Date and Time, Domain, Crawl Name and Report Name, an example line and Reset),
+      Storage Mode (memory only; database storage is disabled) and Embedded Browser (find Chrome or
+      Chromium, or use a chosen file; used for JavaScript rendering). Crawl Retention, Trusted
+      Certificates, Notifications and MCP Server say they're not in this version yet.
+    - The settings are kept in `settings.json` in the settings folder; the proxy password is kept
+      only until the app quits. The language keeps its own file; choosing System deletes it.
   - Saved crawls (Crawls…, Close, Rename, Delete, Import, Export) and Scheduling are disabled.
   - Start, Pause, Stop and Clear are no longer in File (the original has them only on the toolbar).
   - The old Scope menu is gone: Crawl Outside of Start Folder on the Crawl page sets it.

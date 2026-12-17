@@ -41,8 +41,7 @@ fn robots(ui: &mut Ui, c: &mut CrawlConfig) {
         egui::ComboBox::from_id_salt("cfg_robots").selected_text(tr(label)).width(300.0).show_ui(ui, |ui| {
             ui.selectable_value(&mut c.respect_robots, true, tr("Respect robots.txt"));
             ui.selectable_value(&mut c.respect_robots, false, tr("Ignore robots.txt"));
-            ui.add_enabled(false, egui::Button::selectable(false, tr("Ignore robots.txt but report status")))
-                .on_disabled_hover_text(tr("Not available in this version yet."));
+            crate::widgets::not_yet(ui, egui::Button::selectable(false, tr("Ignore robots.txt but report status")));
         });
     });
 }
@@ -65,9 +64,7 @@ fn rewriting(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, selected: &mut
             normalise(ui, "cfg_www", "www.", &mut r.www);
             normalise(ui, "cfg_slash", "Trailing Slash", &mut r.trailing_slash);
             ui.label(tr("Percent Encoding Mode"));
-            ui.add_enabled_ui(false, |ui| egui::ComboBox::from_id_salt("cfg_pct").selected_text(tr("None")).show_ui(ui, |_| {}))
-                .response
-                .on_disabled_hover_text(tr("Not available in this version yet."));
+            crate::widgets::not_yet_combo(ui, "cfg_pct", "None");
             ui.end_row();
         });
         ui.checkbox(&mut r.https, tr("Convert HTTP to HTTPS"));
@@ -311,14 +308,7 @@ fn add_credential(shell: &mut Shell, ctx: &egui::Context) {
         if !error.is_empty() {
             ui.colored_label(Theme::DANGER, error.as_str());
         }
-        ui.horizontal(|ui| {
-            if ui.button(tr("OK")).clicked() {
-                done = Some(true);
-            }
-            if ui.button(tr("Cancel")).clicked() {
-                done = Some(false);
-            }
-        });
+        done = crate::widgets::ok_cancel(ui, true);
     });
     match done {
         Some(true) => {

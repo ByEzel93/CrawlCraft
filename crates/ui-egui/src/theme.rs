@@ -2,15 +2,18 @@
 //! The values are recorded in MECHANICS.md with their source.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use egui::{Color32, CornerRadius, FontData, FontFamily, FontId, Stroke, Style, TextStyle, Visuals};
 
 pub struct Theme;
 
+/// The accent colour in use, as 0xRRGGBB.
+static ACCENT: AtomicU32 = AtomicU32::new(0x82b544);
+
 impl Theme {
-    // Accent and status colours.
-    pub const ACCENT: Color32 = Color32::from_rgb(0x82, 0xb5, 0x44);
-    pub const ACCENT_ALPHA: Color32 = Color32::from_rgba_premultiplied(0x1a, 0x24, 0x0e, 0x33);
+    // Accent and status colours. The accent can be changed in Settings › User Interface.
+    pub const DEFAULT_ACCENT: Color32 = Color32::from_rgb(0x82, 0xb5, 0x44);
     pub const DANGER: Color32 = Color32::from_rgb(0xc9, 0x2d, 0x2d);
     pub const ORANGE: Color32 = Color32::from_rgb(0xff, 0xbc, 0x2b);
     pub const INFO_BLUE: Color32 = Color32::from_rgb(0x6d, 0x7b, 0xba);
@@ -21,6 +24,14 @@ impl Theme {
     pub const BACKGROUND: Color32 = Color32::from_rgb(0xec, 0xec, 0xec);
     pub const INNER: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
     pub const INNER_ALT: Color32 = Color32::from_rgb(0xf9, 0xf9, 0xf9);
+    // The page lists of the Settings and Crawl Config dialogs: striped 30 pt rows.
+    pub const PAGE_ROW: Color32 = Color32::from_rgb(0xfa, 0xfa, 0xfa);
+    pub const PAGE_ROW_ALT: Color32 = Color32::from_rgb(0xf6, 0xf6, 0xf6);
+    // The coloured notes at the top of a dialog page.
+    pub const NOTE_INFO: Color32 = Color32::from_rgb(0xdf, 0xe1, 0xea);
+    pub const NOTE_WARNING: Color32 = Color32::from_rgb(0xf4, 0xe9, 0xd4);
+    pub const NOTE_SUCCESS: Color32 = Color32::from_rgb(0xe1, 0xea, 0xd5);
+    pub const NOTE_ERROR: Color32 = Color32::from_rgb(0xea, 0xd5, 0xd5);
     pub const TREE_ROW: Color32 = Color32::from_rgb(0xf9, 0xf9, 0xf9);
     pub const TREE_LINE: Color32 = Color32::from_rgb(0xdb, 0xdb, 0xdb);
     pub const CHART_AREA: Color32 = Color32::from_rgb(0xf3, 0xf3, 0xf3);
@@ -91,6 +102,9 @@ impl Theme {
     /// The Settings dialog's list width (the modelled program's default for settings windows).
     pub const SETTINGS_TREE: f32 = 200.0;
     pub const CFG_INSET: f32 = 10.0;
+    pub const PAGE_ROW_HEIGHT: f32 = 30.0;
+    /// The least width of a dialog's OK and Cancel buttons.
+    pub const DIALOG_BUTTON: f32 = 72.0;
     pub const CFG_GAP: f32 = 15.0;
     pub const CFG_SECTION_TOP: i8 = 15;
     pub const CFG_SECTION_PAD: i8 = 10;
@@ -198,6 +212,38 @@ impl Theme {
         s
     }
 
+    /// The accent colour: the selection, the active tab, the frame of the focused table.
+    pub fn accent() -> Color32 {
+        let v = ACCENT.load(Ordering::Relaxed);
+        Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+    }
+
+    /// The accent at a fifth of its strength, over a light background (progress, highlights).
+    pub fn accent_alpha() -> Color32 {
+        Self::accent().gamma_multiply(0.2)
+    }
+
+    /// The rule under a selected table row: the accent lightened.
+    pub fn accent_light() -> Color32 {
+        Self::accent().lerp_to_gamma(Color32::WHITE, 0.25)
+    }
+
+    /// Uses `c` as the accent from now on; call [`Theme::apply`] after it for egui's own widgets.
+    pub fn set_accent(c: Color32) {
+        ACCENT.store(u32::from(c.r()) << 16 | u32::from(c.g()) << 8 | u32::from(c.b()), Ordering::Relaxed);
+    }
+
+    /// The accent of hue `degrees`, as saturated and as bright as the default green.
+    pub fn accent_at(degrees: f32) -> Color32 {
+        let d = egui::ecolor::Hsva::from(Self::DEFAULT_ACCENT);
+        egui::ecolor::Hsva::new(degrees.rem_euclid(360.0) / 360.0, d.s, d.v, 1.0).into()
+    }
+
+    /// The hue of the default accent, in degrees.
+    pub fn default_hue() -> f32 {
+        egui::ecolor::Hsva::from(Self::DEFAULT_ACCENT).h * 360.0
+    }
+
     pub fn radius() -> CornerRadius {
         CornerRadius::same(Self::RADIUS)
     }
@@ -223,9 +269,9 @@ impl Theme {
         v.extreme_bg_color = Self::WHITE;
         v.faint_bg_color = Self::INNER_ALT;
         v.override_text_color = Some(Self::TEXT);
-        v.selection.bg_fill = Self::ACCENT;
+        v.selection.bg_fill = Self::accent();
         v.selection.stroke = Stroke::new(1.0, Self::TEXT_ON_ACCENT);
-        v.hyperlink_color = Self::ACCENT;
+        v.hyperlink_color = Self::accent();
         v.window_corner_radius = Self::radius();
         v.menu_corner_radius = Self::radius();
         v.window_stroke = Stroke::new(1.0, Self::BOX_BORDER);
@@ -239,10 +285,10 @@ impl Theme {
         v.widgets.inactive.bg_stroke = Stroke::new(1.0, Self::CONTROL_BORDER);
         v.widgets.hovered.weak_bg_fill = Self::CONTROL_HOVER;
         v.widgets.hovered.bg_fill = Self::CONTROL_HOVER;
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0, Self::ACCENT);
-        v.widgets.active.weak_bg_fill = Self::ACCENT;
-        v.widgets.active.bg_fill = Self::ACCENT;
-        v.widgets.open.weak_bg_fill = Self::ACCENT;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, Self::accent());
+        v.widgets.active.weak_bg_fill = Self::accent();
+        v.widgets.active.bg_fill = Self::accent();
+        v.widgets.open.weak_bg_fill = Self::accent();
         style.visuals = v;
         style.text_styles = [
             (TextStyle::Small, Self::font(10.0)),

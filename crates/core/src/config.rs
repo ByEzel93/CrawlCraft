@@ -229,6 +229,32 @@ pub struct StandardsAuth {
     pub credentials: Vec<Credential>,
 }
 
+/// Settings of the app rather than of a crawl (the Settings dialog): the network and the browser
+/// used for JavaScript rendering. Never saved with a configuration profile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SystemSettings {
+    pub proxy: Option<ProxySettings>,
+    /// Connect over IPv4 only.
+    pub ipv4_only: bool,
+    /// The Chrome or Chromium to render with; `None` looks for an installed one.
+    pub browser: Option<String>,
+}
+
+impl Default for SystemSettings {
+    fn default() -> Self {
+        SystemSettings { proxy: None, ipv4_only: true, browser: None }
+    }
+}
+
+/// An HTTP proxy every request goes through. The password is kept in memory only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProxySettings {
+    pub host: String,
+    pub port: u16,
+    /// User name and password, when the proxy asks for them.
+    pub credentials: Option<(String, String)>,
+}
+
 /// A user-agent preset: name, the user-agent string sent, and the token robots.txt is read for.
 pub struct AgentPreset {
     pub name: &'static str,
@@ -416,6 +442,8 @@ pub struct CrawlConfig {
     pub cdns: Vec<String>,
     #[serde(skip)]
     pub auth: StandardsAuth,
+    #[serde(skip)]
+    pub system: SystemSettings,
     /// Largest body read, in bytes.
     pub max_body_bytes: u64,
     /// Words in a page title or h1 that mark a 200 page as a soft 404.
@@ -471,6 +499,7 @@ impl Default for CrawlConfig {
             rewrite: UrlRewrite::default(),
             cdns: Vec::new(),
             auth: StandardsAuth::default(),
+            system: SystemSettings::default(),
             max_body_bytes: 50_000_000,
             soft_404_phrases: ["404", "not found", "page cannot be found", "sayfa bulunamadı"].map(String::from).to_vec(),
             thresholds: Thresholds::default(),

@@ -53,7 +53,7 @@ pub fn tab_strip(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], top: bool, reserve
         }
         let resp = ui.interact(visible, ui.scope_id().with(id).with(i), Sense::click());
         let fill = if t.selected {
-            Theme::ACCENT
+            Theme::accent()
         } else if resp.hovered() {
             Theme::TAB_HOVER
         } else {
@@ -135,7 +135,7 @@ pub fn check_menu(button: &Response, items: &[(String, bool)]) -> Option<usize> 
                 }
                 let b = Rect::from_center_size(pos2(r.left() + 18.0, r.center().y), vec2(16.0, 16.0));
                 if *on {
-                    ui.painter().rect_filled(b, Theme::radius(), Theme::ACCENT);
+                    ui.painter().rect_filled(b, Theme::radius(), Theme::accent());
                     let tick = [b.left_top() + vec2(3.5, 8.5), b.left_top() + vec2(6.5, 12.0), b.left_top() + vec2(13.0, 4.0)];
                     ui.painter().line(tick.to_vec(), Stroke::new(1.6, Theme::WHITE));
                 } else {
@@ -172,6 +172,55 @@ pub fn elide(painter: &egui::Painter, text: String, max_w: f32) -> String {
         }
     }
     if lo == 0 { "...".to_owned() } else { format!("{}...", &text[..ends[lo - 1]]) }
+}
+
+/// A dialog window that opens in the middle of the app window.
+/// A dialog's OK and Cancel buttons, right-aligned with OK last; OK is off unless `ok_enabled`.
+/// Returns `Some(true)` for OK, `Some(false)` for Cancel.
+pub fn ok_cancel(ui: &mut egui::Ui, ok_enabled: bool) -> Option<bool> {
+    let mut out = None;
+    // In a row, so the right-to-left layout takes one line and not the dialog's whole height.
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let size = vec2(Theme::DIALOG_BUTTON, 0.0);
+            if ui.add_enabled(ok_enabled, egui::Button::new(crate::i18n::tr("OK")).min_size(size)).clicked() {
+                out = Some(true);
+            }
+            if ui.add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(size)).clicked() {
+                out = Some(false);
+            }
+        })
+    });
+    out
+}
+
+/// The most browser tabs one action opens, so a big selection doesn't flood the browser.
+pub const MAX_TABS: usize = 20;
+
+/// Opens each URL in a browser tab, at most [`MAX_TABS`].
+pub fn open_in_browser<S: AsRef<str>>(ctx: &egui::Context, urls: &[S]) {
+    for u in urls.iter().take(MAX_TABS) {
+        ctx.open_url(egui::OpenUrl::new_tab(u.as_ref()));
+    }
+}
+
+/// What a control, page or item that this version doesn't have says.
+pub const NOT_YET: &str = "Not available in this version yet.";
+
+/// Draws `w` greyed out; hovering it says this version doesn't have it.
+pub fn not_yet(ui: &mut egui::Ui, w: impl egui::Widget) -> egui::Response {
+    ui.add_enabled(false, w).on_disabled_hover_text(crate::i18n::tr(NOT_YET))
+}
+
+/// A drop-down this version doesn't have: greyed out, showing `shown` (English, translated here).
+pub fn not_yet_combo(ui: &mut egui::Ui, id: &str, shown: &str) -> egui::Response {
+    ui.add_enabled_ui(false, |ui| egui::ComboBox::from_id_salt(id).selected_text(crate::i18n::tr(shown)).show_ui(ui, |_| {}))
+        .response
+        .on_disabled_hover_text(crate::i18n::tr(NOT_YET))
+}
+
+pub fn dialog<'a>(title: impl Into<egui::WidgetText>, ctx: &egui::Context) -> egui::Window<'a> {
+    egui::Window::new(title).pivot(Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).collapsible(false)
 }
 
 /// What the person did in a [`DataTable`] this frame.
@@ -348,14 +397,14 @@ impl DataTable<'_> {
                     let row_rect = Rect::from_min_size(pos2(origin.x, y), vec2(content.x, rh));
                     let selected = self.selected == Some(row) || self.marked.is_some_and(|m| m(row));
                     let bg = if selected {
-                        Theme::ACCENT
+                        Theme::accent()
                     } else if row % 2 == 0 {
                         Theme::TABLE_ROW
                     } else {
                         Theme::TABLE_ROW_ALT
                     };
                     painter.rect_filled(row_rect, 0.0, bg);
-                    let border = if selected { Color32::from_rgb(0x9b, 0xc6, 0x68) } else { Theme::CELL_BORDER };
+                    let border = if selected { Theme::accent_light() } else { Theme::CELL_BORDER };
                     painter.line_segment(
                         [pos2(row_rect.left(), row_rect.bottom() - 0.5), pos2(row_rect.right(), row_rect.bottom() - 0.5)],
                         Stroke::new(1.0, border),
@@ -719,7 +768,7 @@ pub fn search_field(ui: &mut Ui, text: &mut String, width: f32, id: &str, hint: 
     let wid = ui.scope_id().with(id);
     let focused = ui.memory(|m| m.has_focus(wid));
     ui.painter().rect_filled(rect, CornerRadius::same(4), Theme::WHITE);
-    let border = if focused { Theme::ACCENT } else { Theme::BORDER };
+    let border = if focused { Theme::accent() } else { Theme::BORDER };
     ui.painter().rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, border), StrokeKind::Inside);
     let mut left = rect.left() + 6.0;
     if ring {

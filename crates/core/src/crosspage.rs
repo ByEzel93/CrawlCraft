@@ -85,10 +85,14 @@ pub fn default_non_descriptive_anchors() -> Vec<String> {
     NON_DESCRIPTIVE_ANCHORS.iter().map(|s| (*s).to_string()).collect()
 }
 
-/// Whether `anchor` is one of the phrases in `list` (both compared after [`normalise_anchor`]).
-pub fn is_non_descriptive(anchor: &str, list: &[String]) -> bool {
-    let a = normalise_anchor(anchor);
-    !a.is_empty() && list.iter().any(|p| normalise_anchor(p) == a)
+/// The phrases of a non-descriptive anchor list, normalised once for [`is_non_descriptive`].
+pub fn anchor_phrases(list: &[String]) -> HashSet<String> {
+    list.iter().map(|p| normalise_anchor(p)).filter(|p| !p.is_empty()).collect()
+}
+
+/// Whether `anchor` is one of `phrases` (from [`anchor_phrases`]), after [`normalise_anchor`].
+pub fn is_non_descriptive(anchor: &str, phrases: &HashSet<String>) -> bool {
+    phrases.contains(&normalise_anchor(anchor))
 }
 
 fn host(url: &str) -> &str {
@@ -164,6 +168,7 @@ pub fn hreflang_checks<'a>(
 /// Works out every page's [`PageFlags`].
 /// `anchors` is the non-descriptive anchor list (see [`is_non_descriptive`]).
 pub fn compute(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo, anchors: &[String]) -> HashMap<String, PageFlags> {
+    let anchors = anchor_phrases(anchors);
     let by_addr: HashMap<&str, &PageRecord> = records.iter().map(|r| (r.address.as_str(), r)).collect();
     let mut flags: HashMap<String, PageFlags> = HashMap::new();
     let mut anchors_from: HashMap<&str, HashSet<&str>> = HashMap::new();
@@ -187,7 +192,7 @@ pub fn compute(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapI
         let text = if l.anchor.trim().is_empty() { l.alt.as_deref().unwrap_or("") } else { l.anchor.as_str() };
         if normalise_anchor(text).is_empty() {
             f.no_anchor_outlinks = true;
-        } else if is_non_descriptive(text, anchors) {
+        } else if is_non_descriptive(text, &anchors) {
             f.non_descriptive_outlinks = true;
         }
         let i = inlinks.entry(l.to.as_str()).or_default();
@@ -359,10 +364,10 @@ mod tests {
 
     #[test]
     fn vague_anchors_match_whole_text_only() {
-        let list = default_non_descriptive_anchors();
+        let list = anchor_phrases(&default_non_descriptive_anchors());
         assert!(is_non_descriptive(" Click Here! ", &list));
         assert!(!is_non_descriptive("click here for more", &list));
-        let own = vec!["Details".to_string()];
+        let own = anchor_phrases(&["Details.".to_string()]);
         assert!(is_non_descriptive("details", &own), "an edited list is used");
         assert!(!is_non_descriptive("click here", &own), "and a phrase taken out of it no longer counts");
     }

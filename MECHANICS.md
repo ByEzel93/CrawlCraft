@@ -684,8 +684,9 @@ and writes one CSV per supported tab, then prints the issues.
 - Preferences › Links › Non-Descriptive Anchor Text is editable, one phrase a line, starting
   from the 13 default phrases; Reset to Default puts them back. Anchors and phrases are both
   compared after lower-casing and trimming spaces and `" ' ! .` from the ends, so "Click Here!"
-  matches "click here". The Links tab's non-descriptive filter uses the edited list, and editing
-  it re-runs the analysis.
+  matches "click here". The Links tab's non-descriptive filter uses the edited list. In the
+  window it's set before a crawl (the configuration is locked while results are loaded); through
+  automation (`config_set`) a change re-runs the analysis of the loaded results at once.
 
 ## Tree view
 

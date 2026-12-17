@@ -62,10 +62,11 @@ fn limit(ui: &mut Ui, label: &str, l: &mut Limit, min: u32) {
     });
 }
 
-/// A multi-line text box editing one entry a line.
+/// A multi-line text box editing one entry a line. Tab moves focus on (no tabs are typed), so the
+/// box is no keyboard trap.
 pub fn lines(ui: &mut Ui, v: &mut Vec<String>, rows: usize, width: f32, hint: &str) -> egui::Response {
     let mut text = v.join("\n");
-    let resp = ui.add(egui::TextEdit::multiline(&mut text).desired_rows(rows).desired_width(width).code_editor().hint_text(tr(hint)));
+    let resp = ui.add(egui::TextEdit::multiline(&mut text).desired_rows(rows).desired_width(width).code_editor().lock_focus(false).hint_text(tr(hint)));
     if resp.changed() {
         *v = if text.is_empty() { Vec::new() } else { text.split('\n').map(str::to_string).collect() };
     }
@@ -444,9 +445,9 @@ fn preferences(ui: &mut Ui, c: &mut CrawlConfig) {
         number(ui, &tr("High Internal Outlinks"), &mut t.high_internal_outlinks, 0..=100_000);
         number(ui, &tr("High Crawl Depth"), &mut t.high_crawl_depth, 1..=100_000);
         ui.add_space(6.0);
-        ui.label(tr("Non-Descriptive Anchor Text:"));
+        let label = ui.label(tr("Non-Descriptive Anchor Text:"));
         ui.label(egui::RichText::new(tr("One phrase a line; case, spaces and end punctuation are ignored.")).color(Theme::c().text_muted));
-        lines(ui, anchors, 6, f32::INFINITY, "click here");
+        lines(ui, anchors, 6, f32::INFINITY, "click here").labelled_by(label.id);
         if ui.add_enabled(*anchors != crawlcraft_core::crosspage::default_non_descriptive_anchors(), egui::Button::new(tr("Reset to Default"))).clicked() {
             *anchors = crawlcraft_core::crosspage::default_non_descriptive_anchors();
         }

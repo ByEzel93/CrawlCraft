@@ -906,6 +906,10 @@ Limit by URL Path	URL Yoluna Göre Sınırla
 No URL path limits configured	Yapılandırılmış URL yolu sınırı yok
 Add	Ekle
 Delete All	Tümünü Sil
+Regular Expression	Düzenli İfade
+Limit	Sınır
+Remove this limit	Bu sınırı kaldır
+Not a valid regular expression:	Geçerli bir düzenli ifade değil:
 Archive Website	Web Sitesini Arşivle
 Do Not Archive	Arşivleme Yok
 Scaling Factor	Ölçekleme Faktörü

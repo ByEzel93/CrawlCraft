@@ -446,6 +446,8 @@ pub struct CrawlConfig {
     pub http_headers: Vec<(String, String)>,
     /// Regexes a whole internal URL must match to be crawled (empty = everything).
     pub include: Vec<String>,
+    /// Limit by URL Path: at most `.1` internal URLs matching the whole-URL regex `.0`.
+    pub path_limits: Vec<(String, u32)>,
     /// Regexes; a URL that matches one whole is not crawled.
     pub exclude: Vec<String>,
     pub rewrite: UrlRewrite,
@@ -510,6 +512,7 @@ impl Default for CrawlConfig {
             robots_user_agent: "CrawlCraft".into(),
             http_headers: Vec::new(),
             include: Vec::new(),
+            path_limits: Vec::new(),
             exclude: Vec::new(),
             rewrite: UrlRewrite::default(),
             cdns: Vec::new(),

@@ -212,13 +212,48 @@ fn limits(ui: &mut Ui, c: &mut CrawlConfig) {
     section(ui, "Limit by URL Path", None, |ui| {
         ui.label(egui::RichText::new(tr("Set the most URLs to crawl for URLs that match a regular expression.")).color(Theme::c().text_muted));
         ui.add_space(8.0);
+        path_limits(ui, &mut c.path_limits);
+    });
+}
+
+/// The Limit by URL Path rules: a whole-URL regular expression and the most URLs it may match,
+/// with a button to remove each, then Add and Delete All. A pattern that isn't a valid regular
+/// expression says so under its row.
+fn path_limits(ui: &mut Ui, list: &mut Vec<(String, u32)>) {
+    if list.is_empty() {
         ui.label(egui::RichText::new(tr("No URL path limits configured")).color(Theme::c().text_disabled));
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            for b in ["Add", "Delete All"] {
-                crate::widgets::not_yet(ui, egui::Button::new(tr(b)));
+    } else {
+        let mut gone = None;
+        egui::Grid::new("cfg_path_limits").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
+            ui.label(egui::RichText::new(tr("Regular Expression")).strong());
+            ui.label(egui::RichText::new(tr("Limit")).strong());
+            ui.label("");
+            ui.end_row();
+            for (i, (pattern, most)) in list.iter_mut().enumerate() {
+                ui.add(egui::TextEdit::singleline(pattern).hint_text("https://www.example.com/blog/.*").desired_width(320.0));
+                crate::pages_dialog::spin(ui, most, 1..=u32::MAX);
+                if ui.button("×").on_hover_text(tr("Remove this limit")).clicked() {
+                    gone = Some(i);
+                }
+                ui.end_row();
+                if let Err(e) = Some(pattern.trim()).filter(|p| !p.is_empty()).map_or(Ok(()), crawlcraft_core::rules::check_pattern) {
+                    ui.label(egui::RichText::new(format!("{} {e}", tr("Not a valid regular expression:"))).color(Theme::c().danger));
+                    ui.end_row();
+                }
             }
         });
+        if let Some(i) = gone {
+            list.remove(i);
+        }
+    }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        if ui.button(tr("Add")).clicked() {
+            list.push((String::new(), 100));
+        }
+        if ui.add_enabled(!list.is_empty(), egui::Button::new(tr("Delete All"))).clicked() {
+            list.clear();
+        }
     });
 }
 

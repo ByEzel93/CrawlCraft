@@ -153,6 +153,8 @@ pub(crate) struct Shared {
     /// URLs queued at each crawl depth and on each host (for the Limits page).
     per_depth: HashMap<u32, u32>,
     per_host: HashMap<String, u32>,
+    /// URLs queued per Limit by URL Path rule.
+    per_path: HashMap<usize, u32>,
     /// Speed: the earliest the next request may start.
     next_slot: Option<Instant>,
 }
@@ -179,6 +181,7 @@ impl Shared {
             rules: Arc::new(UrlRules::default()),
             per_depth: HashMap::new(),
             per_host: HashMap::new(),
+            per_path: HashMap::new(),
             next_slot: None,
         }
     }
@@ -1259,9 +1262,15 @@ fn within_limits(s: &mut Shared, u: &Url, key: &str, depth: u32, config: &CrawlC
         || config.query_strings.exceeded(rules::query_count(u))
         || config.urls_per_depth.exceeded(at_depth + 1)
         || config.per_subdomain.exceeded(on_host + 1);
+    let rules = s.rules.clone();
+    let paths: Vec<usize> = rules.path_limits_for(key).map(|(i, _)| i).collect();
+    let refused = refused || rules.path_limits_for(key).any(|(i, most)| s.per_path.get(&i).copied().unwrap_or(0) >= most);
     if !refused {
         s.per_depth.insert(depth, at_depth + 1);
         s.per_host.insert(host, on_host + 1);
+        for i in paths {
+            *s.per_path.entry(i).or_default() += 1;
+        }
     }
     !refused
 }

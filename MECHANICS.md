@@ -495,8 +495,10 @@ and writes one CSV per supported tab, then prints the issues.
       (add PEM or DER files, one or more certificates each; each is listed with who it was issued
       to, its issuer and its expiry, and can be removed; crawls trust them on top of Mozilla's
       root list, so intranet sites signed by a private authority crawl over HTTPS; JavaScript
-      rendering keeps the browser's own trust; Discover is disabled). Crawl Retention,
-      Notifications and MCP Server say they're not in this version yet. The CLI takes
+      rendering keeps the browser's own trust; Discover is disabled) and Notifications (a desktop
+      notification when a crawl finishes or is stopped while CrawlCraft isn't the window in
+      front, on by default, with a test button; e-mail is disabled). Crawl Retention and MCP
+      Server say they're not in this version yet. The CLI takes
       `--trust-cert FILE` for the same.
     - The settings are kept in `settings.json` in the settings folder; the proxy password is kept
       only until the app quits. The language keeps its own file; choosing System deletes it.

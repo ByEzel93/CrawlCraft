@@ -332,7 +332,12 @@ fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
     ui.painter().rect_filled(rect, 0.0, Theme::c().chart_data);
     if matches!(tab, TabId::Internal | TabId::External | TabId::ResponseCodes) {
         // These filters split the URLs without overlap, so the graph is a ring of shares.
-        if let Some(i) = donut(ui, rect, &bars) {
+        let clicked = if tab == TabId::ResponseCodes {
+            donut_with(ui, rect, &bars, &|i| Theme::RESPONSE_COLOURS[i % Theme::RESPONSE_COLOURS.len()])
+        } else {
+            donut(ui, rect, &bars)
+        };
+        if let Some(i) = clicked {
             pick(i);
         }
         return Some(tr(tab.title()));

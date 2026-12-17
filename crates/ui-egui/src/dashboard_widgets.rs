@@ -179,7 +179,12 @@ fn chart(shell: &mut Shell, ui: &mut Ui, body: Rect, tab: TabId, reach: Reach) {
         empty(ui, body);
         return;
     }
-    if let Some(&f) = donut(ui, body, &parts).and_then(|i| filters.get(i)) {
+    let clicked = if tab == TabId::ResponseCodes {
+        donut_with(ui, body, &parts, &|i| Theme::RESPONSE_COLOURS[i % Theme::RESPONSE_COLOURS.len()])
+    } else {
+        donut(ui, body, &parts)
+    };
+    if let Some(&f) = clicked.and_then(|i| filters.get(i)) {
         shell.overview_selected = Some((tab, f));
         shell.select(tab, f);
     }

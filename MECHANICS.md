@@ -663,3 +663,9 @@ and writes one CSV per supported tab, then prints the issues.
   clears; Rename... and Delete act on the crawl shown once it is in the library.
 - Crawl Retention: Never (default), 30 Days, 7 Days or Custom (days). It applies at start and as
   soon as the setting changes, by last save time; kept crawls and the one open are never deleted.
+## Graph colours
+
+- Our choice: ring and bar graphs use distinct, saturated hues, each at least 3:1 against the
+  graph in both themes (a test checks it); the earlier pale greens and lilacs were hard to tell
+  apart. Response Codes graphs colour each class by meaning: blocked grey, no response rose,
+  success green, redirect amber, client error red-orange, server error wine.

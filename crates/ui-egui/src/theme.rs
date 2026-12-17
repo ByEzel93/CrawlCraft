@@ -21,20 +21,30 @@ impl Theme {
     // The Settings and Crawl Config dialogs: a sidebar with the page list, a lighter page with
     // white cards of settings, and a footer strip.
     // The coloured notes at the top of a dialog page.
-    /// Slice colours in order (the first four measured on the original: HTML, JavaScript, CSS,
-    /// Images; the rest are ours).
+    /// Slice colours in order: distinct hues, each at least 3:1 against the graph's background in
+    /// both themes, so neighbouring slices and small ones stay easy to tell apart.
     pub const CHART_SERIES: [Color32; 11] = [
-        Color32::from_rgb(0x82, 0xb5, 0x45),
-        Color32::from_rgb(0xc2, 0xdc, 0x70),
-        Color32::from_rgb(0xe1, 0xf8, 0xc7),
-        Color32::from_rgb(0xad, 0xb7, 0xd5),
-        Color32::from_rgb(0x7d, 0x8f, 0xc4),
-        Color32::from_rgb(0x5a, 0x8f, 0x29),
-        Color32::from_rgb(0xd4, 0xe8, 0xa5),
-        Color32::from_rgb(0x8c, 0x9b, 0xb8),
-        Color32::from_rgb(0xc9, 0xd2, 0xec),
-        Color32::from_rgb(0x9d, 0xb9, 0x6c),
-        Color32::from_rgb(0xcf, 0xcf, 0xcf),
+        Color32::from_rgb(0x5e, 0x9e, 0x2f),
+        Color32::from_rgb(0x3f, 0x7c, 0xc4),
+        Color32::from_rgb(0xc4, 0x7f, 0x0a),
+        Color32::from_rgb(0x8e, 0x5b, 0xb5),
+        Color32::from_rgb(0x1f, 0x93, 0x8a),
+        Color32::from_rgb(0xc8, 0x4b, 0x3c),
+        Color32::from_rgb(0x8a, 0x8f, 0x1c),
+        Color32::from_rgb(0x5f, 0x6f, 0x94),
+        Color32::from_rgb(0xc2, 0x4f, 0x8c),
+        Color32::from_rgb(0x9c, 0x6b, 0x3c),
+        Color32::from_rgb(0x7f, 0x7f, 0x7f),
+    ];
+    /// Response classes, by meaning: blocked by robots.txt (grey), no response (rose), success
+    /// (green), redirect (amber), client error (red-orange), server error (wine).
+    pub const RESPONSE_COLOURS: [Color32; 6] = [
+        Color32::from_rgb(0x80, 0x80, 0x80),
+        Color32::from_rgb(0xd9, 0x6f, 0x86),
+        Color32::from_rgb(0x5e, 0x9e, 0x2f),
+        Color32::from_rgb(0xc4, 0x7f, 0x0a),
+        Color32::from_rgb(0xd9, 0x53, 0x2a),
+        Color32::from_rgb(0xb0, 0x46, 0x7a),
     ];
     pub const FONT_CHART_TITLE: f32 = 17.0;
     /// Dashboard (values read from the original's stylesheet and layout code):
@@ -573,6 +583,15 @@ mod tests {
                     let chosen = Theme::selection_mix(bg, Theme::accent_at(hue), name == "dark");
                     assert!(contrast(p.text, chosen) >= 4.5, "{name}: text on a chosen {what} row, hue {hue}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn graph_colours_stand_out_from_the_graph_in_both_themes() {
+        for (name, p) in [("light", Palette::LIGHT), ("dark", Palette::DARK)] {
+            for (i, c) in Theme::CHART_SERIES.iter().chain(&Theme::RESPONSE_COLOURS).enumerate() {
+                assert!(contrast(*c, p.chart_data) >= 3.0, "{name}: graph colour {i} is {:.2}:1", contrast(*c, p.chart_data));
             }
         }
     }

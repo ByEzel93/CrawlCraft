@@ -55,13 +55,14 @@ pub fn rows_csv(data: &CrawlData, a: &Analysis, tab: TabId, urls: &[String], pat
 }
 
 /// List mode: writes the uploaded URLs in upload order with the Internal tab's columns. A URL not
-/// crawled (yet) gets its address and empty cells, so the file lines up with the list.
+/// crawled (yet) gets its address and empty cells, so the file lines up with the list; one the
+/// Respect switches left out of the results still gets its row.
 pub fn list_csv(data: &CrawlData, a: &Analysis, path: &Path) -> std::io::Result<usize> {
     let cols = TabId::Internal.columns();
     let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
     writeln!(f, "{}", cols.iter().map(|c| field(c.header())).collect::<Vec<_>>().join(","))?;
     for url in &data.list_order {
-        let line = match data.get(url) {
+        let line = match data.crawled(url) {
             Some(r) => cols.iter().map(|c| field(&c.value(r, a))).collect::<Vec<_>>(),
             None => {
                 let mut cells = vec![String::new(); cols.len()];

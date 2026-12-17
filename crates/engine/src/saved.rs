@@ -36,6 +36,9 @@ struct SavedCrawl {
     config: CrawlConfig,
     records: Vec<PageRecord>,
     links: Vec<LinkRecord>,
+    /// Pages the Respect switches left out of the results (absent in older files).
+    #[serde(default)]
+    left_out: Vec<PageRecord>,
     sitemaps: SitemapInfo,
     list_order: Vec<String>,
 }
@@ -50,7 +53,7 @@ impl Session {
         let elapsed_secs = self.progress().elapsed_secs;
         let saved = {
             let s = self.lock();
-            if s.data.records.is_empty() {
+            if s.data.records.is_empty() && s.data.left_out.is_empty() {
                 return Err("There is no crawl to save".into());
             }
             SavedCrawl {
@@ -65,6 +68,7 @@ impl Session {
                 config: s.config.clone(),
                 records: s.data.records.clone(),
                 links: s.data.links.clone(),
+                left_out: s.data.left_out.clone(),
                 sitemaps: s.data.sitemaps.clone(),
                 list_order: s.data.list_order.clone(),
             }
@@ -116,13 +120,21 @@ impl Session {
         s.started = now.checked_sub(Duration::from_secs(saved.elapsed_secs)).or(Some(now));
         s.ended = Some(now);
         // Everything found counts as seen, so crawling URLs again doesn't fetch the rest anew.
-        let mut seen: HashSet<String> = saved.records.iter().map(|r| r.address.clone()).collect();
+        let mut seen: HashSet<String> = saved.records.iter().chain(&saved.left_out).map(|r| r.address.clone()).collect();
         seen.extend(saved.links.iter().map(|l| l.to.clone()));
         s.seen = seen;
         let generation = s.data.generation + 1;
         let index: HashMap<String, usize> = saved.records.iter().enumerate().map(|(i, r)| (r.address.clone(), i)).collect();
         let n = saved.records.len();
-        s.data = CrawlData { records: saved.records, index, links: saved.links, sitemaps: saved.sitemaps, list_order: saved.list_order, generation };
+        s.data = CrawlData {
+            records: saved.records,
+            index,
+            links: saved.links,
+            left_out: saved.left_out,
+            sitemaps: saved.sitemaps,
+            list_order: saved.list_order,
+            generation,
+        };
         Ok(n)
     }
 }

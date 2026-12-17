@@ -385,4 +385,17 @@ fn a_respected_noindex_page_is_followed_but_left_out_of_the_results() {
     assert!(urls.iter().any(|u| u.ends_with("/after")), "its links were still followed: {urls:?}");
     let p = s.progress();
     assert_eq!(p.completed, p.total, "the crawl still counts it as done");
+    let after = |s: &Session| s.with_data(|d| d.records.iter().find(|r| r.address.ends_with("/after")).map(|r| r.address.clone())).expect("after");
+    let a = s.analysis();
+    assert!(a.flags_of(&after(&s)).hyperlink_inlinks > 0, "the left-out page's link counts as an inlink");
+    let path = std::env::temp_dir().join(format!("crawlcraft-left-out-{}.crawlcraft", std::process::id()));
+    s.dispatch(Command::SaveCrawl(path.clone())).expect("save");
+    let mut again = Session::default();
+    again.dispatch(Command::OpenCrawl(path.clone())).expect("open");
+    let _ = std::fs::remove_file(&path);
+    let p = again.progress();
+    assert_eq!(p.completed, p.total, "saved and opened, it still counts as done");
+    let hidden = format!("{base}/hidden");
+    assert_eq!(again.respider(&[hidden]).expect("respider"), 1, "and it can be crawled again by its address");
+    again.stop();
 }

@@ -9,7 +9,7 @@ use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{DataTable, TabSpec, bold_text, overflow_button, placeholder, search_field, tab_strip, triangle_down, triangle_right};
 use crate::{OverviewTab, Shell};
-use crawlcraft_core::{FilterId, TabId};
+use crawlcraft_core::{FilterId, Side, TabId};
 use crawlcraft_engine::issues;
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
@@ -100,10 +100,25 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
                 continue;
             }
             let all = counts.get(tab, FilterId::All);
-            for f in tab.filters_in(&a) {
+            let filters = tab.filters_in(&a);
+            let row = |f: FilterId, depth: usize| {
                 let n = counts.get(tab, f);
                 let pct = if all == 0 { 0.0 } else { n as f32 * 100.0 / all as f32 };
-                rows.push(TreeRow { depth: 2, label: tr(&f.label_in(tab, &th, &a)), urls: Some(n), percent: Some(pct), group: None, target: Some((tab, f)) });
+                TreeRow { depth, label: tr(&f.label_in(tab, &th, &a)), urls: Some(n), percent: Some(pct), group: None, target: Some((tab, f)) }
+            };
+            if tab != TabId::ResponseCodes {
+                rows.extend(filters.into_iter().map(|f| row(f, 2)));
+                continue;
+            }
+            // Response Codes: one group for both sides, then one for internal and one for external URLs.
+            for side in [None, Some(Side::Internal), Some(Side::External)] {
+                let key = format!("response_{}", side.map_or("both", Side::label));
+                let label = side.map_or_else(|| tr("Internal & External"), |s| tr(s.label()));
+                let first = filters.iter().copied().find(|f| f.response_parts().is_some_and(|p| p.0 == side));
+                rows.push(TreeRow { depth: 2, label, urls: None, percent: None, group: Some(key.clone()), target: first.map(|f| (tab, f)) });
+                if !collapsed.contains(&key) {
+                    rows.extend(filters.iter().filter(|f| f.response_parts().is_some_and(|p| p.0 == side)).map(|&f| row(f, 3)));
+                }
             }
         }
     }
@@ -184,6 +199,11 @@ fn follow_main_tab(shell: &mut Shell, ui: &Ui, collapsed: &mut HashSet<String>) 
     shell.overview_selected = Some(want);
     collapsed.remove("crawl_data");
     collapsed.remove(&format!("tab_{}", want.0.id()));
+    if want.0 == TabId::ResponseCodes
+        && let Some((side, _)) = want.1.response_parts()
+    {
+        collapsed.remove(&format!("response_{}", side.map_or("both", Side::label)));
+    }
     true
 }
 
@@ -411,18 +431,28 @@ fn issues_list(shell: &mut Shell, ui: &mut Ui) {
     state.ensure(&[230.0, 90.0, 90.0, 60.0, 80.0]);
     let selected = list.iter().position(|i| Some((i.tab, i.filter)) == shell.overview_selected);
     let empty = tr("No data");
-    let ev =
-        DataTable { id: "issues", headers: &headers, numeric: &numeric, rows: list.len(), selected, row_numbers: false, chooser: false, empty: Some(&empty) }
-            .show(ui, &mut state, |r, c| {
-                let Some(i) = list.get(r) else { return String::new() };
-                match c {
-                    0 => format!("{}: {}", tr(i.tab.title()), tr(&i.filter.label(i.tab, &th))),
-                    1 => tr(i.kind.label()),
-                    2 => tr(i.priority.label()),
-                    3 => i.urls.to_string(),
-                    _ => percent(i.percent),
-                }
-            });
+    let ev = DataTable {
+        id: "issues",
+        name: &tr("Issues"),
+        headers: &headers,
+        numeric: &numeric,
+        rows: list.len(),
+        selected,
+        marked: None,
+        row_numbers: false,
+        chooser: false,
+        empty: Some(&empty),
+    }
+    .show(ui, &mut state, |r, c| {
+        let Some(i) = list.get(r) else { return String::new() };
+        match c {
+            0 => format!("{}: {}", tr(i.tab.title()), tr(&i.filter.label(i.tab, &th))),
+            1 => tr(i.kind.label()),
+            2 => tr(i.priority.label()),
+            3 => i.urls.to_string(),
+            _ => percent(i.percent),
+        }
+    });
     shell.issue_table = state;
     if let Some(i) = ev.clicked_row.and_then(|r| list.get(r)) {
         shell.overview_selected = Some((i.tab, i.filter));

@@ -1117,3 +1117,28 @@ Downloading the update...	Güncelleme indiriliyor...
 {0} MB	{0} MB
 Software Update	Yazılım Güncellemesi
 Download	İndir
+# --- Table selection, context menus, Response Codes scope ---
+Copy	Kopyala
+Open in Browser	Tarayıcıda Aç
+Crawl Again	Yeniden Tara
+Pause or stop the crawl first	Önce taramayı duraklatın ya da durdurun
+Check Index	Dizini Denetle
+Validate	Doğrula
+HTML (W3C)	HTML (W3C)
+Structured Data (Schema.org)	Yapılandırılmış Veri (Schema.org)
+Rich Results (Google)	Zengin Sonuçlar (Google)
+Archived Copies	Arşivlenmiş Kopyalar
+Page Speed Test	Sayfa Hızı Testi
+Open robots.txt	robots.txt Dosyasını Aç
+Open Source in Browser	Kaynağı Tarayıcıda Aç
+Open Target in Browser	Hedefi Tarayıcıda Aç
+Crawl Source Again	Kaynağı Yeniden Tara
+Crawl Target Again	Hedefi Yeniden Tara
+Export this table for the selected URLs to a CSV file in Downloads	Seçili URL'ler için bu tabloyu İndirilenler klasörüne CSV olarak aktar
+Scope:	Kapsam:
+Crawling again: {}	Yeniden taranıyor: {}
+Removed: {}	Kaldırıldı: {}
+Pause or stop the crawl before removing URLs	URL kaldırmadan önce taramayı duraklatın ya da durdurun
+There is no crawl to crawl URLs again in	Yeniden taranacak bir tarama yok
+Redirect Chain	Yönlendirme Zinciri
+Redirect Loop	Yönlendirme Döngüsü

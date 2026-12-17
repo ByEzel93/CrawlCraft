@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use crawlcraft_core::{FilterId, Scope, TabId};
 
 use crate::export;
+use crate::links::LinkTable;
 use crate::session::Session;
 
 /// A registered command id with its description.
@@ -22,6 +23,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "crawl.resume", description: "Resume a paused crawl" },
     CommandInfo { id: "crawl.stop", description: "Stop the crawl and keep what was found" },
     CommandInfo { id: "crawl.clear", description: "Stop and forget the crawl" },
+    CommandInfo { id: "crawl.respider", description: "Crawl the given URLs again and replace their results" },
+    CommandInfo { id: "crawl.remove", description: "Take the given URLs out of the results" },
     CommandInfo { id: "config.scope", description: "Crawl the start folder only (subfolder) or the whole host (subdomain)" },
     CommandInfo { id: "config.threads", description: "Set how many requests run at once" },
     CommandInfo { id: "config.max_urls", description: "Set the most URLs to crawl (0 = no limit)" },
@@ -30,6 +33,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "config.load", description: "Load a configuration profile (JSON) from a file" },
     CommandInfo { id: "config.save", description: "Save the configuration as a profile (JSON, without passwords) to a file" },
     CommandInfo { id: "export.csv", description: "Export a tab and filter to a CSV file" },
+    CommandInfo { id: "export.rows", description: "Export the given URLs' rows of a tab to a CSV file" },
+    CommandInfo { id: "export.links", description: "Export the inlinks, outlinks, images or resources of the given URLs to a CSV file" },
     CommandInfo { id: "export.sitemap", description: "Write an XML sitemap of the indexable internal pages" },
     CommandInfo { id: "export.list", description: "List mode: export the uploaded URLs in upload order" },
     CommandInfo { id: "export.issues", description: "Write the Issues list to a CSV file" },
@@ -44,6 +49,8 @@ pub enum Command {
     Resume,
     Stop,
     Clear,
+    Respider(Vec<String>),
+    Remove(Vec<String>),
     SetScope(Scope),
     SetThreads(usize),
     SetMaxUrls(usize),
@@ -52,6 +59,8 @@ pub enum Command {
     LoadConfig(PathBuf),
     SaveConfig(PathBuf),
     ExportCsv { tab: TabId, filter: FilterId, path: PathBuf },
+    ExportRows { tab: TabId, urls: Vec<String>, path: PathBuf },
+    ExportLinks { table: LinkTable, urls: Vec<String>, path: PathBuf },
     ExportSitemap(PathBuf),
     ExportList(PathBuf),
     ExportIssues(PathBuf),
@@ -68,6 +77,8 @@ impl Command {
             Command::Resume => "crawl.resume",
             Command::Stop => "crawl.stop",
             Command::Clear => "crawl.clear",
+            Command::Respider(_) => "crawl.respider",
+            Command::Remove(_) => "crawl.remove",
             Command::SetScope(_) => "config.scope",
             Command::SetThreads(_) => "config.threads",
             Command::SetMaxUrls(_) => "config.max_urls",
@@ -76,6 +87,8 @@ impl Command {
             Command::LoadConfig(_) => "config.load",
             Command::SaveConfig(_) => "config.save",
             Command::ExportCsv { .. } => "export.csv",
+            Command::ExportRows { .. } => "export.rows",
+            Command::ExportLinks { .. } => "export.links",
             Command::ExportSitemap(_) => "export.sitemap",
             Command::ExportList(_) => "export.list",
             Command::ExportIssues(_) => "export.issues",
@@ -119,6 +132,8 @@ impl Session {
                 self.clear();
                 Ok("Cleared".into())
             }
+            Command::Respider(urls) => self.respider(&urls).map(|n| format!("Crawling again: {n}")),
+            Command::Remove(urls) => self.remove(&urls).map(|n| format!("Removed: {n}")),
             Command::SetScope(scope) => self.update(|c| c.scope = scope, format!("Scope: {}", scope.label())),
             Command::SetThreads(n) => self.update(|c| c.max_threads = n.clamp(1, 32), format!("Max threads: {}", n.clamp(1, 32))),
             Command::SetMaxUrls(n) => self.update(|c| c.max_urls = n, format!("Crawl limit: {n}")),
@@ -143,6 +158,15 @@ impl Session {
                 let a = self.analysis();
                 let th = self.config().thresholds;
                 let n = self.with_data(|d| export::csv(d, &a, &th, tab, filter, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("Exported {n} rows to {}", path.display()))
+            }
+            Command::ExportRows { tab, urls, path } => {
+                let a = self.analysis();
+                let n = self.with_data(|d| export::rows_csv(d, &a, tab, &urls, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("Exported {n} rows to {}", path.display()))
+            }
+            Command::ExportLinks { table, urls, path } => {
+                let n = self.with_data(|d| crate::links::csv(d, table, &urls, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
             Command::ExportSitemap(path) => {

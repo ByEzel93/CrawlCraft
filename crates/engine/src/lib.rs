@@ -6,6 +6,7 @@ pub mod commands;
 pub mod export;
 pub mod fetch;
 pub mod issues;
+pub mod links;
 pub mod overview;
 pub mod render;
 pub mod robots;
@@ -13,5 +14,6 @@ pub mod session;
 
 pub use commands::{COMMANDS, Command, CommandInfo};
 pub use issues::{Issue, IssueKind, Priority};
+pub use links::{LINK_HEADERS, LinkRow, LinkTable};
 pub use overview::FilterCounts;
 pub use session::{CrawlData, CrawlMode, ListSummary, Progress, Session, SpiderState};

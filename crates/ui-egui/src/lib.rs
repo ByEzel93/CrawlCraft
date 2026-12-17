@@ -132,6 +132,9 @@ impl OverviewTab {
 /// What the visible rows depend on: data generation, tab, filter, search text and sort.
 type RowKey = (u64, TabId, FilterId, String, Option<(usize, bool)>);
 
+/// What the lower window's link rows depend on: view generation, table and URLs.
+type DetailLinksKey = (u64, crawlcraft_engine::LinkTable, Vec<String>);
+
 /// The rows of the current tab and filter, sorted, cached by data generation.
 #[derive(Default)]
 struct RowCache {
@@ -152,8 +155,20 @@ pub struct Shell {
     pub detail_search: String,
     pub overview_search: String,
     pub tables: HashMap<TabId, TableState>,
+    /// The focus row's URL: the lower window shows it.
     pub selected_url: Option<String>,
+    /// Every selected URL of the main table (the focus row's too when more than one is).
+    pub selection: HashSet<String>,
+    /// Where a shift selection grows from.
+    pub anchor_url: Option<String>,
     pub detail_tab: DetailTab,
+    /// The selected rows of the lower table, and what the table showed when they were picked.
+    pub detail_selection: widgets::RowSelection,
+    detail_context: Option<(DetailTab, Vec<String>)>,
+    /// The link rows the lower table shows, cached by view generation, table and URLs.
+    detail_links: Option<(DetailLinksKey, Arc<Vec<crawlcraft_engine::LinkRow>>)>,
+    /// A double-clicked cell shown whole: (column, value).
+    pub cell_popup: Option<(String, String)>,
     pub detail_table: TableState,
     pub overview_tab: OverviewTab,
     pub overview_selected: Option<(TabId, FilterId)>,
@@ -202,6 +217,12 @@ impl Default for Shell {
             overview_search: String::new(),
             tables: HashMap::new(),
             selected_url: None,
+            selection: HashSet::new(),
+            anchor_url: None,
+            detail_selection: widgets::RowSelection::default(),
+            detail_context: None,
+            detail_links: None,
+            cell_popup: None,
             detail_tab: DetailTab::UrlDetails,
             detail_table: TableState::default(),
             overview_tab: OverviewTab::Overview,
@@ -238,6 +259,8 @@ impl Shell {
         }
         if is_clear {
             self.selected_url = None;
+            self.selection.clear();
+            self.anchor_url = None;
         }
     }
 
@@ -282,7 +305,7 @@ impl Shell {
         let tab = self.tab;
         let filter = self.filter();
         let sort = self.tables.get(&tab).and_then(|t| t.sort);
-        let key = (self.session.generation(), tab, filter, self.search.clone(), sort);
+        let key = (self.session.view_generation(), tab, filter, self.search.clone(), sort);
         if self.rows.key.as_ref() == Some(&key) {
             return self.rows.rows.clone();
         }
@@ -306,8 +329,50 @@ impl Shell {
             }
             v
         });
+        // Another tab, filter or search: the selection keeps only the rows still shown.
+        let same_view = self.rows.key.as_ref().is_some_and(|k| (k.1, k.2, &k.3) == (key.1, key.2, &key.3));
+        if !same_view && !self.selection.is_empty() {
+            let sel = &self.selection;
+            let kept: HashSet<String> = self
+                .session
+                .with_data(|d| rows.iter().filter_map(|&i| d.records.get(i)).filter(|r| sel.contains(&r.address)).map(|r| r.address.clone()).collect());
+            self.selection = kept;
+        }
         self.rows = RowCache { key: Some(key), rows: Arc::new(rows) };
         self.rows.rows.clone()
+    }
+
+    /// The selected URLs in table order; the focus row alone when no more are selected.
+    pub fn selected_urls(&mut self) -> Vec<String> {
+        if self.selection.len() <= 1 {
+            return self.selected_url.iter().cloned().collect();
+        }
+        let rows = self.visible_rows();
+        let sel = &self.selection;
+        self.session.with_data(|d| rows.iter().filter_map(|&i| d.records.get(i)).filter(|r| sel.contains(&r.address)).map(|r| r.address.clone()).collect())
+    }
+
+    /// The lower window's rows of `table` for `urls`, worked out again only when they change.
+    pub fn detail_links(&mut self, table: crawlcraft_engine::LinkTable, urls: Vec<String>) -> Arc<Vec<crawlcraft_engine::LinkRow>> {
+        /// The most rows the lower table shows; Export writes them all.
+        const SHOWN: usize = 5000;
+        let key = (self.session.view_generation(), table, urls);
+        if let Some((k, rows)) = &self.detail_links
+            && *k == key
+        {
+            return rows.clone();
+        }
+        let rows = Arc::new(self.session.with_data(|d| crawlcraft_engine::links::rows(d, table, &key.2, SHOWN)));
+        self.detail_links = Some((key, rows.clone()));
+        rows
+    }
+
+    /// Forgets the lower table's selection when it shows something else.
+    pub fn detail_context(&mut self, context: (DetailTab, Vec<String>)) {
+        if self.detail_context.as_ref() != Some(&context) {
+            self.detail_selection.clear();
+            self.detail_context = Some(context);
+        }
     }
 
     /// Draws the whole window.
@@ -357,6 +422,26 @@ impl Shell {
         update_window::show(self, ui.ctx());
         menu::about(self, ui.ctx());
         list_mode::dialog(self, ui.ctx());
+        cell_popup(self, ui.ctx());
+    }
+}
+
+/// A file in the Downloads folder (the temporary folder when there is no home).
+pub fn downloads(name: &str) -> std::path::PathBuf {
+    let dir = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_else(std::env::temp_dir);
+    dir.join(name)
+}
+
+/// The value of a double-clicked cell in a small window, whole and selectable.
+fn cell_popup(shell: &mut Shell, ctx: &egui::Context) {
+    let Some((title, value)) = shell.cell_popup.as_ref() else { return };
+    let mut open = true;
+    let mut text = value.as_str();
+    egui::Window::new(title.as_str()).collapsible(false).resizable(true).default_width(420.0).open(&mut open).show(ctx, |ui| {
+        ui.add(egui::TextEdit::multiline(&mut text).desired_width(f32::INFINITY).desired_rows(3));
+    });
+    if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        shell.cell_popup = None;
     }
 }
 

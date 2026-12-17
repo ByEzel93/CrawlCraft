@@ -89,6 +89,10 @@ struct CrawlArgs {
     /// Render pages with JavaScript in an installed Chrome or Chromium (fills the JavaScript tab).
     #[arg(long)]
     javascript: bool,
+    /// Also write every URL's links: `all_inlinks.csv`, `all_outlinks.csv`, `all_images.csv` and
+    /// `all_resources.csv`.
+    #[arg(long)]
+    links: bool,
 }
 
 fn main() -> ExitCode {
@@ -121,6 +125,7 @@ fn main() -> ExitCode {
                 searches,
                 extractors,
                 javascript,
+                links,
             } = *args;
             let custom = match (searches.iter().map(|s| parse_search(s)).collect(), extractors.iter().map(|e| parse_extractor(e)).collect()) {
                 (Ok(s), Ok(e)) => (s, e),
@@ -176,6 +181,7 @@ fn main() -> ExitCode {
                 searches: custom.0,
                 extractors: custom.1,
                 javascript,
+                links,
             };
             match crawl(source, &output, o) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -211,6 +217,7 @@ struct Options {
     searches: Vec<CustomSearch>,
     extractors: Vec<Extractor>,
     javascript: bool,
+    links: bool,
 }
 
 fn parse_search(arg: &str) -> Result<CustomSearch, String> {
@@ -257,6 +264,7 @@ fn parse_extractor(arg: &str) -> Result<Extractor, String> {
 
 fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), String> {
     let mut s = Session::default();
+    let o_links = o.links;
     let mut c = o.base;
     if let Some(n) = o.max_urls {
         c.max_urls = n;
@@ -297,6 +305,13 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     for tab in TabId::ALL.into_iter().filter(|t| t.supported()) {
         let path = output.join(format!("{}_all.csv", tab.id()));
         eprintln!("{}", s.dispatch(Command::ExportCsv { tab, filter: FilterId::All, path })?);
+    }
+    if o_links {
+        let urls: Vec<String> = s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect());
+        for table in crawlcraft_engine::LinkTable::ALL {
+            let path = output.join(format!("all_{}.csv", table.id()));
+            eprintln!("{}", s.dispatch(Command::ExportLinks { table, urls: urls.clone(), path })?);
+        }
     }
     if s.mode() == crawlcraft_engine::CrawlMode::List {
         eprintln!("{}", s.dispatch(Command::ExportList(output.join("list_export.csv")))?);

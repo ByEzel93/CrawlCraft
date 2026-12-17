@@ -55,3 +55,52 @@ fn spider_mode_still_follows_links() {
     let found = s.with_data(|d| d.records.iter().any(|r| r.address.ends_with("/linked")));
     assert!(found);
 }
+
+#[test]
+fn crawling_a_url_again_replaces_its_row() {
+    let base = serve();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let before = s.with_data(|d| d.records.len());
+    let linked = format!("{base}/linked");
+    s.dispatch(Command::Respider(vec![linked.clone()])).expect("respider");
+    s.wait(|_| {});
+    let (after, found, indexed) = s.with_data(|d| (d.records.len(), d.records.iter().filter(|r| r.address == linked).count(), d.get(&linked).is_some()));
+    assert_eq!(after, before, "the row is replaced, not added");
+    assert_eq!(found, 1);
+    assert!(indexed, "the index points at the new row");
+}
+
+#[test]
+fn removed_urls_leave_the_results_with_their_links() {
+    let base = serve();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let linked = format!("{base}/linked");
+    s.dispatch(Command::Remove(vec![linked.clone()])).expect("remove");
+    let (row, links_from, start_indexed) =
+        s.with_data(|d| (d.get(&linked).is_some(), d.links.iter().any(|l| l.from == linked), d.get(&format!("{base}/")).is_some()));
+    assert!(!row && !links_from);
+    assert!(start_indexed, "the other rows stay reachable through the index");
+}
+
+#[test]
+fn link_tables_of_several_urls_are_put_together_and_exported_whole() {
+    let base = serve();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let (start, linked) = (format!("{base}/"), format!("{base}/linked"));
+    let one = s.with_data(|d| crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Inlinks, std::slice::from_ref(&linked), usize::MAX).len());
+    let both = s.with_data(|d| crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Inlinks, &[linked.clone(), start.clone()], usize::MAX).len());
+    let start_only = s.with_data(|d| crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Inlinks, std::slice::from_ref(&start), usize::MAX).len());
+    assert!(one > 0);
+    assert_eq!(both, one + start_only);
+    let path = std::env::temp_dir().join(format!("crawlcraft-inlinks-{}.csv", std::process::id()));
+    s.dispatch(Command::ExportLinks { table: crawlcraft_engine::LinkTable::Inlinks, urls: vec![linked, start], path: path.clone() }).expect("export");
+    let lines = std::fs::read_to_string(&path).expect("read").lines().count();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(lines, both + 1, "a header and every row");
+}

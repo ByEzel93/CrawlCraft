@@ -10,7 +10,7 @@ use crate::issues::Issue;
 use crate::overview::FilterCounts;
 use crate::session::CrawlData;
 
-fn field(s: &str) -> String {
+pub(crate) fn field(s: &str) -> String {
     if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
 }
 
@@ -21,6 +21,21 @@ pub fn csv(data: &CrawlData, a: &Analysis, th: &Thresholds, tab: TabId, filter: 
     writeln!(f, "{}", cols.iter().map(|c| field(&c.header_in(a))).collect::<Vec<_>>().join(","))?;
     let mut n = 0;
     for r in data.records.iter().filter(|r| matches(tab, filter, r, a, th)) {
+        writeln!(f, "{}", cols.iter().map(|c| field(&c.value(r, a))).collect::<Vec<_>>().join(","))?;
+        n += 1;
+    }
+    f.flush()?;
+    Ok(n)
+}
+
+/// Writes the rows of the given URLs, in that order, with `tab`'s columns; returns how many were
+/// written. A URL that isn't in the crawl is left out.
+pub fn rows_csv(data: &CrawlData, a: &Analysis, tab: TabId, urls: &[String], path: &Path) -> std::io::Result<usize> {
+    let cols = tab.columns_in(a);
+    let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
+    writeln!(f, "{}", cols.iter().map(|c| field(&c.header_in(a))).collect::<Vec<_>>().join(","))?;
+    let mut n = 0;
+    for r in urls.iter().filter_map(|u| data.get(u)) {
         writeln!(f, "{}", cols.iter().map(|c| field(&c.value(r, a))).collect::<Vec<_>>().join(","))?;
         n += 1;
     }

@@ -189,8 +189,14 @@ pub struct Session {
     shared: Arc<Mutex<Shared>>,
     workers: Vec<JoinHandle<()>>,
     analysis: (u64, Arc<Analysis>),
+    /// When the analysis was last worked out, to space the recounts out during a crawl.
+    analysed_at: Option<Instant>,
     counts: (u64, Arc<FilterCounts>),
 }
+
+/// During a crawl every finished URL changes the data; the cross-page analysis and the filter
+/// counts are worked out again at most this often, so the window stays responsive on big sites.
+const RECOUNT_EVERY: Duration = Duration::from_secs(1);
 
 impl Default for Session {
     fn default() -> Self {
@@ -204,6 +210,7 @@ impl Session {
             shared: Arc::new(Mutex::new(Shared::new(config))),
             workers: Vec::new(),
             analysis: (u64::MAX, Arc::new(Analysis::default())),
+            analysed_at: None,
             counts: (u64::MAX, Arc::new(FilterCounts::default())),
         }
     }
@@ -242,22 +249,35 @@ impl Session {
         self.lock().data.generation
     }
 
-    /// Cross-page analysis, recomputed only when the data changed.
+    /// Cross-page analysis, recomputed when the data changed: at once when no crawl runs, and
+    /// at most every [`RECOUNT_EVERY`] while one does.
     pub fn analysis(&mut self) -> Arc<Analysis> {
-        let g = self.generation();
-        if self.analysis.0 != g {
+        let (g, active) = {
+            let s = self.lock();
+            (s.data.generation, s.state == SpiderState::Active)
+        };
+        let due = !active || self.analysed_at.is_none_or(|t| t.elapsed() >= RECOUNT_EVERY);
+        if self.analysis.0 != g && due {
             let config = self.config();
             let a = self.with_data(|d| Analysis::compute(&d.records, &d.links, &d.sitemaps)).with_custom(&config.custom_searches, &config.extractors);
             self.analysis = (g, Arc::new(a));
+            self.analysed_at = Some(Instant::now());
         }
         self.analysis.1.clone()
     }
 
-    /// How many records each tab's filters hold, recomputed only when the data changed.
+    /// The data generation the views show: the one the current analysis was worked out from.
+    /// Views key their caches on it, so during a crawl they refresh with the analysis.
+    pub fn view_generation(&mut self) -> u64 {
+        self.analysis();
+        self.analysis.0
+    }
+
+    /// How many records each tab's filters hold, recomputed with the analysis.
     pub fn filter_counts(&mut self) -> Arc<FilterCounts> {
-        let g = self.generation();
+        let a = self.analysis();
+        let g = self.analysis.0;
         if self.counts.0 != g {
-            let a = self.analysis();
             let th = self.config().thresholds;
             let c = self.with_data(|d| FilterCounts::compute(&d.records, &a, &th));
             self.counts = (g, Arc::new(c));
@@ -438,6 +458,51 @@ impl Session {
         s.data.generation = generation;
     }
 
+    /// Takes crawled URLs out of the results, with the links found on them. They stay known, so
+    /// the crawl doesn't fetch them again. Returns how many were removed.
+    pub fn remove(&mut self, addresses: &[String]) -> Result<usize, String> {
+        let mut s = self.lock();
+        if s.state == SpiderState::Active {
+            return Err("Pause or stop the crawl before removing URLs".into());
+        }
+        let gone: HashSet<&str> = addresses.iter().map(String::as_str).collect();
+        let n = take_out(&mut s.data, &gone);
+        Ok(n)
+    }
+
+    /// Crawls the given URLs again, at the depth they were found at, and replaces their results.
+    /// Links found on them that weren't seen yet are crawled too. Returns how many were queued.
+    pub fn respider(&mut self, addresses: &[String]) -> Result<usize, String> {
+        let (queued, woke) = {
+            let mut s = self.lock();
+            if s.start.is_none() {
+                return Err("There is no crawl to crawl URLs again in".into());
+            }
+            let jobs: Vec<Job> = addresses
+                .iter()
+                .filter_map(|a| s.data.get(a))
+                .map(|r| Job { url: r.address.clone(), role: Role::Page, depth: r.crawl_depth, internal: r.internal, explore: true, hops: 0 })
+                .collect();
+            let gone: HashSet<&str> = jobs.iter().map(|j| j.url.as_str()).collect();
+            take_out(&mut s.data, &gone);
+            let n = jobs.len();
+            s.queue.extend(jobs);
+            let woke = n > 0 && s.state == SpiderState::Idle;
+            if woke {
+                s.state = SpiderState::Active;
+                s.stop = false;
+                s.ended = None;
+            }
+            (n, woke)
+        };
+        if woke {
+            // The last crawl's workers have finished (or are about to); start fresh ones.
+            self.workers.retain(|w| !w.is_finished());
+            self.spawn_workers()?;
+        }
+        Ok(queued)
+    }
+
     /// Blocks until the crawl finishes (for the CLI).
     pub fn wait(&mut self, mut on_tick: impl FnMut(Progress)) {
         while self.state() != SpiderState::Idle {
@@ -454,6 +519,16 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+/// Drops the records of `gone` and the links found on them; returns how many records went.
+fn take_out(d: &mut CrawlData, gone: &HashSet<&str>) -> usize {
+    let before = d.records.len();
+    d.records.retain(|r| !gone.contains(r.address.as_str()));
+    d.links.retain(|l| !gone.contains(l.from.as_str()));
+    d.index = d.records.iter().enumerate().map(|(i, r)| (r.address.clone(), i)).collect();
+    d.generation += 1;
+    before - d.records.len()
 }
 
 /// Marks the crawl as running in `mode` from `start`.

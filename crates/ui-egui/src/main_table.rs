@@ -6,10 +6,11 @@ use crate::Shell;
 use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{
-    DataTable, Glyph, TabSpec, check_menu, glyph, light_button, overflow_button, placeholder, search_field, separator, tab_strip, triangle_down,
+    DataTable, Glyph, RowSelection, TabSpec, TableEvents, check_menu, glyph, light_button, overflow_button, placeholder, search_field, separator, tab_strip,
+    triangle_down,
 };
-use crawlcraft_core::TabId;
-use crawlcraft_engine::Command;
+use crawlcraft_core::{FilterId, Side, TabId};
+use crawlcraft_engine::{Command, LinkTable};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::BACKGROUND);
@@ -61,7 +62,12 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     let counts = shell.counts();
     let a = shell.analysis();
     // Filter drop-down.
-    let label = tr(&current.label_in(tab, &th, &a));
+    // On Response Codes the scope list names the side, so the filter list leaves it out.
+    let name = |f: FilterId| {
+        let f = if tab == TabId::ResponseCodes { f.response_parts().map_or(f, |(_, k)| FilterId::response(None, k)) } else { f };
+        tr(&f.label_in(tab, &th, &a))
+    };
+    let label = name(current);
     let (r, resp) = ui.allocate_exact_size(vec2(142.5, Theme::CONTROL_HEIGHT), Sense::click());
     let fill = if resp.hovered() { Theme::CONTROL_HOVER } else { Theme::CONTROL };
     ui.painter().rect_filled(r, Theme::radius(), fill);
@@ -76,15 +82,22 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     );
     triangle_down(ui.painter(), pos2(r.right() - 12.0, r.center().y), 4.5, egui::Color32::from_rgb(0x55, 0x55, 0x55));
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{} {label}", tr("Filter:"))));
+    // On Response Codes the list holds one side's filters; the scope list next to it picks the side.
+    let side = current.response_parts().map(|p| p.0);
+    let listed = |f: &FilterId| tab != TabId::ResponseCodes || f.response_parts().map(|p| p.0) == side;
     egui::Popup::menu(&resp).show(|ui| {
-        for f in tab.filters_in(&a) {
-            let label = tr(&f.label_in(tab, &th, &a));
+        for f in tab.filters_in(&a).into_iter().filter(listed) {
+            let label = name(f);
             let text = if tab.supported() { format!("{label}  ({})", counts.get(tab, f)) } else { label };
             if ui.selectable_label(f == current, text).clicked() {
                 shell.select(tab, f);
             }
         }
     });
+    if tab == TabId::ResponseCodes {
+        ui.add_space(5.0);
+        scope_list(shell, ui, current, &a);
+    }
     ui.add_space(5.0);
     separator(ui, 26.0);
     ui.add_space(5.0);
@@ -104,13 +117,44 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     let has_rows = counts.get(tab, current) > 0;
     let export = light_button(ui, &tr("Export"), 94.5, Glyph::Upload, has_rows);
     if export.on_hover_text(tr("Export this tab and filter to a CSV file in Downloads")).clicked() {
-        let dir = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_else(std::env::temp_dir);
-        let path = dir.join(format!("{}_{}.csv", tab.id(), current.label_in(tab, &th, &a).to_lowercase().replace([' ', '(', ')', '/'], "_")));
+        let path = crate::downloads(&format!("{}_{}.csv", tab.id(), current.label_in(tab, &th, &a).to_lowercase().replace([' ', '(', ')', '/'], "_")));
         shell.run(Command::ExportCsv { tab, filter: current, path });
     }
     ui.add_space(11.0);
     let w = ui.available_width();
     search_field(ui, &mut shell.search, w, "main_search", &tr("Search..."), true, true);
+}
+
+/// The Response Codes scope list: internal and external URLs, internal only or external only. A
+/// pick keeps the check (Client Error stays Client Error) and moves it to the other side.
+fn scope_list(shell: &mut Shell, ui: &mut Ui, current: FilterId, a: &crawlcraft_core::Analysis) {
+    let Some((side, kind)) = current.response_parts() else { return };
+    let label = |s: Option<Side>| s.map_or_else(|| tr("Internal & External"), |s| tr(s.label()));
+    let shown = label(side);
+    let (r, resp) = ui.allocate_exact_size(vec2(142.5, Theme::CONTROL_HEIGHT), Sense::click());
+    let fill = if resp.hovered() { Theme::CONTROL_HOVER } else { Theme::CONTROL };
+    ui.painter().rect_filled(r, Theme::radius(), fill);
+    ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::CONTROL_BORDER), egui::StrokeKind::Inside);
+    ui.painter().with_clip_rect(r.shrink(1.0).with_max_x(r.right() - 22.0)).text(
+        pos2(r.left() + 9.0, r.center().y),
+        Align2::LEFT_CENTER,
+        &shown,
+        Theme::font(Theme::FONT),
+        Theme::TEXT_TAB,
+    );
+    triangle_down(ui.painter(), pos2(r.right() - 12.0, r.center().y), 4.5, egui::Color32::from_rgb(0x55, 0x55, 0x55));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{} {shown}", tr("Scope:"))));
+    let filters = TabId::ResponseCodes.filters_in(a);
+    egui::Popup::menu(&resp).show(|ui| {
+        for s in [None, Some(Side::Internal), Some(Side::External)] {
+            if ui.selectable_label(s == side, label(s)).clicked() {
+                // A check the side doesn't have (redirect chains outside the site) falls back to All.
+                let want = FilterId::response(s, kind);
+                let f = if filters.contains(&want) { want } else { FilterId::response(s, crawlcraft_core::Resp::All) };
+                shell.select(TabId::ResponseCodes, f);
+            }
+        }
+    });
 }
 
 fn table(shell: &mut Shell, ui: &mut Ui) {
@@ -125,47 +169,56 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let selected_row = selected.as_ref().and_then(|u| shell.session.with_data(|d| d.index.get(u).copied())).and_then(|i| rows.iter().position(|&r| r == i));
     let status_h = Theme::TABLE_STATUS_HEIGHT;
     let empty = tr("No data");
+    let name = tr(tab.title());
     let area = ui.available_rect_before_wrap();
     // The table sits inside a 1 pt accent frame (the focused table in the original).
     let frame = area.with_max_y(area.max.y - status_h).with_min_x(area.min.x + 1.0);
     let table_rect = frame.shrink(1.0);
     let mut state = shell.tables.remove(&tab).unwrap_or_default();
     state.ensure(&widths);
+    let value = |d: &crawlcraft_engine::CrawlData, row: usize, col: usize| -> String {
+        rows.get(row).and_then(|&i| d.records.get(i)).and_then(|r| cols.get(col).map(|c| crate::i18n::cell(*c, c.value(r, &a)))).unwrap_or_default()
+    };
     let ev = {
         let session = &shell.session;
+        let selection = &shell.selection;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(table_rect));
         session.with_data(|d| {
+            let marked = |row: usize| rows.get(row).and_then(|&i| d.records.get(i)).is_some_and(|r| selection.contains(&r.address));
             DataTable {
                 id: tab.id(),
+                name: &name,
                 headers: &headers,
                 numeric: &numeric,
                 rows: rows.len(),
                 selected: selected_row,
+                marked: Some(&marked),
                 row_numbers: true,
                 chooser: true,
                 empty: Some(&empty),
             }
-            .show(&mut child, &mut state, |row, col| {
-                rows.get(row).and_then(|&i| d.records.get(i)).and_then(|r| cols.get(col).map(|c| crate::i18n::cell(*c, c.value(r, &a)))).unwrap_or_default()
-            })
+            .show(&mut child, &mut state, |row, col| value(d, row, col))
         })
     };
+    let menu_cell = state.menu_cell;
     shell.tables.insert(tab, state);
     ui.painter().rect_stroke(frame, 0.0, Stroke::new(1.0, Theme::ACCENT), egui::StrokeKind::Inside);
-    if let Some(row) = ev.clicked_row
-        && let Some(&i) = rows.get(row)
-    {
-        shell.selected_url = shell.session.with_data(|d| d.records.get(i).map(|r| r.address.clone()));
-    }
+    pick_rows(shell, &ev, &rows, selected_row);
     if let Some(row) = ev.double_clicked_row
-        && let Some(url) = rows.get(row).and_then(|&i| shell.session.with_data(|d| d.records.get(i).map(|r| r.address.clone())))
+        && let Some(col) = ev.clicked_col
     {
-        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        let text = shell.session.with_data(|d| value(d, row, col));
+        shell.cell_popup = headers.get(col).map(|h| (h.clone(), text));
+    }
+    if let Some(resp) = &ev.response {
+        let cell = menu_cell.map(|(r, c)| shell.session.with_data(|d| value(d, r, c))).unwrap_or_default();
+        resp.context_menu(|ui| row_menu(shell, ui, &cell));
     }
     // Table status line.
     let line = Rect::from_min_max(pos2(area.left(), frame.bottom()), pos2(area.right(), frame.bottom() + status_h));
     ui.painter().rect_filled(line, 0.0, Theme::WHITE);
-    let sel = usize::from(selected_row.is_some());
+    // The original counts selected rows here, whatever the label says.
+    let sel = shell.selection.len().max(usize::from(selected_row.is_some()));
     ui.painter().text(
         pos2(line.right() - 8.0, line.center().y),
         Align2::RIGHT_CENTER,
@@ -173,10 +226,139 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
             // The share of the tab's URLs the filter shows, as the original adds it.
             let all = shell.counts().get(shell.tab, crawlcraft_core::FilterId::All);
             let pct = if all == 0 { 0.0 } else { rows.len() as f64 * 100.0 / all as f64 };
-            format!("{} {}  {} {} ({}%)", tr("Selected Cells:"), sel * cols.len(), tr("Filter Total:"), rows.len(), crate::i18n::decimal(pct, 2))
+            format!("{} {}  {} {} ({}%)", tr("Selected Cells:"), sel, tr("Filter Total:"), rows.len(), crate::i18n::decimal(pct, 2))
         },
         Theme::font(Theme::FONT),
         Theme::TEXT,
     );
     ui.allocate_rect(ui.available_rect_before_wrap(), Sense::hover());
+}
+
+/// Turns this frame's clicks and keys into the selected URLs and the focus row.
+fn pick_rows(shell: &mut Shell, ev: &TableEvents, rows: &[usize], focus: Option<usize>) {
+    if ev.clicked_row.is_none() && ev.moved_to.is_none() && ev.secondary_row.is_none() && !ev.select_all {
+        return;
+    }
+    let (selection, anchor) = (&shell.selection, &shell.anchor_url);
+    let mut sel = shell.session.with_data(|d| {
+        let address = |row: usize| rows.get(row).and_then(|&i| d.records.get(i)).map(|r| &r.address);
+        RowSelection {
+            rows: (0..rows.len()).filter(|&r| address(r).is_some_and(|a| selection.contains(a))).collect(),
+            focus,
+            anchor: anchor.as_ref().and_then(|u| (0..rows.len()).find(|&r| address(r) == Some(u))),
+        }
+    });
+    if sel.rows.is_empty()
+        && let Some(f) = focus
+    {
+        sel.rows.insert(f);
+    }
+    if !sel.apply(ev, rows.len()) {
+        return;
+    }
+    shell.session.with_data(|d| {
+        let address = |row: usize| rows.get(row).and_then(|&i| d.records.get(i)).map(|r| r.address.clone());
+        shell.selection = sel.rows.iter().filter_map(|&r| address(r)).collect();
+        shell.selected_url = sel.focus.and_then(address);
+        shell.anchor_url = sel.anchor.and_then(address);
+    });
+}
+
+/// The context menu of the main table's rows: it acts on every selected URL; Copy takes the cell
+/// that was right-clicked.
+fn row_menu(shell: &mut Shell, ui: &mut Ui, cell: &str) {
+    let urls = shell.selected_urls();
+    let Some(first) = urls.first().cloned() else {
+        ui.close();
+        return;
+    };
+    let crawling = shell.state() == crawlcraft_engine::SpiderState::Active;
+    if ui.button(tr("Copy")).clicked() {
+        ui.ctx().copy_text(cell.to_string());
+    }
+    if ui.button(tr("Open in Browser")).clicked() {
+        for u in urls.iter().take(MAX_TABS) {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(u));
+        }
+    }
+    if ui.button(tr("Crawl Again")).clicked() {
+        shell.run(Command::Respider(urls.clone()));
+    }
+    if ui.add_enabled(!crawling, egui::Button::new(tr("Remove"))).on_disabled_hover_text(tr("Pause or stop the crawl first")).clicked() {
+        shell.run(Command::Remove(urls.clone()));
+        shell.selection.clear();
+        shell.selected_url = None;
+    }
+    ui.separator();
+    ui.menu_button(tr("Export"), |ui| {
+        if ui.button(tr("URL Details")).clicked() {
+            let path = crate::downloads(&format!("{}_selected.csv", shell.tab.id()));
+            shell.run(Command::ExportRows { tab: shell.tab, urls: urls.clone(), path });
+        }
+        for (table, label) in LINK_TABLES {
+            if ui.button(tr(label)).clicked() {
+                let path = crate::downloads(&format!("{}.csv", table.id()));
+                shell.run(Command::ExportLinks { table, urls: urls.clone(), path });
+            }
+        }
+    });
+    ui.separator();
+    ui.menu_button(tr("Check Index"), |ui| {
+        for (name, base) in INDEX_CHECKS {
+            if ui.button(name).clicked() {
+                open_each(ui, &urls, |u| format!("{base}{}", encode(&format!("site:{u}"))));
+            }
+        }
+    });
+    ui.menu_button(tr("Validate"), |ui| {
+        for (label, base) in VALIDATORS {
+            if ui.button(tr(label)).clicked() {
+                open_each(ui, &urls, |u| format!("{base}{}", encode(u)));
+            }
+        }
+    });
+    if ui.button(tr("Archived Copies")).clicked() {
+        open_each(ui, &urls, |u| format!("https://web.archive.org/web/*/{u}"));
+    }
+    if ui.button(tr("Page Speed Test")).clicked() {
+        open_each(ui, &urls, |u| format!("https://pagespeed.web.dev/report?url={}", encode(u)));
+    }
+    if ui.button(tr("Open robots.txt")).clicked()
+        && let Ok(u) = url::Url::parse(&first)
+    {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(format!("{}/robots.txt", u.origin().ascii_serialization())));
+    }
+}
+
+/// The most browser tabs one menu click opens.
+const MAX_TABS: usize = 20;
+
+/// The lower window's link tables, as the Export submenu lists them.
+pub const LINK_TABLES: [(LinkTable, &str); 4] =
+    [(LinkTable::Inlinks, "Inlinks"), (LinkTable::Outlinks, "Outlinks"), (LinkTable::Images, "Image Details"), (LinkTable::Resources, "Resources")];
+
+/// Search engines asked which of a site's pages they hold (a `site:` search).
+const INDEX_CHECKS: [(&str, &str); 4] = [
+    ("Google", "https://www.google.com/search?q="),
+    ("Bing", "https://www.bing.com/search?q="),
+    ("Yahoo", "https://search.yahoo.com/search?p="),
+    ("Yandex", "https://yandex.com/search/?text="),
+];
+
+/// Public checkers that take a page address.
+const VALIDATORS: [(&str, &str); 3] = [
+    ("HTML (W3C)", "https://validator.w3.org/nu/?doc="),
+    ("Structured Data (Schema.org)", "https://validator.schema.org/#url="),
+    ("Rich Results (Google)", "https://search.google.com/test/rich-results?url="),
+];
+
+fn open_each(ui: &Ui, urls: &[String], to: impl Fn(&str) -> String) {
+    for u in urls.iter().take(MAX_TABS) {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(to(u)));
+    }
+}
+
+/// Percent-encodes text for a query string.
+pub fn encode(text: &str) -> String {
+    url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
 }

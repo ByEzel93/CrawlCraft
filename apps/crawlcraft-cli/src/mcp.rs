@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use craft_mcp::roots::{Access, Roots};
 use craft_mcp_server::{Effect, Info, Options, Server, Tools, object, string, text_result, tool};
 use crawlcraft_core::{CrawlConfig, FilterId, TabId};
+use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{Command, LinkTable, Session, SpiderState, export, issues};
 use serde_json::{Value, json};
 
@@ -208,6 +209,16 @@ impl Tools for Crawler {
                 Effect::Files,
             ),
             tool(
+                "export_report",
+                "Export a report",
+                "Write one of the crawl reports (redirect and canonical chains, pagination, hreflang, social images, insecure content, SERP summary, orphan pages, all issues, console, accessibility, header and cookie summaries) to a CSV file.",
+                object(
+                    json!({"report": {"type": "string", "enum": Report::ALL.iter().map(|r| r.id()).collect::<Vec<_>>(), "description": "Which report."}, "path": path_prop(Access::Write)}),
+                    &["report", "path"],
+                ),
+                Effect::Files,
+            ),
+            tool(
                 "export_overview",
                 "Export the overview",
                 "Write every tab and filter count to a CSV file.",
@@ -386,6 +397,12 @@ impl Crawler {
             "export_issues" => {
                 let path = self.path(args, Access::Write)?;
                 command(&mut self.session, Command::ExportIssues(path))
+            }
+            "export_report" => {
+                let id = str_arg(args, "report").unwrap_or_default();
+                let report = Report::from_id(id).ok_or_else(|| format!("There is no report `{id}`"))?;
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportReport(report, path))
             }
             "export_overview" => {
                 let path = self.path(args, Access::Write)?;

@@ -632,3 +632,17 @@ and writes one CSV per supported tab, then prints the issues.
     version before it replaces the running `CrawlCraft.app`.
   - On Windows, old files are renamed to `.old` and removed at the next start.
 - The dialog's layout and wording are our own (estimated, not taken from the original).
+
+## Reports menu
+
+- Our choice: each report is written straight to a CSV file in the downloads folder (named by
+  the export file name setting), like Crawl Overview; the status bar says how many rows.
+- Our choice: a chain starts at a URL that no other crawled URL redirects (or canonicalises) to;
+  a loop starts at its first URL in crawl order. A chain is cut after 64 steps. "All Redirects"
+  lists every chain of one step or more, "Redirect Chains" two or more (or a loop), "Redirects to
+  Error" those ending in 4xx, 5xx or no response.
+- Our choice: summaries (console, accessibility, headers, cookies) count a URL once per message,
+  rule or header; a cookie is told apart by its name, domain (the page's host when it sets none)
+  and path, and counts every Set-Cookie of it.
+- Structured data validation and rich result reports, PageSpeed reports and Segments Overview
+  stay disabled until those features exist.

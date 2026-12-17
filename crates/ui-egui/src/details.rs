@@ -369,28 +369,10 @@ fn level_name(level: &str) -> String {
 
 /// The cookies the page's response set.
 fn cookies(r: &PageRecord) -> Vec<Vec<String>> {
-    r.headers
-        .iter()
-        .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
-        .map(|(_, v)| {
-            let mut parts = v.split(';').map(str::trim);
-            let (name, value) = parts.next().and_then(|p| p.split_once('=')).unwrap_or(("", ""));
-            let mut row = vec![name.to_string(), value.to_string(), String::new(), String::new(), String::new(), tr("False"), tr("False"), String::new()];
-            for p in parts {
-                let (k, val) = p.split_once('=').unwrap_or((p, ""));
-                match k.to_ascii_lowercase().as_str() {
-                    "domain" => row[2] = val.to_string(),
-                    "path" => row[3] = val.to_string(),
-                    "expires" => row[4] = val.to_string(),
-                    "max-age" if row[4].is_empty() => row[4] = format!("{val} s"),
-                    "secure" => row[5] = tr("True"),
-                    "httponly" => row[6] = tr("True"),
-                    "samesite" => row[7] = val.to_string(),
-                    _ => {}
-                }
-            }
-            row
-        })
+    let yes_no = |b: bool| tr(if b { "True" } else { "False" });
+    crawlcraft_core::cookies::from_headers(&r.headers)
+        .into_iter()
+        .map(|c| vec![c.name, c.value, c.domain, c.path, c.expiry, yes_no(c.secure), yes_no(c.http_only), c.same_site])
         .collect()
 }
 

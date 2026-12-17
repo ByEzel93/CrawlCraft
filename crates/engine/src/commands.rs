@@ -41,6 +41,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "export.list", description: "List mode: export the uploaded URLs in upload order" },
     CommandInfo { id: "export.issues", description: "Write the Issues list to a CSV file" },
     CommandInfo { id: "export.overview", description: "Write every tab and filter count (the crawl overview) to a CSV file" },
+    CommandInfo { id: "export.report", description: "Write one of the Reports menu's reports (chains, pagination, summaries...) to a CSV file" },
 ];
 
 pub enum Command {
@@ -69,6 +70,7 @@ pub enum Command {
     ExportList(PathBuf),
     ExportIssues(PathBuf),
     ExportOverview(PathBuf),
+    ExportReport(crate::reports::Report, PathBuf),
 }
 
 impl Command {
@@ -99,6 +101,7 @@ impl Command {
             Command::ExportList(_) => "export.list",
             Command::ExportIssues(_) => "export.issues",
             Command::ExportOverview(_) => "export.overview",
+            Command::ExportReport(..) => "export.report",
         }
     }
 }
@@ -203,6 +206,14 @@ impl Session {
                 let counts = self.filter_counts();
                 let n = export::overview_csv(&counts, &self.analysis(), &th, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
+            }
+            Command::ExportReport(report, path) => {
+                let th = self.config().thresholds;
+                let counts = self.filter_counts();
+                let a = self.analysis();
+                let table = self.with_data(|d| crate::reports::build(report, d, &a, &th, &counts));
+                let n = crate::reports::csv(&table, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("{}: exported {n} rows to {}", report.title(), path.display()))
             }
         }
     }

@@ -108,6 +108,53 @@ struct Inlinks {
     from_indexable: u32,
 }
 
+/// What is wrong with one hreflang annotation of a page (its target as crawled).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HreflangCheck {
+    /// The target answered other than 200.
+    pub non_200: bool,
+    /// No hyperlink in the crawl points to the target.
+    pub unlinked: bool,
+    /// The target (a 200 HTML page) doesn't annotate the page back.
+    pub missing_return: bool,
+    /// The target annotates the page back with another language code than the page gives itself.
+    pub inconsistent_return: bool,
+    /// The target's canonical is another URL.
+    pub non_canonical_return: bool,
+    /// The target is noindex.
+    pub noindex_return: bool,
+}
+
+/// Every hreflang annotation of `r` to another URL, with what is wrong with it. `by_addr` maps
+/// crawled addresses to records; `hyperlinked` holds every hyperlink target.
+pub fn hreflang_checks<'a>(
+    r: &'a PageRecord,
+    by_addr: &HashMap<&str, &PageRecord>,
+    hyperlinked: &HashSet<&str>,
+) -> Vec<(&'a crate::page::Hreflang, HreflangCheck)> {
+    let me = r.address.as_str();
+    let own_code = r.hreflang.iter().find(|h| h.url == me).map(|h| h.code.to_ascii_lowercase());
+    let mut out = Vec::new();
+    for h in r.hreflang.iter().filter(|h| h.url != me) {
+        let target = by_addr.get(h.url.as_str()).copied();
+        let mut c = HreflangCheck {
+            non_200: target.is_some_and(|t| t.status_code != 200),
+            unlinked: !hyperlinked.contains(h.url.as_str()),
+            ..HreflangCheck::default()
+        };
+        if let Some(target) = target.filter(|t| t.is_html() && t.status_code == 200) {
+            match target.hreflang.iter().find(|b| b.url == me) {
+                None => c.missing_return = true,
+                Some(back) => c.inconsistent_return = own_code.as_ref().is_some_and(|o| *o != back.code.to_ascii_lowercase()),
+            }
+            c.non_canonical_return = target.canonicals.first().is_some_and(|x| x != &target.address);
+            c.noindex_return = target.has_directive("noindex") || target.has_directive("none");
+        }
+        out.push((h, c));
+    }
+    out
+}
+
 /// Works out every page's [`PageFlags`].
 pub fn compute(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo) -> HashMap<String, PageFlags> {
     let by_addr: HashMap<&str, &PageRecord> = records.iter().map(|r| (r.address.as_str(), r)).collect();
@@ -168,31 +215,14 @@ pub fn compute(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapI
             || r.rel_prev.iter().any(|n| html_ok(n).is_some_and(|p| !p.rel_next.is_empty() && !p.rel_next.iter().any(|x| x == me)));
     }
     for r in records.iter().filter(|r| !r.hreflang.is_empty()) {
-        let me = r.address.as_str();
-        let own_code = r.hreflang.iter().find(|h| h.url == me).map(|h| h.code.to_ascii_lowercase());
-        let mut f = flags.get(me).copied().unwrap_or_default();
-        for h in r.hreflang.iter().filter(|h| h.url != me) {
-            if status(&h.url).is_some_and(|s| s != 200) {
-                f.hreflang_non_200 = true;
-            }
-            if !hyperlinked.contains(h.url.as_str()) {
-                f.hreflang_unlinked = true;
-            }
-            let Some(target) = html_ok(&h.url) else { continue };
-            match target.hreflang.iter().find(|b| b.url == me) {
-                None => f.hreflang_missing_return = true,
-                Some(back) => {
-                    if own_code.as_ref().is_some_and(|c| *c != back.code.to_ascii_lowercase()) {
-                        f.hreflang_inconsistent_return = true;
-                    }
-                }
-            }
-            if target.canonicals.first().is_some_and(|c| c != &target.address) {
-                f.hreflang_non_canonical_return = true;
-            }
-            if target.has_directive("noindex") || target.has_directive("none") {
-                f.hreflang_noindex_return = true;
-            }
+        let mut f = flags.get(r.address.as_str()).copied().unwrap_or_default();
+        for (_, c) in hreflang_checks(r, &by_addr, &hyperlinked) {
+            f.hreflang_non_200 |= c.non_200;
+            f.hreflang_unlinked |= c.unlinked;
+            f.hreflang_missing_return |= c.missing_return;
+            f.hreflang_inconsistent_return |= c.inconsistent_return;
+            f.hreflang_non_canonical_return |= c.non_canonical_return;
+            f.hreflang_noindex_return |= c.noindex_return;
         }
         flags.insert(r.address.clone(), f);
     }

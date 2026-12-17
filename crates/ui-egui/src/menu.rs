@@ -11,6 +11,7 @@ use crate::recent::{self, List};
 use crate::settings_window::SettingsPage;
 use crate::theme::Theme;
 use crawlcraft_core::{FilterId, TabId};
+use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{Command, CrawlMode, SpiderState};
 
 /// Something a menu item does.
@@ -38,6 +39,8 @@ pub enum MenuAction {
     BulkExport(TabId),
     CrawlOverview,
     IssuesOverview,
+    /// A report of the Reports menu, written to a CSV file.
+    Report(Report),
     XmlSitemap,
     About,
     /// Help > Check for Updates.
@@ -111,6 +114,7 @@ impl MenuAction {
         v.extend(HelpLink::ALL.map(A::Link));
         v.extend(TabId::ALL.into_iter().filter(|t| t.supported()).map(A::BulkExport));
         v.extend([A::Import, A::Export]);
+        v.extend(Report::ALL.map(A::Report));
         for list in [List::SavedCrawls, List::StartUrls, List::Profiles] {
             v.extend((0..recent::MAX).map(|i| A::Recent(list, i)));
         }
@@ -138,6 +142,7 @@ impl MenuAction {
             A::BulkExport(t) => format!("export.tab.{}", t.id()),
             A::CrawlOverview => "reports.crawl_overview".into(),
             A::IssuesOverview => "reports.issues_overview".into(),
+            A::Report(r) => format!("reports.{}", r.id()),
             A::XmlSitemap => "sitemaps.xml".into(),
             A::About => "help.about".into(),
             A::CheckUpdates => "help.check_updates".into(),
@@ -285,46 +290,53 @@ fn config_menu() -> Vec<Entry> {
 }
 
 fn reports_menu() -> Vec<Entry> {
+    use Report as R;
+    let group = |label: &str, reports: &[Report]| sub(label, reports.iter().map(|r| report(*r)).collect());
     vec![
         act("Crawl Overview", MenuAction::CrawlOverview),
-        sub("Issues Overview", vec![act("Found in Crawl", MenuAction::IssuesOverview), off("All Issues")]),
+        sub("Issues Overview", vec![act("Found in Crawl", MenuAction::IssuesOverview), report(R::AllIssues)]),
         off("Segments Overview"),
-        sub_off("Redirects", &["All Redirects", "Redirect Chains", "Redirect & Canonical Chains", "Redirects to Error"]),
-        sub_off("Canonicals", &["Canonical Chains", "Non-Indexable Canonicals"]),
-        sub_off("Pagination", &["Non-200 Pagination URLs", "Unlinked Pagination URLs"]),
-        sub_off(
+        group("Redirects", &[R::AllRedirects, R::RedirectChains, R::RedirectCanonicalChains, R::RedirectsToError]),
+        group("Canonicals", &[R::CanonicalChains, R::NonIndexableCanonicals]),
+        group("Pagination", &[R::Non200Pagination, R::UnlinkedPagination]),
+        group(
             "Hreflang",
             &[
-                "All hreflang URLs",
-                "Non-200 hreflang URLs",
-                "Unlinked hreflang URLs",
-                "Missing Return Links",
-                "Inconsistent Language & Region Return Links",
-                "Non Canonical Return Links",
-                "Noindex Return Links",
+                R::AllHreflang,
+                R::Non200Hreflang,
+                R::UnlinkedHreflang,
+                R::MissingReturnLinks,
+                R::InconsistentReturnLinks,
+                R::NonCanonicalReturnLinks,
+                R::NoindexReturnLinks,
             ],
         ),
-        sub_off("Social", &["Non-200 OG Image URLs", "Non-200 X Card Image URLs"]),
-        off("Insecure Content"),
-        off("SERP Summary"),
-        off("Orphan Pages"),
-        sub_off(
+        group("Social", &[R::Non200OgImages, R::Non200XImages]),
+        report(R::InsecureContent),
+        report(R::SerpSummary),
+        report(R::OrphanPages),
+        sub(
             "Structured Data",
-            &[
-                "Validation Errors & Warnings Summary",
-                "Validation Errors & Warnings",
-                "Parse Errors",
-                "Google Rich Results Features Summary",
-                "Google Rich Results Features",
+            vec![
+                off("Validation Errors & Warnings Summary"),
+                off("Validation Errors & Warnings"),
+                report(R::StructuredParseErrors),
+                off("Google Rich Results Features Summary"),
+                off("Google Rich Results Features"),
             ],
         ),
-        sub_off("Javascript", &["Javascript Console Log Summary"]),
+        group("Javascript", &[R::ConsoleLogSummary]),
         sub_off("PageSpeed", &["PageSpeed Opportunities Summary", "CSS Coverage Summary", "JavaScript Coverage Summary"]),
-        sub_off("Mobile", &["Target Size"]),
-        sub_off("Accessibility", &["Accessibility Violations Summary"]),
-        sub_off("HTTP Headers", &["HTTP Header Summary"]),
-        sub_off("Cookies", &["Cookie Summary"]),
+        group("Mobile", &[R::TargetSize]),
+        group("Accessibility", &[R::AccessibilitySummary]),
+        group("HTTP Headers", &[R::HttpHeaderSummary]),
+        group("Cookies", &[R::CookieSummary]),
     ]
+}
+
+/// A Reports menu entry that writes `r` to a CSV file.
+fn report(r: Report) -> Entry {
+    act(r.title(), MenuAction::Report(r))
 }
 
 fn help_menu() -> Vec<Entry> {
@@ -489,6 +501,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::BulkExport(tab) => shell.run(Command::ExportCsv { tab, filter: FilterId::All, path: shell.export_path(&format!("{}_all", tab.id()), "csv") }),
         A::CrawlOverview => shell.run(Command::ExportOverview(shell.export_path("crawl_overview", "csv"))),
         A::IssuesOverview => shell.run(Command::ExportIssues(shell.export_path("issues_overview", "csv"))),
+        A::Report(r) => shell.run(Command::ExportReport(r, shell.export_path(r.id(), "csv"))),
         A::XmlSitemap => shell.run(Command::ExportSitemap(shell.export_path("sitemap", "xml"))),
         A::About => shell.show_about = true,
         A::CheckUpdates => shell.updates.check(true, ctx),

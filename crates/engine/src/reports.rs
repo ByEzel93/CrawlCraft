@@ -1,0 +1,646 @@
+//! The Reports menu: tables made from the whole crawl (chains, pagination, social images, insecure
+//! content, summaries), written as CSV. The window and `crawlcraft-cli` share them.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Write;
+use std::path::Path;
+
+use crawlcraft_core::crosspage::{HreflangCheck, hreflang_checks};
+use crawlcraft_core::tabs::Column;
+use crawlcraft_core::{Analysis, FilterId, Indexability, LinkKind, PageRecord, TabId, Thresholds};
+
+use crate::export::{field, shown};
+use crate::overview::FilterCounts;
+use crate::session::CrawlData;
+
+/// One report of the Reports menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Report {
+    AllRedirects,
+    RedirectChains,
+    RedirectCanonicalChains,
+    RedirectsToError,
+    CanonicalChains,
+    NonIndexableCanonicals,
+    Non200Pagination,
+    UnlinkedPagination,
+    AllHreflang,
+    Non200Hreflang,
+    UnlinkedHreflang,
+    MissingReturnLinks,
+    InconsistentReturnLinks,
+    NonCanonicalReturnLinks,
+    NoindexReturnLinks,
+    StructuredParseErrors,
+    Non200OgImages,
+    Non200XImages,
+    InsecureContent,
+    SerpSummary,
+    OrphanPages,
+    AllIssues,
+    ConsoleLogSummary,
+    TargetSize,
+    AccessibilitySummary,
+    HttpHeaderSummary,
+    CookieSummary,
+}
+
+impl Report {
+    pub const ALL: [Report; 27] = [
+        Report::AllRedirects,
+        Report::RedirectChains,
+        Report::RedirectCanonicalChains,
+        Report::RedirectsToError,
+        Report::CanonicalChains,
+        Report::NonIndexableCanonicals,
+        Report::Non200Pagination,
+        Report::UnlinkedPagination,
+        Report::AllHreflang,
+        Report::Non200Hreflang,
+        Report::UnlinkedHreflang,
+        Report::MissingReturnLinks,
+        Report::InconsistentReturnLinks,
+        Report::NonCanonicalReturnLinks,
+        Report::NoindexReturnLinks,
+        Report::StructuredParseErrors,
+        Report::Non200OgImages,
+        Report::Non200XImages,
+        Report::InsecureContent,
+        Report::SerpSummary,
+        Report::OrphanPages,
+        Report::AllIssues,
+        Report::ConsoleLogSummary,
+        Report::TargetSize,
+        Report::AccessibilitySummary,
+        Report::HttpHeaderSummary,
+        Report::CookieSummary,
+    ];
+
+    /// The id used by the CLI, command ids and file names.
+    pub fn id(self) -> &'static str {
+        match self {
+            Report::AllRedirects => "all_redirects",
+            Report::RedirectChains => "redirect_chains",
+            Report::RedirectCanonicalChains => "redirect_and_canonical_chains",
+            Report::RedirectsToError => "redirects_to_error",
+            Report::CanonicalChains => "canonical_chains",
+            Report::NonIndexableCanonicals => "non_indexable_canonicals",
+            Report::Non200Pagination => "non_200_pagination_urls",
+            Report::UnlinkedPagination => "unlinked_pagination_urls",
+            Report::AllHreflang => "all_hreflang_urls",
+            Report::Non200Hreflang => "non_200_hreflang_urls",
+            Report::UnlinkedHreflang => "unlinked_hreflang_urls",
+            Report::MissingReturnLinks => "hreflang_missing_return_links",
+            Report::InconsistentReturnLinks => "hreflang_inconsistent_language_return_links",
+            Report::NonCanonicalReturnLinks => "hreflang_non_canonical_return_links",
+            Report::NoindexReturnLinks => "hreflang_noindex_return_links",
+            Report::StructuredParseErrors => "structured_data_parse_errors",
+            Report::Non200OgImages => "non_200_og_image_urls",
+            Report::Non200XImages => "non_200_x_card_image_urls",
+            Report::InsecureContent => "insecure_content",
+            Report::SerpSummary => "serp_summary",
+            Report::OrphanPages => "orphan_pages",
+            Report::AllIssues => "all_issues",
+            Report::ConsoleLogSummary => "javascript_console_log_summary",
+            Report::TargetSize => "target_size",
+            Report::AccessibilitySummary => "accessibility_violations_summary",
+            Report::HttpHeaderSummary => "http_header_summary",
+            Report::CookieSummary => "cookie_summary",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Report> {
+        Report::ALL.into_iter().find(|r| r.id() == id)
+    }
+
+    /// The menu label, in English (the translation key).
+    pub fn title(self) -> &'static str {
+        match self {
+            Report::AllRedirects => "All Redirects",
+            Report::RedirectChains => "Redirect Chains",
+            Report::RedirectCanonicalChains => "Redirect & Canonical Chains",
+            Report::RedirectsToError => "Redirects to Error",
+            Report::CanonicalChains => "Canonical Chains",
+            Report::NonIndexableCanonicals => "Non-Indexable Canonicals",
+            Report::Non200Pagination => "Non-200 Pagination URLs",
+            Report::UnlinkedPagination => "Unlinked Pagination URLs",
+            Report::AllHreflang => "All hreflang URLs",
+            Report::Non200Hreflang => "Non-200 hreflang URLs",
+            Report::UnlinkedHreflang => "Unlinked hreflang URLs",
+            Report::MissingReturnLinks => "Missing Return Links",
+            Report::InconsistentReturnLinks => "Inconsistent Language & Region Return Links",
+            Report::NonCanonicalReturnLinks => "Non Canonical Return Links",
+            Report::NoindexReturnLinks => "Noindex Return Links",
+            Report::StructuredParseErrors => "Parse Errors",
+            Report::Non200OgImages => "Non-200 OG Image URLs",
+            Report::Non200XImages => "Non-200 X Card Image URLs",
+            Report::InsecureContent => "Insecure Content",
+            Report::SerpSummary => "SERP Summary",
+            Report::OrphanPages => "Orphan Pages",
+            Report::AllIssues => "All Issues",
+            Report::ConsoleLogSummary => "Javascript Console Log Summary",
+            Report::TargetSize => "Target Size",
+            Report::AccessibilitySummary => "Accessibility Violations Summary",
+            Report::HttpHeaderSummary => "HTTP Header Summary",
+            Report::CookieSummary => "Cookie Summary",
+        }
+    }
+}
+
+/// A report's rows under its column names.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Table {
+    pub headers: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+}
+
+impl Table {
+    fn new(headers: &[&str]) -> Table {
+        Table { headers: headers.iter().map(|h| h.to_string()).collect(), rows: Vec::new() }
+    }
+}
+
+/// Builds `report` from the crawl.
+pub fn build(report: Report, d: &CrawlData, a: &Analysis, th: &Thresholds, counts: &FilterCounts) -> Table {
+    use Report as R;
+    match report {
+        R::AllRedirects => chains(d, Follow::Redirects, |c| !c.hops.is_empty()),
+        R::RedirectChains => chains(d, Follow::Redirects, |c| c.hops.len() >= 2 || c.looped),
+        R::RedirectCanonicalChains => chains(d, Follow::Both, |c| c.hops.len() >= 2 || c.looped),
+        R::RedirectsToError => chains(d, Follow::Redirects, |c| !c.hops.is_empty() && c.final_status.is_some_and(|s| s == 0 || s >= 400)),
+        R::CanonicalChains => chains(d, Follow::Canonicals, |c| c.hops.len() >= 2 || c.looped),
+        R::NonIndexableCanonicals => non_indexable_canonicals(d),
+        R::Non200Pagination => pagination(d, false),
+        R::UnlinkedPagination => pagination(d, true),
+        R::AllHreflang => hreflang(d, |_| true),
+        R::Non200Hreflang => hreflang(d, |c| c.non_200),
+        R::UnlinkedHreflang => hreflang(d, |c| c.unlinked),
+        R::MissingReturnLinks => hreflang(d, |c| c.missing_return),
+        R::InconsistentReturnLinks => hreflang(d, |c| c.inconsistent_return),
+        R::NonCanonicalReturnLinks => hreflang(d, |c| c.non_canonical_return),
+        R::NoindexReturnLinks => hreflang(d, |c| c.noindex_return),
+        R::StructuredParseErrors => parse_errors(d),
+        R::Non200OgImages => social_images(d, |r| r.audit.og_image_url.as_deref()),
+        R::Non200XImages => social_images(d, |r| r.audit.x_image_url.as_deref()),
+        R::InsecureContent => insecure(d),
+        R::SerpSummary => serp(d, a),
+        R::OrphanPages => orphans(d, a, th),
+        R::AllIssues => all_issues(d, a, th, counts),
+        R::ConsoleLogSummary => console(d),
+        R::TargetSize => target_size(d),
+        R::AccessibilitySummary => accessibility(d),
+        R::HttpHeaderSummary => headers(d),
+        R::CookieSummary => cookies(d),
+    }
+}
+
+/// Writes a table to `path`; returns how many rows.
+pub fn csv(t: &Table, path: &Path) -> std::io::Result<usize> {
+    let line = |cells: &[String]| cells.iter().map(|c| field(c)).collect::<Vec<_>>().join(",");
+    let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
+    writeln!(f, "{}", line(&t.headers))?;
+    for r in &t.rows {
+        writeln!(f, "{}", line(r))?;
+    }
+    f.flush()?;
+    Ok(t.rows.len())
+}
+
+fn status_text(r: Option<&PageRecord>) -> (String, String) {
+    match r {
+        Some(r) => (r.status_code.to_string(), r.status.clone()),
+        None => (String::new(), "Not Crawled".into()),
+    }
+}
+
+fn indexability(r: &PageRecord) -> &'static str {
+    if r.indexability == Indexability::Indexable { "Indexable" } else { "Non-Indexable" }
+}
+
+// ---------------------------------------------------------------- chains
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Follow {
+    Redirects,
+    Canonicals,
+    Both,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HopKind {
+    Redirect,
+    Canonical,
+}
+
+/// The step a page takes to another URL: a 3xx with a target, or a canonical other than itself.
+fn step(r: &PageRecord, follow: Follow) -> Option<(&str, HopKind)> {
+    if follow != Follow::Canonicals
+        && (300..400).contains(&r.status_code)
+        && let Some(to) = r.redirect_url.as_deref()
+    {
+        return Some((to, HopKind::Redirect));
+    }
+    if follow != Follow::Redirects
+        && (200..300).contains(&r.status_code)
+        && let Some(c) = r.canonicals.first()
+        && *c != r.address
+    {
+        return Some((c, HopKind::Canonical));
+    }
+    None
+}
+
+/// One chain from a starting URL: the steps taken, where it ended and whether it came back on
+/// itself.
+struct Chain {
+    start: String,
+    hops: Vec<(HopKind, String, Option<u16>)>,
+    looped: bool,
+    final_status: Option<u16>,
+    final_indexability: String,
+}
+
+/// Longest chain followed; a longer one is cut there (and isn't a loop).
+const MAX_HOPS: usize = 64;
+
+fn walk(d: &CrawlData, start: &PageRecord, follow: Follow) -> Chain {
+    let mut seen: HashSet<&str> = HashSet::from([start.address.as_str()]);
+    let mut c =
+        Chain { start: start.address.clone(), hops: Vec::new(), looped: false, final_status: Some(start.status_code), final_indexability: String::new() };
+    let mut at = start;
+    while let Some((to, kind)) = step(at, follow) {
+        let next = d.get(to);
+        c.hops.push((kind, to.to_string(), next.map(|n| n.status_code)));
+        c.final_status = next.map(|n| n.status_code);
+        if !seen.insert(to) {
+            c.looped = true;
+            break;
+        }
+        match next {
+            Some(n) if c.hops.len() < MAX_HOPS => at = n,
+            _ => break,
+        }
+    }
+    c.final_indexability =
+        if c.looped { "Non-Indexable".into() } else { d.get(c.hops.last().map_or(&c.start, |h| &h.1)).map(indexability).unwrap_or("").into() };
+    c
+}
+
+/// Every chain that starts at a URL no other URL steps to (and, for loops, at the first URL of
+/// the loop in crawl order), kept when `keep` says so.
+fn chains(d: &CrawlData, follow: Follow, keep: impl Fn(&Chain) -> bool) -> Table {
+    let targets: HashSet<&str> = d.records.iter().filter_map(|r| step(r, follow)).map(|s| s.0).collect();
+    let mut covered: HashSet<String> = HashSet::new();
+    let mut found = Vec::new();
+    let heads = d.records.iter().filter(|r| step(r, follow).is_some() && !targets.contains(r.address.as_str()));
+    let rest = d.records.iter().filter(|r| step(r, follow).is_some() && targets.contains(r.address.as_str()));
+    for r in heads.chain(rest) {
+        if covered.contains(&r.address) {
+            continue;
+        }
+        let c = walk(d, r, follow);
+        covered.insert(c.start.clone());
+        covered.extend(c.hops.iter().map(|h| h.1.clone()));
+        found.push(c);
+    }
+    let found: Vec<Chain> = found.into_iter().filter(|c| keep(c)).collect();
+    let most = found.iter().map(|c| c.hops.len()).max().unwrap_or(0);
+    let mut t = Table::new(&["Address", "Chain Type", "Number of Hops", "Loop", "Final Address", "Final Status Code", "Final Indexability"]);
+    for i in 1..=most {
+        t.headers.extend([format!("Hop {i} Type"), format!("Hop {i} URL"), format!("Hop {i} Status Code")]);
+    }
+    for c in found {
+        let redirects = c.hops.iter().any(|h| h.0 == HopKind::Redirect);
+        let canonicals = c.hops.iter().any(|h| h.0 == HopKind::Canonical);
+        let kind = match (redirects, canonicals) {
+            (true, true) => "Redirect & Canonical",
+            (false, true) => "Canonical",
+            _ => "HTTP Redirect",
+        };
+        let last = c.hops.last().map(|h| h.1.clone()).unwrap_or_default();
+        let mut row = vec![
+            c.start,
+            kind.into(),
+            c.hops.len().to_string(),
+            if c.looped { "True" } else { "False" }.into(),
+            last,
+            c.final_status.map(|s| s.to_string()).unwrap_or_default(),
+            c.final_indexability,
+        ];
+        for (k, url, status) in &c.hops {
+            row.extend([
+                if *k == HopKind::Redirect { "HTTP Redirect" } else { "Canonical" }.to_string(),
+                url.clone(),
+                status.map(|s| s.to_string()).unwrap_or_default(),
+            ]);
+        }
+        row.resize(t.headers.len(), String::new());
+        t.rows.push(row);
+    }
+    t
+}
+
+fn non_indexable_canonicals(d: &CrawlData) -> Table {
+    let mut t = Table::new(&["Address", "Canonical Link Element", "Canonical Status Code", "Canonical Status", "Canonical Indexability Status"]);
+    for r in &d.records {
+        let Some(c) = r.canonicals.first().filter(|c| **c != r.address) else { continue };
+        let Some(target) = d.get(c).filter(|t| t.indexability != Indexability::Indexable) else { continue };
+        t.rows.push(vec![r.address.clone(), c.clone(), target.status_code.to_string(), target.status.clone(), target.indexability_status.clone()]);
+    }
+    t
+}
+
+// ---------------------------------------------------------------- pagination and social
+
+/// `rel="next"`/`rel="prev"` targets that answered other than 200, or (`unlinked`) that no
+/// hyperlink in the crawl points to.
+fn pagination(d: &CrawlData, unlinked: bool) -> Table {
+    let linked: HashSet<&str> = d.links.iter().filter(|l| l.kind == LinkKind::Hyperlink).map(|l| l.to.as_str()).collect();
+    let mut t = Table::new(&["Source", "Type", "Pagination URL", "Status Code", "Status"]);
+    for r in &d.records {
+        for (kind, list) in [("Next", &r.rel_next), ("Prev", &r.rel_prev)] {
+            for url in list {
+                let target = d.get(url);
+                let pick = if unlinked { !linked.contains(url.as_str()) } else { target.is_some_and(|x| x.status_code != 200) };
+                if pick {
+                    let (code, status) = status_text(target);
+                    t.rows.push(vec![r.address.clone(), kind.into(), url.clone(), code, status]);
+                }
+            }
+        }
+    }
+    t
+}
+
+/// Each hreflang annotation to another URL that `keep` picks, with the target's response.
+fn hreflang(d: &CrawlData, keep: impl Fn(&HreflangCheck) -> bool) -> Table {
+    let by_addr: HashMap<&str, &PageRecord> = d.records.iter().map(|r| (r.address.as_str(), r)).collect();
+    let linked: HashSet<&str> = d.links.iter().filter(|l| l.kind == LinkKind::Hyperlink).map(|l| l.to.as_str()).collect();
+    let mut t = Table::new(&["Source", "Language Code", "Hreflang URL", "Status Code", "Status"]);
+    for r in d.records.iter().filter(|r| !r.hreflang.is_empty()) {
+        for (h, c) in hreflang_checks(r, &by_addr, &linked) {
+            if keep(&c) {
+                let (code, status) = status_text(d.get(&h.url));
+                t.rows.push(vec![r.address.clone(), h.code.clone(), h.url.clone(), code, status]);
+            }
+        }
+    }
+    t
+}
+
+/// Pages whose structured data couldn't be read.
+fn parse_errors(d: &CrawlData) -> Table {
+    let mut t = Table::new(&["Address", "Parse Errors"]);
+    for r in d.records.iter().filter(|r| r.structured.parse_errors > 0) {
+        t.rows.push(vec![r.address.clone(), r.structured.parse_errors.to_string()]);
+    }
+    t
+}
+
+/// Pages whose social image (from `image`) was crawled and answered other than 200.
+fn social_images(d: &CrawlData, image: impl Fn(&PageRecord) -> Option<&str>) -> Table {
+    let mut t = Table::new(&["Address", "Image URL", "Status Code", "Status"]);
+    for r in &d.records {
+        let Some(url) = image(r) else { continue };
+        if let Some(target) = d.get(url).filter(|x| x.status_code != 200) {
+            t.rows.push(vec![r.address.clone(), url.to_string(), target.status_code.to_string(), target.status.clone()]);
+        }
+    }
+    t
+}
+
+/// Links and resources on HTTPS pages that point to plain HTTP.
+fn insecure(d: &CrawlData) -> Table {
+    let mut t = Table::new(&["Source", "Destination", "Type", "Status Code", "Status"]);
+    for l in d.links.iter().filter(|l| l.from.starts_with("https://") && l.to.starts_with("http://")) {
+        let (code, status) = status_text(d.get(&l.to));
+        t.rows.push(vec![l.from.clone(), l.to.clone(), l.kind.label().into(), code, status]);
+    }
+    t
+}
+
+// ---------------------------------------------------------------- page lists
+
+fn columns(cols: &[Column], records: impl Iterator<Item = impl std::ops::Deref<Target = PageRecord>>, a: &Analysis) -> Table {
+    let mut t = Table { headers: cols.iter().map(|c| c.header_in(a)).collect(), rows: Vec::new() };
+    t.rows.extend(records.map(|r| cols.iter().map(|c| c.value(&r, a)).collect()));
+    t
+}
+
+/// How each indexable internal page's title and description would read in search results.
+fn serp(d: &CrawlData, a: &Analysis) -> Table {
+    use Column as C;
+    let cols = [C::Address, C::Title1, C::Title1Length, C::Title1Pixels, C::Meta1, C::Meta1Length, C::Meta1Pixels];
+    columns(&cols, d.records.iter().filter(|r| r.internal && r.is_html() && r.indexability == Indexability::Indexable), a)
+}
+
+/// Pages listed in a sitemap that no crawled hyperlink points to.
+fn orphans(d: &CrawlData, a: &Analysis, th: &Thresholds) -> Table {
+    use Column as C;
+    let cols = [C::Address, C::StatusCode, C::Status, C::Indexability, C::IndexabilityStatus];
+    columns(&cols, shown(d, a, th, TabId::Sitemaps, FilterId::OrphanUrls), a)
+}
+
+/// Every URL of every issue found, one line per issue and URL.
+fn all_issues(d: &CrawlData, a: &Analysis, th: &Thresholds, counts: &FilterCounts) -> Table {
+    let mut t = Table::new(&["Issue Name", "Issue Type", "Issue Priority", "Address"]);
+    for i in crate::issues::list(counts, th) {
+        for r in shown(d, a, th, i.tab, i.filter) {
+            t.rows.push(vec![i.name.clone(), i.kind.label().into(), i.priority.label().into(), r.address.clone()]);
+        }
+    }
+    t
+}
+
+fn target_size(d: &CrawlData) -> Table {
+    let mut t = Table::new(&["Address", "Small Targets"]);
+    for r in &d.records {
+        if let Some(n) = r.js.as_ref().map(|j| j.small_targets).filter(|n| *n > 0) {
+            t.rows.push(vec![r.address.clone(), n.to_string()]);
+        }
+    }
+    t
+}
+
+// ---------------------------------------------------------------- summaries
+
+/// Each different console message: how many pages logged it and the first that did.
+fn console(d: &CrawlData) -> Table {
+    let mut seen: HashMap<(&str, &str), (usize, &str)> = HashMap::new();
+    let mut order = Vec::new();
+    for r in &d.records {
+        let Some(js) = &r.js else { continue };
+        let mine: HashSet<(&str, &str)> = js.console.iter().map(|c| (c.level.as_str(), c.text.as_str())).collect();
+        for key in mine {
+            let e = seen.entry(key).or_insert_with(|| {
+                order.push(key);
+                (0, r.address.as_str())
+            });
+            e.0 += 1;
+        }
+    }
+    let mut t = Table::new(&["Type", "Message", "Pages", "First Found At"]);
+    order.sort_by_key(|k| std::cmp::Reverse(seen[k].0));
+    for k in order {
+        let (n, first) = seen[&k];
+        t.rows.push(vec![k.0.into(), k.1.into(), n.to_string(), first.into()]);
+    }
+    t
+}
+
+/// Each accessibility rule broken: how many pages and elements.
+fn accessibility(d: &CrawlData) -> Table {
+    let mut by_rule: BTreeMap<u16, (usize, u64)> = BTreeMap::new();
+    for r in &d.records {
+        for (rule, n) in &r.audit.a11y {
+            let e = by_rule.entry(*rule).or_default();
+            e.0 += 1;
+            e.1 += u64::from(*n);
+        }
+    }
+    let mut t = Table::new(&["Rule", "Level", "Pages", "Elements"]);
+    let mut rows: Vec<_> = by_rule.into_iter().filter_map(|(i, v)| crawlcraft_core::a11y::RULES.get(usize::from(i)).map(|rule| (rule, v))).collect();
+    rows.sort_by_key(|(_, (pages, _))| std::cmp::Reverse(*pages));
+    for (rule, (pages, elements)) in rows {
+        t.rows.push(vec![rule.label.into(), rule.level.label().into(), pages.to_string(), elements.to_string()]);
+    }
+    t
+}
+
+/// Each response header name: how many URLs sent it, how many different values, and the most
+/// common value.
+fn headers(d: &CrawlData) -> Table {
+    let mut by_name: BTreeMap<String, (usize, HashMap<&str, usize>)> = BTreeMap::new();
+    for r in &d.records {
+        let mut mine: HashSet<String> = HashSet::new();
+        for (k, v) in &r.headers {
+            let name = k.to_ascii_lowercase();
+            let e = by_name.entry(name.clone()).or_default();
+            if mine.insert(name) {
+                e.0 += 1;
+            }
+            *e.1.entry(v.as_str()).or_default() += 1;
+        }
+    }
+    let mut t = Table::new(&["Header", "URLs", "Distinct Values", "Most Common Value"]);
+    let mut rows: Vec<_> = by_name.into_iter().collect();
+    rows.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
+    for (name, (n, values)) in rows {
+        let common = values.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|v| v.0.to_string()).unwrap_or_default();
+        t.rows.push(vec![name, n.to_string(), values.len().to_string(), common]);
+    }
+    t
+}
+
+/// Each different cookie (name, domain and path) the crawl was sent, with its attributes as first
+/// seen, how many URLs set it and the first that did.
+fn cookies(d: &CrawlData) -> Table {
+    let mut seen: HashMap<(String, String, String), (crawlcraft_core::cookies::Cookie, usize, &str)> = HashMap::new();
+    let mut order = Vec::new();
+    for r in &d.records {
+        for c in crawlcraft_core::cookies::from_headers(&r.headers) {
+            let host = url::Url::parse(&r.address).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+            let domain = if c.domain.is_empty() { host } else { c.domain.clone() };
+            let key = (c.name.clone(), domain, c.path.clone());
+            let e = seen.entry(key.clone()).or_insert_with(|| {
+                order.push(key);
+                (c, 0, r.address.as_str())
+            });
+            e.1 += 1;
+        }
+    }
+    let yes_no = |b: bool| if b { "True" } else { "False" }.to_string();
+    let mut t = Table::new(&["Cookie Name", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite", "URLs", "First Found At"]);
+    for key in order {
+        let (c, n, first) = &seen[&key];
+        t.rows.push(vec![
+            key.0.clone(),
+            key.1.clone(),
+            key.2.clone(),
+            c.expiry.clone(),
+            yes_no(c.secure),
+            yes_no(c.http_only),
+            c.same_site.clone(),
+            n.to_string(),
+            first.to_string(),
+        ]);
+    }
+    t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn data(pages: Vec<PageRecord>) -> CrawlData {
+        let mut d = CrawlData::default();
+        for r in pages {
+            d.index.insert(r.address.clone(), d.records.len());
+            d.records.push(r);
+        }
+        d
+    }
+
+    fn page(addr: &str, status: u16, redirect: Option<&str>, canonical: Option<&str>) -> PageRecord {
+        let mut r = PageRecord::new(addr.into(), true, 0);
+        r.status_code = status;
+        r.content_type = "text/html".into();
+        r.redirect_url = redirect.map(str::to_string);
+        r.canonicals = canonical.map(|c| vec![c.to_string()]).unwrap_or_default();
+        r
+    }
+
+    fn table(report: Report, d: &CrawlData) -> Table {
+        build(report, d, &Analysis::default(), &Thresholds::default(), &FilterCounts::default())
+    }
+
+    #[test]
+    fn a_chain_is_listed_once_from_its_first_url_and_a_loop_is_marked() {
+        let d = data(vec![
+            page("https://s/a", 301, Some("https://s/b"), None),
+            page("https://s/b", 302, Some("https://s/c"), None),
+            page("https://s/c", 404, None, None),
+            page("https://s/single", 301, Some("https://s/ok"), None),
+            page("https://s/ok", 200, None, None),
+            page("https://s/x", 301, Some("https://s/y"), None),
+            page("https://s/y", 301, Some("https://s/x"), None),
+        ]);
+        let chains = table(Report::RedirectChains, &d);
+        let starts: Vec<&str> = chains.rows.iter().map(|r| r[0].as_str()).collect();
+        assert!(starts.contains(&"https://s/a") && !starts.contains(&"https://s/b"), "a chain starts at its head only: {starts:?}");
+        assert!(!starts.contains(&"https://s/single"), "one redirect isn't a chain");
+        let looped = chains.rows.iter().find(|r| r[0].ends_with("/x") || r[0].ends_with("/y")).expect("the loop is listed");
+        assert_eq!(looped[3], "True");
+        assert!(table(Report::AllRedirects, &d).rows.len() > chains.rows.len(), "all redirects include single ones");
+        let errors = table(Report::RedirectsToError, &d);
+        assert!(errors.rows.iter().any(|r| r[0].ends_with("/a")) && !errors.rows.iter().any(|r| r[0].ends_with("/single")));
+    }
+
+    #[test]
+    fn redirect_and_canonical_chains_follow_both_kinds_of_step() {
+        let d = data(vec![
+            page("https://s/old", 301, Some("https://s/new"), None),
+            page("https://s/new", 200, None, Some("https://s/main")),
+            page("https://s/main", 200, None, Some("https://s/main")),
+        ]);
+        assert!(table(Report::RedirectChains, &d).rows.is_empty(), "one redirect only");
+        let both = table(Report::RedirectCanonicalChains, &d);
+        assert_eq!(both.rows.len(), 1);
+        assert!(both.rows[0][4].ends_with("/main") && both.rows[0][1].contains("Canonical"));
+    }
+
+    #[test]
+    fn summaries_count_each_url_once_per_header_and_cookie() {
+        let mut a = page("https://s/a", 200, None, None);
+        a.headers = vec![("Set-Cookie".into(), "id=1; Path=/".into()), ("set-cookie".into(), "id=2; Path=/".into()), ("Server".into(), "x".into())];
+        let mut b = page("https://s/b", 200, None, None);
+        b.headers = vec![("Set-Cookie".into(), "id=3; Path=/".into()), ("SERVER".into(), "y".into())];
+        let d = data(vec![a, b]);
+        let cookies = table(Report::CookieSummary, &d);
+        assert_eq!(cookies.rows.len(), 1, "one cookie by name, domain and path");
+        assert_eq!(cookies.rows[0][7], "3", "each Set-Cookie of it counts");
+        let headers = table(Report::HttpHeaderSummary, &d);
+        let server = headers.rows.iter().find(|r| r[0] == "server").expect("names are put together whatever their case");
+        assert_eq!((server[1].as_str(), server[2].as_str()), ("2", "2"));
+    }
+}

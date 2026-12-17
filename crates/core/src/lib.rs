@@ -15,6 +15,7 @@
 pub mod a11y;
 pub mod codes;
 pub mod config;
+pub mod cookies;
 pub mod crosspage;
 pub mod custom;
 pub mod dom;

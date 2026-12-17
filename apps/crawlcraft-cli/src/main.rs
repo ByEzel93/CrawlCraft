@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, SearchMode, search_pattern};
 use crawlcraft_core::{FilterId, Scope, TabId};
+use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{COMMANDS, Command, Session, issues};
 
 mod mcp;
@@ -115,6 +116,11 @@ struct CrawlArgs {
     /// `all_resources.csv`.
     #[arg(long)]
     links: bool,
+    /// Also write these reports (repeatable; `all` for every one), each to `<id>.csv`:
+    /// redirect and canonical chains, pagination, hreflang, social images, insecure content, SERP
+    /// summary, orphan pages, all issues and the summaries. `--report list` prints the ids.
+    #[arg(long = "report", value_name = "ID")]
+    reports: Vec<String>,
     /// Also save the whole crawl to this file (.crawlcraft), to open later in the window
     /// (File › Import...) or through `crawlcraft-cli mcp`.
     #[arg(long, value_name = "FILE")]
@@ -160,8 +166,17 @@ fn main() -> ExitCode {
                 extractors,
                 javascript,
                 links,
+                reports,
                 save,
             } = *args;
+            let reports = match report_list(&reports) {
+                Ok(Some(r)) => r,
+                Ok(None) => return ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("{e}");
+                    return ExitCode::FAILURE;
+                }
+            };
             let custom = match (searches.iter().map(|s| parse_search(s)).collect(), extractors.iter().map(|e| parse_extractor(e)).collect()) {
                 (Ok(s), Ok(e)) => (s, e),
                 (Err(e), _) | (_, Err(e)) => {
@@ -218,6 +233,7 @@ fn main() -> ExitCode {
                 extractors: custom.1,
                 javascript,
                 links,
+                reports,
                 save,
             };
             match crawl(source, &output, o) {
@@ -256,7 +272,22 @@ struct Options {
     extractors: Vec<Extractor>,
     javascript: bool,
     links: bool,
+    reports: Vec<Report>,
     save: Option<PathBuf>,
+}
+
+/// The reports `--report` asks for; `None` when it asked for the list of ids (printed here).
+fn report_list(ids: &[String]) -> Result<Option<Vec<Report>>, String> {
+    if ids.iter().any(|i| i == "list") {
+        for r in Report::ALL {
+            println!("{:<46} {}", r.id(), r.title());
+        }
+        return Ok(None);
+    }
+    if ids.iter().any(|i| i == "all") {
+        return Ok(Some(Report::ALL.to_vec()));
+    }
+    ids.iter().map(|i| Report::from_id(i).ok_or_else(|| format!("There is no report `{i}` (see --report list)"))).collect::<Result<_, _>>().map(Some)
 }
 
 fn parse_search(arg: &str) -> Result<CustomSearch, String> {
@@ -304,6 +335,7 @@ fn parse_extractor(arg: &str) -> Result<Extractor, String> {
 fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), String> {
     let mut s = Session::default();
     let o_links = o.links;
+    let o_reports = o.reports.clone();
     let o_save = o.save.clone();
     let mut c = o.base;
     if let Some(n) = o.max_urls {
@@ -357,6 +389,9 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
             let path = output.join(format!("all_{}.csv", table.id()));
             eprintln!("{}", s.dispatch(Command::ExportLinks { table, urls: urls.clone(), path })?);
         }
+    }
+    for report in o_reports {
+        eprintln!("{}", s.dispatch(Command::ExportReport(report, output.join(format!("{}.csv", report.id()))))?);
     }
     if s.mode() == crawlcraft_engine::CrawlMode::List {
         eprintln!("{}", s.dispatch(Command::ExportList(output.join("list_export.csv")))?);

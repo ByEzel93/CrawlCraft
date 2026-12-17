@@ -95,6 +95,10 @@ Every release is on the [Releases page](https://github.com/ByEzel93/CrawlCraft/r
 | **macOS** (Apple silicon and Intel) | `CrawlCraft-<ver>-macos-universal.dmg` | The app: open the disk image and drag CrawlCraft to Applications |
 | | `crawlcraft-cli-<ver>-macos-universal.zip` | The command-line crawler |
 | **Windows** (64-bit) | `CrawlCraft-<ver>-windows-x64.zip` | `crawlcraft.exe` (the app) and `crawlcraft-cli.exe`: unzip anywhere and run |
+| **Linux**, any distribution (`x86_64` or `aarch64`) | `CrawlCraft-<ver>-linux-<arch>.AppImage` | Runs without installing: `chmod +x` it and open it |
+| Debian, Ubuntu, Mint, Pop!_OS... | `CrawlCraft-<ver>-linux-<arch>.deb` | `sudo apt install ./CrawlCraft-<ver>-linux-<arch>.deb` |
+| Fedora, RHEL and rebuilds, openSUSE... | `CrawlCraft-<ver>-linux-<arch>.rpm` | `sudo dnf install ./CrawlCraft-…rpm` (openSUSE: `sudo zypper install ./CrawlCraft-…rpm`) |
+| Arch, Manjaro and others | `CrawlCraft-<ver>-linux-<arch>.tar.gz` | The AppImage, or `sudo tar -C /usr/local --strip-components=1 -xzf CrawlCraft-…tar.gz` |
 
 The builds are not signed yet, so macOS and Windows ask before running them the first time:
 
@@ -110,10 +114,11 @@ The builds are not signed yet, so macOS and Windows ask before running them the 
 - That downloads the release's file for your system from this repository only, and checks it against the release's `SHA256SUMS.txt`.
 - Then it puts the new version in place of the old one and starts it.
 - Where CrawlCraft can't replace itself (for example, its folder isn't writable), it opens the downloaded file for you to install by hand.
+- On Linux, an AppImage replaces itself. A `.deb`, `.rpm` or `.tar.gz` install downloads the same kind of file for you to install with your package manager.
 
 JavaScript rendering uses an installed Chrome or Chromium (or the one at the path in `CRAWLCRAFT_CHROME`); everything else works without it.
 
-macOS is where CrawlCraft is developed and tested. The Windows build comes from the same code and is built on every release, but it has had less testing; please report what you find. Linux builds from source.
+macOS is where CrawlCraft is developed and tested. The Windows and Linux builds come from the same code and are built on every release, but they have had less testing; please report what you find. The Linux builds need glibc 2.28 or later (2018 and later distributions) and use the desktop portal for file dialogs.
 
 ## Build and run
 

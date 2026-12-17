@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream data: what software centres (GNOME Software, KDE Discover) show for CrawlCraft. -->
+<component type="desktop-application">
+  <id>io.github.byezel93.crawlcraft</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>CrawlCraft</name>
+  <summary>Crawl a website and audit its pages for SEO issues</summary>
+  <description>
+    <p>
+      CrawlCraft is an open-source, native website crawler. It follows a site's links and reports
+      response codes, page titles, meta descriptions, headings, canonicals, redirects, broken links
+      and more, with filters, an overview of issues and CSV export.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.byezel93.crawlcraft.desktop</launchable>
+  <url type="homepage">https://github.com/ByEzel93/CrawlCraft</url>
+  <url type="bugtracker">https://github.com/ByEzel93/CrawlCraft/issues</url>
+  <developer id="io.github.byezel93">
+    <name>CrawlCraft contributors</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>crawlcraft</binary>
+    <binary>crawlcraft-cli</binary>
+    <mediatype>application/x-crawlcraft-crawl</mediatype>
+  </provides>
+</component>

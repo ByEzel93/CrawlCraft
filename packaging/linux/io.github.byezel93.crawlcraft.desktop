@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=CrawlCraft
+GenericName=Website Crawler
+Comment=Crawl a website and audit its pages for SEO issues
+Exec=crawlcraft %f
+Icon=io.github.byezel93.crawlcraft
+Terminal=false
+Categories=Development;WebDevelopment;Network;
+Keywords=seo;crawler;spider;audit;website;links;
+MimeType=application/x-crawlcraft-crawl;
+StartupWMClass=io.github.byezel93.crawlcraft

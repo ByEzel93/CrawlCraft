@@ -203,7 +203,11 @@ pub fn check_menu(button: &Response, items: &[(String, bool)]) -> Option<usize> 
 
 /// `text` cut to fit `max_w` points at the body font, ending in "..." when it was cut.
 pub fn elide(painter: &egui::Painter, text: String, max_w: f32) -> String {
-    let font = Theme::font(Theme::FONT);
+    elide_in(painter, text, max_w, &Theme::font(Theme::FONT))
+}
+
+/// [`elide`] at another font.
+pub fn elide_in(painter: &egui::Painter, text: String, max_w: f32, font: &egui::FontId) -> String {
     let width = |s: &str| painter.layout_no_wrap(s.to_owned(), font.clone(), Theme::c().text).size().x;
     if width(&text) <= max_w {
         return text;

@@ -343,7 +343,12 @@ fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
         return Some(tr(tab.title()));
     }
     bold_text(ui.painter(), pos2(rect.center().x, rect.top() + 12.0), Align2::CENTER_CENTER, &tr(tab.title()), 12.5, Theme::c().text);
-    let area = Rect::from_min_max(pos2(rect.left() + 170.0, rect.top() + 26.0), pos2(rect.right() - 40.0, rect.bottom() - 8.0));
+    // The names' column is as wide as the widest name, up to 45% of the graph; a longer name ends
+    // in "..." (its line's tooltip gives it whole).
+    let font = Theme::font(11.0);
+    let widest = bars.iter().map(|(label, _)| ui.painter().layout_no_wrap(label.clone(), font.clone(), Theme::c().text).size().x).fold(0.0, f32::max);
+    let names_w = (widest + 16.0).clamp(60.0, rect.width() * 0.45);
+    let area = Rect::from_min_max(pos2(rect.left() + names_w, rect.top() + 26.0), pos2(rect.right() - 40.0, rect.bottom() - 8.0));
     let bh = (area.height() / bars.len() as f32).min(18.0);
     for (i, (label, n)) in bars.iter().enumerate() {
         let y = area.top() + i as f32 * bh;
@@ -358,17 +363,13 @@ fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
         ui.painter().rect_filled(bar, 1.0, Theme::accent());
         let name = format!("{label}: {n}");
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&name).clicked() {
             pick(i);
         }
-        ui.painter().with_clip_rect(Rect::from_min_max(pos2(rect.left(), y), pos2(area.left() - 6.0, y + bh))).text(
-            pos2(area.left() - 6.0, y + bh / 2.0),
-            Align2::RIGHT_CENTER,
-            label,
-            Theme::font(11.0),
-            Theme::c().text,
-        );
-        ui.painter().text(pos2(bar.right() + 4.0, y + bh / 2.0), Align2::LEFT_CENTER, n.to_string(), Theme::font(11.0), Theme::c().text_muted);
+        let names = ui.painter().with_clip_rect(Rect::from_min_max(pos2(rect.left(), y), pos2(area.left() - 6.0, y + bh)));
+        let shown = crate::widgets::elide_in(&names, label.clone(), names_w - 14.0, &font);
+        names.text(pos2(area.left() - 6.0, y + bh / 2.0), Align2::RIGHT_CENTER, shown, font.clone(), Theme::c().text);
+        ui.painter().text(pos2(bar.right() + 4.0, y + bh / 2.0), Align2::LEFT_CENTER, n.to_string(), font.clone(), Theme::c().text_muted);
     }
     None
 }

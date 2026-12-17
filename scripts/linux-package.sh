@@ -6,7 +6,8 @@
 #   CrawlCraft-<v>-linux-<arch>.tar.gz    anything else (Arch...): bin/ and share/ for /usr/local
 #
 # Usage: scripts/linux-package.sh <folder with crawlcraft and crawlcraft-cli> <version> <x86_64|aarch64> <out>
-# Needs dpkg-deb, rpmbuild and, in $APPIMAGETOOL, appimagetool.
+# Needs dpkg-deb, rpmbuild and, in $APPIMAGETOOL, appimagetool; $APPIMAGE_RUNTIME, if set, is the
+# AppImage runtime to use instead of the one appimagetool would download.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 bins=$1
@@ -118,5 +119,5 @@ cp "$root/packaging/linux/$id.desktop" "$app/$id.desktop"
 cp "$root/assets/app-icon/hicolor/256x256/apps/crawlcraft.png" "$app/$id.png"
 ln -s usr/bin/crawlcraft "$app/AppRun"
 # appimagetool is itself an AppImage; unpacking it to run needs no FUSE (as in a container).
-APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$arch" "$APPIMAGETOOL" --no-appstream "$app" "$out/$name.AppImage" >/dev/null
+APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$arch" "$APPIMAGETOOL" --no-appstream ${APPIMAGE_RUNTIME:+--runtime-file "$APPIMAGE_RUNTIME"} "$app" "$out/$name.AppImage" >/dev/null
 echo "$out"

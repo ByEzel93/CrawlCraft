@@ -136,6 +136,21 @@ impl Tools for Crawler {
                 object(json!({"path": path_prop(Access::Read)}), &["path"]),
                 Effect::Replaces,
             ),
+            tool(
+                "crawl_library",
+                "Use a crawl library folder",
+                "A crawl library is a folder of saved crawls with an index (the CrawlCraft window keeps one; Settings › Storage Mode shows where). `list` shows its crawls; `save` saves the current crawl under `id` (a new id when left out); `open` replaces the results with crawl `id`; `rename`, `keep`, `unkeep` and `delete` change crawl `id`. The folder must be inside the allowed folders.",
+                object(
+                    json!({
+                        "action": {"type": "string", "enum": ["list", "save", "open", "rename", "keep", "unkeep", "delete"], "description": "What to do."},
+                        "folder": string("The library folder."),
+                        "id": string("The crawl's id, as `list` shows it."),
+                        "name": string("The new name, for `rename`.")
+                    }),
+                    &["action", "folder"],
+                ),
+                Effect::Files,
+            ),
             tool("config_get", "Read the configuration", "Every crawl setting, as JSON (passwords are never included).", none(), Effect::ReadOnly),
             tool(
                 "config_set",
@@ -296,6 +311,32 @@ impl Crawler {
             "crawl_open" => {
                 let path = self.path(args, Access::Read)?;
                 command(&mut self.session, Command::OpenCrawl(path))
+            }
+            "crawl_library" => {
+                let action = str_arg(args, "action").unwrap_or_default();
+                let access = if matches!(action, "list" | "open") { Access::Read } else { Access::Write };
+                let folder = Path::new(str_arg(args, "folder").unwrap_or_default());
+                let dir = self.roots.check(folder, access).map_err(|e| e.to_string())?;
+                let id = || str_arg(args, "id").map(str::to_string).ok_or_else(|| format!("`{action}` needs an `id`"));
+                match action {
+                    "list" => Ok(json!(crawlcraft_engine::library::list(&dir)
+                        .into_iter()
+                        .map(|(id, e)| json!({"id": id, "name": e.name, "start": e.start, "mode": e.mode.label(), "saved_at": e.saved_at, "urls": e.urls, "bytes": e.bytes, "keep": e.keep}))
+                        .collect::<Vec<_>>())),
+                    "save" => {
+                        let id = str_arg(args, "id").map_or_else(crawlcraft_engine::library::new_id, str::to_string);
+                        let msg = command(&mut self.session, Command::LibrarySave { dir, id: id.clone() })?;
+                        Ok(json!({"id": id, "result": msg}))
+                    }
+                    "open" => command(&mut self.session, Command::LibraryOpen { dir, id: id()? }),
+                    "rename" => {
+                        let name = str_arg(args, "name").ok_or("`rename` needs a `name`")?.to_string();
+                        command(&mut self.session, Command::LibraryRename { dir, id: id()?, name })
+                    }
+                    "keep" | "unkeep" => command(&mut self.session, Command::LibraryKeep { dir, id: id()?, keep: action == "keep" }),
+                    "delete" => command(&mut self.session, Command::LibraryDelete { dir, id: id()? }),
+                    other => Err(format!("There is no library action `{other}`")),
+                }
             }
             "config_get" => serde_json::from_str(&s.config().to_json()).map_err(|e| e.to_string()),
             "config_set" => {

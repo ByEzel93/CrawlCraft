@@ -649,3 +649,17 @@ and writes one CSV per supported tab, then prints the issues.
   and path, and counts every Set-Cookie of it.
 - Structured data validation and rich result reports, PageSpeed reports and Segments Overview
   stay disabled until those features exist.
+
+## Crawl library (File › Crawls, Storage Mode, Crawl Retention)
+
+- The original's default "database storage" keeps crawls on disk and lists them in File › Crawls.
+  Our choice: crawls are still held in memory while they run, and with "Crawl library" storage
+  (the default) each one is saved as a `.crawlcraft` file in the library folder when it stops or
+  pauses, and when the window closes. `library.json` next to the files holds each crawl's name,
+  start URL, mode, save time, URL count, size and Keep mark, so the list opens without reading
+  every file. Crawling more than memory holds is not part of this.
+- File › Crawls lists the library newest first: Open (or a double-click), Rename..., Keep / Don't
+  Keep, Delete... (asks first) and Show Folder. Open Recent lists the ten newest. Close saves and
+  clears; Rename... and Delete act on the crawl shown once it is in the library.
+- Crawl Retention: Never (default), 30 Days, 7 Days or Custom (days). It applies at start and as
+  soon as the setting changes, by last save time; kept crawls and the one open are never deleted.

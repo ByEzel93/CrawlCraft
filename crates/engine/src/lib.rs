@@ -7,6 +7,7 @@ pub mod commands;
 pub mod export;
 pub mod fetch;
 pub mod issues;
+pub mod library;
 pub mod links;
 pub mod overview;
 pub mod render;

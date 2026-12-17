@@ -115,19 +115,7 @@ fn settings_path() -> Option<PathBuf> {
 
 /// A file in the app's settings folder.
 pub fn settings_file(name: &str) -> Option<PathBuf> {
-    // Windows keeps settings under %APPDATA% and often has no HOME.
-    if cfg!(windows) {
-        return Some(PathBuf::from(std::env::var_os("APPDATA")?).join("CrawlCraft").join(name));
-    }
-    let home = PathBuf::from(std::env::var_os("HOME")?);
-    let dir = if cfg!(target_os = "macos") {
-        home.join("Library").join("Application Support").join("CrawlCraft")
-    } else if let Some(x) = std::env::var_os("XDG_CONFIG_HOME") {
-        PathBuf::from(x).join("crawlcraft")
-    } else {
-        home.join(".config").join("crawlcraft")
-    };
-    Some(dir.join(name))
+    crawlcraft_engine::library::app_folder().map(|d| d.join(name))
 }
 
 type Catalog = HashMap<&'static str, &'static str>;

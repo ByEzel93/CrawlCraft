@@ -42,6 +42,12 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "export.issues", description: "Write the Issues list to a CSV file" },
     CommandInfo { id: "export.overview", description: "Write every tab and filter count (the crawl overview) to a CSV file" },
     CommandInfo { id: "export.report", description: "Write one of the Reports menu's reports (chains, pagination, summaries...) to a CSV file" },
+    CommandInfo { id: "library.save", description: "Save the crawl to the crawl library under an id" },
+    CommandInfo { id: "library.open", description: "Open a crawl from the crawl library" },
+    CommandInfo { id: "library.rename", description: "Rename a crawl in the crawl library" },
+    CommandInfo { id: "library.keep", description: "Keep a library crawl whatever the retention period, or stop keeping it" },
+    CommandInfo { id: "library.delete", description: "Delete a crawl from the crawl library" },
+    CommandInfo { id: "library.purge", description: "Delete the library crawls older than a number of days, except those kept" },
 ];
 
 pub enum Command {
@@ -63,14 +69,54 @@ pub enum Command {
     SetConfig(Box<crawlcraft_core::CrawlConfig>),
     LoadConfig(PathBuf),
     SaveConfig(PathBuf),
-    ExportCsv { tab: TabId, filter: FilterId, path: PathBuf },
-    ExportRows { tab: TabId, urls: Vec<String>, path: PathBuf },
-    ExportLinks { table: LinkTable, urls: Vec<String>, path: PathBuf },
+    ExportCsv {
+        tab: TabId,
+        filter: FilterId,
+        path: PathBuf,
+    },
+    ExportRows {
+        tab: TabId,
+        urls: Vec<String>,
+        path: PathBuf,
+    },
+    ExportLinks {
+        table: LinkTable,
+        urls: Vec<String>,
+        path: PathBuf,
+    },
     ExportSitemap(PathBuf),
     ExportList(PathBuf),
     ExportIssues(PathBuf),
     ExportOverview(PathBuf),
     ExportReport(crate::reports::Report, PathBuf),
+    LibrarySave {
+        dir: PathBuf,
+        id: String,
+    },
+    LibraryOpen {
+        dir: PathBuf,
+        id: String,
+    },
+    LibraryRename {
+        dir: PathBuf,
+        id: String,
+        name: String,
+    },
+    LibraryKeep {
+        dir: PathBuf,
+        id: String,
+        keep: bool,
+    },
+    LibraryDelete {
+        dir: PathBuf,
+        id: String,
+    },
+    /// Deletes crawls older than `days`, except those kept and `except` (the one open).
+    LibraryPurge {
+        dir: PathBuf,
+        days: u32,
+        except: Option<String>,
+    },
 }
 
 impl Command {
@@ -102,6 +148,12 @@ impl Command {
             Command::ExportIssues(_) => "export.issues",
             Command::ExportOverview(_) => "export.overview",
             Command::ExportReport(..) => "export.report",
+            Command::LibrarySave { .. } => "library.save",
+            Command::LibraryOpen { .. } => "library.open",
+            Command::LibraryRename { .. } => "library.rename",
+            Command::LibraryKeep { .. } => "library.keep",
+            Command::LibraryDelete { .. } => "library.delete",
+            Command::LibraryPurge { .. } => "library.purge",
         }
     }
 }
@@ -201,6 +253,21 @@ impl Session {
                 let n = export::issues_csv(&list, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} issues to {}", path.display()))
             }
+            Command::LibrarySave { dir, id } => self.save_to_library(&dir, &id).map(|n| format!("Saved {n} URLs to the crawl library")),
+            Command::LibraryOpen { dir, id } => {
+                let name = crate::library::list(&dir)
+                    .into_iter()
+                    .find(|(i, _)| *i == id)
+                    .map(|(_, e)| e.name)
+                    .ok_or_else(|| format!("There is no crawl `{id}` in the library"))?;
+                self.open_crawl(&crate::library::file(&dir, &id)).map(|n| format!("Opened {name} ({n} URLs)"))
+            }
+            Command::LibraryRename { dir, id, name } => crate::library::rename(&dir, &id, &name).map(|()| format!("Renamed to {}", name.trim())),
+            Command::LibraryKeep { dir, id, keep } => crate::library::keep(&dir, &id, keep)
+                .map(|()| if keep { "Kept whatever the retention period".into() } else { "Deleted after the retention period".into() }),
+            Command::LibraryDelete { dir, id } => crate::library::delete(&dir, &id).map(|()| "Deleted the crawl".into()),
+            Command::LibraryPurge { dir, days, except } => crate::library::purge(&dir, days, except.as_deref(), chrono::Local::now().naive_local())
+                .map(|n| format!("Deleted {n} crawls older than {days} days")),
             Command::ExportOverview(path) => {
                 let th = self.config().thresholds;
                 let counts = self.filter_counts();

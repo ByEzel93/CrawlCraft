@@ -69,6 +69,65 @@ pub struct AppSettings {
     pub mcp_write_root: String,
     /// The longest reply the agent server sends, in bytes.
     pub mcp_max_response: usize,
+    /// Whether crawls are also saved to the crawl library when they stop.
+    pub storage: StorageChoice,
+    /// The crawl library folder; empty: the default one in the app's folder.
+    pub library_dir: String,
+    /// How long library crawls are kept.
+    pub retention: RetentionChoice,
+    /// Days kept with [`RetentionChoice::Custom`].
+    pub retention_days: u32,
+}
+
+/// Where a crawl lives once it stops.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StorageChoice {
+    /// In memory only: gone when the window closes unless exported.
+    Memory,
+    /// Also saved to the crawl library, to open again from File › Crawls.
+    #[default]
+    Library,
+}
+
+/// How long the crawl library keeps a crawl (unless it is marked to keep).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RetentionChoice {
+    #[default]
+    Never,
+    Days30,
+    Days7,
+    Custom,
+}
+
+impl RetentionChoice {
+    pub const ALL: [RetentionChoice; 4] = [RetentionChoice::Never, RetentionChoice::Days30, RetentionChoice::Days7, RetentionChoice::Custom];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            RetentionChoice::Never => "Never",
+            RetentionChoice::Days30 => "30 Days",
+            RetentionChoice::Days7 => "7 Days",
+            RetentionChoice::Custom => "Custom",
+        }
+    }
+}
+
+impl AppSettings {
+    /// The crawl library folder.
+    pub fn library_folder(&self) -> Option<PathBuf> {
+        let chosen = self.library_dir.trim();
+        if chosen.is_empty() { crawlcraft_engine::library::default_folder() } else { Some(PathBuf::from(chosen)) }
+    }
+
+    /// After how many days library crawls are deleted; `None` keeps them.
+    pub fn retention_days(&self) -> Option<u32> {
+        match self.retention {
+            RetentionChoice::Never => None,
+            RetentionChoice::Days30 => Some(30),
+            RetentionChoice::Days7 => Some(7),
+            RetentionChoice::Custom => Some(self.retention_days.max(1)),
+        }
+    }
 }
 
 /// The default export file name: the report's own name.
@@ -97,6 +156,10 @@ impl Default for AppSettings {
             mcp_read_root: String::new(),
             mcp_write_root: String::new(),
             mcp_max_response: 100_000,
+            storage: StorageChoice::Library,
+            library_dir: String::new(),
+            retention: RetentionChoice::Never,
+            retention_days: 14,
         }
     }
 }

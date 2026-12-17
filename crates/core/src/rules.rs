@@ -4,7 +4,7 @@
 use regex::{Regex, RegexBuilder};
 use url::Url;
 
-use crate::config::{CrawlConfig, Normalise, UrlRewrite};
+use crate::config::{CrawlConfig, Normalise, PercentEncoding, UrlRewrite};
 
 #[derive(Debug, Default)]
 pub struct UrlRules {
@@ -133,6 +133,15 @@ impl UrlRules {
                 let _ = out.set_host(Some(&h));
             }
         }
+        if r.percent_encoding != PercentEncoding::None {
+            let upper = r.percent_encoding == PercentEncoding::Uppercase;
+            let path = normalise_escapes(out.path(), upper);
+            out.set_path(&path);
+            let query = out.query().map(|q| normalise_escapes(q, upper));
+            out.set_query(query.as_deref());
+            let fragment = out.fragment().map(|f| normalise_escapes(f, upper));
+            out.set_fragment(fragment.as_deref());
+        }
         let path = out.path().to_string();
         let last = path.rsplit('/').next().unwrap_or("");
         match r.trailing_slash {
@@ -169,6 +178,34 @@ impl UrlRules {
         }
         out
     }
+}
+
+/// Writes every `%xx` escape in `s` with upper- or lower-case hex digits, and decodes the escapes of
+/// characters that never need one (letters, digits, `-._~`), as RFC 3986 normalisation does.
+pub fn normalise_escapes(s: &str, upper: bool) -> String {
+    let bytes = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes.get(i + 1..i + 3).filter(|h| bytes[i] == b'%' && h.iter().all(u8::is_ascii_hexdigit));
+        match hex.and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok().map(|v| (h, v))) {
+            Some((_, v)) if v.is_ascii_alphanumeric() || b"-._~".contains(&v) => {
+                out.push(char::from(v));
+                i += 3;
+            }
+            Some((h, _)) => {
+                out.push('%');
+                out.push_str(&if upper { h.to_ascii_uppercase() } else { h.to_ascii_lowercase() });
+                i += 3;
+            }
+            None => {
+                let ch = s[i..].chars().next().unwrap_or('%');
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
+    out
 }
 
 /// The number of folders in a URL's path (`/a/b/page.html` has 2).
@@ -224,5 +261,21 @@ mod tests {
         assert!(!rules(|_| {}).is_internal(&start, &sub));
         assert!(rules(|c| c.crawl_all_subdomains = true).is_internal(&start, &sub));
         assert!(rules(|c| c.cdns = vec!["cdn.example.net".into()]).is_internal(&start, &cdn));
+    }
+
+    #[test]
+    fn percent_encoding_mode_makes_differently_escaped_urls_one() {
+        let forms = ["https://a.test/caf%c3%a9?q=%2fx", "https://a.test/caf%C3%A9?q=%2Fx", "https://a.test/%63af%C3%a9?q=%2fx"];
+        for (mode, wanted) in [(PercentEncoding::Uppercase, "%C3%A9"), (PercentEncoding::Lowercase, "%c3%a9")] {
+            let c = CrawlConfig { rewrite: UrlRewrite { percent_encoding: mode, ..UrlRewrite::default() }, ..CrawlConfig::default() };
+            let rules = UrlRules::compile(&c).expect("rules");
+            let keys: Vec<String> = forms.iter().map(|f| crate::urls::key(&rules.rewrite(&Url::parse(f).expect("url")))).collect();
+            assert!(keys.iter().all(|k| k == &keys[0]), "{mode:?}: {keys:?}");
+            assert!(keys[0].contains(wanted) && keys[0].contains("/caf"), "{mode:?}: {}", keys[0]);
+        }
+        let plain = UrlRules::compile(&CrawlConfig::default()).expect("rules");
+        let a = plain.rewrite(&Url::parse(forms[0]).expect("url"));
+        let b = plain.rewrite(&Url::parse(forms[1]).expect("url"));
+        assert_ne!(a, b, "left as found by default");
     }
 }

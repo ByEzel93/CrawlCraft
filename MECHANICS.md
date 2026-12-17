@@ -698,6 +698,14 @@ and writes one CSV per supported tab, then prints the issues.
   "Blocked by robots.txt" totals. Response Codes › Blocked by Robots.txt keeps to URLs that weren't
   fetched (Respect mode). Stored as `report_robots`, which only counts while `respect_robots` is
   off; the record field is `robots_disallowed`.
+## Percent Encoding Mode
+
+- URL Rewriting › Percent Encoding Mode: None (default, escapes left as found), Uppercase or
+  Lowercase. The two modes write every `%xx` escape in the path, query and fragment with upper-
+  or lower-case hex digits and decode escapes of characters that never need one (letters, digits,
+  `-._~`), as RFC 3986 normalisation does, so `/caf%c3%a9`, `/caf%C3%A9` and `/%63af%C3%a9` are
+  one URL. The host is left alone. It runs before Lowercase discovered URLs and the regex
+  replacements.
 
 ## Tree view
 

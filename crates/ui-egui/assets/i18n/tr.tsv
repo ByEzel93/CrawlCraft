@@ -139,6 +139,7 @@ Missing Secure Referrer-Policy Header	Eksik Güvenli Referrer-Policy Başlığı
 Non ASCII Characters	ASCII Olmayan Karakterler
 Underscores	Alt Çizgiler
 Uppercase	Büyük Harf
+Lowercase	Küçük Harf
 Multiple Slashes	Birden Fazla Eğik Çizgi
 Parameters	Parametreler
 Exact Duplicates	Tam Yinelenenler
@@ -933,6 +934,7 @@ Ignore robots.txt but report status	robots.txt'yi Yoksay ancak durumu raporla
 Normalisation	Normalleştirme
 Trailing Slash	Sondaki Eğik Çizgi
 Percent Encoding Mode	Yüzde Kodlama Modu
+Write %-escapes one way (%2F or %2f) and decode needless ones (%41 to A), so one URL isn't crawled twice.	%-kaçışlarını tek biçimde yaz (%2F ya da %2f) ve gereksizleri çöz (%41 yerine A), böylece aynı URL iki kez taranmaz.
 Convert HTTP to HTTPS	HTTP'yi HTTPS'ye Dönüştür
 Lowercase discovered URLs	Keşfedilen URL'leri küçük harfe çevir
 Remove Parameters	Parametreleri Kaldır

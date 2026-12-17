@@ -16,7 +16,7 @@
 //! download's folder or the release page is opened instead, and the dialog says so.
 
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -278,7 +278,7 @@ fn copy_checked(from: &Path, to: &Path, release: &Release) -> Result<(), String>
 
 /// The `CrawlCraft.app` this program runs from, if it runs from one.
 #[cfg(target_os = "macos")]
-fn running_bundle() -> Option<PathBuf> {
+fn running_bundle() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
     exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(Path::to_path_buf)
 }

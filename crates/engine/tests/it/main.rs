@@ -135,6 +135,47 @@ fn link_tables_of_several_urls_are_put_together_and_exported_whole() {
     assert_eq!(lines, both + 1, "a header and every row");
 }
 
+/// Serves a home page linking to five blog posts and an about page.
+fn serve_blog() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let body = if path == "/" {
+                (1..=5).map(|i| format!(r#"<a href="/blog/{i}">{i}</a>"#)).collect::<String>() + r#"<a href="/about">a</a>"#
+            } else {
+                "page".to_string()
+            };
+            let status = if path == "/robots.txt" { "404 Not Found" } else { "200 OK" };
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn a_url_path_limit_caps_the_urls_its_pattern_matches() {
+    let base = serve_blog();
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.path_limits = vec![(".*/blog/.*".into(), 2)];
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let urls: Vec<String> = s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect());
+    assert_eq!(urls.iter().filter(|u| u.contains("/blog/")).count(), 2, "two blog posts at most: {urls:?}");
+    assert!(urls.iter().any(|u| u.ends_with("/about")), "other URLs aren't limited: {urls:?}");
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

@@ -669,6 +669,16 @@ and writes one CSV per supported tab, then prints the issues.
   graph in both themes (a test checks it); the earlier pale greens and lilacs were hard to tell
   apart. Response Codes graphs colour each class by meaning: blocked grey, no response rose,
   success green, redirect amber, client error red-orange, server error wine.
+
+## Limit by URL Path
+
+- Limits › Limit by URL Path: rows of a regular expression (matched against the whole URL, as
+  Include and Exclude are) and the most URLs it may match; Add appends a row (limit 100), × removes
+  one, Delete All clears them. Internal URLs are counted when queued; once a rule's count is
+  reached, further URLs it matches aren't crawled (a URL matching several rules counts toward
+  each). The start URL isn't counted. An invalid pattern is named under its row, and the crawl
+  refuses to start with it, as with Include.
+
 ## Tree view
 
 - The main table's second view button shows the tab's URLs (with its filter and search) as a

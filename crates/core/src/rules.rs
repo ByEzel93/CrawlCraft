@@ -14,6 +14,12 @@ pub struct UrlRules {
     rewrite: UrlRewrite,
     cdns: Vec<String>,
     subdomains: bool,
+    path_limits: Vec<(Regex, u32)>,
+}
+
+/// Whether `pattern` is a regular expression the URL rules can use; the error says why not.
+pub fn check_pattern(pattern: &str) -> Result<(), String> {
+    whole(pattern, false).map(|_| ())
 }
 
 /// A whole-text match of `pattern`, as Include and Exclude use.
@@ -45,7 +51,18 @@ impl UrlRules {
             rewrite: c.rewrite.clone(),
             cdns: lines(&c.cdns).map(|s| s.to_ascii_lowercase()).collect(),
             subdomains: c.crawl_all_subdomains,
+            path_limits: c
+                .path_limits
+                .iter()
+                .filter(|(p, _)| !p.trim().is_empty())
+                .map(|(p, n)| whole(p.trim(), false).map(|r| (r, *n)))
+                .collect::<Result<Vec<_>, _>>()?,
         })
+    }
+
+    /// The Limit by URL Path rules `url` matches: (rule index, its most URLs).
+    pub fn path_limits_for<'a>(&'a self, url: &'a str) -> impl Iterator<Item = (usize, u32)> + 'a {
+        self.path_limits.iter().enumerate().filter(move |(_, (r, _))| r.is_match(url)).map(|(i, (_, n))| (i, *n))
     }
 
     /// The Include pattern `url` matches; `None` when there are includes and none matches.

@@ -551,6 +551,9 @@ and writes one CSV per supported tab, then prints the issues.
   - The tab strips (main tabs on the left, overview tabs on the right, detail tabs at the bottom)
     scroll sideways with the mouse wheel or trackpad when the tabs don't fit.
   - Choosing a main tab selects that tab's "All" row in the Overview tree and shows its graph.
+  - Our choice: the graph is a way in, too. A click on a ring slice, a legend line or a bar opens
+    that filter in the main table (and selects its row in the tree); under the pointer a slice
+    grows a little and shows its count and share. Dashboard chart widgets do the same.
 - What we do:
   - A vertical wheel also scrolls a strip sideways (estimated).
   - A newly selected tab is scrolled into view (estimated).

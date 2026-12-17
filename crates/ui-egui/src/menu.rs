@@ -7,6 +7,7 @@ use egui::Ui;
 use crate::Shell;
 use crate::config_window::Page;
 use crate::i18n::tr;
+use crate::recent::{self, List};
 use crate::settings_window::SettingsPage;
 use crate::theme::Theme;
 use crawlcraft_core::{FilterId, TabId};
@@ -45,6 +46,12 @@ pub enum MenuAction {
     AutoUpdates,
     /// Help > User Guide, Support, Feedback: a page of the project on GitHub.
     Link(HelpLink),
+    /// File > Import...: opens a saved crawl.
+    Import,
+    /// File > Export...: saves the crawl to a file.
+    Export,
+    /// An entry of a recently used list, by its place in the list.
+    Recent(List, usize),
 }
 
 /// The project pages the Help menu opens.
@@ -103,6 +110,10 @@ impl MenuAction {
         v.extend(SettingsPage::ALL.map(|p| A::Settings(Some(p))));
         v.extend(HelpLink::ALL.map(A::Link));
         v.extend(TabId::ALL.into_iter().filter(|t| t.supported()).map(A::BulkExport));
+        v.extend([A::Import, A::Export]);
+        for list in [List::SavedCrawls, List::StartUrls, List::Profiles] {
+            v.extend((0..recent::MAX).map(|i| A::Recent(list, i)));
+        }
         v
     }
 
@@ -132,6 +143,11 @@ impl MenuAction {
             A::CheckUpdates => "help.check_updates".into(),
             A::AutoUpdates => "help.auto_check_updates".into(),
             A::Link(l) => format!("help.{}", l.id()),
+            A::Import => "file.import".into(),
+            A::Export => "file.export".into(),
+            A::Recent(List::SavedCrawls, i) => format!("file.import_recent.{i}"),
+            A::Recent(List::StartUrls, i) => format!("file.crawl_recent.{i}"),
+            A::Recent(List::Profiles, i) => format!("config.profiles.load_recent.{i}"),
         }
     }
 
@@ -169,6 +185,22 @@ fn sub_off(label: &str, items: &[&str]) -> Entry {
     sub(label, items.iter().map(|i| off(i)).collect())
 }
 
+/// A submenu of a recently used list, each entry shown as it is (a path or URL); disabled when
+/// the list is empty.
+fn recent_sub(label: &str, list: List) -> Entry {
+    let items = recent::items(list);
+    if items.is_empty() {
+        return sub_off(label, &[]);
+    }
+    sub(label, items.into_iter().enumerate().map(|(i, item)| Entry::Action(item, MenuAction::Recent(list, i), None)).collect())
+}
+
+/// What the menus show changes with the language and the recently used lists; the system menu bar
+/// is rebuilt when this does.
+pub fn generation() -> u64 {
+    crate::i18n::generation().wrapping_add(recent::generation())
+}
+
 /// A configuration page item: opens the dialog there, or is disabled when the page isn't built.
 fn page(p: Page) -> Entry {
     if p.available() { act(p.label(), MenuAction::Config(p)) } else { off(p.label()) }
@@ -198,11 +230,11 @@ fn file_menu() -> Vec<Entry> {
         off("Rename..."),
         off("Delete"),
         Entry::Separator,
-        off("Import..."),
-        sub_off("Import Recent", &[]),
-        off("Export..."),
+        act("Import...", MenuAction::Import),
+        recent_sub("Import Recent", List::SavedCrawls),
+        act("Export...", MenuAction::Export),
         Entry::Separator,
-        sub_off("Crawl Recent", &[]),
+        recent_sub("Crawl Recent", List::StartUrls),
         Entry::Separator,
         Entry::Disabled(tr("Scheduling"), Some("CmdOrCtrl+T")),
     ];
@@ -242,7 +274,7 @@ fn config_menu() -> Vec<Entry> {
             "Profiles",
             vec![
                 act("Load...", MenuAction::ProfileLoad),
-                sub_off("Load Recent", &[]),
+                recent_sub("Load Recent", List::Profiles),
                 act("Save As...", MenuAction::ProfileSaveAs),
                 Entry::Separator,
                 act("Save Current Configuration as Default", MenuAction::ProfileSetDefault),
@@ -361,6 +393,9 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
     match a {
         // Modes can't change while a crawl runs.
         MenuAction::Mode(_) => shell.state() == SpiderState::Idle,
+        // A crawl is replaced only when none is running, and saved when there is one to save.
+        MenuAction::Import | MenuAction::Recent(List::SavedCrawls | List::StartUrls, _) => shell.state() == SpiderState::Idle,
+        MenuAction::Export => shell.state() != SpiderState::Active && shell.session.with_data(|d| !d.records.is_empty()),
         _ => true,
     }
 }
@@ -401,6 +436,30 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
             crate::config_window::open(shell, page);
         }
         A::Settings(p) => crate::settings_window::open(shell, p),
+        A::Import => {
+            if let Some(path) = rfd::FileDialog::new().add_filter("CrawlCraft", &[crawlcraft_engine::saved::EXTENSION]).pick_file() {
+                shell.run(Command::OpenCrawl(path));
+            }
+        }
+        A::Export => {
+            let name = format!("{}.{}", crate::crawl_name(&shell.session.start_url().unwrap_or_default()), crawlcraft_engine::saved::EXTENSION);
+            if let Some(path) = rfd::FileDialog::new().add_filter("CrawlCraft", &[crawlcraft_engine::saved::EXTENSION]).set_file_name(name).save_file() {
+                shell.run(Command::SaveCrawl(path));
+            }
+        }
+        A::Recent(list, i) => {
+            if let Some(item) = recent::items(list).get(i).cloned() {
+                match list {
+                    List::SavedCrawls => shell.run(Command::OpenCrawl(item.into())),
+                    List::Profiles => shell.run(Command::LoadConfig(item.into())),
+                    List::StartUrls => {
+                        shell.mode = CrawlMode::Spider;
+                        shell.url_input = item;
+                        shell.start();
+                    }
+                }
+            }
+        }
         A::ProfileLoad => {
             if let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() {
                 shell.run(Command::LoadConfig(path));

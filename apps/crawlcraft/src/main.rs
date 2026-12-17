@@ -33,6 +33,13 @@ struct Args {
     /// Open in list mode and crawl the URLs in this file (one a line, or a CSV export).
     #[arg(long, conflicts_with = "crawl")]
     list: Option<PathBuf>,
+    /// Open a saved crawl (.crawlcraft), as File › Import... does. Also taken as the only plain
+    /// argument, so the system can open a file with the app.
+    #[arg(long, conflicts_with_all = ["crawl", "list"])]
+    open: Option<PathBuf>,
+    /// A saved crawl to open, given without `--open`.
+    #[arg(conflicts_with_all = ["crawl", "list", "open"])]
+    file: Option<PathBuf>,
     /// Interface language for this run (`en`, `tr`), without changing the saved choice.
     #[arg(long)]
     lang: Option<String>,
@@ -97,8 +104,8 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         #[cfg(target_os = "macos")]
         {
-            // A language change rebuilds the menu bar in the new language.
-            let generation = crawlcraft_ui_egui::i18n::generation();
+            // A language change or a new recently used entry rebuilds the menu bar.
+            let generation = crawlcraft_ui_egui::menu::generation();
             if self.native.is_some() && generation != self.menu_generation {
                 self.native = native_menu::NativeMenu::install(ui.ctx());
                 self.menu_generation = generation;
@@ -171,6 +178,7 @@ fn main() -> eframe::Result<()> {
         None => None,
     };
     let crawl = args.crawl || list.is_some();
+    let open = args.open.clone().or_else(|| args.file.clone());
     let screenshot = args.screenshot.clone();
     let check_updates = args.check_updates;
     let settings_page = args.settings_page.as_deref().and_then(|id| crawlcraft_ui_egui::settings_window::SettingsPage::ALL.into_iter().find(|p| p.id() == id));
@@ -213,6 +221,9 @@ fn main() -> eframe::Result<()> {
                     shell.run(crawlcraft_engine::Command::Start(u));
                 }
             }
+            if let Some(file) = open {
+                shell.run(crawlcraft_engine::Command::OpenCrawl(file));
+            }
             if let Some(file) = list {
                 crawlcraft_ui_egui::list_mode::set_mode(&mut shell, crawlcraft_engine::CrawlMode::List);
                 match std::fs::read_to_string(&file) {
@@ -237,7 +248,7 @@ fn main() -> eframe::Result<()> {
                 #[cfg(target_os = "macos")]
                 native,
                 #[cfg(target_os = "macos")]
-                menu_generation: crawlcraft_ui_egui::i18n::generation(),
+                menu_generation: crawlcraft_ui_egui::menu::generation(),
                 #[cfg(target_os = "macos")]
                 title_bar_styled: false,
             }))

@@ -115,6 +115,10 @@ struct CrawlArgs {
     /// `all_resources.csv`.
     #[arg(long)]
     links: bool,
+    /// Also save the whole crawl to this file (.crawlcraft), to open later in the window
+    /// (File › Import...) or through `crawlcraft-cli mcp`.
+    #[arg(long, value_name = "FILE")]
+    save: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -156,6 +160,7 @@ fn main() -> ExitCode {
                 extractors,
                 javascript,
                 links,
+                save,
             } = *args;
             let custom = match (searches.iter().map(|s| parse_search(s)).collect(), extractors.iter().map(|e| parse_extractor(e)).collect()) {
                 (Ok(s), Ok(e)) => (s, e),
@@ -213,6 +218,7 @@ fn main() -> ExitCode {
                 extractors: custom.1,
                 javascript,
                 links,
+                save,
             };
             match crawl(source, &output, o) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -250,6 +256,7 @@ struct Options {
     extractors: Vec<Extractor>,
     javascript: bool,
     links: bool,
+    save: Option<PathBuf>,
 }
 
 fn parse_search(arg: &str) -> Result<CustomSearch, String> {
@@ -297,6 +304,7 @@ fn parse_extractor(arg: &str) -> Result<Extractor, String> {
 fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), String> {
     let mut s = Session::default();
     let o_links = o.links;
+    let o_save = o.save.clone();
     let mut c = o.base;
     if let Some(n) = o.max_urls {
         c.max_urls = n;
@@ -352,6 +360,9 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     }
     if s.mode() == crawlcraft_engine::CrawlMode::List {
         eprintln!("{}", s.dispatch(Command::ExportList(output.join("list_export.csv")))?);
+    }
+    if let Some(path) = o_save {
+        eprintln!("{}", s.dispatch(Command::SaveCrawl(path))?);
     }
     let th = s.config().thresholds;
     let counts = s.filter_counts();

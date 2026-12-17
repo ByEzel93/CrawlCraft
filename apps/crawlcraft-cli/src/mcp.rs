@@ -121,6 +121,20 @@ impl Tools for Crawler {
                 object(json!({"urls": urls_prop("The URLs to remove.")}), &["urls"]),
                 Effect::Edits,
             ),
+            tool(
+                "crawl_save",
+                "Save the crawl",
+                "Save the crawl to a file (.crawlcraft) to open later, here or in the CrawlCraft window.",
+                object(json!({"path": path_prop(Access::Write)}), &["path"]),
+                Effect::Files,
+            ),
+            tool(
+                "crawl_open",
+                "Open a saved crawl",
+                "Replace the current results with a crawl saved earlier (.crawlcraft), with its configuration.",
+                object(json!({"path": path_prop(Access::Read)}), &["path"]),
+                Effect::Replaces,
+            ),
             tool("config_get", "Read the configuration", "Every crawl setting, as JSON (passwords are never included).", none(), Effect::ReadOnly),
             tool(
                 "config_set",
@@ -264,6 +278,14 @@ impl Crawler {
             "crawl_clear" => command(s, Command::Clear),
             "crawl_respider" => command(s, Command::Respider(urls_arg(args))),
             "crawl_remove" => command(s, Command::Remove(urls_arg(args))),
+            "crawl_save" => {
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::SaveCrawl(path))
+            }
+            "crawl_open" => {
+                let path = self.path(args, Access::Read)?;
+                command(&mut self.session, Command::OpenCrawl(path))
+            }
             "config_get" => serde_json::from_str(&s.config().to_json()).map_err(|e| e.to_string()),
             "config_set" => {
                 let mut current: Value = serde_json::from_str(&s.config().to_json()).map_err(|e| e.to_string())?;

@@ -3,6 +3,30 @@
 
 use serde::{Deserialize, Serialize};
 
+/// What the crawl does with the cookies sites set.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CookieStorage {
+    /// Cookies are read and shown, never sent back.
+    #[default]
+    DoNotStore,
+    /// Kept and sent back during one crawl, forgotten when the next starts.
+    SessionOnly,
+    /// Kept and sent back from crawl to crawl while the program runs.
+    Persistent,
+}
+
+impl CookieStorage {
+    pub const ALL: [CookieStorage; 3] = [CookieStorage::DoNotStore, CookieStorage::SessionOnly, CookieStorage::Persistent];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CookieStorage::DoNotStore => "Do Not Store",
+            CookieStorage::SessionOnly => "Session Only",
+            CookieStorage::Persistent => "Persistent",
+        }
+    }
+}
+
 /// How far the crawl may go from the start URL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Scope {
@@ -421,6 +445,8 @@ pub struct CrawlConfig {
     /// After a host sends Strict-Transport-Security, its http:// links are reported as a 307
     /// to https:// (as a browser goes) instead of being fetched over http.
     pub respect_hsts: bool,
+    /// Whether cookies are kept and sent back.
+    pub cookie_storage: CookieStorage,
     /// Follow internal links marked nofollow.
     pub follow_nofollow: bool,
     pub follow_external_nofollow: bool,
@@ -502,6 +528,7 @@ impl Default for CrawlConfig {
             ignore_non_indexable_issues: false,
             ignore_paginated_duplicates: false,
             respect_hsts: false,
+            cookie_storage: CookieStorage::DoNotStore,
             follow_nofollow: false,
             follow_external_nofollow: false,
             check_images: true,

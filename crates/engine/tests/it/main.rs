@@ -297,3 +297,49 @@ fn after_a_site_asks_for_https_only_its_http_links_are_a_307_to_https() {
     assert_eq!(code, 307, "reported as the browser's internal redirect");
     assert!(to.is_some_and(|t| t.starts_with("https://") && t.ends_with("/plain")), "to the same URL over https");
 }
+
+/// Serves a home page that sets a cookie and links to `/next`, whose title says whether the
+/// cookie came back.
+fn serve_cookies() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            let mut cookie = false;
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                cookie |= line.to_ascii_lowercase().starts_with("cookie:") && line.contains("visit=1");
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let (extra, body) = match path.as_str() {
+                "/" => ("Set-Cookie: visit=1; Path=/\r\n", r#"<html><head><title>home</title></head><body><a href="/next">n</a></body></html>"#.to_string()),
+                _ => ("", format!("<html><head><title>{}</title></head></html>", if cookie { "with cookie" } else { "without cookie" })),
+            };
+            let status = if path == "/robots.txt" { "404 Not Found" } else { "200 OK" };
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn cookies_are_sent_back_only_when_storage_keeps_them() {
+    let base = serve_cookies();
+    let title = |storage| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.max_threads = 1;
+        c.cookie_storage = storage;
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.with_data(|d| d.records.iter().find(|r| r.address.ends_with("/next")).and_then(|r| r.titles.first().cloned()))
+    };
+    assert_eq!(title(crawlcraft_core::CookieStorage::DoNotStore).as_deref(), Some("without cookie"));
+    assert_eq!(title(crawlcraft_core::CookieStorage::SessionOnly).as_deref(), Some("with cookie"));
+}

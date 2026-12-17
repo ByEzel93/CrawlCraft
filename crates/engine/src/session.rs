@@ -142,6 +142,8 @@ pub(crate) struct Shared {
     robots: HashMap<String, Arc<Robots>>,
     /// Hosts that sent Strict-Transport-Security; a leading "." covers their subdomains too.
     hsts: HashSet<String>,
+    /// The cookies kept and sent back (Cookie Storage).
+    cookies: crawlcraft_core::cookies::Jar,
     pub(crate) started: Option<Instant>,
     /// Wall-clock start of the crawl, "YYYY-MM-DD HH:MM:SS".
     pub(crate) started_at: Option<String>,
@@ -175,6 +177,7 @@ impl Shared {
             config,
             robots: HashMap::new(),
             hsts: HashSet::new(),
+            cookies: crawlcraft_core::cookies::Jar::default(),
             started: None,
             started_at: None,
             ended: None,
@@ -472,8 +475,11 @@ impl Session {
         let config = self.lock().config.clone();
         let generation = self.lock().data.generation + 1;
         let mut s = self.lock();
+        // Persistent cookies outlive the crawl.
+        let cookies = if config.cookie_storage == crawlcraft_core::CookieStorage::Persistent { std::mem::take(&mut s.cookies) } else { Default::default() };
         *s = Shared::new(config);
         s.data.generation = generation;
+        s.cookies = cookies;
     }
 
     /// Takes crawled URLs out of the results, with the links found on them. They stay known, so
@@ -734,7 +740,12 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &Cr
             return Outcome { record: r, scanned: None, sitemap: None };
         }
     }
-    let fetched = request(agent, &job.url, config);
+    let keep = config.cookie_storage != crawlcraft_core::CookieStorage::DoNotStore;
+    let cookie = if keep { lock(shared).cookies.header(&url) } else { None };
+    let fetched = request(agent, &job.url, config, cookie);
+    if keep && let Ok(f) = &fetched {
+        lock(shared).cookies.store(&url, &f.headers, chrono::Utc::now());
+    }
     if let Ok(f) = &fetched
         && url.scheme() == "https"
         && let Some(host) = url.host_str()
@@ -770,8 +781,11 @@ fn hsts_covers(hosts: &HashSet<String>, host: &str) -> bool {
 /// GETs a URL with the configured headers, retrying connection failures and 5xx answers as set,
 /// and answering a 401 challenge with matching credentials when standards based authentication
 /// is allowed.
-fn request(agent: &ureq::Agent, url: &str, config: &CrawlConfig) -> Result<Fetched, String> {
+fn request(agent: &ureq::Agent, url: &str, config: &CrawlConfig, cookie: Option<String>) -> Result<Fetched, String> {
     let mut headers = config.http_headers.clone();
+    if let Some(c) = cookie {
+        headers.push(("Cookie".into(), c));
+    }
     let once = |headers: &[(String, String)]| {
         let mut f = fetch::get(agent, url, config.max_body_bytes, headers);
         for _ in 0..config.connection_retries {

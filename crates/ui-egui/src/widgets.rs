@@ -177,9 +177,23 @@ pub fn elide(painter: &egui::Painter, text: String, max_w: f32) -> String {
 /// What the person did in a [`DataTable`] this frame.
 #[derive(Default)]
 pub struct TableEvents {
+    /// A row clicked with the primary button, the column under the pointer and the modifier keys
+    /// held (shift extends the selection, command adds or takes away one row).
     pub clicked_row: Option<usize>,
+    pub clicked_col: Option<usize>,
+    pub modifiers: egui::Modifiers,
     pub double_clicked_row: Option<usize>,
+    /// A row right-clicked, with its column: the context menu opens on it.
+    pub secondary_row: Option<usize>,
+    pub secondary_col: Option<usize>,
+    /// The row the keyboard moved the focus to (arrows, page keys, Home/End); `modifiers.shift`
+    /// says whether the selection grows to it.
+    pub moved_to: Option<usize>,
+    /// Command+A in the focused table.
+    pub select_all: bool,
     pub sort_column: Option<usize>,
+    /// The table's response, for a context menu.
+    pub response: Option<egui::Response>,
 }
 
 /// Column widths and the sort of one table, kept between frames.
@@ -187,6 +201,10 @@ pub struct TableEvents {
 pub struct TableState {
     pub widths: Vec<f32>,
     pub sort: Option<(usize, bool)>,
+    /// The cell the open context menu belongs to (row, column).
+    pub menu_cell: Option<(usize, usize)>,
+    /// A row to bring into view next frame (after a keyboard move).
+    pub scroll_to: Option<usize>,
 }
 
 impl TableState {
@@ -198,16 +216,88 @@ impl TableState {
     }
 }
 
-/// A virtualised table: a sticky header, rows with cell borders, the accent on the selected row,
+/// Which rows of a table are selected: `rows`, with the keyboard focus on `focus` and shift
+/// selections growing from `anchor`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RowSelection {
+    pub rows: std::collections::BTreeSet<usize>,
+    pub focus: Option<usize>,
+    pub anchor: Option<usize>,
+}
+
+impl RowSelection {
+    /// Applies this frame's clicks and keys; returns whether the selection changed. `total` is
+    /// how many rows the table has.
+    pub fn apply(&mut self, ev: &TableEvents, total: usize) -> bool {
+        let before = self.clone();
+        if ev.select_all {
+            self.rows = (0..total).collect();
+            self.anchor = self.anchor.or(Some(0));
+            self.focus = self.focus.or(Some(0));
+        }
+        if let Some(r) = ev.clicked_row.or(ev.moved_to) {
+            let m = ev.modifiers;
+            if m.shift {
+                let a = self.anchor.unwrap_or(r);
+                let range = a.min(r)..=a.max(r);
+                if !m.command {
+                    self.rows.clear();
+                }
+                self.rows.extend(range);
+                self.anchor = Some(a);
+            } else if m.command && ev.clicked_row.is_some() {
+                if !self.rows.insert(r) {
+                    self.rows.remove(&r);
+                }
+                self.anchor = Some(r);
+            } else {
+                self.rows = std::iter::once(r).collect();
+                self.anchor = Some(r);
+            }
+            self.focus = Some(r);
+        }
+        // A right click on a row outside the selection selects that row alone, so the menu acts on it.
+        if let Some(r) = ev.secondary_row
+            && !self.rows.contains(&r)
+        {
+            self.rows = std::iter::once(r).collect();
+            self.anchor = Some(r);
+            self.focus = Some(r);
+        }
+        self.rows.retain(|&r| r < total);
+        *self != before
+    }
+
+    pub fn clear(&mut self) {
+        *self = RowSelection::default();
+    }
+}
+
+/// The text Copy puts on the clipboard for some rows: their cells separated by tabs, one line a
+/// row, without the header.
+pub fn rows_text(rows: impl IntoIterator<Item = usize>, columns: usize, cell: impl Fn(usize, usize) -> String) -> String {
+    rows.into_iter().map(|r| (0..columns).map(|c| cell(r, c)).collect::<Vec<_>>().join("\t")).collect::<Vec<_>>().join("\n")
+}
+
+/// A virtualised table: a sticky header, rows with cell borders, the accent on the selected rows,
 /// resizable columns and click-to-sort headers. Only the visible rows are drawn. With
 /// `row_numbers` a narrow first column counts the rows; with `chooser` the header ends in a "+"
 /// column. An empty table shows `empty` in large grey type.
+///
+/// Clicked, the table takes the keyboard focus: the arrows, Page Up/Down and Home/End move the
+/// focus row (with shift, the selection grows), Command+A selects every row and Copy puts the
+/// selected rows on the clipboard.
 pub struct DataTable<'a> {
     pub id: &'a str,
+    /// What screen readers call the table (translated).
+    pub name: &'a str,
     pub headers: &'a [String],
     pub numeric: &'a [bool],
     pub rows: usize,
+    /// The focus row.
     pub selected: Option<usize>,
+    /// Other selected rows, drawn like the focus row.
+    pub marked: Option<&'a dyn Fn(usize) -> bool>,
     pub row_numbers: bool,
     pub chooser: bool,
     pub empty: Option<&'a str>,
@@ -246,12 +336,17 @@ impl DataTable<'_> {
                 let (rect, resp) = ui.allocate_exact_size(content, Sense::click());
                 let painter = ui.painter().clone();
                 let origin = rect.min;
+                if let Some(r) = state.scroll_to.take().filter(|&r| r < self.rows) {
+                    // Keep the row clear of the sticky header.
+                    let y = rect.min.y + hh + r as f32 * rh;
+                    ui.scroll_to_rect(Rect::from_min_max(pos2(rect.min.x + viewport.min.x, y - hh), pos2(rect.min.x + viewport.min.x + 1.0, y + rh)), None);
+                }
                 let first = ((viewport.min.y - hh) / rh).floor().max(0.0) as usize;
                 let last = (((viewport.max.y - hh) / rh).ceil().max(0.0) as usize + 1).min(self.rows);
                 for row in first..last {
                     let y = origin.y + hh + row as f32 * rh;
                     let row_rect = Rect::from_min_size(pos2(origin.x, y), vec2(content.x, rh));
-                    let selected = self.selected == Some(row);
+                    let selected = self.selected == Some(row) || self.marked.is_some_and(|m| m(row));
                     let bg = if selected {
                         Theme::ACCENT
                     } else if row % 2 == 0 {
@@ -350,25 +445,79 @@ impl DataTable<'_> {
                     painter.rect_filled(Rect::from_center_size(c, vec2(2.0, 7.0)), 0.0, plus);
                     painter.line_segment([pos2(header_rect.left(), header_rect.bottom() - 0.5), pos2(header_rect.right(), header_rect.bottom() - 0.5)], line);
                 }
-                if let Some(pos) = resp.interact_pointer_pos() {
+                let cell_at = |pos: egui::Pos2| -> Option<(usize, Option<usize>)> {
                     let local = pos - origin;
+                    let row = ((local.y - hh) / rh).floor();
+                    (row >= 0.0 && (row as usize) < self.rows).then(|| (row as usize, if local.x >= lead { column_at(&widths, local.x - lead) } else { None }))
+                };
+                if let Some(pos) = resp.interact_pointer_pos() {
                     let on_header = pos.y < hy + hh;
+                    let modifiers = ui.input(|i| i.modifiers);
                     if resp.clicked() || resp.double_clicked() {
+                        resp.request_focus();
                         if on_header {
+                            let local = pos - origin;
                             if local.x >= lead {
                                 ev.sort_column = column_at(&widths, local.x - lead);
                             }
-                        } else {
-                            let row = ((local.y - hh) / rh).floor();
-                            if row >= 0.0 && (row as usize) < self.rows {
-                                ev.clicked_row = Some(row as usize);
-                                if resp.double_clicked() {
-                                    ev.double_clicked_row = Some(row as usize);
-                                }
+                        } else if let Some((row, col)) = cell_at(pos) {
+                            ev.clicked_row = Some(row);
+                            ev.clicked_col = col;
+                            ev.modifiers = modifiers;
+                            if resp.double_clicked() {
+                                ev.double_clicked_row = Some(row);
                             }
                         }
                     }
                 }
+                if resp.secondary_clicked()
+                    && let Some(pos) = resp.interact_pointer_pos()
+                    && pos.y >= hy + hh
+                    && let Some((row, col)) = cell_at(pos)
+                {
+                    resp.request_focus();
+                    ev.secondary_row = Some(row);
+                    ev.secondary_col = col;
+                    state.menu_cell = Some((row, col.unwrap_or(0)));
+                }
+                if resp.has_focus() && self.rows > 0 {
+                    ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { vertical_arrows: true, ..Default::default() }));
+                    let page = ((viewport.height() - hh) / rh).floor().max(1.0) as usize;
+                    let at = self.selected;
+                    let last_row = self.rows - 1;
+                    ui.input_mut(|i| {
+                        use egui::{Key, Modifiers};
+                        let shift = i.modifiers.shift;
+                        let mods = Modifiers { shift, ..Default::default() };
+                        let moves = [
+                            (Key::ArrowDown, at.map_or(0, |r| (r + 1).min(last_row))),
+                            (Key::ArrowUp, at.map_or(0, |r| r.saturating_sub(1))),
+                            (Key::PageDown, at.map_or(0, |r| (r + page).min(last_row))),
+                            (Key::PageUp, at.map_or(0, |r| r.saturating_sub(page))),
+                            (Key::Home, 0),
+                            (Key::End, last_row),
+                        ];
+                        for (key, to) in moves {
+                            if i.consume_key(mods, key) {
+                                ev.moved_to = Some(to);
+                                ev.modifiers = mods;
+                            }
+                        }
+                        if i.consume_key(Modifiers::COMMAND, Key::A) {
+                            ev.select_all = true;
+                        }
+                    });
+                    if let Some(r) = ev.moved_to {
+                        state.scroll_to = Some(r);
+                    }
+                    // Copy (Command+C): the selected rows, tab-separated.
+                    if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
+                        let picked = (0..self.rows).filter(|&r| self.selected == Some(r) || self.marked.is_some_and(|m| m(r)));
+                        ui.ctx().copy_text(rows_text(picked, widths.len(), &cell));
+                    }
+                }
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Table, true, self.name));
+                ev.response = Some(resp);
             });
         if let Some(c) = ev.sort_column {
             state.sort = match state.sort {
@@ -617,4 +766,38 @@ pub fn placeholder(ui: &mut Ui, text: &str) {
     ui.painter().rect_filled(rect, 0.0, Theme::WHITE);
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, Theme::font(Theme::FONT_EMPTY), Theme::PLACEHOLDER_TEXT);
     ui.allocate_rect(rect, Sense::hover());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RowSelection, TableEvents};
+
+    fn click(row: usize, shift: bool, command: bool) -> TableEvents {
+        TableEvents { clicked_row: Some(row), modifiers: egui::Modifiers { shift, command, ..Default::default() }, ..Default::default() }
+    }
+
+    #[test]
+    fn shift_selects_a_range_from_the_anchor_and_command_toggles_one_row() {
+        let mut s = RowSelection::default();
+        s.apply(&click(2, false, false), 10);
+        s.apply(&click(5, true, false), 10);
+        assert_eq!(s.rows.iter().copied().collect::<Vec<_>>(), [2, 3, 4, 5]);
+        s.apply(&click(8, false, true), 10);
+        assert!(s.rows.contains(&8) && s.rows.len() == 5);
+        s.apply(&click(3, false, true), 10);
+        assert!(!s.rows.contains(&3), "a second command-click takes the row away");
+        s.apply(&click(1, false, false), 10);
+        assert_eq!(s.rows.len(), 1, "a plain click starts over");
+    }
+
+    #[test]
+    fn a_right_click_keeps_the_selection_it_falls_in() {
+        let mut s = RowSelection::default();
+        s.apply(&click(0, false, false), 10);
+        s.apply(&click(3, true, false), 10);
+        s.apply(&TableEvents { secondary_row: Some(2), ..Default::default() }, 10);
+        assert_eq!(s.rows.len(), 4, "inside the selection: the menu acts on all of it");
+        s.apply(&TableEvents { secondary_row: Some(7), ..Default::default() }, 10);
+        assert_eq!(s.rows.iter().copied().collect::<Vec<_>>(), [7]);
+    }
 }

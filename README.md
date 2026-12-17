@@ -32,11 +32,15 @@ CrawlCraft follows the architecture and conventions of the [Crafting Apps](https
 - **Tabs and filters:** Internal, External, Security, Response Codes, URL, Page Titles, Meta Description, Meta Keywords, H1, H2, Content, Images, Canonicals, Pagination, Directives, Hreflang, JavaScript, Links, Structured Data, Sitemaps, AMP, Social, Mobile, Accessibility, Validation, Custom Search and Custom Extraction.
   - Each tab has the filters you'd expect: missing, duplicate, over and under length, multiple, non-indexable, and so on. Their thresholds can be changed.
   - The table sorts, searches, picks its columns, and switches between a list and a folder tree.
+  - Rows are picked with click, shift-click, command-click, the arrow keys and Command+A; Command+C copies them as tab-separated text, and a double-click shows a cell's whole value.
+  - A right-click opens a menu to copy, open in the browser, crawl again, remove, export the URLs' details and links, check whether a search engine has the page, run public validators, open archived copies, run a page speed test or open robots.txt.
+  - Response Codes splits its filters into internal and external URLs, both in the Overview tree and with a scope list next to the filter list.
 - **Overview:** a tree with the count and share of every tab and filter, with a chart for the one you pick. It follows the tab you're on.
   - **Issues:** every problem the crawl found, ranked by priority.
   - **Site Structure:** URLs by crawl depth.
   - **Response Times:** how fast the pages answered.
 - **Per-URL detail:** the URL's details, inlinks, outlinks, image details, resources, a SERP snippet preview, the rendered page, the browser console log and the raw source.
+  - With several URLs selected, the link tabs list all their links together. Export writes them to CSV, and a right-click opens a link's source or target, or crawls it again.
 - **JavaScript rendering:** pages can be rendered in an installed Chrome or Chromium.
   - Window size presets, scale, touch emulation and resize to content.
   - A wait for network idle or a fixed time.
@@ -50,10 +54,10 @@ CrawlCraft follows the architecture and conventions of the [Crafting Apps](https
   - **Custom Search and Extraction:** text and regex searches; CSS, XPath and regex extractors.
   - **HTTP Basic authentication:** credentials are kept in memory only, never in a file.
   - **Profiles:** settings saved and loaded as JSON, with an optional default profile loaded at start.
-- **Exports:** CSV for any tab and filter, the issues list, the crawl overview, and an XML sitemap of the crawled pages.
+- **Exports:** CSV for any tab and filter, the selected URLs' rows, their inlinks, outlinks, images and resources, the issues list, the crawl overview, and an XML sitemap of the crawled pages.
 - **Look:** the familiar layout of the program it models: the dark top bar, the tab strips, the overview pane and the detail pane below, all drawn from theme tokens. The app has its own icon, an engraved toad.
   - It comes in English and Turkish (Settings › Language: in the CrawlCraft menu on macOS, in File elsewhere).
-- **Command line:** `crawlcraft-cli crawl` crawls without a window and writes one CSV per tab, then prints the issues.
+- **Command line:** `crawlcraft-cli crawl` crawls without a window and writes one CSV per tab, then prints the issues. With `--links` it also writes every URL's inlinks, outlinks, images and resources.
 
 ## What it looks like
 

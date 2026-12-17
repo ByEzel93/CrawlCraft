@@ -922,6 +922,49 @@ impl Resp {
     }
 }
 
+impl Side {
+    pub fn label(self) -> &'static str {
+        match self {
+            Side::Internal => "Internal",
+            Side::External => "External",
+        }
+    }
+}
+
+impl FilterId {
+    /// For a Response Codes filter: the side it looks at (`None`: internal and external) and its
+    /// check. `None` for other tabs' filters.
+    pub fn response_parts(self) -> Option<(Option<Side>, Resp)> {
+        use FilterId as F;
+        Some(match self {
+            F::All => (None, Resp::All),
+            F::BlockedByRobots => (None, Resp::Blocked),
+            F::NoResponse => (None, Resp::NoResponse),
+            F::Success => (None, Resp::Success),
+            F::Redirection => (None, Resp::Redirection),
+            F::ClientError => (None, Resp::ClientError),
+            F::ServerError => (None, Resp::ServerError),
+            F::Response(side, k) => (side, k),
+            _ => return None,
+        })
+    }
+
+    /// The Response Codes filter for `side` and check `k`: [`FilterId::response_parts`] backwards.
+    pub fn response(side: Option<Side>, k: Resp) -> FilterId {
+        use FilterId as F;
+        match (side, k) {
+            (None, Resp::All) => F::All,
+            (None, Resp::Blocked) => F::BlockedByRobots,
+            (None, Resp::NoResponse) => F::NoResponse,
+            (None, Resp::Success) => F::Success,
+            (None, Resp::Redirection) => F::Redirection,
+            (None, Resp::ClientError) => F::ClientError,
+            (None, Resp::ServerError) => F::ServerError,
+            (s, k) => F::Response(s, k),
+        }
+    }
+}
+
 impl FilterId {
     /// The label shown in the filter list, with the tab's threshold filled in.
     pub fn label(self, tab: TabId, t: &Thresholds) -> String {

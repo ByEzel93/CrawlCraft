@@ -174,9 +174,10 @@ and a single bare host per line (estimated).
 
 ## Automation
 
-Every action is a command: crawl.start, crawl.list, crawl.sitemap_list, export.list, crawl.pause, crawl.resume, crawl.stop, crawl.clear, config.scope,
-config.threads, config.max_urls, config.robots, config.set, export.csv, export.sitemap, export.issues,
-export.overview. The command-line app has `--sitemaps` and `--follow-alternates` (pagination and hreflang URLs), and list mode
+Every action is a command: crawl.start, crawl.list, crawl.sitemap_list, export.list, crawl.pause, crawl.resume, crawl.stop, crawl.clear,
+crawl.respider, crawl.remove, config.scope, config.threads, config.max_urls, config.robots, config.set, export.csv, export.rows,
+export.links, export.sitemap, export.issues, export.overview. `crawlcraft-cli crawl --links` writes `all_inlinks.csv`,
+`all_outlinks.csv`, `all_images.csv` and `all_resources.csv`. The command-line app has `--sitemaps` and `--follow-alternates` (pagination and hreflang URLs), and list mode
 through `--list <file>` or `--sitemap-list <url>` (with `--always-follow-redirects`/`--always-follow-canonicals`),
 which also writes `list_export.csv`. The command-line app crawls without a window
 and writes one CSV per supported tab, then prints the issues.
@@ -491,6 +492,40 @@ and writes one CSV per supported tab, then prints the issues.
   - A newly selected tab is scrolled into view (estimated).
   - When the main table's tab or filter changes, the tree opens that tab's group, selects the
     matching row and scrolls it to the middle (the scroll position is estimated).
+
+## Table selection, context menus and the Response Codes scope
+
+- From an observer's behaviour specification of the original (crawling our own generated test site):
+  - The main table selects with click, shift-click (a range) and command-click (one more row);
+    the arrow keys move the selection and the lower window follows. Command+A selects every
+    row; Command+C copies the selection as tab-separated text without a header. The table's
+    "Selected Cells" counter counts the selected rows.
+  - A double-click shows the cell's whole value in a small box that can be selected and copied.
+  - With several rows selected, the lower window's link tabs list the links of all of them one
+    after the other, repeats kept. The lower window's Export writes all those rows, whatever is
+    selected inside it. The main table's Export writes the whole filter, not the selection.
+  - A right-click on the main table offers copying, opening in a browser, crawling again,
+    removing, exporting the selected URLs' lower-window tables, and links to outside services
+    (index checks, validators, archived copies, page speed). On the inlinks and outlinks tabs it
+    offers copying, opening the source or the target in a browser and crawling either again.
+  - Response Codes has a second list, only on that tab, that picks internal and external URLs,
+    internal only or external only; the filter list then shows the same checks for that side.
+    In the Overview tree the tab holds three groups: both, internal, external.
+- What we do (ours or estimated):
+  - Our menu wording is our own; the outside services are public pages opened with the URL
+    (a `site:` search on four search engines, the W3C HTML checker, the Schema.org and rich
+    results validators, the Wayback Machine, PageSpeed Insights). At most 20 tabs open at once.
+  - A right-click outside the selection selects that row alone; inside it, the menu acts on the
+    whole selection. Remove works when the crawl is paused or stopped; removed URLs keep their
+    "seen" mark, so the crawl doesn't fetch them again. Crawling again replaces a URL's row and
+    its outlinks, at the depth it was found, and crawls new links it finds.
+  - A pick in the scope list keeps the check (Client Error stays Client Error); a check the
+    side doesn't have (redirect chains outside the site) falls back to that side's All.
+  - Changing the tab, filter or search keeps only the selected rows still shown.
+  - The lower window shows at most 5,000 link rows; its Export writes all of them.
+  - During a crawl the cross-page analysis, the filter counts and the table rows are worked out
+    again at most once a second (on a 1,389-URL test crawl one recount took about 18 ms). They
+    used to be worked out every frame, which made the window lag on bigger sites.
 
 ## App identity on macOS
 

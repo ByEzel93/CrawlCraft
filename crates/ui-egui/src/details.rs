@@ -6,7 +6,8 @@ use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{DataTable, Glyph, TabSpec, TableState, light_button, overflow_button, placeholder, search_field, tab_strip};
 use crate::{DetailTab, Shell};
-use crawlcraft_core::{LinkKind, PageRecord, TabId, Thresholds, pixels};
+use crawlcraft_core::{PageRecord, TabId, Thresholds, pixels};
+use crawlcraft_engine::{Command, LINK_HEADERS, LinkRow, LinkTable};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::BACKGROUND);
@@ -33,7 +34,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.painter().text(
         pos2(status.right() - 8.0, status.center().y),
         Align2::RIGHT_CENTER,
-        format!("{} 0  {} {shown}", tr("Selected Cells:"), tr("Total:")),
+        format!("{} {}  {} {shown}", tr("Selected Cells:"), shell.detail_selection.rows.len(), tr("Total:")),
         Theme::font(Theme::FONT),
         Theme::TEXT,
     );
@@ -57,16 +58,75 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
 
 /// Export on the left and the search field over the right half, as above the main table.
 fn toolbar(shell: &mut Shell, ui: &mut Ui) {
-    let has_url = shell.selected_url.is_some();
-    // Export of the lower table isn't available yet: the button stays disabled.
-    light_button(ui, &tr("Export"), 94.5, Glyph::Upload, false).on_hover_text(if has_url {
-        tr("Exporting this table isn't available in this version yet.")
-    } else {
+    let urls = shell.selected_urls();
+    let table = link_table(shell.detail_tab);
+    let exportable = !urls.is_empty() && (table.is_some() || shell.detail_tab == DetailTab::UrlDetails);
+    let tip = if urls.is_empty() {
         tr("No URL selected")
-    });
+    } else if exportable {
+        tr("Export this table for the selected URLs to a CSV file in Downloads")
+    } else {
+        tr("Exporting this table isn't available in this version yet.")
+    };
+    if light_button(ui, &tr("Export"), 94.5, Glyph::Upload, exportable).on_hover_text(tip).clicked() {
+        match table {
+            Some(table) => {
+                let path = crate::downloads(&format!("{}.csv", table.id()));
+                shell.run(Command::ExportLinks { table, urls, path });
+            }
+            None => {
+                let path = crate::downloads("url_details.csv");
+                shell.run(Command::ExportRows { tab: TabId::Internal, urls, path });
+            }
+        }
+    }
     let half = ui.max_rect().width() / 2.0 - 8.0;
     ui.add_space((ui.available_width() - half).max(0.0));
     search_field(ui, &mut shell.detail_search, half, "detail_search", &tr("Search..."), true, true);
+}
+
+/// The link table a lower tab shows, if it is one.
+fn link_table(tab: DetailTab) -> Option<LinkTable> {
+    match tab {
+        DetailTab::Inlinks => Some(LinkTable::Inlinks),
+        DetailTab::Outlinks => Some(LinkTable::Outlinks),
+        DetailTab::ImageDetails => Some(LinkTable::Images),
+        DetailTab::Resources => Some(LinkTable::Resources),
+        _ => None,
+    }
+}
+
+/// What the lower table lists: text rows, or the selected URLs' link rows.
+enum Rows {
+    Text(Vec<Vec<String>>),
+    Links(std::sync::Arc<Vec<LinkRow>>),
+}
+
+impl Rows {
+    fn len(&self) -> usize {
+        match self {
+            Rows::Text(r) => r.len(),
+            Rows::Links(r) => r.len(),
+        }
+    }
+
+    fn cell(&self, row: usize, col: usize) -> String {
+        match self {
+            Rows::Text(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
+            Rows::Links(r) => r
+                .get(row)
+                .map(|l| match col {
+                    0 => tr(l.kind.label()),
+                    1 => l.from.clone(),
+                    2 => l.to.clone(),
+                    3 => l.anchor.clone(),
+                    4 => l.alt.clone(),
+                    5 => tr(if l.follow { "True" } else { "False" }),
+                    _ => l.status.clone(),
+                })
+                .unwrap_or_default(),
+        }
+    }
 }
 
 /// Draws the lower table for the selected URL; returns how many rows it shows.
@@ -74,6 +134,16 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
     let selected = shell.selected_url.clone();
     let record = selected.as_ref().and_then(|u| shell.session.with_data(|d| d.get(u).cloned()));
     let a = shell.analysis();
+    let tab = shell.detail_tab;
+    if let Some(table) = link_table(tab)
+        && record.is_some()
+    {
+        let urls = shell.selected_urls();
+        shell.detail_context((tab, urls.clone()));
+        let rows = Rows::Links(shell.detail_links(table, urls));
+        return table_of(shell, ui, &rows, true);
+    }
+    shell.detail_context((tab, selected.iter().cloned().collect()));
     let rows: Vec<Vec<String>> = match (shell.detail_tab, &record) {
         (DetailTab::SerpSnippet, Some(r)) => {
             serp(ui, r, &shell.session.config().thresholds);
@@ -110,14 +180,13 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         }
         (DetailTab::UrlDetails, Some(r)) => TabId::Internal.columns().iter().map(|c| vec![tr(c.header()), crate::i18n::cell(*c, c.value(r, &a))]).collect(),
         (DetailTab::HttpHeaders, Some(r)) => r.headers.iter().map(|(k, v)| vec![k.clone(), v.clone()]).collect(),
-        (DetailTab::Inlinks, Some(r)) => links(shell, |l| l.to == r.address, &[]),
-        (DetailTab::Outlinks, Some(r)) => {
-            links(shell, |l| l.from == r.address, &[LinkKind::Hyperlink, LinkKind::Canonical, LinkKind::Redirect, LinkKind::Pagination, LinkKind::Hreflang])
-        }
-        (DetailTab::ImageDetails, Some(r)) => links(shell, |l| l.from == r.address, &[LinkKind::Image]),
-        (DetailTab::Resources, Some(r)) => links(shell, |l| l.from == r.address, &[LinkKind::Css, LinkKind::JavaScript]),
         _ => Vec::new(),
     };
+    table_of(shell, ui, &Rows::Text(rows), record.is_some())
+}
+
+/// Draws the lower table with its selection, keys and context menu; returns how many rows it has.
+fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize {
     let names: &[&str] = match shell.detail_tab {
         DetailTab::UrlDetails | DetailTab::HttpHeaders | DetailTab::SerpSnippet | DetailTab::ViewSource | DetailTab::RenderedPage => &["Name", "Value"],
         DetailTab::ChromeConsoleLog => &["Type", "Message"],
@@ -125,7 +194,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         DetailTab::DuplicateDetails => &["Address", "Similarity", "Type"],
         DetailTab::StructuredDataDetails => &["Format", "Type"],
         DetailTab::AccessibilityDetails => &["Rule", "Level", "Elements"],
-        _ => &["Type", "From", "To", "Anchor Text", "Alt Text", "Follow", "Status Code"],
+        _ => &LINK_HEADERS,
     };
     let headers: Vec<String> = names.iter().map(|h| tr(h)).collect();
     let widths: Vec<f32> = match names.len() {
@@ -138,33 +207,66 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
     let mut state: TableState = std::mem::take(&mut shell.detail_table);
     state.ensure(&widths);
     let id = format!("detail_{:?}", shell.detail_tab);
-    let empty = if record.is_some() { tr("No data") } else { tr("No URL selected") };
-    DataTable { id: &id, headers: &headers, numeric: &numeric, rows: rows.len(), selected: None, row_numbers: false, chooser: false, empty: Some(&empty) }
-        .show(ui, &mut state, |r, c| rows.get(r).and_then(|row| row.get(c)).cloned().unwrap_or_default());
+    let name = tr(shell.detail_tab.title());
+    let empty = if has_url { tr("No data") } else { tr("No URL selected") };
+    let sel = shell.detail_selection.clone();
+    let marked = |r: usize| sel.rows.contains(&r);
+    let ev = DataTable {
+        id: &id,
+        name: &name,
+        headers: &headers,
+        numeric: &numeric,
+        rows: rows.len(),
+        selected: sel.focus,
+        marked: Some(&marked),
+        row_numbers: false,
+        chooser: false,
+        empty: Some(&empty),
+    }
+    .show(ui, &mut state, |r, c| rows.cell(r, c));
+    let menu_cell = state.menu_cell;
     shell.detail_table = state;
+    shell.detail_selection.apply(&ev, rows.len());
+    if let Some(row) = ev.double_clicked_row
+        && let Some(col) = ev.clicked_col
+    {
+        shell.cell_popup = headers.get(col).map(|h| (h.clone(), rows.cell(row, col)));
+    }
+    if let Some(resp) = &ev.response {
+        resp.context_menu(|ui| link_menu(shell, ui, rows, menu_cell));
+    }
     rows.len()
 }
 
-fn links(shell: &Shell, pick: impl Fn(&crawlcraft_core::LinkRecord) -> bool, kinds: &[LinkKind]) -> Vec<Vec<String>> {
-    shell.session.with_data(|d| {
-        d.links
-            .iter()
-            .filter(|l| pick(l) && (kinds.is_empty() || kinds.contains(&l.kind)))
-            .take(5000)
-            .map(|l| {
-                let status = d.get(&l.to).map(|t| t.status_code.to_string()).unwrap_or_default();
-                vec![
-                    tr(l.kind.label()),
-                    l.from.clone(),
-                    l.to.clone(),
-                    l.anchor.clone(),
-                    l.alt.clone().unwrap_or_default(),
-                    if l.follow { tr("True") } else { tr("False") },
-                    status,
-                ]
-            })
-            .collect()
-    })
+/// The lower table's context menu: Copy for every table; for link tables also opening and
+/// crawling again the source or the target of the selected links.
+fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, usize)>) {
+    if ui.button(tr("Copy")).clicked() {
+        ui.ctx().copy_text(cell.map(|(r, c)| rows.cell(r, c)).unwrap_or_default());
+    }
+    let Rows::Links(links) = rows else { return };
+    let picked: Vec<&LinkRow> = shell.detail_selection.rows.iter().filter_map(|&r| links.get(r)).collect();
+    let ends = |to: bool| -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        picked.iter().map(|l| if to { l.to.clone() } else { l.from.clone() }).filter(|u| seen.insert(u.clone())).collect()
+    };
+    let (sources, targets) = (ends(false), ends(true));
+    if ui.button(tr("Open Source in Browser")).clicked() {
+        for u in sources.iter().take(20) {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(u));
+        }
+    }
+    if ui.button(tr("Open Target in Browser")).clicked() {
+        for u in targets.iter().take(20) {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(u));
+        }
+    }
+    if ui.button(tr("Crawl Source Again")).clicked() {
+        shell.run(Command::Respider(sources));
+    }
+    if ui.button(tr("Crawl Target Again")).clicked() {
+        shell.run(Command::Respider(targets));
+    }
 }
 
 /// A preview of how the page could show in search results, cut at the pixel limits.

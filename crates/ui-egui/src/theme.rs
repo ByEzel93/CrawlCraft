@@ -89,6 +89,11 @@ impl Theme {
     pub const TABLE_CELL: f32 = 72.0;
     /// The width of a number field in a settings row.
     pub const NUMBER_FIELD: f32 = 90.0;
+    /// A dialog's title bar and its close button.
+    pub const DIALOG_TITLE_HEIGHT: f32 = 38.0;
+    pub const DIALOG_CLOSE: f32 = 26.0;
+    /// Space around a dialog's contents, under its title bar.
+    pub const DIALOG_PAD: i8 = 18;
     /// The width of a URL or user-agent field in a settings row.
     pub const URL_FIELD: f32 = 340.0;
     pub const FONT_PAGE_TITLE: f32 = 20.0;

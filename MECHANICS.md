@@ -496,8 +496,9 @@ and writes one CSV per supported tab, then prints the issues.
       (info, warning, success, error); a footer with "Valid configuration" or the error count on
       the left and Cancel and a green OK on the right (OK is off while there are errors). Escape is Cancel.
     - Every dialog opens centred on the window (`widgets::dialog`), as the original's do.
-    - Our own look (not the original's): the dialog in front has a quiet grey title bar, not the
-      accent. Configuration and Settings pages are cards one under another, as wide as the page up
+    - Our own look (not the original's): dialogs draw their own title bar (`widgets::Dialog`): a quiet
+      grey bar with the title centred and a close button that lights up under the pointer; the bar
+      moves the window and Escape closes it. Configuration and Settings pages are cards one under another, as wide as the page up
       to 760 points. A row has its name (and a line of help) on the left and its control on the
       right: a switch for on/off, a field, or a drop-down. Settings this version can't change are
       greyed-out switches that say why on hover. Crawl/Store tables are rows of switches under

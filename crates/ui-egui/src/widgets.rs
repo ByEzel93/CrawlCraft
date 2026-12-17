@@ -251,8 +251,138 @@ pub fn not_yet_combo(ui: &mut egui::Ui, id: &str, shown: &str) -> egui::Response
         .on_disabled_hover_text(crate::i18n::tr(NOT_YET))
 }
 
-pub fn dialog<'a>(title: impl Into<egui::WidgetText>, ctx: &egui::Context) -> egui::Window<'a> {
-    egui::Window::new(title).pivot(Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).collapsible(false)
+pub fn dialog<'a>(title: impl Into<String>, ctx: &egui::Context) -> Dialog<'a> {
+    let title = title.into();
+    let id = egui::Id::unique(("dialog", title.as_str()));
+    let window = egui::Window::new(title.as_str())
+        .id(id)
+        .title_bar(false)
+        .movable(false)
+        .pivot(Align2::CENTER_CENTER)
+        .default_pos(ctx.content_rect().center())
+        .collapsible(false)
+        .frame(egui::Frame::window(&ctx.global_style()).inner_margin(0));
+    Dialog { window, title, id, open: None, margin: egui::Margin::symmetric(Theme::DIALOG_PAD, Theme::DIALOG_PAD - 4), resizable: true }
+}
+
+/// A dialog window with our own title bar: the title in the middle and a close button on the
+/// right. It moves by its title bar only, and Escape closes it.
+pub struct Dialog<'a> {
+    window: egui::Window<'a>,
+    title: String,
+    id: egui::Id,
+    open: Option<&'a mut bool>,
+    /// Space between the window's edge and its contents, under the title bar.
+    margin: egui::Margin,
+    /// A resizable dialog's title bar spans the window; a fixed one's spans its contents.
+    resizable: bool,
+}
+
+impl<'a> Dialog<'a> {
+    pub fn id(mut self, id: egui::Id) -> Self {
+        self.id = id;
+        self.window = self.window.id(id);
+        self
+    }
+
+    /// Closing the dialog (its button, Escape) sets `open` to false.
+    pub fn open(mut self, open: &'a mut bool) -> Self {
+        self.open = Some(open);
+        self
+    }
+
+    pub fn resizable(mut self, on: bool) -> Self {
+        self.resizable = on;
+        self.window = self.window.resizable(on);
+        self
+    }
+
+    pub fn default_width(mut self, w: f32) -> Self {
+        self.window = self.window.default_width(w);
+        self
+    }
+
+    pub fn default_size(mut self, size: impl Into<Vec2>) -> Self {
+        self.window = self.window.default_size(size);
+        self
+    }
+
+    pub fn min_size(mut self, size: impl Into<Vec2>) -> Self {
+        self.window = self.window.min_size(size);
+        self
+    }
+
+    /// Space around the contents under the title bar (none for dialogs that draw edge to edge).
+    pub fn content_margin(mut self, margin: egui::Margin) -> Self {
+        self.margin = margin;
+        self
+    }
+
+    pub fn show<R>(self, ctx: &egui::Context, add: impl FnOnce(&mut Ui) -> R) -> Option<egui::InnerResponse<Option<R>>> {
+        let Dialog { mut window, title, id, open, margin, resizable } = self;
+        if open.as_deref() == Some(&false) {
+            return None;
+        }
+        // Where the person dragged it, kept between frames; until then it opens centred.
+        let pos_key = id.with("pos");
+        if let Some(pos) = ctx.data(|d| d.get_temp::<Pos2>(pos_key)) {
+            window = window.current_pos(pos);
+        }
+        let mut close = false;
+        let shown = window.show(ctx, |ui| {
+            // Room for the bar first; it is drawn once the contents say how wide the window is.
+            let top = ui.cursor().min;
+            let title_width = ui.fonts_mut(|f| f.layout_no_wrap(title.clone(), Theme::bold(Theme::FONT), Color32::WHITE).size().x);
+            ui.allocate_exact_size(vec2(title_width + 2.0 * (Theme::DIALOG_CLOSE + 16.0), Theme::DIALOG_TITLE_HEIGHT), Sense::hover());
+            let inner = egui::Frame::NONE.inner_margin(margin).show(ui, add).inner;
+            let width = if resizable { ui.max_rect().width() } else { ui.min_rect().width() };
+            let bar = Rect::from_min_size(top, vec2(width, Theme::DIALOG_TITLE_HEIGHT));
+            close = title_bar(ui, bar, &title, id, pos_key);
+            inner
+        });
+        let on_top = shown.as_ref().is_some_and(|r| ctx.top_layer_id() == Some(r.response.layer_id));
+        if on_top && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            close = true;
+        }
+        if close && let Some(open) = open {
+            *open = false;
+        }
+        shown
+    }
+}
+
+/// A dialog's title bar: the title centred, a close button at the right, the whole bar a handle
+/// to move the window by. Returns whether the close button was pressed.
+fn title_bar(ui: &mut Ui, bar: Rect, title: &str, id: egui::Id, pos_key: egui::Id) -> bool {
+    let drag = ui.interact(bar, id.with("title_bar"), Sense::drag());
+    let p = ui.painter();
+    let r = ui.visuals().window_corner_radius;
+    p.rect_filled(bar, CornerRadius { nw: r.nw, ne: r.ne, sw: 0, se: 0 }, Theme::c().dialog_sidebar);
+    p.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, Theme::c().card_border));
+    p.text(bar.center(), Align2::CENTER_CENTER, title, Theme::bold(Theme::FONT), Theme::c().text);
+    if drag.dragged() {
+        // The window is placed by its centre, so that is what moves.
+        let window = ui.ctx().memory(|m| m.area_rect(ui.layer_id().id)).unwrap_or(bar);
+        let from = ui.ctx().data(|d| d.get_temp::<Pos2>(pos_key)).unwrap_or_else(|| window.center());
+        let to = from + drag.drag_delta();
+        ui.ctx().data_mut(|d| d.insert_temp(pos_key, to));
+    }
+    let size = Theme::DIALOG_CLOSE;
+    let button = Rect::from_center_size(pos2(bar.right() - size / 2.0 - 8.0, bar.center().y), vec2(size, size));
+    let close = ui.interact(button, id.with("close"), Sense::click());
+    let hot = close.hovered() || close.has_focus();
+    if hot {
+        ui.painter().rect_filled(button, 6.0, Theme::c().control_hover);
+    }
+    let color = if hot { Theme::c().text } else { Theme::c().text_muted };
+    let k = size * 0.18;
+    let c = button.center();
+    let stroke = Stroke::new(1.5, color);
+    ui.painter().line_segment([c + vec2(-k, -k), c + vec2(k, k)], stroke);
+    ui.painter().line_segment([c + vec2(-k, k), c + vec2(k, -k)], stroke);
+    let name = crate::i18n::tr("Close");
+    close.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+    close.on_hover_text(&name).clicked()
 }
 
 /// What the person did in a [`DataTable`] this frame.

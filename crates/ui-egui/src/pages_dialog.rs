@@ -9,12 +9,8 @@ use crate::theme::Theme;
 use crate::widgets::{triangle_down, triangle_right};
 
 /// A page dialog's window: centred, with no margin of its own (the panes draw their own).
-pub fn window<'a>(title: impl Into<egui::WidgetText>, ctx: &egui::Context) -> egui::Window<'a> {
-    let style = ctx.global_style();
-    // Keep the margin's height, which sizes the title bar, but none at the sides or bottom.
-    let m = style.spacing.window_margin;
-    let margin = Margin { left: 0, right: 0, top: m.top, bottom: 0 };
-    crate::widgets::dialog(title, ctx).frame(egui::Frame::window(&style).inner_margin(margin)).resizable(true)
+pub fn window<'a>(title: impl Into<String>, ctx: &egui::Context) -> crate::widgets::Dialog<'a> {
+    crate::widgets::dialog(title, ctx).content_margin(Margin::ZERO).resizable(true)
 }
 
 /// The dialog's body: the footer strip, the page list on the left and the page on the right.

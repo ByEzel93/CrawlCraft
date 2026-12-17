@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest]
+        os: [macos-26, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
       AWS_LC_SYS_PREBUILT_NASM: "1"

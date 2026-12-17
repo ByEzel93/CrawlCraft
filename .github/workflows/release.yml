@@ -25,7 +25,7 @@ env:
 jobs:
   macos:
     name: macOS (universal)
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust (rust-toolchain.toml)

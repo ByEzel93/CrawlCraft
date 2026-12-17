@@ -679,6 +679,14 @@ and writes one CSV per supported tab, then prints the issues.
   each). The start URL isn't counted. An invalid pattern is named under its row, and the crawl
   refuses to start with it, as with Include.
 
+## Non-descriptive anchor text list
+
+- Preferences › Links › Non-Descriptive Anchor Text is editable, one phrase a line, starting
+  from the 13 default phrases; Reset to Default puts them back. Anchors and phrases are both
+  compared after lower-casing and trimming spaces and `" ' ! .` from the ends, so "Click Here!"
+  matches "click here". The Links tab's non-descriptive filter uses the edited list, and editing
+  it re-runs the analysis.
+
 ## Tree view
 
 - The main table's second view button shows the tab's URLs (with its filter and search) as a

@@ -1230,19 +1230,27 @@ pub struct Analysis {
     pub options: AnalysisOptions,
 }
 
-/// Which pages the on-page checks leave out.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Which pages the on-page checks leave out, and the anchor text counted as non-descriptive.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnalysisOptions {
     /// Non-indexable pages are not flagged by the on-page filters (titles, descriptions,
     /// keywords, headings, content) and don't count as anyone's duplicate.
     pub ignore_non_indexable: bool,
     /// Paginated pages (page 2 on, with a `rel="prev"`) are left out of the duplicate filters.
     pub ignore_paginated: bool,
+    /// Phrases a link's anchor text is non-descriptive for (the Links tab filter).
+    pub non_descriptive_anchors: Vec<String>,
+}
+
+impl Default for AnalysisOptions {
+    fn default() -> Self {
+        AnalysisOptions { ignore_non_indexable: false, ignore_paginated: false, non_descriptive_anchors: crosspage::default_non_descriptive_anchors() }
+    }
 }
 
 impl AnalysisOptions {
     /// Whether `r` is left out of the duplicate counts.
-    fn skips_duplicate(self, r: &PageRecord) -> bool {
+    fn skips_duplicate(&self, r: &PageRecord) -> bool {
         (self.ignore_non_indexable && r.indexability == Indexability::NonIndexable) || (self.ignore_paginated && !r.rel_prev.is_empty())
     }
 }
@@ -1264,7 +1272,8 @@ impl Analysis {
 
     /// [`Analysis::compute`], leaving out what `options` asks.
     pub fn compute_with(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo, options: AnalysisOptions) -> Analysis {
-        let mut a = Analysis { flags: crosspage::compute(records, links, sitemaps), sitemaps_read: sitemaps.read, options, ..Analysis::default() };
+        let flags = crosspage::compute(records, links, sitemaps, &options.non_descriptive_anchors);
+        let mut a = Analysis { flags, sitemaps_read: sitemaps.read, options: options.clone(), ..Analysis::default() };
         for r in records.iter().filter(|r| r.internal && r.is_html() && r.status_code >= 200 && r.status_code < 300 && !options.skips_duplicate(r)) {
             if let Some(t) = r.titles.first() {
                 *a.titles.entry(t.clone()).or_default() += 1;
@@ -1296,7 +1305,7 @@ impl Analysis {
                 }
             }
         }
-        a.near = if options == AnalysisOptions::default() {
+        a.near = if !options.ignore_non_indexable && !options.ignore_paginated {
             near_duplicates(records)
         } else {
             near_duplicates(&records.iter().filter(|r| !options.skips_duplicate(r)).cloned().collect::<Vec<_>>())
@@ -2468,7 +2477,7 @@ mod tests {
         let plain = Analysis::compute(&recs, &[], &SitemapInfo::default());
         assert!(dup(&plain, &first) && dup(&plain, &second), "a series' pages share a title");
         assert!(matches(TabId::PageTitles, FilterId::OverChars, &hidden, &plain, &t));
-        let opts = AnalysisOptions { ignore_non_indexable: true, ignore_paginated: true };
+        let opts = AnalysisOptions { ignore_non_indexable: true, ignore_paginated: true, ..AnalysisOptions::default() };
         let asked = Analysis::compute_with(&recs, &[], &SitemapInfo::default(), opts);
         assert!(!dup(&asked, &first) && !dup(&asked, &second), "page 2 no longer makes page 1 a duplicate");
         assert!(!matches(TabId::PageTitles, FilterId::OverChars, &hidden, &asked, &t), "a non-indexable page isn't flagged");
@@ -2518,7 +2527,7 @@ mod tests {
         from.audit.bookmarks = vec![("https://a.test/to".into(), "here".into()), ("https://a.test/ok".into(), "there".into())];
         let to = with_body("https://a.test/to", "<p id='elsewhere'>y</p>");
         let ok = with_body("https://a.test/ok", "<p id='there'>z</p>");
-        let flags = crosspage::compute(&[from, to, ok], &[], &SitemapInfo::default());
+        let flags = crosspage::compute(&[from, to, ok], &[], &SitemapInfo::default(), &crosspage::default_non_descriptive_anchors());
         assert!(flags["https://a.test/from"].broken_bookmark);
     }
 

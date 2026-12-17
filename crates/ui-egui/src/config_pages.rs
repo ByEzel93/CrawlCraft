@@ -430,7 +430,7 @@ fn min_max<T: egui::emath::Numeric>(ui: &mut Ui, unit: &str, min: &mut T, max: &
 
 fn preferences(ui: &mut Ui, c: &mut CrawlConfig) {
     use crate::pages_dialog::number;
-    let CrawlConfig { thresholds: t, soft_404_phrases: phrases, .. } = c;
+    let CrawlConfig { thresholds: t, soft_404_phrases: phrases, non_descriptive_anchors: anchors, .. } = c;
     section(ui, "Page Title Width", None, |ui| {
         min_max(ui, "Pixels", &mut t.title_below_px, &mut t.title_over_px);
         min_max(ui, "Characters", &mut t.title_below_chars, &mut t.title_over_chars);
@@ -445,9 +445,11 @@ fn preferences(ui: &mut Ui, c: &mut CrawlConfig) {
         number(ui, &tr("High Crawl Depth"), &mut t.high_crawl_depth, 1..=100_000);
         ui.add_space(6.0);
         ui.label(tr("Non-Descriptive Anchor Text:"));
-        let mut words = crawlcraft_core::crosspage::NON_DESCRIPTIVE_ANCHORS.join("\n");
-        ui.add_enabled(false, egui::TextEdit::multiline(&mut words).desired_rows(6).desired_width(f32::INFINITY))
-            .on_disabled_hover_text(tr("This list can't be changed in this version yet."));
+        ui.label(egui::RichText::new(tr("One phrase a line; case, spaces and end punctuation are ignored.")).color(Theme::c().text_muted));
+        lines(ui, anchors, 6, f32::INFINITY, "click here");
+        if ui.add_enabled(*anchors != crawlcraft_core::crosspage::default_non_descriptive_anchors(), egui::Button::new(tr("Reset to Default"))).clicked() {
+            *anchors = crawlcraft_core::crosspage::default_non_descriptive_anchors();
+        }
     });
     section(ui, "Other", None, |ui| {
         number(ui, &tr("Max URL Length Chars"), &mut t.url_over_chars, 0..=10_000);

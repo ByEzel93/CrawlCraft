@@ -469,6 +469,8 @@ pub struct CrawlConfig {
     /// Words in a page title or h1 that mark a 200 page as a soft 404.
     pub soft_404_phrases: Vec<String>,
     pub thresholds: Thresholds,
+    /// Anchor text the Links tab counts as non-descriptive (one phrase an entry).
+    pub non_descriptive_anchors: Vec<String>,
     pub custom_searches: Vec<crate::custom::CustomSearch>,
     pub extractors: Vec<crate::custom::Extractor>,
     pub render: RenderConfig,
@@ -531,6 +533,7 @@ impl Default for CrawlConfig {
             max_body_bytes: 50_000_000,
             soft_404_phrases: ["404", "not found", "page cannot be found", "sayfa bulunamadı"].map(String::from).to_vec(),
             thresholds: Thresholds::default(),
+            non_descriptive_anchors: crate::crosspage::default_non_descriptive_anchors(),
             custom_searches: Vec::new(),
             extractors: Vec::new(),
             render: RenderConfig::default(),

@@ -924,6 +924,7 @@ Green Hosting Carbon Calculation	Yeşil Barındırma Karbon Hesaplaması
 Assume Pages are HTML	Sayfaların HTML Olduğunu Varsay
 5xx Response Retries	5xx Yanıt Yeniden Denemeleri
 Non-Descriptive Anchor Text:	Açıklayıcı Olmayan Bağlantı Metni:
+One phrase a line; case, spaces and end punctuation are ignored.	Her satıra bir ifade; büyük/küçük harf, boşluklar ve sondaki noktalama dikkate alınmaz.
 Max Valid Document Size (MB)	Maksimum Geçerli Belge Boyutu (MB)
 Max Valid Resource Size (MB)	Maksimum Geçerli Kaynak Boyutu (MB)
 Soft 404 Phrases:	Soft 404 İfadeleri:
@@ -1077,7 +1078,6 @@ Follow Internal "nofollow"	Dahili "nofollow" Bağlantıları İzle
 One URL a line	Her satıra bir URL
 Set the most URLs to crawl for URLs that match a regular expression.	Bir düzenli ifadeyle eşleşen URL'ler için taranacak en fazla URL sayısını belirleyin.
 See your site as a crawler that reads only the HTML sees it, or as one that runs JavaScript does.	Sitenizi yalnızca HTML okuyan bir tarayıcının ya da JavaScript çalıştıran bir tarayıcının gördüğü gibi görün.
-This list can't be changed in this version yet.	Bu liste bu sürümde henüz değiştirilemiyor.
 One phrase a line	Her satıra bir ifade
 robots.txt Settings	robots.txt Ayarları
 One parameter name a line	Her satıra bir parametre adı

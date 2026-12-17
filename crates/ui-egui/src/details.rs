@@ -248,7 +248,7 @@ fn rendered_page(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) {
     let rect = ui.available_rect_before_wrap();
     ui.painter().rect_filled(rect, 0.0, Theme::WHITE);
     if let Some((_, tex)) = &shell.screenshot {
-        let s = tex.size_vec2();
+        let s = tex.resolution_vec2();
         let scale = ((rect.height() - 16.0) / s.y).min((rect.width() - 16.0) / s.x).min(1.0);
         let img = Rect::from_center_size(rect.center(), s * scale);
         ui.painter().image(tex.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);

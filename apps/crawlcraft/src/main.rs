@@ -76,8 +76,8 @@ impl App {
         let Some(path) = self.screenshot.clone() else { return };
         let image = self.captured.lock().ok().and_then(|mut g| g.take());
         let Some(image) = image else { return };
-        let [w, h] = image.size;
-        let bytes: Vec<u8> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
+        let [w, h] = image.resolution();
+        let bytes: Vec<u8> = image.pixels().iter().flat_map(|p| p.to_array()).collect();
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             let _ = std::fs::create_dir_all(dir);
         }

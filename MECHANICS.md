@@ -483,8 +483,10 @@ and writes one CSV per supported tab, then prints the issues.
       (info, warning, success, error); a footer with "Valid configuration" or the error count on
       the left and Cancel and a green OK on the right (OK is off while there are errors). Escape is Cancel.
     - Every dialog opens centred on the window (`widgets::dialog`), as the original's do.
-    - Settings pages that work: User Interface (accent colour from eight ready-made colours or a
-      hue slider, with Reset to default; the dark theme and Focus mode are disabled), Language (System follows the
+    - Settings pages that work: User Interface (theme: Light, Dark, or System, which follows the
+      computer and switches with it while the app runs, each chosen from a small picture of the
+      window in its colours; accent colour from eight ready-made colours or a hue slider, with
+      Reset to default; Focus mode is disabled), Language (System follows the
       computer's language, or a fixed one), Network (an HTTP proxy with address, port and optional
       user name and password; Use IPv4 only, on by default), Export Filename (a pattern with the
       tokens Date, Date and Time, Domain, Crawl Name and Report Name, an example line and Reset),

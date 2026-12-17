@@ -152,8 +152,8 @@ pub fn upload_button(shell: &mut Shell, ui: &mut Ui) {
     let enabled = shell.state() == SpiderState::Idle;
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(vec2(UPLOAD_W, Theme::TOOLBAR_CONTROL_HEIGHT), sense);
-    let fill = if enabled && resp.hovered() { Theme::TOOLBAR_CONTROL_HOVER } else { Theme::TOOLBAR_CONTROL };
-    let text = if enabled { Color32::WHITE } else { Theme::TOOLBAR_DISABLED_TEXT };
+    let fill = if enabled && resp.hovered() { Theme::c().toolbar_control_hover } else { Theme::c().toolbar_control };
+    let text = if enabled { Color32::WHITE } else { Theme::c().toolbar_disabled_text };
     let p = ui.painter();
     p.rect_filled(rect, Theme::radius(), fill);
     glyph(p, Glyph::Cloud, pos2(rect.left() + 17.5, rect.center().y), text);
@@ -184,8 +184,8 @@ fn upload_menu(shell: &mut Shell, resp: &Response) {
 /// Export in upload order (list mode only), next to Upload.
 pub fn export_button(shell: &mut Shell, ui: &mut Ui) {
     let ok = shell.session.mode() == CrawlMode::List && shell.session.with_data(|d| !d.list_order.is_empty());
-    let (fill, text) = if ok { (Theme::TOOLBAR_CONTROL, Color32::WHITE) } else { (Theme::TOOLBAR_DISABLED, Theme::TOOLBAR_DISABLED_TEXT) };
-    let colors = crate::widgets::BarColors { fill, hover: Theme::TOOLBAR_CONTROL_HOVER, text };
+    let (fill, text) = if ok { (Theme::c().toolbar_control, Color32::WHITE) } else { (Theme::c().toolbar_disabled, Theme::c().toolbar_disabled_text) };
+    let colors = crate::widgets::BarColors { fill, hover: Theme::c().toolbar_control_hover, text };
     let resp = crate::widgets::bar_button(ui, &tr("Export"), EXPORT_W, colors, Some(Glyph::Upload), ok)
         .on_hover_text(tr("Exports the list's URLs in the order they were uploaded"));
     if resp.clicked() {
@@ -220,7 +220,7 @@ pub fn dialog(shell: &mut Shell, ctx: &egui::Context) {
                         r.request_focus();
                     }
                 });
-                ui.label(egui::RichText::new(tr(&format!("{found} URLs found"))).color(Theme::TEXT_PROMPT));
+                ui.label(egui::RichText::new(tr(&format!("{found} URLs found"))).color(Theme::c().text_prompt));
             }
             DialogKind::Sitemap => {
                 ui.label(tr("XML sitemap address (a sitemap index is read too)"));

@@ -28,16 +28,16 @@ pub fn panes<S>(
     page: impl FnOnce(&mut Ui, &mut S),
 ) {
     egui::Panel::bottom(egui::Id::unique((id, "footer")))
-        .frame(egui::Frame::new().fill(Theme::DIALOG_FOOTER).inner_margin(Margin::symmetric(16, 10)))
+        .frame(egui::Frame::new().fill(Theme::c().dialog_footer).inner_margin(Margin::symmetric(16, 10)))
         .show_separator_line(true)
         .show(ui, |ui| footer(ui, state));
     egui::Panel::left(egui::Id::unique((id, "list")))
-        .frame(egui::Frame::new().fill(Theme::DIALOG_SIDEBAR).inner_margin(Margin::symmetric(10, 0)))
+        .frame(egui::Frame::new().fill(Theme::c().dialog_sidebar).inner_margin(Margin::symmetric(10, 0)))
         .default_size(Theme::CFG_TREE_DEFAULT)
         .size_range(Theme::CFG_TREE_MIN..=Theme::CFG_TREE_MAX)
         .show(ui, |ui| list(ui, state));
     egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(Theme::DIALOG_PAGE).inner_margin(Margin { left: 24, right: 12, top: 0, bottom: 0 }))
+        .frame(egui::Frame::new().fill(Theme::c().dialog_page).inner_margin(Margin { left: 24, right: 12, top: 0, bottom: 0 }))
         .show(ui, |ui| page(ui, state));
 }
 
@@ -83,14 +83,14 @@ pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
     if row.chosen {
         p.rect_filled(pill, Theme::ROW_RADIUS, Theme::accent());
     } else if resp.hovered() {
-        p.rect_filled(pill, Theme::ROW_RADIUS, Theme::PAGE_ROW_HOVER);
+        p.rect_filled(pill, Theme::ROW_RADIUS, Theme::c().page_row_hover);
     }
     let color = if row.chosen {
-        Theme::TEXT_ON_ACCENT
+        Theme::c().text_on_accent
     } else if row.available {
-        Theme::TEXT
+        Theme::c().text
     } else {
-        Theme::TEXT_DISABLED
+        Theme::c().text_disabled
     };
     let x = rect.left() + 6.0 + 14.0 * row.depth as f32;
     let arrow = Rect::from_min_size(pos2(x, rect.top()), vec2(14.0, rect.height()));
@@ -104,10 +104,10 @@ pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
     p.with_clip_rect(rect.with_max_x(text_right)).text(pos2(arrow.right() + 4.0, rect.center().y), Align2::LEFT_CENTER, row.label, font, color);
     let mark = pos2(rect.right() - 14.0, rect.center().y);
     if row.error {
-        p.circle_filled(mark, 8.0, Theme::DANGER);
+        p.circle_filled(mark, 8.0, Theme::c().danger);
         p.text(mark, Align2::CENTER_CENTER, "!", Theme::bold(Theme::FONT), Color32::WHITE);
     } else if row.changed {
-        p.circle_filled(mark, 3.5, if row.chosen { Theme::TEXT_ON_ACCENT } else { Theme::accent() });
+        p.circle_filled(mark, 3.5, if row.chosen { Theme::c().text_on_accent } else { Theme::accent() });
     }
     let state = match (row.error, row.changed) {
         (true, _) => format!("{}, {}", row.label, tr("This page has errors.")),
@@ -124,12 +124,12 @@ pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
 pub fn header(ui: &mut Ui, group: Option<&str>, title: &str, description: &str) {
     ui.add_space(18.0);
     if let Some(g) = group {
-        ui.label(RichText::new(g).color(Theme::TEXT_MUTED));
+        ui.label(RichText::new(g).color(Theme::c().text_muted));
         ui.add_space(2.0);
     }
-    ui.label(RichText::new(title).font(Theme::bold(Theme::FONT_PAGE_TITLE)).color(Theme::TEXT));
+    ui.label(RichText::new(title).font(Theme::bold(Theme::FONT_PAGE_TITLE)).color(Theme::c().text));
     ui.add_space(4.0);
-    ui.label(RichText::new(description).color(Theme::TEXT_MUTED));
+    ui.label(RichText::new(description).color(Theme::c().text_muted));
     ui.add_space(16.0);
 }
 
@@ -140,12 +140,12 @@ pub fn card<R>(ui: &mut Ui, title: &str, width: Option<f32>, add: impl FnOnce(&m
         .show(ui, |ui| {
             ui.vertical(|ui| {
                 if !title.is_empty() {
-                    ui.label(RichText::new(tr(title)).font(Theme::bold(Theme::FONT)).color(Theme::TEXT));
+                    ui.label(RichText::new(tr(title)).font(Theme::bold(Theme::FONT)).color(Theme::c().text));
                     ui.add_space(6.0);
                 }
                 egui::Frame::new()
-                    .fill(Theme::CARD)
-                    .stroke(egui::Stroke::new(1.0, Theme::CARD_BORDER))
+                    .fill(Theme::c().card)
+                    .stroke(egui::Stroke::new(1.0, Theme::c().card_border))
                     .corner_radius(Theme::CARD_RADIUS)
                     .inner_margin(Margin::same(Theme::CARD_PAD))
                     .show(ui, |ui| {
@@ -169,9 +169,9 @@ pub fn setting(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut U
         let text_width = (ui.available_width() * 0.55).max(180.0);
         ui.vertical(|ui| {
             ui.set_max_width(text_width);
-            ui.label(RichText::new(label).color(Theme::TEXT));
+            ui.label(RichText::new(label).color(Theme::c().text));
             if !help.is_empty() {
-                ui.label(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::TEXT_MUTED));
+                ui.label(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::c().text_muted));
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control);
@@ -180,11 +180,11 @@ pub fn setting(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut U
 
 /// One of a group of choices in a card: a radio button with a line of help under it.
 pub fn choice(ui: &mut Ui, selected: bool, label: &str, help: &str) -> egui::Response {
-    let resp = ui.radio(selected, RichText::new(label).color(Theme::TEXT));
+    let resp = ui.radio(selected, RichText::new(label).color(Theme::c().text));
     if !help.is_empty() {
         ui.horizontal(|ui| {
             ui.add_space(Theme::CFG_INDENT);
-            ui.label(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::TEXT_MUTED));
+            ui.label(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::c().text_muted));
         });
     }
     resp
@@ -195,7 +195,7 @@ pub fn divider(ui: &mut Ui) {
     ui.add_space(6.0);
     let y = ui.cursor().top();
     let r = ui.available_rect_before_wrap();
-    ui.painter().hline(r.left()..=r.right(), y, egui::Stroke::new(1.0, Theme::CARD_DIVIDER));
+    ui.painter().hline(r.left()..=r.right(), y, egui::Stroke::new(1.0, Theme::c().card_divider));
     ui.add_space(7.0);
 }
 
@@ -211,16 +211,16 @@ pub enum Note {
 /// A coloured note across the page; `add` puts controls after the text (a button, say).
 pub fn note(ui: &mut Ui, kind: Note, text: &str, add: impl FnOnce(&mut Ui)) {
     let (fill, mark) = match kind {
-        Note::Info => (Theme::NOTE_INFO, "ℹ"),
-        Note::Warning => (Theme::NOTE_WARNING, "⚠"),
-        Note::Success => (Theme::NOTE_SUCCESS, "✔"),
-        Note::Error => (Theme::NOTE_ERROR, "✖"),
+        Note::Info => (Theme::c().note_info, "ℹ"),
+        Note::Warning => (Theme::c().note_warning, "⚠"),
+        Note::Success => (Theme::c().note_success, "✔"),
+        Note::Error => (Theme::c().note_error, "✖"),
     };
     egui::Frame::new().fill(fill).corner_radius(Theme::CARD_RADIUS).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(mark).color(Theme::TEXT));
-            ui.label(RichText::new(text).color(Theme::TEXT));
+            ui.label(RichText::new(mark).color(Theme::c().text));
+            ui.label(RichText::new(text).color(Theme::c().text));
             add(ui);
         });
     });
@@ -241,7 +241,7 @@ pub fn footer<S: AsRef<str>>(ui: &mut Ui, errors: &[S]) -> (bool, bool) {
             ui.colored_label(Theme::accent(), format!("✔ {}", tr("Valid configuration")));
         } else {
             let msg = tr("{n} unresolved error(s)").replace("{n}", &errors.len().to_string());
-            ui.colored_label(Theme::DANGER, format!("✖ {msg}")).on_hover_text(errors.iter().map(|e| tr(e.as_ref())).collect::<Vec<_>>().join("\n"));
+            ui.colored_label(Theme::c().danger, format!("✖ {msg}")).on_hover_text(errors.iter().map(|e| tr(e.as_ref())).collect::<Vec<_>>().join("\n"));
         }
         match crate::widgets::ok_cancel(ui, errors.is_empty()) {
             Some(true) => out.0 = true,

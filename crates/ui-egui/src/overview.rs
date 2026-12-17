@@ -13,7 +13,7 @@ use crawlcraft_core::{FilterId, Side, TabId};
 use crawlcraft_engine::issues;
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
-    ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::BACKGROUND);
+    ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::c().background);
     ui.spacing_mut().item_spacing.y = 0.0;
     let titles: Vec<String> = OverviewTab::ALL.iter().map(|t| tr(t.title())).collect();
     let specs: Vec<TabSpec<'_>> = OverviewTab::ALL.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.overview_tab }).collect();
@@ -142,7 +142,7 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
     if let Some(title) = chart(shell, &mut child) {
         // The graph's title sits in the grey band between the tree and the graph.
         let band = Rect::from_min_max(pos2(avail.min.x, tree_rect.max.y), pos2(avail.max.x, chart_rect.min.y));
-        ui.painter().text(band.center(), Align2::CENTER_CENTER, title, Theme::font(Theme::FONT_CHART_TITLE), Theme::TEXT);
+        ui.painter().text(band.center(), Align2::CENTER_CENTER, title, Theme::font(Theme::FONT_CHART_TITLE), Theme::c().text);
     }
     ui.allocate_rect(avail, Sense::hover());
 }
@@ -159,9 +159,9 @@ fn search_row(shell: &mut Shell, ui: &mut Ui) {
     // Back and forward through the selected elements: not available yet, so drawn disabled.
     for (k, label) in [(-1.0_f32, "Back"), (1.0, "Forward")] {
         let (r, resp) = ui.allocate_exact_size(vec2(15.5, 19.0), Sense::hover());
-        ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Color32::from_rgb(0xd4, 0xd4, 0xd4)), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::c().border_faint), egui::StrokeKind::Inside);
         let c = r.center();
-        let col = Color32::from_rgb(0xb4, 0xb4, 0xb4);
+        let col = Theme::c().border_strong;
         ui.painter().line_segment([c + vec2(-k * 2.0, -4.0), c + vec2(k * 2.0, 0.0)], Stroke::new(1.0, col));
         ui.painter().line_segment([c + vec2(k * 2.0, 0.0), c + vec2(-k * 2.0, 4.0)], Stroke::new(1.0, col));
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, false, tr(label)));
@@ -207,14 +207,14 @@ fn follow_main_tab(shell: &mut Shell, ui: &Ui, collapsed: &mut HashSet<String>) 
 
 fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<String>, toggle: &mut Option<String>, scroll_to: bool) {
     let rect = ui.available_rect_before_wrap();
-    let line = Stroke::new(1.0, Theme::BORDER);
-    ui.painter().rect_filled(rect, 0.0, Theme::TREE_ROW);
+    let line = Stroke::new(1.0, Theme::c().border);
+    ui.painter().rect_filled(rect, 0.0, Theme::c().tree_row);
     let rh = 24.0;
     let scroll_w = 15.0;
     let col_w = 105.5;
     // Header.
     let header = Rect::from_min_size(rect.min, vec2(rect.width(), Theme::HEADER_HEIGHT));
-    ui.painter().rect_filled(header, 0.0, Theme::HEADER);
+    ui.painter().rect_filled(header, 0.0, Theme::c().header);
     ui.painter().line_segment([pos2(header.left(), header.bottom() - 0.5), pos2(header.right(), header.bottom() - 0.5)], line);
     let pct_r = header.right() - scroll_w;
     let url_r = pct_r - col_w;
@@ -222,8 +222,8 @@ fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<St
     for x in [label_r, url_r, pct_r] {
         ui.painter().line_segment([pos2(x - 0.5, header.top()), pos2(x - 0.5, header.bottom())], line);
     }
-    ui.painter().text(pos2(label_r + 2.5, header.center().y), Align2::LEFT_CENTER, tr("URLs"), Theme::font(Theme::FONT), Theme::TEXT);
-    ui.painter().text(pos2(url_r + 2.5, header.center().y), Align2::LEFT_CENTER, tr("% of Total"), Theme::font(Theme::FONT), Theme::TEXT);
+    ui.painter().text(pos2(label_r + 2.5, header.center().y), Align2::LEFT_CENTER, tr("URLs"), Theme::font(Theme::FONT), Theme::c().text);
+    ui.painter().text(pos2(url_r + 2.5, header.center().y), Align2::LEFT_CENTER, tr("% of Total"), Theme::font(Theme::FONT), Theme::c().text);
     let body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
     child.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -237,12 +237,12 @@ fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<St
                 resp.scroll_to_me(Some(egui::Align::Center));
             }
             let p = ui.painter();
-            p.rect_filled(r, 0.0, if selected { Theme::accent() } else { Theme::TREE_ROW });
-            p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, Theme::TREE_LINE));
+            p.rect_filled(r, 0.0, if selected { Theme::accent() } else { Theme::c().tree_row });
+            p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, Theme::c().tree_line));
             for x in [label_r, url_r] {
-                p.line_segment([pos2(x - 0.5, r.top()), pos2(x - 0.5, r.bottom())], Stroke::new(1.0, Theme::TREE_LINE));
+                p.line_segment([pos2(x - 0.5, r.top()), pos2(x - 0.5, r.bottom())], Stroke::new(1.0, Theme::c().tree_line));
             }
-            let color = if selected { Theme::TEXT_ON_ACCENT } else { Theme::TEXT };
+            let color = if selected { Theme::c().text_on_accent } else { Theme::c().text };
             let d = row.depth as f32;
             let label_x = r.left() + 23.0 + 12.0 * d;
             if let Some(g) = &row.group {
@@ -281,11 +281,11 @@ fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<St
 /// Draws the graph of the selected element; returns its title (drawn by the caller above it).
 fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
     let rect = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(rect, 0.0, Theme::CHART_AREA);
+    ui.painter().rect_filled(rect, 0.0, Theme::c().chart_area);
     let Some((tab, _)) = shell.overview_selected else {
         // A grey bar-chart picture over the prompt (positions from DESIGN.md, relative to the centre).
         let p = ui.painter();
-        let g = Theme::CHART_GLYPH;
+        let g = Theme::c().chart_glyph;
         let c = rect.center();
         p.rect_filled(Rect::from_min_max(c + vec2(-71.5, -72.5), c + vec2(-62.5, 36.0)), 0.0, g);
         p.rect_filled(Rect::from_min_max(c + vec2(-71.5, 27.5), c + vec2(72.0, 36.0)), 0.0, g);
@@ -298,7 +298,7 @@ fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
             Align2::CENTER_CENTER,
             tr("Click on an SEO Element to display a graph."),
             Theme::font(Theme::FONT_EMPTY),
-            Theme::PLACEHOLDER_TEXT,
+            Theme::c().placeholder_text,
         );
         return None;
     };
@@ -317,16 +317,16 @@ fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
     let bars: Vec<(String, usize)> = graphed.into_iter().map(|f| (tr(&f.label_in(tab, &th, &a)), counts.get(tab, f))).collect();
     let max = bars.iter().map(|b| b.1).max().unwrap_or(0);
     if max == 0 {
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr("No data for graph."), Theme::font(Theme::FONT_EMPTY), Theme::PLACEHOLDER_TEXT);
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr("No data for graph."), Theme::font(Theme::FONT_EMPTY), Theme::c().placeholder_text);
         return None;
     }
-    ui.painter().rect_filled(rect, 0.0, Theme::CHART_DATA);
+    ui.painter().rect_filled(rect, 0.0, Theme::c().chart_data);
     if matches!(tab, TabId::Internal | TabId::External | TabId::ResponseCodes) {
         // These filters split the URLs without overlap, so the graph is a ring of shares.
         donut(ui, rect, &bars);
         return Some(tr(tab.title()));
     }
-    bold_text(ui.painter(), pos2(rect.center().x, rect.top() + 12.0), Align2::CENTER_CENTER, &tr(tab.title()), 12.5, Theme::TEXT);
+    bold_text(ui.painter(), pos2(rect.center().x, rect.top() + 12.0), Align2::CENTER_CENTER, &tr(tab.title()), 12.5, Theme::c().text);
     let area = Rect::from_min_max(pos2(rect.left() + 170.0, rect.top() + 26.0), pos2(rect.right() - 40.0, rect.bottom() - 8.0));
     let bh = (area.height() / bars.len() as f32).min(18.0);
     for (i, (label, n)) in bars.iter().enumerate() {
@@ -339,9 +339,9 @@ fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
             Align2::RIGHT_CENTER,
             label,
             Theme::font(11.0),
-            Theme::TEXT,
+            Theme::c().text,
         );
-        ui.painter().text(pos2(bar.right() + 4.0, y + bh / 2.0), Align2::LEFT_CENTER, n.to_string(), Theme::font(11.0), Theme::TEXT_MUTED);
+        ui.painter().text(pos2(bar.right() + 4.0, y + bh / 2.0), Align2::LEFT_CENTER, n.to_string(), Theme::font(11.0), Theme::c().text_muted);
     }
     None
 }
@@ -364,7 +364,7 @@ pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], col
     // Legend: 13 pt dots 21 pt apart in a light box, centred on the ring's height.
     let item_h = 21.0;
     let font = Theme::font(Theme::FONT_LEGEND);
-    let text_w = shown.iter().map(|(_, (l, _))| p.layout_no_wrap(l.clone(), font.clone(), Theme::TEXT).size().x).fold(0.0_f32, f32::max);
+    let text_w = shown.iter().map(|(_, (l, _))| p.layout_no_wrap(l.clone(), font.clone(), Theme::c().text).size().x).fold(0.0_f32, f32::max);
     let legend_size = vec2(text_w + 42.0, item_h * shown.len() as f32 + 10.0);
     // A narrow box (a dashboard card) puts the legend under the ring instead of beside it.
     let stacked = rect.width() < legend_size.x * 2.2;
@@ -373,11 +373,11 @@ pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], col
     } else {
         Rect::from_center_size(pos2(rect.left() + 5.0 + legend_size.x / 2.0, rect.center().y), legend_size)
     };
-    p.rect_filled(legend, Theme::radius(), Theme::CHART_LEGEND);
+    p.rect_filled(legend, Theme::radius(), Theme::c().chart_legend);
     for (k, (i, (label, _))) in shown.iter().enumerate() {
         let y = legend.top() + 5.0 + item_h * (k as f32 + 0.5);
         p.circle_filled(pos2(legend.left() + 13.5, y), 6.5, colour(*i));
-        p.text(pos2(legend.left() + 27.0, y), Align2::LEFT_CENTER, label, font.clone(), Theme::TEXT);
+        p.text(pos2(legend.left() + 27.0, y), Align2::LEFT_CENTER, label, font.clone(), Theme::c().text);
     }
     let (outer, c) = if stacked {
         let room = Rect::from_min_max(rect.min, pos2(rect.right(), legend.top() - 8.0));
@@ -414,7 +414,7 @@ pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], col
     if shown.len() > 1 {
         for a in edges {
             let (sin, cos) = a.sin_cos();
-            p.line_segment([c + vec2(cos, sin) * (inner - 1.0), c + vec2(cos, sin) * (outer + 1.0)], Stroke::new(2.0, Theme::CHART_DATA));
+            p.line_segment([c + vec2(cos, sin) * (inner - 1.0), c + vec2(cos, sin) * (outer + 1.0)], Stroke::new(2.0, Theme::c().chart_data));
         }
     }
 }
@@ -460,17 +460,17 @@ fn issues_list(shell: &mut Shell, ui: &mut Ui) {
 
 fn bars_table(ui: &mut Ui, title: &str, rows: &[(String, usize)]) {
     let rect = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(rect, 0.0, Theme::WHITE);
+    ui.painter().rect_filled(rect, 0.0, Theme::c().surface);
     let total: usize = rows.iter().map(|r| r.1).sum();
     let max = rows.iter().map(|r| r.1).max().unwrap_or(0).max(1);
-    bold_text(ui.painter(), pos2(rect.left() + 12.0, rect.top() + 14.0), Align2::LEFT_CENTER, title, 12.5, Theme::TEXT);
+    bold_text(ui.painter(), pos2(rect.left() + 12.0, rect.top() + 14.0), Align2::LEFT_CENTER, title, 12.5, Theme::c().text);
     if total == 0 {
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr("No data for graph."), Theme::font(13.0), Theme::PLACEHOLDER_TEXT);
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr("No data for graph."), Theme::font(13.0), Theme::c().placeholder_text);
         return;
     }
     let mut y = rect.top() + 34.0;
     for (label, n) in rows {
-        ui.painter().text(pos2(rect.left() + 12.0, y), Align2::LEFT_CENTER, label, Theme::font(Theme::FONT), Theme::TEXT);
+        ui.painter().text(pos2(rect.left() + 12.0, y), Align2::LEFT_CENTER, label, Theme::font(Theme::FONT), Theme::c().text);
         let bar_x = rect.left() + 120.0;
         let w = (rect.width() - 230.0).max(40.0) * *n as f32 / max as f32;
         ui.painter().rect_filled(Rect::from_min_size(pos2(bar_x, y - 7.0), vec2(w.max(1.0), 14.0)), 1.0, Theme::accent());
@@ -479,7 +479,7 @@ fn bars_table(ui: &mut Ui, title: &str, rows: &[(String, usize)]) {
             Align2::RIGHT_CENTER,
             format!("{n}  ({:.1}%)", *n as f32 * 100.0 / total as f32),
             Theme::font(Theme::FONT),
-            Color32::from_gray(80),
+            Theme::c().text_muted,
         );
         y += 22.0;
     }

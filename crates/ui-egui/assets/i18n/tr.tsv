@@ -1218,3 +1218,4 @@ Crawls trust these certificates as well as the usual ones, so sites signed by a 
 The certificate couldn't be added:	Sertifika eklenemedi:
 These certificates are already trusted.	Bu sertifikalara zaten güveniliyor.
 {0} certificate(s) added. Press OK to keep them.	{0} sertifika eklendi. Saklamak için Tamam'a basın.
+Light or dark colours for the whole window. System follows your computer.	Tüm pencere için açık ya da koyu renkler. Sistem, bilgisayarınızınkini izler.

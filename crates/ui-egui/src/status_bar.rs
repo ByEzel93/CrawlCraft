@@ -17,7 +17,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         Align2::LEFT_CENTER,
         format!("{} {}", tr(if shell.mode == crawlcraft_engine::CrawlMode::List { "List Mode:" } else { "Spider Mode:" }), tr(state.label())),
         Theme::font(Theme::FONT),
-        Theme::TEXT,
+        Theme::c().text,
     );
     // Idle with nothing crawled: only the spider mode, as in the original.
     if p.total == 0 && shell.message.is_none() {
@@ -29,12 +29,12 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         Align2::CENTER_CENTER,
         format!("{} {} {} {} {} {}", tr("Average:"), decimal(p.average_rate, 2), tr("URL/s."), tr("Current:"), decimal(p.current_rate, 2), tr("URL/s.")),
         Theme::font(Theme::FONT),
-        Theme::TEXT,
+        Theme::c().text,
     );
     // Progress, with the last message to its left.
     let bar = Rect::from_min_max(pos2(rect.right() - 330.0, rect.top() + 3.0), pos2(rect.right() - 6.0, rect.bottom() - 3.0));
-    painter.rect_filled(bar, Theme::radius(), Theme::WHITE);
-    painter.rect_stroke(bar, Theme::radius(), Stroke::new(1.0, Theme::BOX_BORDER), egui::StrokeKind::Inside);
+    painter.rect_filled(bar, Theme::radius(), Theme::c().surface);
+    painter.rect_stroke(bar, Theme::radius(), Stroke::new(1.0, Theme::c().box_border), egui::StrokeKind::Inside);
     let frac = if p.total == 0 { 0.0 } else { p.completed as f32 / p.total as f32 };
     if frac > 0.0 {
         let fill = Rect::from_min_size(bar.min + vec2(2.0, 2.0), vec2((bar.width() - 4.0) * frac, bar.height() - 4.0));
@@ -45,10 +45,10 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         Align2::CENTER_CENTER,
         tr(&format!("Completed {} of {} ({:.0}%) {} Remaining", p.completed, p.total, p.percent(), p.remaining())),
         Theme::font(Theme::FONT),
-        Theme::TEXT,
+        Theme::c().text,
     );
     if let Some((msg, err)) = &shell.message {
-        let color = if *err { Theme::DANGER } else { Theme::TEXT_MUTED };
+        let color = if *err { Theme::c().danger } else { Theme::c().text_muted };
         painter.with_clip_rect(Rect::from_min_max(pos2(rect.center().x + 110.0, rect.top()), pos2(bar.left() - 10.0, rect.bottom()))).text(
             pos2(bar.left() - 10.0, y),
             Align2::RIGHT_CENTER,

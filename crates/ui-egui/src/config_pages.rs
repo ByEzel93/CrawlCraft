@@ -29,9 +29,9 @@ fn group(shell: &mut Shell, ui: &mut Ui, p: Page) {
     ui.label(egui::RichText::new(tr("Pages")).strong());
     ui.add_space(4.0);
     for &k in p.children() {
-        let mut text = egui::RichText::new(tr(k.label())).color(Theme::LINK_BLUE);
+        let mut text = egui::RichText::new(tr(k.label())).color(Theme::c().link_blue);
         if !k.available() {
-            text = text.color(Theme::TEXT_DISABLED);
+            text = text.color(Theme::c().text_disabled);
         }
         if ui.add(egui::Label::new(text).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             shell.config_ui.page = k;
@@ -289,7 +289,7 @@ fn limits(ui: &mut Ui, c: &mut CrawlConfig) {
     section(ui, "Limit by URL Path", None, |ui| {
         ui.label(tr("Set the most URLs to crawl for URLs that match a regular expression."));
         ui.add_space(6.0);
-        ui.label(egui::RichText::new(tr("No URL path limits configured")).color(Theme::TEXT_MUTED));
+        ui.label(egui::RichText::new(tr("No URL path limits configured")).color(Theme::c().text_muted));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             for b in ["Add", "Delete All"] {
@@ -318,7 +318,7 @@ fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
     if r.mode != Rendering::JavaScript {
         return;
     }
-    ui.label(egui::RichText::new(tr("Needs Google Chrome or Chromium installed on this computer.")).color(Theme::TEXT_MUTED));
+    ui.label(egui::RichText::new(tr("Needs Google Chrome or Chromium installed on this computer.")).color(Theme::c().text_muted));
     section(ui, "", None, |ui| {
         ui.spacing_mut().item_spacing.y = Theme::CFG_INSET;
         ui.checkbox(&mut r.screenshots, tr("Enable Rendered Page Screenshots"));
@@ -396,12 +396,12 @@ fn sample(ui: &mut Ui, (w, h): (u32, u32)) {
         ui.label(tr("Sample"));
         let (rect, _) = ui.allocate_exact_size(egui::vec2(Theme::CFG_SAMPLE, Theme::CFG_SAMPLE), egui::Sense::hover());
         let p = ui.painter();
-        p.rect_filled(rect, 0.0, Theme::INNER_ALT);
-        p.rect_stroke(rect, 0.0, egui::Stroke::new(1.0, Theme::BORDER), egui::StrokeKind::Inside);
+        p.rect_filled(rect, 0.0, Theme::c().inner_alt);
+        p.rect_stroke(rect, 0.0, egui::Stroke::new(1.0, Theme::c().border), egui::StrokeKind::Inside);
         let k = (Theme::CFG_SAMPLE - 20.0) / w.max(h).max(1) as f32;
         let shape = egui::Rect::from_center_size(rect.center(), egui::vec2(w as f32 * k, h as f32 * k));
-        p.rect_filled(shape, 2.0, Theme::WHITE);
-        p.rect_stroke(shape, 2.0, egui::Stroke::new(1.5, Theme::MID_GREY), egui::StrokeKind::Inside);
+        p.rect_filled(shape, 2.0, Theme::c().surface);
+        p.rect_stroke(shape, 2.0, egui::Stroke::new(1.5, Theme::c().mid_grey), egui::StrokeKind::Inside);
         ui.label(format!("({w}×{h})"));
     });
 }

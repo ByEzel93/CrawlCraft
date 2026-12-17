@@ -357,17 +357,29 @@ impl Shell {
 
     /// Puts the app settings to use: the accent, and the network and browser for crawls.
     pub fn use_app_settings(&mut self, app: app_settings::AppSettings, ctx: Option<&egui::Context>) {
-        if app.accent() != Theme::accent() {
-            Theme::set_accent(app.accent());
-            if let Some(ctx) = ctx {
-                Theme::apply(ctx);
-            }
-        }
+        let restyle = app.accent() != Theme::accent() || app.theme != self.app.theme;
+        Theme::set_accent(app.accent());
         let mut c = self.session.config();
         c.system = app.system();
         self.config_draft.system = c.system.clone();
         self.session.set_config(c);
         self.app = app;
+        if let Some(ctx) = ctx
+            && restyle
+        {
+            self.apply_theme(ctx, true);
+        }
+    }
+
+    /// Picks the light or dark palette the Settings ask for (following the computer's theme when
+    /// they say System) and restyles the window when it changed, or always when `force`.
+    pub fn apply_theme(&self, ctx: &egui::Context, force: bool) {
+        let dark = self.app.theme.dark(ctx.system_theme());
+        if force || dark != Theme::is_dark() {
+            Theme::set_dark(dark);
+            ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+            Theme::apply(ctx);
+        }
     }
 
     /// Where an export of `report` goes: the Downloads folder, named as Settings › Export File
@@ -413,6 +425,10 @@ impl Shell {
 
     /// Draws the whole window.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
+        // The computer may switch between light and dark while the app runs.
+        if self.app.theme == app_settings::ThemeChoice::System {
+            self.apply_theme(ui.ctx(), false);
+        }
         let state = self.state();
         // A crawl that ends clears the last command's message: the progress box says it all,
         // as in the original.
@@ -431,26 +447,26 @@ impl Shell {
         if !self.native_menu {
             egui::Panel::top("menu")
                 .exact_size(Theme::MENU_HEIGHT)
-                .frame(egui::Frame::new().fill(Theme::INNER).inner_margin(egui::Margin::symmetric(4, 0)))
+                .frame(egui::Frame::new().fill(Theme::c().inner).inner_margin(egui::Margin::symmetric(4, 0)))
                 .show(ui, |ui| menu::show(self, ui));
         }
-        egui::Panel::top("toolbar").exact_size(Theme::TOOLBAR_HEIGHT).frame(egui::Frame::new().fill(Theme::TOOLBAR)).show(ui, |ui| toolbar::show(self, ui));
+        egui::Panel::top("toolbar").exact_size(Theme::TOOLBAR_HEIGHT).frame(egui::Frame::new().fill(Theme::c().toolbar)).show(ui, |ui| toolbar::show(self, ui));
         egui::Panel::bottom("status")
             .exact_size(Theme::STATUS_HEIGHT)
-            .frame(egui::Frame::new().fill(Theme::STATUS_BAR))
+            .frame(egui::Frame::new().fill(Theme::c().status_bar))
             .show(ui, |ui| status_bar::show(self, ui));
         // The 7 pt gap left of the right pane is the splitter (DESIGN.md).
         egui::Panel::right("overview")
             .default_size(Theme::RIGHT_PANE + Theme::SPLITTER)
             .size_range(260.0..=900.0)
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(Theme::BACKGROUND).inner_margin(egui::Margin { left: Theme::SPLITTER as i8, ..Default::default() }))
+            .frame(egui::Frame::new().fill(Theme::c().background).inner_margin(egui::Margin { left: Theme::SPLITTER as i8, ..Default::default() }))
             .show(ui, |ui| overview::show(self, ui));
         egui::Panel::bottom("details")
             .default_size(self.lower_height)
             .show_separator_line(false)
             .size_range(120.0..=600.0)
-            .frame(egui::Frame::new().fill(Theme::BACKGROUND))
+            .frame(egui::Frame::new().fill(Theme::c().background))
             .show(ui, |ui| details::show(self, ui));
         egui::CentralPanel::no_frame().show(ui, |ui| main_table::show(self, ui));
         config_window::show(self, ui.ctx());

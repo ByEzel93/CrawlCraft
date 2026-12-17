@@ -3,7 +3,7 @@
 //! [`crate::app_settings`]; the language has its own file.
 
 use crate::Shell;
-use crate::app_settings::{AppSettings, DEFAULT_EXPORT_NAME, NameParts, TOKENS, export_file_name};
+use crate::app_settings::{AppSettings, DEFAULT_EXPORT_NAME, NameParts, TOKENS, ThemeChoice, export_file_name};
 use crate::i18n::{Lang, choose_language, choose_system_language, follows_system, language, tr, tr_args};
 use crate::pages_dialog::{self, Note, card, choice, divider, note, setting};
 use crate::theme::Theme;
@@ -74,7 +74,7 @@ impl SettingsPage {
     /// Words a search finds the page by, beyond its name (English, for `tr`).
     fn keywords(self) -> &'static [&'static str] {
         match self {
-            SettingsPage::UserInterface => &["Theme", "Accent Colour", "Focus mode"],
+            SettingsPage::UserInterface => &["Theme", "Dark", "Light", "Accent Colour", "Focus mode"],
             SettingsPage::Language => &["System"],
             SettingsPage::Network => &["Proxy", "Port", "IPv4", "Password"],
             SettingsPage::ExportFilename => &["Date", "Domain", "Report Name"],
@@ -235,11 +235,15 @@ fn page(shell: &mut Shell, ui: &mut Ui) {
 fn user_interface(shell: &mut Shell, ui: &mut Ui) {
     let d = &mut shell.settings.draft;
     card(ui, "Appearance", None, |ui| {
-        setting(ui, &tr("Theme"), &tr("Light or dark colours for the whole window."), |ui| {
-            egui::ComboBox::from_id_salt("settings_theme").selected_text(tr("Light")).width(160.0).show_ui(ui, |ui| {
-                let _ = ui.selectable_label(true, tr("Light"));
-                crate::widgets::not_yet(ui, egui::Button::selectable(false, tr("Dark")));
-            });
+        setting(ui, &tr("Theme"), &tr("Light or dark colours for the whole window. System follows your computer."), |_| {});
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            for t in ThemeChoice::ALL {
+                if theme_card(ui, t, d.theme == t).clicked() {
+                    d.theme = t;
+                }
+            }
         });
         divider(ui);
         let hue = d.accent_hue.unwrap_or_else(Theme::default_hue);
@@ -270,6 +274,49 @@ fn user_interface(shell: &mut Shell, ui: &mut Ui) {
     });
 }
 
+/// A choice of theme: a small picture of the window in its colours, its name under it, ringed in
+/// the accent when chosen. System shows light and dark side by side.
+fn theme_card(ui: &mut Ui, t: ThemeChoice, chosen: bool) -> egui::Response {
+    use crate::theme::Palette;
+    let (rect, resp) = ui.allocate_exact_size(vec2(132.0, 104.0), Sense::click());
+    let shot = Rect::from_min_size(rect.min, vec2(rect.width(), 76.0)).shrink(3.0);
+    let p = ui.painter();
+    let draw = |clip: Rect, pal: &Palette| {
+        let p = p.with_clip_rect(clip);
+        p.rect_filled(shot, 6.0, pal.background);
+        p.rect_filled(Rect::from_min_size(shot.min, vec2(shot.width(), 12.0)), egui::CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 }, pal.toolbar);
+        let side = Rect::from_min_max(shot.min + vec2(0.0, 12.0), pos2(shot.left() + 34.0, shot.bottom()));
+        p.rect_filled(side, egui::CornerRadius { sw: 6, ..Default::default() }, pal.dialog_sidebar);
+        p.rect_filled(Rect::from_min_size(side.min + vec2(5.0, 7.0), vec2(24.0, 6.0)), 3.0, Theme::accent());
+        for i in 0..3 {
+            let y = shot.top() + 22.0 + i as f32 * 14.0;
+            p.rect_filled(Rect::from_min_size(pos2(side.right() + 8.0, y), vec2(shot.right() - side.right() - 16.0, 8.0)), 3.0, pal.card);
+        }
+    };
+    match t {
+        ThemeChoice::Light => draw(shot, &Palette::LIGHT),
+        ThemeChoice::Dark => draw(shot, &Palette::DARK),
+        ThemeChoice::System => {
+            draw(shot.with_max_x(shot.center().x), &Palette::LIGHT);
+            draw(shot.with_min_x(shot.center().x), &Palette::DARK);
+        }
+    }
+    let ring = Rect::from_min_size(rect.min, vec2(rect.width(), 76.0));
+    let stroke = if chosen {
+        egui::Stroke::new(2.0, Theme::accent())
+    } else if resp.hovered() {
+        egui::Stroke::new(1.0, Theme::c().border_strong)
+    } else {
+        egui::Stroke::new(1.0, Theme::c().card_border)
+    };
+    p.rect_stroke(ring, 8.0, stroke, egui::StrokeKind::Inside);
+    let label = tr(t.label());
+    let color = if chosen { Theme::c().text } else { Theme::c().text_muted };
+    p.text(pos2(rect.center().x, rect.bottom() - 12.0), egui::Align2::CENTER_CENTER, &label, Theme::font(Theme::FONT), color);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, &label));
+    resp
+}
+
 /// Hues offered as ready-made accent colours, after the default green.
 const ACCENT_PRESETS: [f32; 7] = [150.0, 185.0, 210.0, 255.0, 290.0, 330.0, 25.0];
 
@@ -282,7 +329,7 @@ fn swatch(ui: &mut Ui, hue: f32, chosen: bool) -> egui::Response {
     }
     ui.painter().circle_filled(c, if chosen { 8.0 } else { 10.0 }, Theme::accent_at(hue));
     if resp.hovered() && !chosen {
-        ui.painter().circle_stroke(c, 10.5, egui::Stroke::new(1.0, Theme::CONTROL_BORDER));
+        ui.painter().circle_stroke(c, 10.5, egui::Stroke::new(1.0, Theme::c().control_border));
     }
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, tr("Accent Colour")));
     resp
@@ -297,7 +344,7 @@ fn hue_slider(ui: &mut Ui, hue: &mut f32) {
         let r = Rect::from_min_size(pos2(rect.left() + i as f32 * w, rect.top()), vec2(w + 0.5, rect.height()));
         ui.painter().rect_filled(r, 0.0, Theme::accent_at(i as f32 * 360.0 / steps as f32));
     }
-    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, Theme::CONTROL_BORDER), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, Theme::c().control_border), egui::StrokeKind::Inside);
     if let Some(p) = resp.interact_pointer_pos() {
         *hue = ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * 360.0;
     }
@@ -308,7 +355,7 @@ fn hue_slider(ui: &mut Ui, hue: &mut f32) {
     let x = rect.left() + rect.width() * *hue / 360.0;
     let handle = Rect::from_center_size(pos2(x, rect.center().y), vec2(6.0, rect.height() + 6.0));
     ui.painter().rect_filled(handle, 2.0, Color32::WHITE);
-    ui.painter().rect_stroke(handle, 2.0, egui::Stroke::new(1.0, Theme::TEXT), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(handle, 2.0, egui::Stroke::new(1.0, Theme::c().text), egui::StrokeKind::Inside);
     resp.widget_info(|| egui::WidgetInfo::slider(true, f64::from(*hue), tr("Accent Colour")));
 }
 
@@ -390,7 +437,7 @@ fn export_name(shell: &mut Shell, ui: &mut Ui) {
         divider(ui);
         let parts = NameParts { report: "internal_all", start: Some(start.as_deref().unwrap_or("https://www.example.com/")), now: chrono::Local::now() };
         setting(ui, &tr("Example:"), "", |ui| {
-            ui.label(egui::RichText::new(export_file_name(&d.export_name, &parts, "csv")).monospace().color(Theme::TEXT));
+            ui.label(egui::RichText::new(export_file_name(&d.export_name, &parts, "csv")).monospace().color(Theme::c().text));
         });
     });
     note(ui, Note::Info, &tr("Exports are written to the Downloads folder. A file with the same name is replaced."), |_| {});
@@ -448,7 +495,7 @@ fn trusted_certificates(shell: &mut Shell, ui: &mut Ui) {
         let certs = s.draft.described_certificates();
         if certs.is_empty() {
             ui.add_space(12.0);
-            ui.vertical_centered(|ui| ui.label(egui::RichText::new(tr("No trusted certificates added yet.")).color(Theme::TEXT_MUTED)));
+            ui.vertical_centered(|ui| ui.label(egui::RichText::new(tr("No trusted certificates added yet.")).color(Theme::c().text_muted)));
             ui.add_space(12.0);
         }
         for (i, c) in certs.iter().enumerate() {

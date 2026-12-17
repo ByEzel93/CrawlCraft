@@ -90,7 +90,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         ui,
         &label,
         if list { LIST_START_W } else { START_W },
-        BarColors { fill: Theme::accent(), hover: Color32::from_rgb(0x8f, 0xc2, 0x52), text: Color32::WHITE },
+        BarColors { fill: Theme::accent(), hover: Theme::accent_light(), text: Color32::WHITE },
         Some(g),
         true,
     );
@@ -103,15 +103,15 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.add_space(10.0);
     let has_data = shell.session.progress().total > 0;
     let clear_ok = has_data && state != SpiderState::Active;
-    let (fill, text) = if clear_ok { (Theme::TOOLBAR_CONTROL, Color32::WHITE) } else { (Theme::TOOLBAR_DISABLED, Theme::TOOLBAR_DISABLED_TEXT) };
-    if bar_button(ui, &tr("Clear"), CLEAR_W, BarColors { fill, hover: Theme::TOOLBAR_CONTROL_HOVER, text }, Some(Glyph::Eraser), clear_ok).clicked() {
+    let (fill, text) = if clear_ok { (Theme::c().toolbar_control, Color32::WHITE) } else { (Theme::c().toolbar_disabled, Theme::c().toolbar_disabled_text) };
+    if bar_button(ui, &tr("Clear"), CLEAR_W, BarColors { fill, hover: Theme::c().toolbar_control_hover, text }, Some(Glyph::Eraser), clear_ok).clicked() {
         shell.run(Command::Clear);
     }
     ui.add_space(10.0);
     let p = shell.session.progress();
     let frac = if p.total == 0 { 0.0 } else { p.percent() / 100.0 };
     let label = if p.total == 0 { tr("Crawl") } else { tr(&format!("Crawl {:.0}%", p.percent())) };
-    progress_bar(ui, vec2(PROGRESS_W, h), frac, &label, Theme::TOOLBAR_CONTROL, Theme::accent(), Color32::WHITE);
+    progress_bar(ui, vec2(PROGRESS_W, h), frac, &label, Theme::c().toolbar_control, Theme::accent(), Color32::WHITE);
     let name = Rect::from_min_size(pos2(bar.right() - NAME_W, top), vec2(NAME_W, h));
     let painter = ui.painter();
     let r = painter.text(pos2(name.left() + 22.0, name.center().y), Align2::LEFT_CENTER, "SEO", Theme::font(Theme::FONT_TOOLBAR + 1.0), Theme::accent());
@@ -122,7 +122,7 @@ fn scope_dropdown(shell: &mut Shell, ui: &mut Ui) {
     let scope = shell.scope();
     let label = tr(scope.label());
     let (rect, resp) = ui.allocate_exact_size(vec2(SCOPE_W, Theme::TOOLBAR_CONTROL_HEIGHT), Sense::click());
-    let fill = if resp.hovered() { Theme::TOOLBAR_CONTROL_HOVER } else { Theme::TOOLBAR_CONTROL };
+    let fill = if resp.hovered() { Theme::c().toolbar_control_hover } else { Theme::c().toolbar_control };
     let p = ui.painter();
     p.rect_filled(rect, 0.0, fill);
     glyph(p, Glyph::Scope, pos2(rect.left() + 18.0, rect.center().y), Color32::WHITE);
@@ -141,12 +141,12 @@ fn scope_dropdown(shell: &mut Shell, ui: &mut Ui) {
 fn url_field(shell: &mut Shell, ui: &mut Ui, rect: Rect) {
     let id = ui.scope_id().with("url");
     let focused = ui.memory(|m| m.has_focus(id));
-    let fill = if focused { Theme::TOOLBAR_FIELD_FOCUSED } else { Theme::TOOLBAR_FIELD };
+    let fill = if focused { Theme::c().toolbar_field_focused } else { Theme::c().toolbar_field };
     ui.painter().rect_filled(rect, 0.0, fill);
     if focused {
         ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Theme::accent()), egui::StrokeKind::Inside);
     }
-    let gc = if focused { Color32::WHITE } else { Theme::TOOLBAR_PROMPT };
+    let gc = if focused { Color32::WHITE } else { Theme::c().toolbar_prompt };
     glyph(ui.painter(), Glyph::Globe, pos2(rect.left() + 15.5, rect.center().y), gc);
     // Clear-text button and the (empty) history drop-down at the right end.
     let clear = Rect::from_center_size(pos2(rect.right() - 41.0, rect.center().y), vec2(20.0, 20.0));
@@ -160,7 +160,7 @@ fn url_field(shell: &mut Shell, ui: &mut Ui, rect: Rect) {
     let edit_rect = Rect::from_min_max(pos2(rect.left() + 32.0, rect.top() + 3.0), pos2(clear.left() - 4.0, rect.bottom() - 3.0));
     let edit = egui::TextEdit::singleline(&mut shell.url_input)
         .id(id)
-        .hint_text(egui::RichText::new(tr("Enter URL to spider")).color(Theme::TOOLBAR_PROMPT))
+        .hint_text(egui::RichText::new(tr("Enter URL to spider")).color(Theme::c().toolbar_prompt))
         .font(Theme::font(Theme::FONT_URL))
         .text_color(Color32::WHITE)
         .frame(egui::Frame::NONE)

@@ -104,3 +104,51 @@ fn link_tables_of_several_urls_are_put_together_and_exported_whole() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(lines, both + 1, "a header and every row");
 }
+
+/// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
+/// the certificate as PEM.
+fn serve_tls() -> (String, String) {
+    use std::sync::Arc;
+    let rcgen::CertifiedKey { cert, signing_key } = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).expect("certificate");
+    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(signing_key.serialize_der().into());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("protocols")
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.der().clone()], key)
+        .expect("server config");
+    let config = Arc::new(config);
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        for tcp in listener.incoming().flatten() {
+            let Ok(conn) = rustls::ServerConnection::new(config.clone()) else { continue };
+            let mut tls = rustls::StreamOwned::new(conn, tcp);
+            let mut reader = BufReader::new(&mut tls);
+            let mut line = String::new();
+            // A client that refuses the certificate ends the handshake here.
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let body = "<html><head><title>private</title></head></html>";
+            let _ = write!(tls, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            tls.conn.send_close_notify();
+            let _ = tls.flush();
+        }
+    });
+    (format!("https://localhost:{port}/"), cert.pem())
+}
+
+#[test]
+fn a_site_signed_by_a_private_authority_is_crawled_once_its_certificate_is_trusted() {
+    use crawlcraft_engine::{certs, fetch};
+    let (url, pem) = serve_tls();
+    let mut config = crawlcraft_core::CrawlConfig::default();
+    assert!(fetch::get(&fetch::agent(&config), &url, 1 << 20, &[]).is_err(), "an unknown authority is refused");
+    let trusted = certs::read(pem.as_bytes()).expect("the PEM file reads");
+    assert!(trusted.first().is_some_and(|c| !c.subject.is_empty()), "the certificate names who it was issued to");
+    config.system.trusted_certs = trusted.into_iter().map(|c| c.der).collect();
+    let page = fetch::get(&fetch::agent(&config), &url, 1 << 20, &[]).expect("trusted now");
+    assert!(String::from_utf8_lossy(&page.body).contains("private"));
+}

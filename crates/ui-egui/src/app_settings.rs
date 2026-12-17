@@ -1,5 +1,5 @@
 //! The app's own settings (the Settings dialog), kept in `settings.json` in the settings folder:
-//! the accent colour, the network, the export file names and the rendering browser. The proxy
+//! the accent colour, the network, trusted certificates, the export file names and the rendering browser. The proxy
 //! password is never written down: it lasts until the app quits.
 
 use std::path::PathBuf;
@@ -28,6 +28,8 @@ pub struct AppSettings {
     pub export_name: String,
     /// The browser to render with; empty finds an installed one.
     pub browser: String,
+    /// Certificates trusted on top of the usual ones, each its DER bytes in base64.
+    pub trusted_certificates: Vec<String>,
 }
 
 /// The default export file name: the report's own name.
@@ -50,6 +52,7 @@ impl Default for AppSettings {
             ipv4_only: true,
             export_name: DEFAULT_EXPORT_NAME.into(),
             browser: String::new(),
+            trusted_certificates: Vec::new(),
         }
     }
 }
@@ -86,7 +89,31 @@ impl AppSettings {
             credentials: self.proxy_credentials.then(|| (self.proxy_user.clone(), self.proxy_password.clone())),
         });
         let browser = Some(self.browser.trim().to_string()).filter(|b| !b.is_empty());
-        SystemSettings { proxy, ipv4_only: self.ipv4_only, browser }
+        SystemSettings { proxy, ipv4_only: self.ipv4_only, browser, trusted_certs: self.certificates() }
+    }
+
+    /// The trusted certificates' DER bytes (one that can't be decoded is left out).
+    pub fn certificates(&self) -> Vec<Vec<u8>> {
+        self.trusted_certificates.iter().filter_map(|c| decode(c).ok()).collect()
+    }
+
+    /// Each trusted certificate's details, in order, or why it can't be read.
+    pub fn described_certificates(&self) -> Vec<Result<crawlcraft_engine::certs::CertInfo, String>> {
+        self.trusted_certificates.iter().map(|c| decode(c).and_then(|d| crawlcraft_engine::certs::describe(&d))).collect()
+    }
+
+    /// Adds certificates, leaving out any already trusted; returns how many were new.
+    pub fn trust(&mut self, ders: impl IntoIterator<Item = Vec<u8>>) -> usize {
+        use base64::Engine;
+        let mut added = 0;
+        for der in ders {
+            let text = base64::engine::general_purpose::STANDARD.encode(der);
+            if !self.trusted_certificates.contains(&text) {
+                self.trusted_certificates.push(text);
+                added += 1;
+            }
+        }
+        added
     }
 
     /// What's wrong with these settings, by field (English, for `tr`); empty when they can be saved.
@@ -113,6 +140,11 @@ impl AppSettings {
         }
         e
     }
+}
+
+fn decode(text: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| e.to_string())
 }
 
 /// What an export file name's tokens are filled with.

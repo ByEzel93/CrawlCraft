@@ -27,6 +27,9 @@ pub fn agent(config: &CrawlConfig) -> ureq::Agent {
     if let Some(p) = &sys.proxy {
         builder = builder.proxy(proxy(p));
     }
+    if let Some(roots) = crate::certs::roots(&sys.trusted_certs) {
+        builder = builder.tls_config(ureq::tls::TlsConfig::builder().root_certs(roots).build());
+    }
     builder.build().into()
 }
 

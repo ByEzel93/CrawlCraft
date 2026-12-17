@@ -45,6 +45,8 @@ exceptions = [
     { allow = ["OFL-1.1", "Ubuntu-font-1.0"], crate = "epaint_default_fonts" },
     # The web's root certificates (Mozilla's list), under the permissive data licence.
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+    # The same list as DER certificates, to add the user's trusted certificates to it.
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
 ]
 
 [bans]

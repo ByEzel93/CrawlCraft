@@ -52,7 +52,10 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
 fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), Theme::FILTER_BAR_HEIGHT), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, Theme::c().background);
-    let row = Rect::from_min_max(pos2(rect.left() + 8.5, rect.top() + 6.0), pos2(rect.right() - 7.0, rect.top() + 6.0 + Theme::CONTROL_HEIGHT));
+    let row = Rect::from_min_max(
+        pos2(rect.left() + 8.5, rect.top() + Theme::BAR_INSET),
+        pos2(rect.right() - 7.0, rect.top() + Theme::BAR_INSET + Theme::CONTROL_HEIGHT),
+    );
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
     let ui = &mut child;
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -122,7 +125,7 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     }
     ui.add_space(11.0);
     let w = ui.available_width();
-    search_field(ui, &mut shell.search, w, "main_search", &tr("Search..."), true, true);
+    search_field(ui, &mut shell.search, w, "main_search", &tr("Search..."), true);
 }
 
 /// The Response Codes scope list: internal and external URLs, internal only or external only. A
@@ -171,7 +174,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let empty = tr("No data");
     let name = tr(tab.title());
     let area = ui.available_rect_before_wrap();
-    // The table sits inside a 1 pt accent frame (the focused table in the original).
+    // The table sits inside a faint 1 pt frame.
     let frame = area.with_max_y(area.max.y - status_h).with_min_x(area.min.x + 1.0);
     let table_rect = frame.shrink(1.0);
     let mut state = shell.tables.remove(&tab).unwrap_or_default();
@@ -202,7 +205,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     };
     let menu_cell = state.menu_cell;
     shell.tables.insert(tab, state);
-    ui.painter().rect_stroke(frame, 0.0, Stroke::new(1.0, Theme::accent()), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(frame, 0.0, Stroke::new(1.0, Theme::c().border_faint), egui::StrokeKind::Inside);
     pick_rows(shell, &ev, &rows, selected_row);
     if let Some(row) = ev.double_clicked_row
         && let Some(col) = ev.clicked_col

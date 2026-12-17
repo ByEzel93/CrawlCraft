@@ -52,8 +52,8 @@ const LIST_START_W: f32 = 95.5;
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let state = shell.state();
     let bar = ui.max_rect();
-    let top = bar.top() + 5.0;
     let h = Theme::TOOLBAR_CONTROL_HEIGHT;
+    let top = bar.top() + (Theme::TOOLBAR_HEIGHT - h) / 2.0;
     mark(ui, Rect::from_min_size(pos2(bar.left() + 12.0, top), vec2(200.0, h)));
     let list = shell.mode == CrawlMode::List;
     let left = if list {
@@ -142,9 +142,9 @@ fn url_field(shell: &mut Shell, ui: &mut Ui, rect: Rect) {
     let id = ui.scope_id().with("url");
     let focused = ui.memory(|m| m.has_focus(id));
     let fill = if focused { Theme::c().toolbar_field_focused } else { Theme::c().toolbar_field };
-    ui.painter().rect_filled(rect, 0.0, fill);
+    ui.painter().rect_filled(rect, Theme::radius(), fill);
     if focused {
-        ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Theme::accent()), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, Theme::radius(), Stroke::new(1.5, Theme::accent()), egui::StrokeKind::Inside);
     }
     let gc = if focused { Color32::WHITE } else { Theme::c().toolbar_prompt };
     glyph(ui.painter(), Glyph::Globe, pos2(rect.left() + 15.5, rect.center().y), gc);

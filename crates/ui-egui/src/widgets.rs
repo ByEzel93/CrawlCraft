@@ -103,7 +103,7 @@ fn strip_offset(ui: &Ui, id: &str, rect: Rect, limit: f32, widths: &[f32], selec
 
 /// The small "▾" button at the end of a tab strip that lists every tab.
 pub fn overflow_button(ui: &mut Ui, rest: Rect, top: bool, id: &str) -> Response {
-    let size = vec2(17.5, 15.0);
+    let size = vec2(22.0, 20.0);
     let cy = if top { rest.top() + 3.0 + Theme::TAB_HEIGHT / 2.0 } else { rest.top() + 1.0 + Theme::TAB_HEIGHT / 2.0 };
     let r = Rect::from_center_size(pos2(rest.left() + 4.0 + size.x / 2.0, cy), size);
     let resp = ui.interact(r, ui.scope_id().with(id), Sense::click());
@@ -521,10 +521,10 @@ impl DataTable<'_> {
         let total_w: f32 = lead + widths.iter().sum::<f32>();
         let rh = Theme::ROW_HEIGHT;
         let hh = Theme::HEADER_HEIGHT;
-        let chooser_w = if self.chooser { 15.0 } else { 0.0 };
+        let chooser_w = if self.chooser { 24.0 } else { 0.0 };
         let outer = ui.available_rect_before_wrap();
         ui.painter().rect_filled(outer, 0.0, Theme::c().surface);
-        let line = Stroke::new(1.0, Theme::c().border);
+        let line = Stroke::new(1.0, Theme::c().border_faint);
         // Classic bars: always shown, with a visible track and thumb, taking their own space.
         ui.spacing_mut().scroll = Theme::table_scroll();
         let v = ui.visuals_mut();
@@ -551,6 +551,13 @@ impl DataTable<'_> {
                     let y = rect.min.y + hh + r as f32 * rh;
                     ui.scroll_to_rect(Rect::from_min_max(pos2(rect.min.x + viewport.min.x, y - hh), pos2(rect.min.x + viewport.min.x + 1.0, y + rh)), None);
                 }
+                let hover_row = resp
+                    .hover_pos()
+                    .map(|p| p - origin)
+                    .filter(|p| p.y >= viewport.min.y + hh)
+                    .map(|p| ((p.y - hh) / rh).floor())
+                    .filter(|&r| r >= 0.0 && (r as usize) < self.rows)
+                    .map(|r| r as usize);
                 let first = ((viewport.min.y - hh) / rh).floor().max(0.0) as usize;
                 let last = (((viewport.max.y - hh) / rh).ceil().max(0.0) as usize + 1).min(self.rows);
                 for row in first..last {
@@ -559,36 +566,37 @@ impl DataTable<'_> {
                     let selected = self.selected == Some(row) || self.marked.is_some_and(|m| m(row));
                     let bg = if selected {
                         Theme::selection()
-                    } else if row % 2 == 0 {
-                        Theme::c().table_row
+                    } else if hover_row == Some(row) {
+                        Theme::row_hover(Theme::c().table_row)
                     } else {
-                        Theme::c().table_row_alt
+                        Theme::c().table_row
                     };
                     painter.rect_filled(row_rect, 0.0, bg);
-                    let border = Theme::c().cell_border;
-                    painter.line_segment(
-                        [pos2(row_rect.left(), row_rect.bottom() - 0.5), pos2(row_rect.right(), row_rect.bottom() - 0.5)],
-                        Stroke::new(1.0, border),
-                    );
+                    row_rule(&painter, row_rect);
                     let color = Theme::c().text;
                     let mut x = origin.x;
                     if self.row_numbers {
                         let r = Rect::from_min_size(pos2(x, y), vec2(lead, rh));
-                        painter.line_segment([pos2(r.right() - 0.5, y), pos2(r.right() - 0.5, y + rh)], Stroke::new(1.0, border));
-                        painter.with_clip_rect(r).text(r.center(), Align2::CENTER_CENTER, (row + 1).to_string(), Theme::bold(Theme::FONT), color);
+                        painter.with_clip_rect(r).text(
+                            pos2(r.right() - Theme::CELL_PAD, r.center().y),
+                            Align2::RIGHT_CENTER,
+                            (row + 1).to_string(),
+                            Theme::font(Theme::FONT_SMALL),
+                            Theme::c().text_muted,
+                        );
                         x += lead;
                     }
                     for (c, w) in widths.iter().enumerate() {
                         let cell_rect = Rect::from_min_size(pos2(x, y), vec2(*w, rh));
-                        painter.line_segment([pos2(cell_rect.right() - 0.5, y), pos2(cell_rect.right() - 0.5, y + rh)], Stroke::new(1.0, border));
                         let text = cell(row, c);
                         if !text.is_empty() {
-                            let p = painter.with_clip_rect(cell_rect.shrink2(vec2(3.0, 0.0)));
-                            let text = elide(&p, text, w - 9.0);
+                            let inner = cell_rect.shrink2(vec2(Theme::CELL_PAD, 0.0));
+                            let p = painter.with_clip_rect(inner);
+                            let text = elide(&p, text, inner.width());
                             if self.numeric.get(c).copied().unwrap_or(false) {
-                                p.text(pos2(cell_rect.right() - 5.0, cell_rect.center().y), Align2::RIGHT_CENTER, text, Theme::font(Theme::FONT), color);
+                                p.text(pos2(inner.right(), inner.center().y), Align2::RIGHT_CENTER, text, Theme::font(Theme::FONT), color);
                             } else {
-                                p.text(pos2(cell_rect.left() + 4.0, cell_rect.center().y), Align2::LEFT_CENTER, text, Theme::font(Theme::FONT), color);
+                                p.text(pos2(inner.left(), inner.center().y), Align2::LEFT_CENTER, text, Theme::font(Theme::FONT), color);
                             }
                         }
                         x += w;
@@ -606,23 +614,18 @@ impl DataTable<'_> {
                 // Sticky header.
                 let hy = origin.y + viewport.min.y;
                 let header_rect = Rect::from_min_size(pos2(origin.x, hy), vec2(content.x, hh));
-                painter.rect_filled(header_rect, 0.0, Theme::c().header);
-                painter.line_segment([pos2(header_rect.left(), header_rect.bottom() - 0.5), pos2(header_rect.right(), header_rect.bottom() - 0.5)], line);
-                let mut x = origin.x;
-                if self.row_numbers {
-                    painter.line_segment([pos2(x + lead - 0.5, hy), pos2(x + lead - 0.5, hy + hh)], line);
-                    x += lead;
-                }
+                header_background(&painter, header_rect);
+                let mut x = origin.x + lead;
                 for (c, w) in widths.iter().enumerate() {
                     let hr = Rect::from_min_size(pos2(x, hy), vec2(*w, hh));
-                    painter.line_segment([pos2(hr.right() - 0.5, hy), pos2(hr.right() - 0.5, hy + hh)], line);
-                    let p = painter.with_clip_rect(hr.shrink2(vec2(2.0, 0.0)));
                     let label = self.headers.get(c).map(String::as_str).unwrap_or("");
-                    p.text(pos2(hr.left() + 5.0, hr.center().y), Align2::LEFT_CENTER, label, Theme::font(Theme::FONT), Theme::c().text);
+                    let numeric = self.numeric.get(c).copied().unwrap_or(false);
+                    header_cell(&painter, hr, label, numeric, state.sort.is_some_and(|(sc, _)| sc == c));
                     if let Some((sc, asc)) = state.sort
                         && sc == c
                     {
-                        let tip = pos2(hr.right() - 9.0, hr.center().y);
+                        let p = painter.with_clip_rect(hr);
+                        let tip = if numeric { pos2(hr.left() + 8.0, hr.center().y) } else { pos2(hr.right() - 10.0, hr.center().y) };
                         if asc {
                             triangle_up(&p, tip, 3.5, Theme::c().text_muted);
                         } else {
@@ -647,8 +650,7 @@ impl DataTable<'_> {
                     let cx = origin.x + viewport.max.x - chooser_w;
                     let cr = Rect::from_min_size(pos2(cx, hy), vec2(chooser_w, hh));
                     painter.rect_filled(cr, 0.0, Theme::c().header);
-                    painter.line_segment([pos2(cr.left() - 2.5, hy), pos2(cr.left() - 2.5, hy + hh)], line);
-                    painter.line_segment([pos2(cr.left() - 0.5, hy), pos2(cr.left() - 0.5, hy + hh)], line);
+                    painter.line_segment([pos2(cr.left() - 0.5, hy + 6.0), pos2(cr.left() - 0.5, hy + hh - 6.0)], line);
                     let c = cr.center() - vec2(0.0, 1.5);
                     let plus = Theme::c().icon;
                     painter.rect_filled(Rect::from_center_size(c, vec2(7.0, 2.0)), 0.0, plus);
@@ -781,7 +783,8 @@ pub enum Glyph {
     List,
     Hierarchy,
     Upload,
-    Ring,
+    /// A magnifying glass (search fields).
+    Search,
     Sliders,
     Cross,
 }
@@ -851,8 +854,10 @@ pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
             p.rect_filled(Rect::from_min_max(c + vec2(-1.5, -3.0), c + vec2(1.5, 2.0)), 0.0, color);
             p.rect_filled(Rect::from_min_max(c + vec2(-7.0, 3.0), c + vec2(7.0, 6.5)), 1.0, color);
         }
-        Glyph::Ring => {
-            p.circle_stroke(c, 5.0, Stroke::new(1.5, color));
+        Glyph::Search => {
+            let lens = c - vec2(1.5, 1.5);
+            p.circle_stroke(lens, 4.5, Stroke::new(1.5, color));
+            p.line_segment([lens + vec2(3.3, 3.3), lens + vec2(7.0, 7.0)], Stroke::new(1.7, color));
         }
         Glyph::Sliders => {
             for (k, knob) in [(0, 2.0), (1, -2.0), (2, 1.0)] {
@@ -918,19 +923,17 @@ pub fn light_button(ui: &mut Ui, label: &str, width: f32, g: Glyph, enabled: boo
     resp
 }
 
-/// A white search field with a ring glyph, a grey prompt and (with `options`) a settings glyph.
-pub fn search_field(ui: &mut Ui, text: &mut String, width: f32, id: &str, hint: &str, ring: bool, options: bool) -> Response {
+/// A rounded search field with a magnifying glass, a grey prompt and (with `options`) a settings
+/// glyph; its border takes the accent while it has the focus.
+pub fn search_field(ui: &mut Ui, text: &mut String, width: f32, id: &str, hint: &str, options: bool) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(width, Theme::CONTROL_HEIGHT), Sense::hover());
     let wid = ui.scope_id().with(id);
     let focused = ui.memory(|m| m.has_focus(wid));
-    ui.painter().rect_filled(rect, CornerRadius::same(4), Theme::c().surface);
-    let border = if focused { Theme::accent() } else { Theme::c().border };
-    ui.painter().rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, border), StrokeKind::Inside);
-    let mut left = rect.left() + 6.0;
-    if ring {
-        glyph(ui.painter(), Glyph::Ring, pos2(rect.left() + 10.0, rect.center().y), Theme::c().text_prompt);
-        left = rect.left() + 20.5;
-    }
+    ui.painter().rect_filled(rect, Theme::radius(), Theme::c().surface);
+    let border = if focused { Stroke::new(1.5, Theme::accent()) } else { Stroke::new(1.0, Theme::c().control_border) };
+    ui.painter().rect_stroke(rect, Theme::radius(), border, StrokeKind::Inside);
+    glyph(ui.painter(), Glyph::Search, pos2(rect.left() + 14.0, rect.center().y), Theme::c().text_prompt);
+    let left = rect.left() + 28.0;
     let right = if options { rect.right() - 26.0 } else { rect.right() - 4.0 };
     if options {
         glyph(ui.painter(), Glyph::Sliders, pos2(rect.right() - 15.0, rect.center().y), Theme::c().text_prompt);
@@ -954,16 +957,52 @@ pub fn separator(ui: &mut Ui, height: f32) {
 /// A thin, round-ended horizontal progress bar with a label on it.
 pub fn progress_bar(ui: &mut Ui, size: Vec2, fraction: f32, label: &str, track: Color32, bar: Color32, text: Color32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
-    // Fully rounded ends; a bar shorter than it is tall is drawn as a dot, so its ends stay round.
-    ui.painter().rect_filled(rect, rect.height() / 2.0, track);
+    paint_progress(ui.painter(), rect, fraction, label, [track, bar, text]);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, label));
+    resp
+}
+
+/// Paints a progress bar in `rect`: the track, the filled part and the label, in `colors`
+/// (track, bar, text). Fully rounded ends; a bar shorter than it is tall is drawn as a dot.
+pub fn paint_progress(p: &egui::Painter, rect: Rect, fraction: f32, label: &str, colors: [Color32; 3]) {
+    let [track, bar, text] = colors;
+    p.rect_filled(rect, rect.height() / 2.0, track);
     if fraction > 0.0 {
         let inner = rect.shrink(2.0);
         let w = (inner.width() * fraction.clamp(0.0, 1.0)).max(inner.height());
-        ui.painter().rect_filled(Rect::from_min_size(inner.min, vec2(w, inner.height())), inner.height() / 2.0, bar);
+        p.rect_filled(Rect::from_min_size(inner.min, vec2(w, inner.height())), inner.height() / 2.0, bar);
     }
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, Theme::font(11.0), text);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, label));
-    resp
+    p.text(rect.center(), Align2::CENTER_CENTER, label, Theme::font(Theme::FONT_SMALL), text);
+}
+
+/// A table header's background: the header colour with a faint rule under it.
+pub fn header_background(p: &egui::Painter, rect: Rect) {
+    p.rect_filled(rect, 0.0, Theme::c().header);
+    row_rule(p, rect);
+}
+
+/// One header cell: its name in small, bold, muted type (in the text colour when the table is
+/// sorted by it), aligned like the column's values, and a short faint divider on its right.
+pub fn header_cell(p: &egui::Painter, rect: Rect, label: &str, numeric: bool, sorted: bool) {
+    let inner = rect.shrink2(vec2(Theme::CELL_PAD - 3.0, 0.0));
+    let color = if sorted { Theme::c().text } else { Theme::c().text_muted };
+    let font = Theme::bold(Theme::FONT_SMALL);
+    let clip = p.with_clip_rect(inner);
+    // Leave room for the sort arrow, when there is one, on the side away from the text.
+    let room = inner.width() - if sorted { 14.0 } else { 0.0 };
+    let label = elide(&clip, label.to_string(), room.max(0.0));
+    if numeric {
+        clip.text(pos2(inner.right(), inner.center().y), Align2::RIGHT_CENTER, label, font, color);
+    } else {
+        clip.text(pos2(inner.left(), inner.center().y), Align2::LEFT_CENTER, label, font, color);
+    }
+    let x = rect.right() - 0.5;
+    p.line_segment([pos2(x, rect.top() + 7.0), pos2(x, rect.bottom() - 7.0)], Stroke::new(1.0, Theme::c().border_faint));
+}
+
+/// The faint rule under a table or tree row.
+pub fn row_rule(p: &egui::Painter, rect: Rect) {
+    p.line_segment([pos2(rect.left(), rect.bottom() - 0.5), pos2(rect.right(), rect.bottom() - 0.5)], Stroke::new(1.0, Theme::c().cell_border));
 }
 
 /// A centred grey message on white, for empty or unsupported views.

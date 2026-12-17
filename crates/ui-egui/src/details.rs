@@ -14,14 +14,15 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let full = ui.available_rect_before_wrap();
     let strip_h = Theme::TAB_HEIGHT + 4.0;
-    let bar_h = 42.0;
+    let bar_h = Theme::FILTER_BAR_HEIGHT;
     let status_h = Theme::TABLE_STATUS_HEIGHT;
     let bar = Rect::from_min_size(full.min, vec2(full.width(), bar_h));
     let content = Rect::from_min_max(pos2(full.min.x, bar.bottom()), pos2(full.max.x, full.max.y - strip_h - status_h));
     let status = Rect::from_min_max(pos2(full.min.x, content.bottom()), pos2(full.max.x, content.bottom() + status_h));
     let strip = Rect::from_min_max(pos2(full.min.x, status.bottom()), full.max);
     {
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.5, 10.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        let mut child =
+            ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.5, Theme::BAR_INSET))).layout(egui::Layout::left_to_right(egui::Align::Center)));
         toolbar(shell, &mut child);
     }
     ui.painter().line_segment([pos2(content.left(), content.top() - 0.5), pos2(content.right(), content.top() - 0.5)], Stroke::new(1.0, Theme::c().border));
@@ -82,7 +83,7 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     }
     let half = ui.max_rect().width() / 2.0 - 8.0;
     ui.add_space((ui.available_width() - half).max(0.0));
-    search_field(ui, &mut shell.detail_search, half, "detail_search", &tr("Search..."), true, true);
+    search_field(ui, &mut shell.detail_search, half, "detail_search", &tr("Search..."), true);
 }
 
 /// The link table a lower tab shows, if it is one.

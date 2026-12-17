@@ -558,6 +558,11 @@ and writes one CSV per supported tab, then prints the issues.
   - A chosen row (main table, overview tree, dialog page list) is a soft tint of the accent
     (`Theme::selection`) with the text in its usual colour, readable with any accent; a test
     checks 4.5:1 for several hues in both themes. Progress bars have round ends.
+  - Tables and the overview tree are roomier than the original's (rows 25 pt, header 28 pt,
+    10 pt cell padding): no vertical grid lines and no stripes, only a faint rule under each row,
+    a faint highlight under the pointer, small bold muted column names with short dividers, and
+    muted row numbers. Search fields have a magnifying glass and rounded corners; the main table
+    has a faint frame, not the accent. Bars and their controls are taller and centred.
   - When the main table's tab or filter changes, the tree opens that tab's group, selects the
     matching row and scrolls it to the middle (the scroll position is estimated).
 

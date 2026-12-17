@@ -123,26 +123,30 @@ impl Theme {
     // The dark top bar (not affected by theme in the original either).
 
     // Sizes (points; DESIGN.md).
-    pub const RADIUS: u8 = 3;
+    pub const RADIUS: u8 = 5;
     pub const FONT: f32 = 13.0;
     pub const FONT_TAB: f32 = 13.0;
     pub const FONT_TOOLBAR: f32 = 15.0;
     pub const FONT_URL: f32 = 15.0;
     pub const FONT_EMPTY: f32 = 20.0;
-    /// A data-table row (20 pt on the original, its 1 pt rule included).
-    pub const ROW_HEIGHT: f32 = 20.0;
-    pub const HEADER_HEIGHT: f32 = 20.0;
-    pub const TAB_HEIGHT: f32 = 20.5;
-    pub const TAB_PAD: f32 = 6.5;
-    pub const TAB_GAP: f32 = 2.5;
-    pub const TOOLBAR_HEIGHT: f32 = 42.0;
-    pub const TOOLBAR_CONTROL_HEIGHT: f32 = 32.0;
+    /// A data-table row, its rule included (roomier than the original's 20 pt).
+    pub const ROW_HEIGHT: f32 = 25.0;
+    pub const HEADER_HEIGHT: f32 = 28.0;
+    pub const TAB_HEIGHT: f32 = 28.0;
+    pub const TAB_PAD: f32 = 10.0;
+    pub const TAB_GAP: f32 = 2.0;
+    pub const TOOLBAR_HEIGHT: f32 = 50.0;
+    pub const TOOLBAR_CONTROL_HEIGHT: f32 = 34.0;
     pub const MENU_HEIGHT: f32 = 22.0;
-    pub const STATUS_HEIGHT: f32 = 24.0;
-    pub const FILTER_BAR_HEIGHT: f32 = 35.5;
-    pub const CONTROL_HEIGHT: f32 = 22.0;
-    pub const TABLE_STATUS_HEIGHT: f32 = 17.0;
-    pub const ROW_NUMBER_WIDTH: f32 = 30.0;
+    pub const STATUS_HEIGHT: f32 = 28.0;
+    pub const FILTER_BAR_HEIGHT: f32 = 44.0;
+    pub const CONTROL_HEIGHT: f32 = 28.0;
+    pub const TABLE_STATUS_HEIGHT: f32 = 24.0;
+    pub const ROW_NUMBER_WIDTH: f32 = 40.0;
+    /// How far a bar's controls sit from its top: centred in the filter bar.
+    pub const BAR_INSET: f32 = (Self::FILTER_BAR_HEIGHT - Self::CONTROL_HEIGHT) / 2.0;
+    /// Space between a table cell's edge and its text.
+    pub const CELL_PAD: f32 = 10.0;
     pub const SPLITTER: f32 = 7.0;
     pub const RIGHT_PANE: f32 = 612.0;
     pub const LOWER_PANE: f32 = 318.0;
@@ -194,6 +198,11 @@ impl Theme {
 
     fn selection_mix(base: Color32, accent: Color32, dark: bool) -> Color32 {
         base.lerp_to_gamma(accent, if dark { 0.32 } else { 0.26 })
+    }
+
+    /// A row under the pointer: the faintest step from `base` toward the text colour.
+    pub fn row_hover(base: Color32) -> Color32 {
+        base.lerp_to_gamma(Self::c().text, if Self::is_dark() { 0.06 } else { 0.04 })
     }
 
     /// A chosen row over the table's background.

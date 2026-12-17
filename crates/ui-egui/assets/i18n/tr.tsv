@@ -1319,3 +1319,6 @@ Recent URLs	Son URLler
 No recent URLs	Son URL yok
 Clear All	Tümünü Temizle
 Remove from history:	Geçmişten kaldır:
+After a site sends Strict-Transport-Security, report its http:// links as a 307 to https://, as a browser goes.	Bir site Strict-Transport-Security gönderdikten sonra, http:// bağlantılarını tarayıcıdaki gibi https:// adresine 307 olarak raporla.
+Don't flag non-indexable pages in the title, description, heading and content filters, nor count them as duplicates.	Dizine eklenemeyen sayfaları başlık, açıklama, başlık etiketi ve içerik filtrelerinde işaretleme, kopya olarak da sayma.
+Leave pages 2 and on of a series (with rel="prev") out of the duplicate filters.	Bir serinin 2. ve sonraki sayfalarını (rel="prev" olanları) kopya filtrelerinin dışında bırak.

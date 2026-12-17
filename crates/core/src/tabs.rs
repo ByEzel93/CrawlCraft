@@ -1226,6 +1226,25 @@ pub struct Analysis {
     pub extractors: Vec<String>,
     /// Most values any page has per extractor (one column each).
     pub extract_width: Vec<usize>,
+    /// What the crawl asked the on-page checks to leave out (see [`AnalysisOptions`]).
+    pub options: AnalysisOptions,
+}
+
+/// Which pages the on-page checks leave out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AnalysisOptions {
+    /// Non-indexable pages are not flagged by the on-page filters (titles, descriptions,
+    /// keywords, headings, content) and don't count as anyone's duplicate.
+    pub ignore_non_indexable: bool,
+    /// Paginated pages (page 2 on, with a `rel="prev"`) are left out of the duplicate filters.
+    pub ignore_paginated: bool,
+}
+
+impl AnalysisOptions {
+    /// Whether `r` is left out of the duplicate counts.
+    fn skips_duplicate(self, r: &PageRecord) -> bool {
+        (self.ignore_non_indexable && r.indexability == Indexability::NonIndexable) || (self.ignore_paginated && !r.rel_prev.is_empty())
+    }
 }
 
 /// Alt text and size attributes across every `<img>` that shows an image.
@@ -1240,8 +1259,13 @@ pub struct ImageInfo {
 
 impl Analysis {
     pub fn compute(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo) -> Analysis {
-        let mut a = Analysis { flags: crosspage::compute(records, links, sitemaps), sitemaps_read: sitemaps.read, ..Analysis::default() };
-        for r in records.iter().filter(|r| r.internal && r.is_html() && r.status_code >= 200 && r.status_code < 300) {
+        Self::compute_with(records, links, sitemaps, AnalysisOptions::default())
+    }
+
+    /// [`Analysis::compute`], leaving out what `options` asks.
+    pub fn compute_with(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo, options: AnalysisOptions) -> Analysis {
+        let mut a = Analysis { flags: crosspage::compute(records, links, sitemaps), sitemaps_read: sitemaps.read, options, ..Analysis::default() };
+        for r in records.iter().filter(|r| r.internal && r.is_html() && r.status_code >= 200 && r.status_code < 300 && !options.skips_duplicate(r)) {
             if let Some(t) = r.titles.first() {
                 *a.titles.entry(t.clone()).or_default() += 1;
             }
@@ -1272,7 +1296,11 @@ impl Analysis {
                 }
             }
         }
-        a.near = near_duplicates(records);
+        a.near = if options == AnalysisOptions::default() {
+            near_duplicates(records)
+        } else {
+            near_duplicates(&records.iter().filter(|r| !options.skips_duplicate(r)).cloned().collect::<Vec<_>>())
+        };
         for r in records {
             for (i, v) in r.audit.extracted.iter().enumerate() {
                 if a.extract_width.len() <= i {
@@ -1355,6 +1383,14 @@ pub fn matches(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &T
     }
     if let Some(k) = kind_filter(filter) {
         return r.kind == k;
+    }
+    let on_page = matches!(tab, TabId::PageTitles | TabId::MetaDescription | TabId::MetaKeywords | TabId::H1 | TabId::H2 | TabId::Content);
+    if on_page && a.options.ignore_non_indexable && r.indexability == Indexability::NonIndexable {
+        return false;
+    }
+    let duplicate = matches!(filter, FilterId::Duplicate | FilterId::ExactDuplicates | FilterId::NearDuplicates);
+    if on_page && duplicate && a.options.skips_duplicate(r) {
+        return false;
     }
     match tab {
         TabId::Security => security(filter, r),
@@ -2417,6 +2453,26 @@ mod tests {
         t.max_document_mb = 2;
         assert!(over(&t), "and over a lower one");
         assert!(FilterId::DocumentOver15Mb.label(TabId::Validation, &t).contains('2'), "the filter's name says the limit");
+    }
+
+    #[test]
+    fn paginated_and_non_indexable_pages_are_left_out_when_asked() {
+        let first = page("https://a.test/list", "Shoes");
+        let mut second = page("https://a.test/list?page=2", "Shoes");
+        second.rel_prev = vec![first.address.clone()];
+        let mut hidden = page("https://a.test/old", "Old shoes with a title far longer than sixty characters can ever be");
+        hidden.indexability = Indexability::NonIndexable;
+        let recs = [first.clone(), second.clone(), hidden.clone()];
+        let t = Thresholds::default();
+        let dup = |a: &Analysis, r: &PageRecord| matches(TabId::PageTitles, FilterId::Duplicate, r, a, &t);
+        let plain = Analysis::compute(&recs, &[], &SitemapInfo::default());
+        assert!(dup(&plain, &first) && dup(&plain, &second), "a series' pages share a title");
+        assert!(matches(TabId::PageTitles, FilterId::OverChars, &hidden, &plain, &t));
+        let opts = AnalysisOptions { ignore_non_indexable: true, ignore_paginated: true };
+        let asked = Analysis::compute_with(&recs, &[], &SitemapInfo::default(), opts);
+        assert!(!dup(&asked, &first) && !dup(&asked, &second), "page 2 no longer makes page 1 a duplicate");
+        assert!(!matches(TabId::PageTitles, FilterId::OverChars, &hidden, &asked, &t), "a non-indexable page isn't flagged");
+        assert!(matches(TabId::PageTitles, FilterId::All, &hidden, &asked, &t), "but it's still listed");
     }
 
     #[test]

@@ -710,3 +710,16 @@ and writes one CSV per supported tab, then prints the issues.
 - Preferences › Max Valid Document Size (MB) and Max Valid Resource Size (MB), 15 each by
   default (MiB), set the Validation tab's "HTML Document Over N MB" and "Resource Over N MB"
   filters; the filters' names carry the number.
+## Advanced switches: HSTS, ignoring non-indexable and paginated pages
+
+- Respect HSTS Policy (off by default): once an https:// answer from a host carries
+  Strict-Transport-Security (max-age not 0), that host's http:// URLs are reported as a 307 with
+  the status "HSTS Policy" to the same URL over https://, without a request; with
+  includeSubDomains its subdomains are covered too. Our choice: links seen before the header
+  arrives are fetched as they are.
+- Ignore Non-Indexable URLs for Issues (off): non-indexable pages are not flagged by the Page
+  Titles, Meta Description, Meta Keywords, H1, H2 and Content filters (they stay in All), and
+  don't count toward anyone's duplicates.
+- Ignore Paginated URLs for Duplicate Filters (off): pages with a `rel="prev"` (page 2 on) are
+  left out of the duplicate filters and counts.
+- Changing either Ignore switch works the analysis out again at once.

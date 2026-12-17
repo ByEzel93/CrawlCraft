@@ -414,6 +414,13 @@ pub struct CrawlConfig {
     pub assume_html: bool,
     /// Check each page's HTML structure (the Validation tab).
     pub html_validation: bool,
+    /// Non-indexable pages are left out of the on-page filters and duplicate counts.
+    pub ignore_non_indexable_issues: bool,
+    /// Paginated pages (with `rel="prev"`) are left out of the duplicate filters.
+    pub ignore_paginated_duplicates: bool,
+    /// After a host sends Strict-Transport-Security, its http:// links are reported as a 307
+    /// to https:// (as a browser goes) instead of being fetched over http.
+    pub respect_hsts: bool,
     /// Follow internal links marked nofollow.
     pub follow_nofollow: bool,
     pub follow_external_nofollow: bool,
@@ -490,6 +497,9 @@ impl Default for CrawlConfig {
             crawl_fragments: false,
             assume_html: false,
             html_validation: true,
+            ignore_non_indexable_issues: false,
+            ignore_paginated_duplicates: false,
+            respect_hsts: false,
             follow_nofollow: false,
             follow_external_nofollow: false,
             check_images: true,

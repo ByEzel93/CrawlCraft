@@ -31,4 +31,4 @@ pub mod urls;
 pub use config::{CrawlConfig, Limit, ProxySettings, RenderConfig, RenderWait, Rendering, Scope, SystemSettings, Thresholds};
 pub use crosspage::{PageFlags, SitemapInfo};
 pub use page::{ConsoleEntry, ContentKind, Hreflang, Indexability, JsAudit, LinkKind, LinkRecord, PageAudit, PageRecord, StructuredData};
-pub use tabs::{Analysis, Column, FilterId, Resp, Side, TabId};
+pub use tabs::{Analysis, AnalysisOptions, Column, FilterId, Resp, Side, TabId};

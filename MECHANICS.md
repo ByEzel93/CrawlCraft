@@ -327,6 +327,7 @@ and writes one CSV per supported tab, then prints the issues.
 
 ## Dashboard (from a static reading of the original's layout file, stylesheet and classes)
 
+- **Our choice:** while the Dashboard tab is shown it has the window to itself; the right (overview) pane and the lower (details) pane step aside and come back at their sizes on any other tab.
 - **Board:**
   - A free grid of 50 px cells, at least 20 columns wide; it grows to the last used row + 6, at most 120 rows.
   - The background is #f2f2f2 with a dot every 25 px (radius 1.5, #dcdcdc).

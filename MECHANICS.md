@@ -741,3 +741,14 @@ and writes one CSV per supported tab, then prints the issues.
   chain failed as "invalid peer certificate: UnknownIssuer" with the bundled list alone).
   Expired, self-signed and wrong-host certificates are still refused. With certificates added
   under Settings › Trusted Certificates, the bundled web roots plus those are used instead.
+## Cookie Storage
+
+- Do Not Store (our default, as before): cookies are read and shown (URL Details, the cookies
+  summary), never sent back.
+- Session Only: cookies are kept and sent back during one crawl, as a browser does: for their
+  host, or with `Domain` for that domain and its subdomains (a domain the page isn't on is
+  refused); for their path (a cookie without `Path` is kept for the request's folder); `Secure`
+  ones only over https. One set again replaces the old; `Max-Age` 0 or a past `Expires` removes
+  it.
+- Persistent: the same, but kept from crawl to crawl (Clear included) while the program runs. Our
+  choice: they are not written to disk.

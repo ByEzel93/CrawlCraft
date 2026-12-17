@@ -373,9 +373,20 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig) {
         switch_fixed(ui, false, &tr("Respect Self Referencing Meta Refresh"));
     });
     section(ui, "Analysis", None, |ui| {
-        field(ui, &tr("Cookie Storage"), "", |ui| {
-            crate::widgets::not_yet_combo(ui, "cfg_cookies", "Do Not Store");
-        });
+        field(
+            ui,
+            &tr("Cookie Storage"),
+            &tr("Send back the cookies sites set: never, during one crawl, or from crawl to crawl while CrawlCraft runs."),
+            |ui| {
+                egui::ComboBox::from_id_salt("cfg_cookies").selected_text(tr(c.cookie_storage.label())).width(220.0).show_ui(ui, |ui| {
+                    for k in crawlcraft_core::CookieStorage::ALL {
+                        if crate::widgets::dropdown_item(ui, c.cookie_storage == k, &tr(k.label()), None).clicked() {
+                            c.cookie_storage = k;
+                        }
+                    }
+                });
+            },
+        );
         switch(
             ui,
             &mut c.ignore_non_indexable_issues,

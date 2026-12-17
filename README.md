@@ -59,6 +59,7 @@ CrawlCraft follows the architecture and conventions of the [Crafting Apps](https
   - It comes in English and Turkish (Settings › Language: in the CrawlCraft menu on macOS, in File elsewhere), or follows the computer's language.
 - **Settings:** light and dark themes (or follow the computer), a desktop notification when a crawl finishes, an accent colour, a proxy server (with optional user name and password, never saved), IPv4-only connections, trusted certificates for intranet sites (`--trust-cert` on the command line), the export file name pattern (date, domain, crawl and report name tokens) and the browser used for JavaScript rendering.
 - **Command line:** `crawlcraft-cli crawl` crawls without a window and writes one CSV per tab, then prints the issues. With `--links` it also writes every URL's inlinks, outlinks, images and resources.
+- **AI assistants (MCP):** `crawlcraft-cli mcp` lets an assistant that speaks the Model Context Protocol start crawls, read the overview, issues and rows, and export files, only inside the folders you allow. Settings › MCP Server gives the configuration to paste.
 
 ## What it looks like
 
@@ -135,6 +136,19 @@ crawlcraft-cli crawl https://example.com/ --search 'Price=re:\d+ TL' --extract '
 ```
 
 `crawlcraft-cli crawl --help` lists every option.
+
+**AI assistants:** add this to the assistant's MCP settings (Settings › MCP Server writes it for you):
+
+```json
+{
+  "mcpServers": {
+    "crawlcraft": {
+      "command": "/path/to/crawlcraft-cli",
+      "args": ["mcp", "--automation-read-root", "/path/to/read", "--automation-write-root", "/path/to/write"]
+    }
+  }
+}
+```
 
 **Checks:**
 

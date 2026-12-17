@@ -497,9 +497,21 @@ and writes one CSV per supported tab, then prints the issues.
       root list, so intranet sites signed by a private authority crawl over HTTPS; JavaScript
       rendering keeps the browser's own trust; Discover is disabled) and Notifications (a desktop
       notification when a crawl finishes or is stopped while CrawlCraft isn't the window in
-      front, on by default, with a test button; e-mail is disabled). Crawl Retention and MCP
-      Server say they're not in this version yet. The CLI takes
-      `--trust-cert FILE` for the same.
+      front, on by default, with a test button; e-mail is disabled) and MCP Server (the read and
+      write folders an AI assistant may use, Downloads unless chosen, the longest reply, and the
+      client configuration that starts `crawlcraft-cli mcp` with them, to copy; it warns when the
+      CLI isn't next to the app). MCP › Configure opens it; Start and Stop stay disabled because
+      the assistant starts the server itself. Crawl Retention says it's not in this version yet.
+      The CLI takes `--trust-cert FILE` for the same.
+    - `crawlcraft-cli mcp --automation-read-root DIR --automation-write-root DIR` serves the
+      crawler over MCP on stdio (craft-libs' craft-mcp-server) and refuses to start without both
+      roots. Its tools start, wait for, pause, resume, stop and clear crawls (also list mode and
+      sitemap lists), crawl URLs again or remove them, read and change the configuration (never
+      passwords), and read the overview, the issues, a tab and filter's rows a page at a time
+      (at most 1000) and every column of one URL; exports (tab CSV, links, XML sitemap, issues,
+      overview) and profiles are written only inside the write roots, profiles read only inside
+      the read roots (craft-mcp's Roots). A reply over `--max-response-bytes` (100000) is
+      refused with a hint to ask for less.
     - The settings are kept in `settings.json` in the settings folder; the proxy password is kept
       only until the app quits. The language keeps its own file; choosing System deletes it.
   - Saved crawls (Crawls…, Close, Rename, Delete, Import, Export) and Scheduling are disabled.

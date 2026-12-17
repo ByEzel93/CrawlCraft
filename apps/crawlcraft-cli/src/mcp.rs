@@ -1,0 +1,414 @@
+//! `crawlcraft-cli mcp`: the crawler as an MCP server over stdio, for AI agents. Every tool runs
+//! an engine command or reads what the crawl found, so an agent can do what the window does. Files
+//! are read only inside the read roots and written only inside the write roots.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use craft_mcp::roots::{Access, Roots};
+use craft_mcp_server::{Effect, Info, Options, Server, Tools, object, string, text_result, tool};
+use crawlcraft_core::{CrawlConfig, FilterId, TabId};
+use crawlcraft_engine::{Command, LinkTable, Session, SpiderState, export, issues};
+use serde_json::{Value, json};
+
+/// Longest request line read, in bytes.
+const MAX_LINE: usize = 4 << 20;
+/// Rows a `rows` call returns when it doesn't say.
+const DEFAULT_ROWS: u64 = 100;
+/// Most rows one `rows` call returns.
+const MAX_ROWS: u64 = 1000;
+/// Longest a `crawl_wait` call waits, in seconds.
+const MAX_WAIT: u64 = 600;
+
+/// Serves MCP on stdin and stdout until the client closes stdin.
+pub fn serve(read: &[PathBuf], write: &[PathBuf], max_response: usize) -> Result<(), String> {
+    let roots = Roots::required(read, write).map_err(|e| format!("crawlcraft-cli mcp: {e}"))?;
+    let info = Info { name: "crawlcraft", title: "CrawlCraft", version: env!("CARGO_PKG_VERSION"), max_line: MAX_LINE };
+    let options = Options { website_url: Some("https://github.com/ByEzel93/CrawlCraft".into()), tool_errors_as_results: true, ..Options::default() };
+    let tools = Crawler { session: Session::default(), roots, max_response };
+    let stdin = std::io::stdin().lock();
+    let stdout = std::io::stdout().lock();
+    Server::new(info, tools).with_options(options).serve(stdin, stdout).map_err(|e| e.to_string())
+}
+
+struct Crawler {
+    session: Session,
+    roots: Roots,
+    /// Longest tool reply, in bytes; a longer one is refused with a hint to ask for less.
+    max_response: usize,
+}
+
+fn urls_prop(desc: &str) -> Value {
+    json!({"type": "array", "items": {"type": "string"}, "description": desc})
+}
+
+fn integer(desc: &str) -> Value {
+    json!({"type": "integer", "minimum": 0, "description": desc})
+}
+
+fn tab_prop() -> Value {
+    let ids: Vec<&str> = TabId::ALL.into_iter().filter(|t| t.supported()).map(|t| t.id()).collect();
+    json!({"type": "string", "enum": ids, "description": "The tab, by id (the `overview` tool lists them with their filters)."})
+}
+
+fn filter_prop() -> Value {
+    string("The filter's label as `overview` lists it, for example \"Missing\" or \"Client Error (4xx)\". Leave out for All.")
+}
+
+fn path_prop(access: Access) -> Value {
+    let root = if access == Access::Read { "read" } else { "write" };
+    string(&format!("The file, inside a {root} root; a relative path is taken from the first {root} root."))
+}
+
+impl Tools for Crawler {
+    fn instructions(&self) -> String {
+        format!(
+            "CrawlCraft crawls websites and audits them for SEO. Start a crawl with `crawl_start` (or `crawl_list` for given URLs), \
+             wait for it with `crawl_wait`, then read the results: `overview` for every tab and filter with its count, `issues` for \
+             the problems found, `rows` for a tab's URLs and `url` for everything about one URL. Exports write CSV or XML files. \
+             Files: {}.",
+            self.roots.describe()
+        )
+    }
+
+    fn list(&mut self) -> Vec<Value> {
+        let none = || object(json!({}), &[]);
+        vec![
+            tool(
+                "crawl_start",
+                "Start a crawl",
+                "Forget the current results and crawl a site from this URL, in the background.",
+                object(json!({"url": string("The URL to start from.")}), &["url"]),
+                Effect::Replaces,
+            ),
+            tool(
+                "crawl_list",
+                "Crawl a list of URLs",
+                "Forget the current results and crawl only these URLs (list mode).",
+                object(json!({"urls": urls_prop("The URLs to crawl.")}), &["urls"]),
+                Effect::Replaces,
+            ),
+            tool(
+                "crawl_sitemap_list",
+                "Crawl the URLs in a sitemap",
+                "Forget the current results, download this XML sitemap (or sitemap index) and crawl only the URLs it lists.",
+                object(json!({"url": string("The sitemap's URL.")}), &["url"]),
+                Effect::Replaces,
+            ),
+            tool(
+                "crawl_wait",
+                "Wait for the crawl",
+                "Wait until the crawl finishes, at most this many seconds, and tell how far it got.",
+                object(json!({"seconds": integer("Most seconds to wait (default 60, at most 600).")}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool("crawl_progress", "Crawl progress", "Whether a crawl is running, paused or finished, and how far it got.", none(), Effect::ReadOnly),
+            tool("crawl_pause", "Pause the crawl", "Pause the crawl.", none(), Effect::Edits),
+            tool("crawl_resume", "Resume the crawl", "Resume a paused crawl.", none(), Effect::Edits),
+            tool("crawl_stop", "Stop the crawl", "Stop the crawl and keep what was found.", none(), Effect::Edits),
+            tool("crawl_clear", "Clear the crawl", "Stop the crawl and forget its results.", none(), Effect::Replaces),
+            tool(
+                "crawl_respider",
+                "Crawl URLs again",
+                "Crawl these URLs again and replace their results.",
+                object(json!({"urls": urls_prop("The URLs to crawl again.")}), &["urls"]),
+                Effect::Edits,
+            ),
+            tool(
+                "crawl_remove",
+                "Remove URLs",
+                "Take these URLs out of the results.",
+                object(json!({"urls": urls_prop("The URLs to remove.")}), &["urls"]),
+                Effect::Edits,
+            ),
+            tool("config_get", "Read the configuration", "Every crawl setting, as JSON (passwords are never included).", none(), Effect::ReadOnly),
+            tool(
+                "config_set",
+                "Change the configuration",
+                "Change crawl settings: give the keys to change, with the names and shapes `config_get` shows. Takes effect on the next crawl.",
+                object(json!({"settings": {"type": "object", "description": "The settings to change."}}), &["settings"]),
+                Effect::Edits,
+            ),
+            tool(
+                "config_load",
+                "Load a configuration profile",
+                "Load a configuration profile saved by CrawlCraft (JSON).",
+                object(json!({"path": path_prop(Access::Read)}), &["path"]),
+                Effect::Edits,
+            ),
+            tool(
+                "config_save",
+                "Save the configuration",
+                "Save the configuration as a profile (JSON, without passwords).",
+                object(json!({"path": path_prop(Access::Write)}), &["path"]),
+                Effect::Files,
+            ),
+            tool("overview", "Crawl overview", "The crawl's totals and every tab and filter with how many URLs it shows.", none(), Effect::ReadOnly),
+            tool("issues", "Issues", "The problems the crawl found, each with its type, priority and how many URLs have it.", none(), Effect::ReadOnly),
+            tool(
+                "rows",
+                "A tab's URLs",
+                "The rows a tab and filter show, with the tab's columns, a page at a time.",
+                object(
+                    json!({"tab": tab_prop(), "filter": filter_prop(), "offset": integer("Rows to skip (default 0)."), "limit": integer("Most rows to return (default 100, at most 1000).")}),
+                    &["tab"],
+                ),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "url",
+                "One URL",
+                "Everything a tab's columns show about one crawled URL.",
+                object(json!({"url": string("The crawled URL."), "tab": tab_prop()}), &["url"]),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "export_csv",
+                "Export a tab",
+                "Write a tab and filter's rows to a CSV file.",
+                object(json!({"tab": tab_prop(), "filter": filter_prop(), "path": path_prop(Access::Write)}), &["tab", "path"]),
+                Effect::Files,
+            ),
+            tool(
+                "export_links",
+                "Export links",
+                "Write the inlinks, outlinks, images or resources of every crawled URL (or the given ones) to a CSV file.",
+                object(
+                    json!({"table": {"type": "string", "enum": LinkTable::ALL.iter().map(|t| t.id()).collect::<Vec<_>>(), "description": "Which links."}, "urls": urls_prop("Only these URLs' links (default: every crawled URL)."), "path": path_prop(Access::Write)}),
+                    &["table", "path"],
+                ),
+                Effect::Files,
+            ),
+            tool(
+                "export_sitemap",
+                "Export an XML sitemap",
+                "Write an XML sitemap of the indexable internal pages.",
+                object(json!({"path": path_prop(Access::Write)}), &["path"]),
+                Effect::Files,
+            ),
+            tool(
+                "export_issues",
+                "Export the issues",
+                "Write the issues list to a CSV file.",
+                object(json!({"path": path_prop(Access::Write)}), &["path"]),
+                Effect::Files,
+            ),
+            tool(
+                "export_overview",
+                "Export the overview",
+                "Write every tab and filter count to a CSV file.",
+                object(json!({"path": path_prop(Access::Write)}), &["path"]),
+                Effect::Files,
+            ),
+        ]
+    }
+
+    fn call(&mut self, name: &str, args: &Value) -> Value {
+        let reply = self.run(name, args);
+        match reply {
+            Ok(v) => {
+                let text = match v {
+                    Value::String(s) => s,
+                    other => serde_json::to_string_pretty(&other).unwrap_or_default(),
+                };
+                if text.len() > self.max_response {
+                    return text_result(
+                        format!(
+                            "The reply is {} bytes, over this server's limit of {}; ask for less (for `rows`, a smaller `limit`).",
+                            text.len(),
+                            self.max_response
+                        ),
+                        true,
+                    );
+                }
+                text_result(text, false)
+            }
+            Err(e) => text_result(e, true),
+        }
+    }
+}
+
+fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(Value::as_str)
+}
+
+fn urls_arg(args: &Value) -> Vec<String> {
+    args.get("urls").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+}
+
+fn tab_arg(args: &Value) -> Result<TabId, String> {
+    let id = str_arg(args, "tab").unwrap_or("internal");
+    TabId::from_id(id).filter(|t| t.supported()).ok_or_else(|| format!("There is no tab `{id}`; `overview` lists the tabs."))
+}
+
+impl Crawler {
+    fn run(&mut self, name: &str, args: &Value) -> Result<Value, String> {
+        let s = &mut self.session;
+        let command = |s: &mut Session, c: Command| s.dispatch(c).map(Value::String);
+        match name {
+            "crawl_start" => command(s, Command::Start(str_arg(args, "url").unwrap_or_default().into())),
+            "crawl_list" => command(s, Command::StartList(urls_arg(args).join("\n"))),
+            "crawl_sitemap_list" => command(s, Command::StartSitemapList(str_arg(args, "url").unwrap_or_default().into())),
+            "crawl_wait" => {
+                let secs = args.get("seconds").and_then(Value::as_u64).unwrap_or(60).min(MAX_WAIT);
+                let deadline = Instant::now() + Duration::from_secs(secs);
+                while s.state() != SpiderState::Idle && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                Ok(progress(s))
+            }
+            "crawl_progress" => Ok(progress(s)),
+            "crawl_pause" => command(s, Command::Pause),
+            "crawl_resume" => command(s, Command::Resume),
+            "crawl_stop" => command(s, Command::Stop),
+            "crawl_clear" => command(s, Command::Clear),
+            "crawl_respider" => command(s, Command::Respider(urls_arg(args))),
+            "crawl_remove" => command(s, Command::Remove(urls_arg(args))),
+            "config_get" => serde_json::from_str(&s.config().to_json()).map_err(|e| e.to_string()),
+            "config_set" => {
+                let mut current: Value = serde_json::from_str(&s.config().to_json()).map_err(|e| e.to_string())?;
+                let Some(changes) = args.get("settings").and_then(Value::as_object) else {
+                    return Err("`settings` must be an object".into());
+                };
+                for (k, v) in changes {
+                    if current.get(k).is_none() {
+                        return Err(format!("There is no setting `{k}`; `config_get` lists them."));
+                    }
+                    current[k] = v.clone();
+                }
+                let mut c = CrawlConfig::from_json(&current.to_string()).map_err(|e| format!("Those settings don't fit: {e}"))?;
+                // Passwords and the app's own settings never come through here.
+                let old = s.config();
+                c.auth = old.auth;
+                c.system = old.system;
+                command(s, Command::SetConfig(Box::new(c)))
+            }
+            "config_load" => {
+                let path = self.path(args, Access::Read)?;
+                command(&mut self.session, Command::LoadConfig(path))
+            }
+            "config_save" => {
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::SaveConfig(path))
+            }
+            "overview" => {
+                let th = s.config().thresholds;
+                let counts = s.filter_counts();
+                let a = s.analysis();
+                let lines: Vec<Value> = export::overview(&counts, &a, &th)
+                    .into_iter()
+                    .map(|l| json!({"tab": l.tab.id(), "tab_title": l.tab.title(), "filter": l.label, "urls": l.urls, "percent": (l.percent * 100.0).round() / 100.0}))
+                    .collect();
+                Ok(json!({
+                    "total": counts.total, "internal": counts.internal, "external": counts.external,
+                    "internal_indexable": counts.internal_indexable, "internal_non_indexable": counts.internal_non_indexable,
+                    "filters": lines,
+                }))
+            }
+            "issues" => {
+                let th = s.config().thresholds;
+                let counts = s.filter_counts();
+                let list: Vec<Value> = issues::list(&counts, &th)
+                    .into_iter()
+                    .map(|i| json!({"issue": i.name, "type": i.kind.label(), "priority": i.priority.label(), "urls": i.urls, "percent": i.percent, "tab": i.tab.id()}))
+                    .collect();
+                Ok(Value::Array(list))
+            }
+            "rows" => {
+                let tab = tab_arg(args)?;
+                let a = s.analysis();
+                let th = s.config().thresholds;
+                let filter = filter_arg(args, tab, &a, &th)?;
+                let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(DEFAULT_ROWS).min(MAX_ROWS) as usize;
+                Ok(s.with_data(|d| {
+                    let total = export::shown(d, &a, &th, tab, filter).count();
+                    let rows: Vec<Vec<String>> = export::shown(d, &a, &th, tab, filter).skip(offset).take(limit).map(|r| export::cells(r, tab, &a)).collect();
+                    json!({"columns": export::headers(tab, &a), "total": total, "offset": offset, "rows": rows})
+                }))
+            }
+            "url" => {
+                let tab = tab_arg(args)?;
+                let url = str_arg(args, "url").unwrap_or_default();
+                let a = s.analysis();
+                s.with_data(|d| {
+                    let r = d.get(url).ok_or_else(|| format!("{url} isn't in the crawl"))?;
+                    // In the table's column order, which a JSON object would lose.
+                    let fields: Vec<Value> =
+                        export::headers(tab, &a).into_iter().zip(export::cells(r, tab, &a)).map(|(h, v)| json!({"column": h, "value": v})).collect();
+                    Ok(json!({"url": url, "tab": tab.id(), "fields": fields}))
+                })
+            }
+            "export_csv" => {
+                let tab = tab_arg(args)?;
+                let a = s.analysis();
+                let th = s.config().thresholds;
+                let filter = filter_arg(args, tab, &a, &th)?;
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportCsv { tab, filter, path })
+            }
+            "export_links" => {
+                let id = str_arg(args, "table").unwrap_or_default();
+                let table = LinkTable::ALL.into_iter().find(|t| t.id() == id).ok_or_else(|| format!("There is no link table `{id}`"))?;
+                let mut urls = urls_arg(args);
+                if urls.is_empty() {
+                    urls = s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect());
+                }
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportLinks { table, urls, path })
+            }
+            "export_sitemap" => {
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportSitemap(path))
+            }
+            "export_issues" => {
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportIssues(path))
+            }
+            "export_overview" => {
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportOverview(path))
+            }
+            other => Err(format!("There is no tool `{other}`")),
+        }
+    }
+
+    /// The `path` argument, resolved inside the roots for `access`. A relative path is taken
+    /// from the first root of that kind.
+    fn path(&self, args: &Value, access: Access) -> Result<PathBuf, String> {
+        let given = Path::new(str_arg(args, "path").unwrap_or_default());
+        let roots = if access == Access::Read { self.roots.read() } else { self.roots.write() };
+        let path = match roots.first() {
+            Some(root) if given.is_relative() && !given.as_os_str().is_empty() => root.join(given),
+            _ => given.to_path_buf(),
+        };
+        self.roots.check(&path, access).map_err(|e| e.to_string())
+    }
+}
+
+/// The `filter` argument for `tab`, by its label (any case); All when left out.
+fn filter_arg(args: &Value, tab: TabId, a: &crawlcraft_core::Analysis, th: &crawlcraft_core::Thresholds) -> Result<FilterId, String> {
+    let Some(label) = str_arg(args, "filter") else {
+        return Ok(FilterId::All);
+    };
+    let filters = tab.filters_in(a);
+    filters.iter().copied().find(|f| f.label_in(tab, th, a).eq_ignore_ascii_case(label)).ok_or_else(|| {
+        let names: Vec<String> = filters.iter().map(|f| f.label_in(tab, th, a)).collect();
+        format!("The {} tab has no filter \"{label}\"; its filters are: {}", tab.title(), names.join(", "))
+    })
+}
+
+fn progress(s: &mut Session) -> Value {
+    let p = s.progress();
+    json!({
+        "state": match s.state() {
+            SpiderState::Idle if p.total == 0 => "idle",
+            SpiderState::Idle => "finished",
+            SpiderState::Active => "crawling",
+            SpiderState::Paused => "paused",
+        },
+        "completed": p.completed, "total": p.total, "remaining": p.remaining(), "percent": p.percent().round(),
+        "urls_per_second": (p.average_rate * 10.0).round() / 10.0, "elapsed_seconds": p.elapsed_secs,
+        "start": s.start_url(),
+    })
+}

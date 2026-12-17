@@ -8,6 +8,8 @@ use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, S
 use crawlcraft_core::{FilterId, Scope, TabId};
 use crawlcraft_engine::{COMMANDS, Command, Session, issues};
 
+mod mcp;
+
 #[derive(Parser)]
 #[command(name = "crawlcraft-cli", version, about = "Crawl a website and export what CrawlCraft finds")]
 struct Cli {
@@ -21,6 +23,22 @@ enum Cmd {
     Crawl(Box<CrawlArgs>),
     /// List the command ids the app registers.
     Commands,
+    /// Serve the crawler to an AI agent over MCP (stdio). Files are read only inside the read
+    /// roots and written only inside the write roots; both are required.
+    Mcp(McpArgs),
+}
+
+#[derive(clap::Args)]
+struct McpArgs {
+    /// A folder the agent may read files from (repeatable).
+    #[arg(long = "automation-read-root", value_name = "FOLDER", required = true)]
+    read_roots: Vec<PathBuf>,
+    /// A folder the agent may write files to (repeatable).
+    #[arg(long = "automation-write-root", value_name = "FOLDER", required = true)]
+    write_roots: Vec<PathBuf>,
+    /// Longest tool reply, in bytes; a longer one is refused with a hint to ask for less.
+    #[arg(long, default_value_t = 100_000)]
+    max_response_bytes: usize,
 }
 
 #[derive(clap::Args)]
@@ -101,6 +119,13 @@ struct CrawlArgs {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
+        Cmd::Mcp(a) => match mcp::serve(&a.read_roots, &a.write_roots, a.max_response_bytes) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        },
         Cmd::Commands => {
             for c in COMMANDS {
                 println!("{:<18} {}", c.id, c.description);

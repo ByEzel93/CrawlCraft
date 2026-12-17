@@ -1219,3 +1219,14 @@ The certificate couldn't be added:	Sertifika eklenemedi:
 These certificates are already trusted.	Bu sertifikalara zaten güveniliyor.
 {0} certificate(s) added. Press OK to keep them.	{0} sertifika eklendi. Saklamak için Tamam'a basın.
 Light or dark colours for the whole window. System follows your computer.	Tüm pencere için açık ya da koyu renkler. Sistem, bilgisayarınızınkini izler.
+Crawl finished	Tarama bitti
+Crawl stopped	Tarama durduruldu
+{0}: {1} URLs crawled.	{0}: {1} URL tarandı.
+{0}: {1} URLs crawled before it stopped.	{0}: durdurulmadan önce {1} URL tarandı.
+Try it	Dene
+Notify me when a crawl finishes	Tarama bitince bana bildir
+Shown when CrawlCraft isn't the window you're using.	CrawlCraft o an kullandığınız pencere değilse gösterilir.
+Send a Test Notification	Deneme Bildirimi Gönder
+The test notification was sent. If it didn't show, allow notifications for CrawlCraft in your system settings.	Deneme bildirimi gönderildi. Görünmediyse sistem ayarlarından CrawlCraft'ın bildirimlerine izin verin.
+The notification couldn't be shown:	Bildirim gösterilemedi:
+Send an e-mail when a crawl finishes	Tarama bitince e-posta gönder

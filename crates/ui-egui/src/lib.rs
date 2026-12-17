@@ -16,6 +16,7 @@ pub mod list_mode;
 pub mod main_table;
 pub mod markdown;
 pub mod menu;
+pub mod notify;
 pub mod overview;
 pub mod pages_dialog;
 pub mod settings_window;
@@ -432,8 +433,17 @@ impl Shell {
         let state = self.state();
         // A crawl that ends clears the last command's message: the progress box says it all,
         // as in the original.
-        if state == SpiderState::Idle && self.last_state != SpiderState::Idle && !self.message.as_ref().is_some_and(|m| m.1) {
+        let ended = state == SpiderState::Idle && self.last_state != SpiderState::Idle;
+        if ended && !self.message.as_ref().is_some_and(|m| m.1) {
             self.message = None;
+        }
+        // Someone working in another window hears that the crawl is over.
+        if ended && self.app.notify_on_finish && !ui.ctx().input(|i| i.focused) {
+            let p = self.session.progress();
+            let start = self.session.start_url().unwrap_or_default();
+            let site = url::Url::parse(&start).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or(start);
+            let (title, body) = notify::crawl_ended_text(&site, p.completed, p.remaining() == 0);
+            notify::send(title, body, |_| {});
         }
         self.last_state = state;
         let title = window_title(self.session.start_url().as_deref());

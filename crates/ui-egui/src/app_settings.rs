@@ -61,6 +61,8 @@ pub struct AppSettings {
     pub browser: String,
     /// Certificates trusted on top of the usual ones, each its DER bytes in base64.
     pub trusted_certificates: Vec<String>,
+    /// Show a desktop notification when a crawl ends while another window is in front.
+    pub notify_on_finish: bool,
 }
 
 /// The default export file name: the report's own name.
@@ -85,6 +87,7 @@ impl Default for AppSettings {
             export_name: DEFAULT_EXPORT_NAME.into(),
             browser: String::new(),
             trusted_certificates: Vec::new(),
+            notify_on_finish: true,
         }
     }
 }

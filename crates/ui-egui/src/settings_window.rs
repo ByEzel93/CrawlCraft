@@ -82,7 +82,7 @@ impl SettingsPage {
             SettingsPage::CrawlRetention => &["Delete"],
             SettingsPage::EmbeddedBrowser => &["Chrome", "JavaScript"],
             SettingsPage::TrustedCertificates => &["Certificate", "HTTPS", "Intranet"],
-            SettingsPage::Notifications => &["E-mail"],
+            SettingsPage::Notifications => &["E-mail", "Notify me when a crawl finishes"],
             SettingsPage::McpServer => &["MCP", "AI"],
         }
     }
@@ -93,7 +93,7 @@ impl SettingsPage {
 
     /// Pages that do something in this version (the rest say they don't yet).
     pub fn available(self) -> bool {
-        !matches!(self, SettingsPage::CrawlRetention | SettingsPage::Notifications | SettingsPage::McpServer)
+        !matches!(self, SettingsPage::CrawlRetention | SettingsPage::McpServer)
     }
 }
 
@@ -114,13 +114,15 @@ pub struct SettingsState {
     pub draft: AppSettings,
     /// What happened to the last certificate file added (shown on its page).
     pub cert_note: Option<(Note, String)>,
+    /// The test notification's result, filled in when it has been shown.
+    pub test_notification: std::sync::Arc<std::sync::Mutex<Option<Result<(), String>>>>,
 }
 
 /// Opens the dialog at `page`, or at the page shown last.
 pub fn open(shell: &mut Shell, page: Option<SettingsPage>) {
     let language = Some(if follows_system() { LangChoice::System } else { LangChoice::Fixed(language()) });
     let page = page.unwrap_or(shell.settings.page);
-    shell.settings = SettingsState { open: true, page, search: String::new(), language, draft: shell.app.clone(), cert_note: None };
+    shell.settings = SettingsState { open: true, page, language, draft: shell.app.clone(), ..SettingsState::default() };
 }
 
 pub fn show(shell: &mut Shell, ctx: &egui::Context) {
@@ -228,7 +230,8 @@ fn page(shell: &mut Shell, ui: &mut Ui) {
         SettingsPage::StorageMode => storage(ui),
         SettingsPage::EmbeddedBrowser => browser(shell, ui),
         SettingsPage::TrustedCertificates => trusted_certificates(shell, ui),
-        SettingsPage::CrawlRetention | SettingsPage::Notifications | SettingsPage::McpServer => pages_dialog::not_yet(ui),
+        SettingsPage::Notifications => notifications(shell, ui),
+        SettingsPage::CrawlRetention | SettingsPage::McpServer => pages_dialog::not_yet(ui),
     }
 }
 
@@ -555,4 +558,44 @@ fn add_certificates(draft: &mut AppSettings, path: &std::path::Path) -> (Note, S
             n => (Note::Success, tr_args("{0} certificate(s) added. Press OK to keep them.", &[&n.to_string()])),
         },
     }
+}
+
+fn notifications(shell: &mut Shell, ui: &mut Ui) {
+    let s = &mut shell.settings;
+    let result = s.test_notification.lock().ok().and_then(|r| r.clone());
+    match result {
+        Some(Ok(())) => note(
+            ui,
+            Note::Success,
+            &tr("The test notification was sent. If it didn't show, allow notifications for CrawlCraft in your system settings."),
+            |_| {},
+        ),
+        Some(Err(e)) => note(ui, Note::Error, &format!("{} {e}", tr("The notification couldn't be shown:")), |_| {}),
+        None => {}
+    }
+    card(ui, "Desktop", None, |ui| {
+        setting(ui, &tr("Notify me when a crawl finishes"), &tr("Shown when CrawlCraft isn't the window you're using."), |ui| {
+            crate::widgets::toggle(ui, &mut s.draft.notify_on_finish, &tr("Notify me when a crawl finishes"));
+        });
+        divider(ui);
+        setting(ui, &tr("Try it"), "", |ui| {
+            if ui.button(tr("Send a Test Notification")).clicked() {
+                let slot = s.test_notification.clone();
+                let ctx = ui.ctx().clone();
+                let (title, body) = crate::notify::crawl_ended_text("www.example.com", 1234, true);
+                crate::notify::send(title, body, move |r| {
+                    if let Ok(mut g) = slot.lock() {
+                        *g = Some(r);
+                    }
+                    ctx.request_repaint();
+                });
+            }
+        });
+    });
+    card(ui, "E-mail", None, |ui| {
+        setting(ui, &tr("Send an e-mail when a crawl finishes"), &tr(crate::widgets::NOT_YET), |ui| {
+            let mut off = false;
+            ui.add_enabled_ui(false, |ui| crate::widgets::toggle(ui, &mut off, &tr("Send an e-mail when a crawl finishes")));
+        });
+    });
 }

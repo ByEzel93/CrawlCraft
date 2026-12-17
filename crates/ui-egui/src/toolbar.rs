@@ -138,6 +138,31 @@ fn scope_dropdown(shell: &mut Shell, ui: &mut Ui) {
     });
 }
 
+/// The arrow at the right of the address field: a list of the start URLs crawled before (newest
+/// first); picking one puts it in the field.
+fn history(shell: &mut Shell, ui: &mut Ui, rect: Rect, id: egui::Id) {
+    let resp = ui.interact(rect, id.with("history"), Sense::click());
+    let colour = if resp.hovered() { Color32::WHITE } else { Color32::from_rgb(0xee, 0xee, 0xee) };
+    triangle_down(ui.painter(), rect.center(), 5.5, colour);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Recent URLs")));
+    let urls = crate::recent::items(crate::recent::List::StartUrls);
+    egui::Popup::menu(&resp.on_hover_cursor(egui::CursorIcon::PointingHand)).width(rect.width().max(360.0)).show(|ui| {
+        if urls.is_empty() {
+            ui.add_enabled(false, egui::Button::new(tr("No recent URLs")));
+            return;
+        }
+        for url in &urls {
+            if ui.selectable_label(*url == shell.url_input, url).clicked() {
+                shell.url_input = url.clone();
+            }
+        }
+        ui.separator();
+        if ui.button(tr("Clear History")).clicked() {
+            crate::recent::clear(crate::recent::List::StartUrls);
+        }
+    });
+}
+
 fn url_field(shell: &mut Shell, ui: &mut Ui, rect: Rect) {
     let id = ui.scope_id().with("url");
     let focused = ui.memory(|m| m.has_focus(id));
@@ -148,7 +173,7 @@ fn url_field(shell: &mut Shell, ui: &mut Ui, rect: Rect) {
     }
     let gc = if focused { Color32::WHITE } else { Theme::c().toolbar_prompt };
     glyph(ui.painter(), Glyph::Globe, pos2(rect.left() + 15.5, rect.center().y), gc);
-    // Clear-text button and the (empty) history drop-down at the right end.
+    // Clear-text button and the history drop-down at the right end.
     let clear = Rect::from_center_size(pos2(rect.right() - 41.0, rect.center().y), vec2(20.0, 20.0));
     let cr = ui.interact(clear, id.with("clear"), Sense::click());
     glyph(ui.painter(), Glyph::Cross, clear.center(), if cr.hovered() { Color32::WHITE } else { Color32::from_rgb(0xee, 0xee, 0xee) });
@@ -156,7 +181,7 @@ fn url_field(shell: &mut Shell, ui: &mut Ui, rect: Rect) {
     if cr.clicked() {
         shell.url_input.clear();
     }
-    triangle_down(ui.painter(), pos2(rect.right() - 16.0, rect.center().y), 5.5, Color32::from_rgb(0xee, 0xee, 0xee));
+    history(shell, ui, Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(26.0, rect.height() - 6.0)), id);
     let edit_rect = Rect::from_min_max(pos2(rect.left() + 32.0, rect.top() + 3.0), pos2(clear.left() - 4.0, rect.bottom() - 3.0));
     let edit = egui::TextEdit::singleline(&mut shell.url_input)
         .id(id)

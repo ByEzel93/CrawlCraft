@@ -68,12 +68,26 @@ pub fn add(list: List, item: &str) {
         serde_json::to_string_pretty(&*l).unwrap_or_default()
     });
     GENERATION.fetch_add(1, Ordering::Relaxed);
+    save(&text);
+}
+
+fn save(text: &str) {
     if let Some(path) = crate::i18n::settings_file("recent.json") {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::write(path, text);
     }
+}
+
+/// Empties the list and saves the lists.
+pub fn clear(list: List) {
+    let text = with(|l| {
+        l.get(list).clear();
+        serde_json::to_string_pretty(&*l).unwrap_or_default()
+    });
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+    save(&text);
 }
 
 pub fn generation() -> u64 {

@@ -316,7 +316,14 @@ fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
     } else {
         tab.filters_in(&a).into_iter().filter(|f| *f != FilterId::All).collect()
     };
-    let bars: Vec<(String, usize)> = graphed.into_iter().map(|f| (tr(&f.label_in(tab, &th, &a)), counts.get(tab, f))).collect();
+    let bars: Vec<(String, usize)> = graphed.iter().map(|&f| (tr(&f.label_in(tab, &th, &a)), counts.get(tab, f))).collect();
+    // A slice, a legend line or a bar shows its filter's URLs in the main table.
+    let mut pick = |i: usize| {
+        if let Some(&f) = graphed.get(i) {
+            shell.overview_selected = Some((tab, f));
+            shell.select(tab, f);
+        }
+    };
     let max = bars.iter().map(|b| b.1).max().unwrap_or(0);
     if max == 0 {
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr("No data for graph."), Theme::font(Theme::FONT_EMPTY), Theme::c().placeholder_text);
@@ -325,7 +332,9 @@ fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
     ui.painter().rect_filled(rect, 0.0, Theme::c().chart_data);
     if matches!(tab, TabId::Internal | TabId::External | TabId::ResponseCodes) {
         // These filters split the URLs without overlap, so the graph is a ring of shares.
-        donut(ui, rect, &bars);
+        if let Some(i) = donut(ui, rect, &bars) {
+            pick(i);
+        }
         return Some(tr(tab.title()));
     }
     bold_text(ui.painter(), pos2(rect.center().x, rect.top() + 12.0), Align2::CENTER_CENTER, &tr(tab.title()), 12.5, Theme::c().text);
@@ -335,7 +344,18 @@ fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
         let y = area.top() + i as f32 * bh;
         let w = area.width() * *n as f32 / max as f32;
         let bar = Rect::from_min_size(pos2(area.left(), y + 2.0), vec2(w.max(1.0), bh - 4.0));
+        // The whole line (name, bar and count) is the click target.
+        let line = Rect::from_min_max(pos2(rect.left(), y), pos2(rect.right(), y + bh));
+        let resp = ui.interact(line, ui.scope_id().with(("chart_bar", i)), Sense::click());
+        if resp.hovered() {
+            ui.painter().rect_filled(line, 0.0, Theme::row_hover(Theme::c().chart_data));
+        }
         ui.painter().rect_filled(bar, 1.0, Theme::accent());
+        let name = format!("{label}: {n}");
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            pick(i);
+        }
         ui.painter().with_clip_rect(Rect::from_min_max(pos2(rect.left(), y), pos2(area.left() - 6.0, y + bh))).text(
             pos2(area.left() - 6.0, y + bh / 2.0),
             Align2::RIGHT_CENTER,
@@ -350,19 +370,23 @@ fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
 
 /// A ring of shares with a legend box at the left (sizes measured on the original: outer radius
 /// 0.446 of the graph height, ring 47/146 of it; first slice from three o'clock, clockwise; only
-/// non-empty shares are listed).
-pub(crate) fn donut(ui: &mut Ui, rect: Rect, parts: &[(String, usize)]) {
-    donut_with(ui, rect, parts, &|i| Theme::CHART_SERIES[i % Theme::CHART_SERIES.len()]);
+/// non-empty shares are listed). A slice or legend line under the pointer stands out and shows
+/// its count; returns the index (in `parts`) of the one clicked.
+pub(crate) fn donut(ui: &mut Ui, rect: Rect, parts: &[(String, usize)]) -> Option<usize> {
+    donut_with(ui, rect, parts, &|i| Theme::CHART_SERIES[i % Theme::CHART_SERIES.len()])
 }
 
 /// [`donut`] with the colour of each part given.
-pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], colour: &dyn Fn(usize) -> Color32) {
+pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], colour: &dyn Fn(usize) -> Color32) -> Option<usize> {
     let shown: Vec<(usize, &(String, usize))> = parts.iter().enumerate().filter(|(_, p)| p.1 > 0).collect();
     let total: usize = shown.iter().map(|(_, p)| p.1).sum();
     if total == 0 {
-        return;
+        return None;
     }
-    let p = ui.painter();
+    let share = |n: usize| format!("{n} ({})", percent(n as f32 * 100.0 / total as f32));
+    let mut hovered: Option<usize> = None;
+    let mut clicked: Option<usize> = None;
+    let p = ui.painter().clone();
     // Legend: 13 pt dots 21 pt apart in a light box, centred on the ring's height.
     let item_h = 21.0;
     let font = Theme::font(Theme::FONT_LEGEND);
@@ -376,10 +400,21 @@ pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], col
         Rect::from_center_size(pos2(rect.left() + 5.0 + legend_size.x / 2.0, rect.center().y), legend_size)
     };
     p.rect_filled(legend, Theme::radius(), Theme::c().chart_legend);
-    for (k, (i, (label, _))) in shown.iter().enumerate() {
+    for (k, (i, (label, n))) in shown.iter().enumerate() {
         let y = legend.top() + 5.0 + item_h * (k as f32 + 0.5);
+        let line = Rect::from_center_size(pos2(legend.center().x, y), vec2(legend.width() - 4.0, item_h));
+        let resp = ui.interact(line, ui.scope_id().with(("donut_legend", rect.min.x as i32, rect.min.y as i32, *i)), Sense::click());
+        if resp.hovered() {
+            p.rect_filled(line, Theme::radius(), Theme::row_hover(Theme::c().chart_legend));
+            hovered = Some(*i);
+        }
         p.circle_filled(pos2(legend.left() + 13.5, y), 6.5, colour(*i));
         p.text(pos2(legend.left() + 27.0, y), Align2::LEFT_CENTER, label, font.clone(), Theme::c().text);
+        let name = format!("{label}: {}", share(*n));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&name).clicked() {
+            clicked = Some(*i);
+        }
     }
     let (outer, c) = if stacked {
         let room = Rect::from_min_max(rect.min, pos2(rect.right(), legend.top() - 8.0));
@@ -392,9 +427,26 @@ pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], col
         (outer, pos2(c.x, rect.center().y))
     };
     let inner = outer * (99.0 / 146.0);
+    // Which slice the pointer is on: between the circles, by its angle from three o'clock.
+    let ring = Rect::from_center_size(c, vec2(outer * 2.0, outer * 2.0));
+    let ring_resp = ui.interact(ring, ui.scope_id().with(("donut_ring", rect.min.x as i32, rect.min.y as i32)), Sense::click());
+    let sizes: Vec<(usize, usize)> = shown.iter().map(|(i, (_, n))| (*i, *n)).collect();
+    let on_slice = ring_resp.hover_pos().and_then(|pos| slice_at(pos - c, inner, outer, &sizes));
+    if let Some(i) = on_slice {
+        hovered = Some(i);
+        if let Some((label, n)) = parts.get(i) {
+            let tip = format!("{label}: {}", share(*n));
+            let ring_resp = ring_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
+            if ring_resp.clicked() {
+                clicked = Some(i);
+            }
+        }
+    }
     let mut start = 0.0_f32;
     let mut edges = Vec::new();
     for (i, (_, n)) in &shown {
+        // The slice under the pointer (or whose legend line is) grows a little.
+        let outer = if hovered == Some(*i) { outer + 5.0 } else { outer };
         let sweep = std::f32::consts::TAU * *n as f32 / total as f32;
         let steps = ((sweep / 0.02).ceil() as usize).max(2);
         let mut mesh = egui::Mesh::default();
@@ -416,9 +468,27 @@ pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], col
     if shown.len() > 1 {
         for a in edges {
             let (sin, cos) = a.sin_cos();
-            p.line_segment([c + vec2(cos, sin) * (inner - 1.0), c + vec2(cos, sin) * (outer + 1.0)], Stroke::new(2.0, Theme::c().chart_data));
+            p.line_segment([c + vec2(cos, sin) * (inner - 1.0), c + vec2(cos, sin) * (outer + 6.0)], Stroke::new(2.0, Theme::c().chart_data));
         }
     }
+    clicked
+}
+
+/// The slice of a ring under a point `d` from its centre: `slices` are (index, size) from three
+/// o'clock clockwise (screen y grows downward), drawn between radii `inner` and `outer`.
+fn slice_at(d: egui::Vec2, inner: f32, outer: f32, slices: &[(usize, usize)]) -> Option<usize> {
+    let total: usize = slices.iter().map(|s| s.1).sum();
+    if total == 0 || d.length() < inner || d.length() > outer {
+        return None;
+    }
+    let angle = d.y.atan2(d.x).rem_euclid(std::f32::consts::TAU);
+    let mut start = 0.0_f32;
+    slices.iter().find_map(|&(i, n)| {
+        let end = start + std::f32::consts::TAU * n as f32 / total as f32;
+        let hit = angle >= start && angle < end;
+        start = end;
+        hit.then_some(i)
+    })
 }
 
 fn issues_list(shell: &mut Shell, ui: &mut Ui) {
@@ -522,4 +592,22 @@ fn depth(shell: &mut Shell, ui: &mut Ui) {
 fn response_times(shell: &mut Shell, ui: &mut Ui) {
     let buckets = response_buckets(shell);
     bars_table(ui, &tr("Response Times (Internal HTML)"), &buckets);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slice_at;
+    use egui::vec2;
+
+    #[test]
+    fn a_point_on_the_ring_finds_the_slice_drawn_there() {
+        // A quarter from three to six o'clock, then three quarters back round to three o'clock.
+        let slices = [(4, 1), (7, 3)];
+        let at = |x: f32, y: f32| slice_at(vec2(x, y), 50.0, 100.0, &slices);
+        assert_eq!(at(55.0, 55.0), Some(4), "between three and six o'clock (screen y grows down)");
+        assert_eq!(at(-75.0, 0.0), Some(7), "nine o'clock");
+        assert_eq!(at(0.0, -75.0), Some(7), "twelve o'clock");
+        assert_eq!(at(10.0, 10.0), None, "inside the hole");
+        assert_eq!(at(120.0, 0.0), None, "outside the ring");
+    }
 }

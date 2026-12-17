@@ -131,11 +131,22 @@ fn empty(ui: &Ui, body: Rect) {
 }
 
 /// A doughnut of a tab's filters; Response Codes counts each class from the records, so it can
-/// keep to internal or external URLs.
+/// keep to internal or external URLs. A click on a slice or legend line opens that filter.
 fn chart(shell: &mut Shell, ui: &mut Ui, body: Rect, tab: TabId, reach: Reach) {
     let th = shell.session.config().thresholds;
+    let classes = [FilterId::BlockedByRobots, FilterId::NoResponse, FilterId::Success, FilterId::Redirection, FilterId::ClientError, FilterId::ServerError];
+    // The filter each slice stands for: on Response Codes, the class on the chart's side.
+    let side = match reach {
+        Reach::Both => None,
+        Reach::Internal => Some(crawlcraft_core::tabs::Side::Internal),
+        Reach::External => Some(crawlcraft_core::tabs::Side::External),
+    };
+    let filters: Vec<FilterId> = if tab == TabId::ResponseCodes {
+        classes.iter().map(|f| f.response_parts().map_or(*f, |(_, k)| FilterId::response(side, k))).collect()
+    } else {
+        tab.filters_in(&shell.analysis()).into_iter().filter(|f| *f != FilterId::All).collect()
+    };
     let parts: Vec<(String, usize)> = if tab == TabId::ResponseCodes {
-        let classes = [FilterId::BlockedByRobots, FilterId::NoResponse, FilterId::Success, FilterId::Redirection, FilterId::ClientError, FilterId::ServerError];
         let a = shell.analysis();
         shell.session.with_data(|d| {
             classes
@@ -168,7 +179,10 @@ fn chart(shell: &mut Shell, ui: &mut Ui, body: Rect, tab: TabId, reach: Reach) {
         empty(ui, body);
         return;
     }
-    donut(ui, body, &parts);
+    if let Some(&f) = donut(ui, body, &parts).and_then(|i| filters.get(i)) {
+        shell.overview_selected = Some((tab, f));
+        shell.select(tab, f);
+    }
 }
 
 fn overview(shell: &mut Shell, ui: &mut Ui, body: Rect, stats: Stats, table: bool) {

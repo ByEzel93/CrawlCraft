@@ -72,19 +72,19 @@ pub fn body(shell: &mut Shell, ui: &mut Ui, body: Rect, w: &Widget) {
 fn number(ui: &Ui, body: Rect, text: &str) {
     let chars = text.chars().count().max(1) as f32;
     let size = (body.height() * 0.5).min(body.width() * 0.9 / (chars * 0.6)).clamp(12.0, 56.0);
-    ui.painter().text(body.center(), Align2::CENTER_CENTER, text, Theme::font(size), Theme::TEXT);
+    ui.painter().text(body.center(), Align2::CENTER_CENTER, text, Theme::font(size), Theme::c().text);
 }
 
 /// A centred italic line (a widget that can't show anything).
 fn note(ui: &Ui, body: Rect, text: &str) {
-    let job = egui::text::LayoutJob::simple(text.to_string(), Theme::font(Theme::FONT), Theme::PLACEHOLDER_TEXT, body.width() - 16.0);
+    let job = egui::text::LayoutJob::simple(text.to_string(), Theme::font(Theme::FONT), Theme::c().placeholder_text, body.width() - 16.0);
     let mut job = job;
     for s in &mut job.sections {
         s.format.italics = true;
     }
     job.halign = egui::Align::Center;
     let galley = ui.painter().layout_job(job);
-    ui.painter().galley(pos2(body.center().x, body.center().y - galley.size().y / 2.0), galley, Theme::PLACEHOLDER_TEXT);
+    ui.painter().galley(pos2(body.center().x, body.center().y - galley.size().y / 2.0), galley, Theme::c().placeholder_text);
 }
 
 fn summary_value(shell: &mut Shell, s: Summary) -> usize {
@@ -127,7 +127,7 @@ fn issue_count(shell: &mut Shell, c: IssueCount) -> usize {
 }
 
 fn empty(ui: &Ui, body: Rect) {
-    ui.painter().text(body.center(), Align2::CENTER_CENTER, tr("No data for graph."), Theme::font(Theme::FONT), Theme::PLACEHOLDER_TEXT);
+    ui.painter().text(body.center(), Align2::CENTER_CENTER, tr("No data for graph."), Theme::font(Theme::FONT), Theme::c().placeholder_text);
 }
 
 /// A doughnut of a tab's filters; Response Codes counts each class from the records, so it can
@@ -194,16 +194,16 @@ fn columns(ui: &Ui, body: Rect, rows: &[(String, usize)]) {
     let max = rows.iter().map(|r| r.1).max().unwrap_or(1).max(1) as f32;
     let label_h = 20.0;
     let plot = Rect::from_min_max(pos2(body.left() + 4.0, body.top() + 18.0), pos2(body.right() - 4.0, body.bottom() - label_h));
-    p.line_segment([plot.left_bottom(), plot.right_bottom()], Stroke::new(1.0, Theme::DASH_BORDER));
+    p.line_segment([plot.left_bottom(), plot.right_bottom()], Stroke::new(1.0, Theme::c().dash_border));
     let slot = plot.width() / rows.len().max(1) as f32;
     for (i, (label, n)) in rows.iter().enumerate() {
         let x = plot.left() + slot * (i as f32 + 0.5);
         let h = plot.height() * *n as f32 / max;
         let bar = Rect::from_min_max(pos2(x - slot * 0.35, plot.bottom() - h), pos2(x + slot * 0.35, plot.bottom()));
-        p.rect_filled(bar, 0.0, Theme::DASH_ACCENT);
-        p.text(pos2(x, bar.top() - 2.0), Align2::CENTER_BOTTOM, n.to_string(), Theme::font(11.0), Theme::TEXT);
+        p.rect_filled(bar, 0.0, Theme::c().dash_accent);
+        p.text(pos2(x, bar.top() - 2.0), Align2::CENTER_BOTTOM, n.to_string(), Theme::font(11.0), Theme::c().text);
         let short = crate::widgets::elide(&p, label.clone(), slot - 2.0);
-        p.text(pos2(x, plot.bottom() + 4.0), Align2::CENTER_TOP, short, Theme::font(11.0), Theme::TEXT);
+        p.text(pos2(x, plot.bottom() + 4.0), Align2::CENTER_TOP, short, Theme::font(11.0), Theme::c().text);
     }
 }
 
@@ -212,12 +212,12 @@ fn value_table(ui: &Ui, body: Rect, heads: &[String; 2], rows: &[(String, usize)
     let p = ui.painter().with_clip_rect(body);
     let row_h = 22.0;
     let (c1, c2) = (body.right() - 90.0, body.right() - 4.0);
-    p.text(pos2(c1, body.top() + row_h / 2.0), Align2::RIGHT_CENTER, &heads[0], Theme::bold(Theme::FONT), Theme::TEXT);
-    p.text(pos2(c2, body.top() + row_h / 2.0), Align2::RIGHT_CENTER, &heads[1], Theme::bold(Theme::FONT), Theme::TEXT);
+    p.text(pos2(c1, body.top() + row_h / 2.0), Align2::RIGHT_CENTER, &heads[0], Theme::bold(Theme::FONT), Theme::c().text);
+    p.text(pos2(c2, body.top() + row_h / 2.0), Align2::RIGHT_CENTER, &heads[1], Theme::bold(Theme::FONT), Theme::c().text);
     for (i, (label, n)) in rows.iter().enumerate() {
         let r = Rect::from_min_size(pos2(body.left(), body.top() + row_h * (i as f32 + 1.0)), vec2(body.width(), row_h));
         if i % 2 == 1 {
-            p.rect_filled(r, 0.0, Theme::TABLE_ROW_ALT);
+            p.rect_filled(r, 0.0, Theme::c().table_row_alt);
         }
         let pc = if total == 0 { 0.0 } else { *n as f64 * 100.0 / total as f64 };
         p.text(
@@ -225,10 +225,10 @@ fn value_table(ui: &Ui, body: Rect, heads: &[String; 2], rows: &[(String, usize)
             Align2::LEFT_CENTER,
             crate::widgets::elide(&p, label.clone(), c1 - r.left() - 70.0),
             Theme::font(Theme::FONT),
-            Theme::TEXT,
+            Theme::c().text,
         );
-        p.text(pos2(c1, r.center().y), Align2::RIGHT_CENTER, n.to_string(), Theme::font(Theme::FONT), Theme::TEXT);
-        p.text(pos2(c2, r.center().y), Align2::RIGHT_CENTER, format!("{}%", decimal(pc, 2)), Theme::font(Theme::FONT), Theme::TEXT);
+        p.text(pos2(c1, r.center().y), Align2::RIGHT_CENTER, n.to_string(), Theme::font(Theme::FONT), Theme::c().text);
+        p.text(pos2(c2, r.center().y), Align2::RIGHT_CENTER, format!("{}%", decimal(pc, 2)), Theme::font(Theme::FONT), Theme::c().text);
     }
 }
 
@@ -236,16 +236,16 @@ fn value_table(ui: &Ui, body: Rect, heads: &[String; 2], rows: &[(String, usize)
 fn kind_mark(p: &egui::Painter, c: egui::Pos2, k: IssueKind) {
     match k {
         IssueKind::Issue => {
-            p.circle_filled(c, 6.0, Theme::DANGER);
+            p.circle_filled(c, 6.0, Theme::c().danger);
             p.text(c, Align2::CENTER_CENTER, "!", Theme::bold(10.0), Color32::WHITE);
         }
         IssueKind::Warning => {
             let pts = vec![c + vec2(0.0, -6.0), c + vec2(6.5, 5.0), c + vec2(-6.5, 5.0)];
-            p.add(egui::Shape::convex_polygon(pts, Theme::ORANGE, Stroke::NONE));
+            p.add(egui::Shape::convex_polygon(pts, Theme::c().orange, Stroke::NONE));
             p.text(c + vec2(0.0, 1.0), Align2::CENTER_CENTER, "!", Theme::bold(9.0), Color32::WHITE);
         }
         IssueKind::Opportunity => {
-            p.circle_filled(c, 6.0, Theme::INFO_BLUE);
+            p.circle_filled(c, 6.0, Theme::c().info_blue);
             p.text(c, Align2::CENTER_CENTER, "i", Theme::bold(10.0), Color32::WHITE);
         }
     }
@@ -272,7 +272,7 @@ fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], prio
         } else {
             (pos2(x(i) + 4.0, body.top() + row_h / 2.0), Align2::LEFT_CENTER)
         };
-        p.text(pos, align, tr(h), Theme::bold(Theme::FONT), Theme::TEXT);
+        p.text(pos, align, tr(h), Theme::bold(Theme::FONT), Theme::c().text);
     }
     let rows = Rect::from_min_max(pos2(body.left(), body.top() + row_h), body.max);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rows));
@@ -281,7 +281,7 @@ fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], prio
             let (r, resp) = ui.allocate_exact_size(vec2(rows.width(), row_h), Sense::click());
             let p = ui.painter();
             if k % 2 == 1 {
-                p.rect_filled(r, 0.0, Theme::TABLE_ROW_ALT);
+                p.rect_filled(r, 0.0, Theme::c().table_row_alt);
             }
             if resp.hovered() {
                 p.rect_filled(r, 0.0, Theme::accent_alpha());
@@ -293,18 +293,18 @@ fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], prio
                 Align2::LEFT_CENTER,
                 crate::widgets::elide(p, name.clone(), cols[0] - 26.0),
                 Theme::font(Theme::FONT),
-                Theme::TEXT,
+                Theme::c().text,
             );
             let at = |c: usize| r.left() + cols[..c].iter().sum::<f32>();
-            p.text(pos2(at(1) + 4.0, r.center().y), Align2::LEFT_CENTER, tr(i.kind.label()), Theme::font(Theme::FONT), Theme::TEXT);
-            p.text(pos2(at(2) + 4.0, r.center().y), Align2::LEFT_CENTER, tr(i.priority.label()), Theme::font(Theme::FONT), Theme::TEXT);
-            p.text(pos2(at(4) - 4.0, r.center().y), Align2::RIGHT_CENTER, i.urls.to_string(), Theme::font(Theme::FONT), Theme::TEXT);
+            p.text(pos2(at(1) + 4.0, r.center().y), Align2::LEFT_CENTER, tr(i.kind.label()), Theme::font(Theme::FONT), Theme::c().text);
+            p.text(pos2(at(2) + 4.0, r.center().y), Align2::LEFT_CENTER, tr(i.priority.label()), Theme::font(Theme::FONT), Theme::c().text);
+            p.text(pos2(at(4) - 4.0, r.center().y), Align2::RIGHT_CENTER, i.urls.to_string(), Theme::font(Theme::FONT), Theme::c().text);
             p.text(
                 pos2(at(5) - 4.0, r.center().y),
                 Align2::RIGHT_CENTER,
                 format!("{}%", decimal(f64::from(i.percent), 2)),
                 Theme::font(Theme::FONT),
-                Theme::TEXT,
+                Theme::c().text,
             );
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, format!("{name}, {}", i.urls)));
             if resp.clicked() {
@@ -336,9 +336,9 @@ fn audit(shell: &Shell, ui: &Ui, body: Rect, items: &[AuditItem]) {
     let name_w = (body.width() * 0.38).min(130.0);
     for (k, i) in items.iter().enumerate() {
         let y = body.top() + row_h * (k as f32 + 0.5);
-        p.text(pos2(body.left() + 4.0, y), Align2::LEFT_CENTER, tr(i.label()), Theme::font(Theme::FONT), Theme::TEXT_MUTED);
+        p.text(pos2(body.left() + 4.0, y), Align2::LEFT_CENTER, tr(i.label()), Theme::font(Theme::FONT), Theme::c().text_muted);
         let v = crate::widgets::elide(&p, value(*i), body.width() - name_w - 8.0);
-        p.text(pos2(body.left() + name_w, y), Align2::LEFT_CENTER, v, Theme::font(Theme::FONT), Theme::TEXT);
+        p.text(pos2(body.left() + name_w, y), Align2::LEFT_CENTER, v, Theme::font(Theme::FONT), Theme::c().text);
     }
 }
 
@@ -369,14 +369,14 @@ fn non_indexable(shell: &Shell, ui: &mut Ui, body: Rect, reasons: [bool; 7], bar
     let mut job = egui::text::LayoutJob::simple(
         tr("Indexability reasons can overlap; counts are not a total of unique URLs."),
         Theme::font(11.0),
-        Theme::TEXT_MUTED,
+        Theme::c().text_muted,
         body.width(),
     );
     if let Some(s) = job.sections.first_mut() {
         s.format.italics = true;
     }
     let galley = ui.painter().layout_job(job);
-    ui.painter().galley(pos2(body.left(), body.bottom() - galley.size().y), galley, Theme::TEXT_MUTED);
+    ui.painter().galley(pos2(body.left(), body.bottom() - galley.size().y), galley, Theme::c().text_muted);
 }
 
 /// Level bars, one per non-empty part, in the part's colour.
@@ -388,7 +388,13 @@ fn bars(ui: &Ui, body: Rect, parts: &[(String, usize)]) {
     let label_w = body.width() * 0.4;
     for (k, (i, (label, n))) in shown.iter().enumerate() {
         let y = body.top() + row_h * (k as f32 + 0.5);
-        p.text(pos2(body.left() + 4.0, y), Align2::LEFT_CENTER, crate::widgets::elide(&p, label.clone(), label_w - 8.0), Theme::font(Theme::FONT), Theme::TEXT);
+        p.text(
+            pos2(body.left() + 4.0, y),
+            Align2::LEFT_CENTER,
+            crate::widgets::elide(&p, label.clone(), label_w - 8.0),
+            Theme::font(Theme::FONT),
+            Theme::c().text,
+        );
         let w = (body.width() - label_w - 8.0) * *n as f32 / max;
         p.rect_filled(Rect::from_min_size(pos2(body.left() + label_w, y - row_h * 0.3), vec2(w.max(1.0), row_h * 0.6)), 0.0, reason_colour(*i));
     }

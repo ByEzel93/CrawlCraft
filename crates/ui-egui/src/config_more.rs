@@ -124,7 +124,7 @@ fn move_buttons<T>(ui: &mut Ui, list: &mut [T], selected: &mut Option<usize>) {
 /// A two-column table of editable text pairs; clicking a row's number selects it.
 fn pairs(ui: &mut Ui, id: &str, list: &mut [(String, String)], selected: &mut Option<usize>, heads: (&str, &str), hints: (&str, &str), empty: &str) {
     if list.is_empty() {
-        ui.label(egui::RichText::new(tr(empty)).color(Theme::TEXT_MUTED));
+        ui.label(egui::RichText::new(tr(empty)).color(Theme::c().text_muted));
         return;
     }
     egui::Grid::new(id).num_columns(3).striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
@@ -250,7 +250,7 @@ fn headers(ui: &mut Ui, c: &mut CrawlConfig, selected: &mut Option<usize>) {
         }
     });
     ui.add_space(6.0);
-    ui.label(egui::RichText::new(tr("The user-agent is set on the User-Agent page.")).color(Theme::TEXT_MUTED));
+    ui.label(egui::RichText::new(tr("The user-agent is set on the User-Agent page.")).color(Theme::c().text_muted));
 }
 
 fn standards_auth(shell: &mut Shell, ui: &mut Ui) {
@@ -259,7 +259,7 @@ fn standards_auth(shell: &mut Shell, ui: &mut Ui) {
     ui.add_space(Theme::CFG_INSET);
     section(ui, "Authentication Data", None, |ui| {
         if auth.credentials.is_empty() {
-            ui.label(egui::RichText::new(tr("No authentication data")).color(Theme::TEXT_MUTED));
+            ui.label(egui::RichText::new(tr("No authentication data")).color(Theme::c().text_muted));
         }
         egui::Grid::new("cfg_auth").num_columns(4).striped(true).spacing([16.0, 4.0]).show(ui, |ui| {
             let mut remove = None;
@@ -306,7 +306,7 @@ fn add_credential(shell: &mut Shell, ctx: &egui::Context) {
             ui.end_row();
         });
         if !error.is_empty() {
-            ui.colored_label(Theme::DANGER, error.as_str());
+            ui.colored_label(Theme::c().danger, error.as_str());
         }
         done = crate::widgets::ok_cancel(ui, true);
     });

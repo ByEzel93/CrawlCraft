@@ -68,10 +68,10 @@ fn line(ui: &mut Ui, text: &str, size: f32, strong: bool) {
         for span in spans(text) {
             match span {
                 Span::Text(t) => {
-                    ui.label(RichText::new(t).font(if strong { Theme::bold(size) } else { Theme::font(size) }).color(Theme::TEXT));
+                    ui.label(RichText::new(t).font(if strong { Theme::bold(size) } else { Theme::font(size) }).color(Theme::c().text));
                 }
                 Span::Bold(t) => {
-                    ui.label(RichText::new(t).font(Theme::bold(size)).color(Theme::TEXT));
+                    ui.label(RichText::new(t).font(Theme::bold(size)).color(Theme::c().text));
                 }
                 Span::Code(t) => {
                     ui.label(RichText::new(t).size(size).code());
@@ -106,7 +106,7 @@ pub fn show(ui: &mut Ui, text: &str) {
             let depth = (raw.len() - trimmed.len()) / 2;
             ui.horizontal_top(|ui| {
                 ui.add_space(4.0 + 16.0 * depth as f32);
-                ui.label(RichText::new(if depth == 0 { "•" } else { "◦" }).font(Theme::bold(Theme::FONT)).color(Theme::TEXT));
+                ui.label(RichText::new(if depth == 0 { "•" } else { "◦" }).font(Theme::bold(Theme::FONT)).color(Theme::c().text));
                 ui.add_space(4.0);
                 ui.vertical(|ui| line(ui, item, Theme::FONT, false));
             });

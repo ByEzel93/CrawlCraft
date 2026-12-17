@@ -10,7 +10,7 @@ use crawlcraft_core::{PageRecord, TabId, Thresholds, pixels};
 use crawlcraft_engine::{Command, LINK_HEADERS, LinkRow, LinkTable};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
-    ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::BACKGROUND);
+    ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::c().background);
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let full = ui.available_rect_before_wrap();
     let strip_h = Theme::TAB_HEIGHT + 4.0;
@@ -24,19 +24,19 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.5, 10.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
         toolbar(shell, &mut child);
     }
-    ui.painter().line_segment([pos2(content.left(), content.top() - 0.5), pos2(content.right(), content.top() - 0.5)], Stroke::new(1.0, Theme::BORDER));
+    ui.painter().line_segment([pos2(content.left(), content.top() - 0.5), pos2(content.right(), content.top() - 0.5)], Stroke::new(1.0, Theme::c().border));
     let shown = {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(content));
         body(shell, &mut child)
     };
-    ui.painter().rect_filled(status, 0.0, Theme::WHITE);
-    ui.painter().line_segment([pos2(status.left(), status.top() + 0.5), pos2(status.right(), status.top() + 0.5)], Stroke::new(1.0, Theme::BORDER));
+    ui.painter().rect_filled(status, 0.0, Theme::c().surface);
+    ui.painter().line_segment([pos2(status.left(), status.top() + 0.5), pos2(status.right(), status.top() + 0.5)], Stroke::new(1.0, Theme::c().border));
     ui.painter().text(
         pos2(status.right() - 8.0, status.center().y),
         Align2::RIGHT_CENTER,
         format!("{} {}  {} {shown}", tr("Selected Cells:"), shell.detail_selection.rows.len(), tr("Total:")),
         Theme::font(Theme::FONT),
-        Theme::TEXT,
+        Theme::c().text,
     );
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(strip));
     let titles: Vec<String> = DetailTab::ALL.iter().map(|t| tr(t.title())).collect();
@@ -268,7 +268,7 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
 /// A preview of how the page could show in search results, cut at the pixel limits.
 fn serp(ui: &mut Ui, r: &PageRecord, t: &Thresholds) {
     let rect = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(rect, 0.0, Theme::WHITE);
+    ui.painter().rect_filled(rect, 0.0, Theme::c().surface);
     let title = r.titles.first().cloned().unwrap_or_default();
     let desc = r.meta_descriptions.first().cloned().unwrap_or_default();
     // Cut at the pixel limits, back to a word boundary; " ..." marks a cut.
@@ -279,13 +279,13 @@ fn serp(ui: &mut Ui, r: &PageRecord, t: &Thresholds) {
     let x = rect.left() + 24.0;
     let mut y = rect.top() + 20.0;
     let p = ui.painter();
-    p.text(pos2(x, y), Align2::LEFT_TOP, &r.address, Theme::font(12.5), Theme::SERP_GREEN);
+    p.text(pos2(x, y), Align2::LEFT_TOP, &r.address, Theme::font(12.5), Theme::c().serp_green);
     y += 20.0;
-    p.text(pos2(x, y), Align2::LEFT_TOP, cut(&title, t.title_over_px, pixels::TITLE_PX), Theme::font(18.0), Theme::LINK_BLUE);
+    p.text(pos2(x, y), Align2::LEFT_TOP, cut(&title, t.title_over_px, pixels::TITLE_PX), Theme::font(18.0), Theme::c().link_blue);
     y += 28.0;
     let d = cut(&desc, t.meta_over_px, pixels::DESCRIPTION_PX);
-    let galley = p.layout(d, Theme::font(13.0), Theme::TEXT_MUTED, 600.0);
-    p.galley(pos2(x, y), galley, Theme::TEXT_MUTED);
+    let galley = p.layout(d, Theme::font(13.0), Theme::c().text_muted, 600.0);
+    p.galley(pos2(x, y), galley, Theme::c().text_muted);
     let info = format!(
         "{}: {} {} ({} px)    {}: {} {} ({} px)",
         tr("Title"),
@@ -297,14 +297,14 @@ fn serp(ui: &mut Ui, r: &PageRecord, t: &Thresholds) {
         tr("characters"),
         pixels::description_width(&desc)
     );
-    p.text(pos2(x, rect.bottom() - 14.0), Align2::LEFT_BOTTOM, info, Theme::font(11.5), Theme::TEXT);
+    p.text(pos2(x, rect.bottom() - 14.0), Align2::LEFT_BOTTOM, info, Theme::font(11.5), Theme::c().text);
     ui.allocate_rect(rect, Sense::hover());
 }
 
 /// The original HTML; with JavaScript rendering, the original and rendered HTML side by side.
 fn source(ui: &mut Ui, r: &PageRecord) {
     let rect = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(rect, 0.0, Theme::WHITE);
+    ui.painter().rect_filled(rect, 0.0, Theme::c().surface);
     let panes: Vec<(String, &str)> = match &r.rendered_source {
         Some(rendered) => vec![(tr("Original HTML"), r.source.as_deref().unwrap_or("")), (tr("Rendered HTML"), rendered.as_str())],
         None => vec![(String::new(), r.source.as_deref().unwrap_or(""))],
@@ -317,7 +317,7 @@ fn source(ui: &mut Ui, r: &PageRecord) {
             child.label(egui::RichText::new(title).strong());
         }
         if i > 0 {
-            ui.painter().line_segment([pos2(pane.left(), pane.top()), pos2(pane.left(), pane.bottom())], Stroke::new(1.0, Theme::BORDER));
+            ui.painter().line_segment([pos2(pane.left(), pane.top()), pos2(pane.left(), pane.bottom())], Stroke::new(1.0, Theme::c().border));
         }
         let shown: String = text.chars().take(200_000).collect();
         egui::ScrollArea::both().id_salt(("view_source", i)).auto_shrink([false, false]).show(&mut child, |ui| {
@@ -344,13 +344,13 @@ fn rendered_page(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) {
         });
     }
     let rect = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(rect, 0.0, Theme::WHITE);
+    ui.painter().rect_filled(rect, 0.0, Theme::c().surface);
     if let Some((_, tex)) = &shell.screenshot {
         let s = tex.resolution_vec2();
         let scale = ((rect.height() - 16.0) / s.y).min((rect.width() - 16.0) / s.x).min(1.0);
         let img = Rect::from_center_size(rect.center(), s * scale);
         ui.painter().image(tex.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
-        ui.painter().rect_stroke(img, 0.0, Stroke::new(1.0, Theme::BORDER), egui::StrokeKind::Outside);
+        ui.painter().rect_stroke(img, 0.0, Stroke::new(1.0, Theme::c().border), egui::StrokeKind::Outside);
     }
     ui.allocate_rect(rect, Sense::hover());
 }

@@ -9,10 +9,41 @@ use serde::{Deserialize, Serialize};
 
 use crate::theme::Theme;
 
+/// Light or dark colours, or whichever the computer uses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeChoice {
+    System,
+    #[default]
+    Light,
+    Dark,
+}
+
+impl ThemeChoice {
+    pub const ALL: [ThemeChoice; 3] = [ThemeChoice::System, ThemeChoice::Light, ThemeChoice::Dark];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemeChoice::System => "System",
+            ThemeChoice::Light => "Light",
+            ThemeChoice::Dark => "Dark",
+        }
+    }
+
+    /// Whether this choice means dark colours, given the computer's own theme.
+    pub fn dark(self, system: Option<egui::Theme>) -> bool {
+        match self {
+            ThemeChoice::Light => false,
+            ThemeChoice::Dark => true,
+            ThemeChoice::System => system == Some(egui::Theme::Dark),
+        }
+    }
+}
+
 /// What the Settings dialog edits, as saved.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
+    pub theme: ThemeChoice,
     /// The accent's hue in degrees; `None` keeps the default green.
     pub accent_hue: Option<f32>,
     pub proxy: bool,
@@ -42,6 +73,7 @@ pub const TOKENS: [(&str, &str); 5] =
 impl Default for AppSettings {
     fn default() -> Self {
         AppSettings {
+            theme: ThemeChoice::Light,
             accent_hue: None,
             proxy: false,
             proxy_host: String::new(),

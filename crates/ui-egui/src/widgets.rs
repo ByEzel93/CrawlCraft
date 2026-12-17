@@ -27,8 +27,8 @@ pub fn tab_strip(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], top: bool, reserve
     let height = Theme::TAB_HEIGHT + 4.0;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, Theme::BASE);
-    let line = Stroke::new(1.0, Theme::BORDER);
+    painter.rect_filled(rect, 0.0, Theme::c().base);
+    let line = Stroke::new(1.0, Theme::c().border);
     let (tab_top, content_line_y, outer_line_y) =
         if top { (rect.top() + 3.0, rect.bottom() - 0.5, rect.top() + 0.5) } else { (rect.top() + 1.0, rect.top() + 0.5, rect.bottom() - 0.5) };
     painter.line_segment([pos2(rect.left(), outer_line_y), pos2(rect.right(), outer_line_y)], line);
@@ -36,7 +36,7 @@ pub fn tab_strip(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], top: bool, reserve
     painter.line_segment([pos2(rect.left(), content_line_y), pos2(limit.max(rect.left()), content_line_y)], line);
     let widths: Vec<f32> = tabs
         .iter()
-        .map(|t| (ui.painter().layout_no_wrap(t.label.to_string(), Theme::bold(Theme::FONT_TAB), Theme::TEXT_TAB).size().x + 2.0 * Theme::TAB_PAD).round())
+        .map(|t| (ui.painter().layout_no_wrap(t.label.to_string(), Theme::bold(Theme::FONT_TAB), Theme::c().text_tab).size().x + 2.0 * Theme::TAB_PAD).round())
         .collect();
     let offset = strip_offset(ui, id, rect, limit, &widths, tabs.iter().position(|t| t.selected));
     let mut x = rect.left() + Theme::TAB_PAD - offset;
@@ -55,13 +55,13 @@ pub fn tab_strip(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], top: bool, reserve
         let fill = if t.selected {
             Theme::accent()
         } else if resp.hovered() {
-            Theme::TAB_HOVER
+            Theme::c().tab_hover
         } else {
-            Theme::TAB_IDLE
+            Theme::c().tab_idle
         };
         let clip = painter.with_clip_rect(visible);
         clip.rect_filled(tab_rect, radius, fill);
-        let color = if t.selected { Theme::TEXT_ON_ACCENT } else { Theme::TEXT_TAB };
+        let color = if t.selected { Theme::c().text_on_accent } else { Theme::c().text_tab };
         clip.text(pos2(tab_rect.left() + Theme::TAB_PAD, tab_rect.center().y), Align2::LEFT_CENTER, t.label, Theme::bold(Theme::FONT_TAB), color);
         if resp.clicked() {
             clicked = Some(i);
@@ -108,10 +108,10 @@ pub fn overflow_button(ui: &mut Ui, rest: Rect, top: bool, id: &str) -> Response
     let cy = if top { rest.top() + 3.0 + Theme::TAB_HEIGHT / 2.0 } else { rest.top() + 1.0 + Theme::TAB_HEIGHT / 2.0 };
     let r = Rect::from_center_size(pos2(rest.left() + 4.0 + size.x / 2.0, cy), size);
     let resp = ui.interact(r, ui.scope_id().with(id), Sense::click());
-    let fill = if resp.hovered() { Theme::CONTROL_HOVER } else { Theme::CONTROL };
+    let fill = if resp.hovered() { Theme::c().control_hover } else { Theme::c().control };
     ui.painter().rect_filled(r, Theme::radius(), fill);
-    ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Color32::from_rgb(0xb4, 0xb4, 0xb4)), StrokeKind::Inside);
-    triangle_down(ui.painter(), r.center(), 4.5, Color32::BLACK);
+    ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::c().border_strong), StrokeKind::Inside);
+    triangle_down(ui.painter(), r.center(), 4.5, Theme::c().text);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "All tabs"));
     resp
 }
@@ -123,7 +123,7 @@ pub fn check_menu(button: &Response, items: &[(String, bool)]) -> Option<usize> 
     egui::Popup::menu(button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         let row_h = Theme::CHECK_MENU_ROW;
         let font = Theme::font(Theme::FONT_MENU);
-        let text_w = items.iter().map(|(l, _)| ui.painter().layout_no_wrap(l.clone(), font.clone(), Theme::TEXT).size().x).fold(0.0_f32, f32::max);
+        let text_w = items.iter().map(|(l, _)| ui.painter().layout_no_wrap(l.clone(), font.clone(), Theme::c().text).size().x).fold(0.0_f32, f32::max);
         let w = text_w + 60.0;
         let max_h = (ui.ctx().content_rect().height() - button.rect.bottom() - 30.0).max(row_h * 4.0);
         egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
@@ -131,18 +131,18 @@ pub fn check_menu(button: &Response, items: &[(String, bool)]) -> Option<usize> 
             for (i, (label, on)) in items.iter().enumerate() {
                 let (r, resp) = ui.allocate_exact_size(vec2(w, row_h), Sense::click());
                 if resp.hovered() {
-                    ui.painter().rect_filled(r, Theme::radius(), Theme::CONTROL_HOVER);
+                    ui.painter().rect_filled(r, Theme::radius(), Theme::c().control_hover);
                 }
                 let b = Rect::from_center_size(pos2(r.left() + 18.0, r.center().y), vec2(16.0, 16.0));
                 if *on {
                     ui.painter().rect_filled(b, Theme::radius(), Theme::accent());
                     let tick = [b.left_top() + vec2(3.5, 8.5), b.left_top() + vec2(6.5, 12.0), b.left_top() + vec2(13.0, 4.0)];
-                    ui.painter().line(tick.to_vec(), Stroke::new(1.6, Theme::WHITE));
+                    ui.painter().line(tick.to_vec(), Stroke::new(1.6, Theme::c().text_on_accent));
                 } else {
-                    ui.painter().rect_filled(b, Theme::radius(), Theme::WHITE);
-                    ui.painter().rect_stroke(b, Theme::radius(), Stroke::new(1.0, Theme::CONTROL_BORDER), StrokeKind::Inside);
+                    ui.painter().rect_filled(b, Theme::radius(), Theme::c().surface);
+                    ui.painter().rect_stroke(b, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), StrokeKind::Inside);
                 }
-                ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font.clone(), Theme::TEXT);
+                ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font.clone(), Theme::c().text);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, label));
                 if resp.clicked() {
                     clicked = Some(i);
@@ -156,7 +156,7 @@ pub fn check_menu(button: &Response, items: &[(String, bool)]) -> Option<usize> 
 /// `text` cut to fit `max_w` points at the body font, ending in "..." when it was cut.
 pub fn elide(painter: &egui::Painter, text: String, max_w: f32) -> String {
     let font = Theme::font(Theme::FONT);
-    let width = |s: &str| painter.layout_no_wrap(s.to_owned(), font.clone(), Theme::TEXT).size().x;
+    let width = |s: &str| painter.layout_no_wrap(s.to_owned(), font.clone(), Theme::c().text).size().x;
     if width(&text) <= max_w {
         return text;
     }
@@ -196,7 +196,7 @@ pub fn ok_cancel(ui: &mut egui::Ui, ok_enabled: bool) -> Option<bool> {
 
 /// A dialog's main button: white text on the accent.
 pub fn primary_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> Response {
-    let b = egui::Button::new(egui::RichText::new(text).color(Theme::TEXT_ON_ACCENT)).fill(Theme::accent()).min_size(vec2(Theme::DIALOG_BUTTON, 0.0));
+    let b = egui::Button::new(egui::RichText::new(text).color(Theme::c().text_on_accent)).fill(Theme::accent()).min_size(vec2(Theme::DIALOG_BUTTON, 0.0));
     ui.add_enabled(enabled, b)
 }
 
@@ -210,7 +210,7 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
     }
     let t = ui.ctx().animate_bool_responsive(resp.id, *on);
     let enabled = ui.is_enabled();
-    let off = if enabled { Theme::CONTROL_BORDER } else { Theme::CARD_BORDER };
+    let off = if enabled { Theme::c().control_border } else { Theme::c().card_border };
     let track = if enabled { Theme::accent() } else { Theme::accent_alpha() };
     let fill = off.lerp_to_gamma(track, t);
     let p = ui.painter();
@@ -394,14 +394,14 @@ impl DataTable<'_> {
         let hh = Theme::HEADER_HEIGHT;
         let chooser_w = if self.chooser { 15.0 } else { 0.0 };
         let outer = ui.available_rect_before_wrap();
-        ui.painter().rect_filled(outer, 0.0, Theme::WHITE);
-        let line = Stroke::new(1.0, Theme::BORDER);
+        ui.painter().rect_filled(outer, 0.0, Theme::c().surface);
+        let line = Stroke::new(1.0, Theme::c().border);
         // Classic bars: always shown, with a visible track and thumb, taking their own space.
         ui.spacing_mut().scroll = Theme::table_scroll();
         let v = ui.visuals_mut();
-        v.extreme_bg_color = Theme::SCROLL_TRACK;
+        v.extreme_bg_color = Theme::c().scroll_track;
         for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
-            w.bg_fill = Theme::SCROLL_THUMB;
+            w.bg_fill = Theme::c().scroll_thumb;
         }
         egui::ScrollArea::both()
             .id_salt(self.id)
@@ -431,17 +431,17 @@ impl DataTable<'_> {
                     let bg = if selected {
                         Theme::accent()
                     } else if row % 2 == 0 {
-                        Theme::TABLE_ROW
+                        Theme::c().table_row
                     } else {
-                        Theme::TABLE_ROW_ALT
+                        Theme::c().table_row_alt
                     };
                     painter.rect_filled(row_rect, 0.0, bg);
-                    let border = if selected { Theme::accent_light() } else { Theme::CELL_BORDER };
+                    let border = if selected { Theme::accent_light() } else { Theme::c().cell_border };
                     painter.line_segment(
                         [pos2(row_rect.left(), row_rect.bottom() - 0.5), pos2(row_rect.right(), row_rect.bottom() - 0.5)],
                         Stroke::new(1.0, border),
                     );
-                    let color = if selected { Theme::TEXT_ON_ACCENT } else { Theme::TEXT };
+                    let color = if selected { Theme::c().text_on_accent } else { Theme::c().text };
                     let mut x = origin.x;
                     if self.row_numbers {
                         let r = Rect::from_min_size(pos2(x, y), vec2(lead, rh));
@@ -472,12 +472,12 @@ impl DataTable<'_> {
                         pos2(viewport.min.x + origin.x, origin.y + viewport.min.y + hh),
                         pos2(origin.x + viewport.max.x, origin.y + viewport.max.y),
                     );
-                    painter.text(body.center(), Align2::CENTER_CENTER, msg, Theme::font(Theme::FONT_EMPTY), Theme::PLACEHOLDER_TEXT);
+                    painter.text(body.center(), Align2::CENTER_CENTER, msg, Theme::font(Theme::FONT_EMPTY), Theme::c().placeholder_text);
                 }
                 // Sticky header.
                 let hy = origin.y + viewport.min.y;
                 let header_rect = Rect::from_min_size(pos2(origin.x, hy), vec2(content.x, hh));
-                painter.rect_filled(header_rect, 0.0, Theme::HEADER);
+                painter.rect_filled(header_rect, 0.0, Theme::c().header);
                 painter.line_segment([pos2(header_rect.left(), header_rect.bottom() - 0.5), pos2(header_rect.right(), header_rect.bottom() - 0.5)], line);
                 let mut x = origin.x;
                 if self.row_numbers {
@@ -489,15 +489,15 @@ impl DataTable<'_> {
                     painter.line_segment([pos2(hr.right() - 0.5, hy), pos2(hr.right() - 0.5, hy + hh)], line);
                     let p = painter.with_clip_rect(hr.shrink2(vec2(2.0, 0.0)));
                     let label = self.headers.get(c).map(String::as_str).unwrap_or("");
-                    p.text(pos2(hr.left() + 5.0, hr.center().y), Align2::LEFT_CENTER, label, Theme::font(Theme::FONT), Theme::TEXT);
+                    p.text(pos2(hr.left() + 5.0, hr.center().y), Align2::LEFT_CENTER, label, Theme::font(Theme::FONT), Theme::c().text);
                     if let Some((sc, asc)) = state.sort
                         && sc == c
                     {
                         let tip = pos2(hr.right() - 9.0, hr.center().y);
                         if asc {
-                            triangle_up(&p, tip, 3.5, Theme::TEXT_MUTED);
+                            triangle_up(&p, tip, 3.5, Theme::c().text_muted);
                         } else {
-                            triangle_down(&p, tip, 3.5, Theme::TEXT_MUTED);
+                            triangle_down(&p, tip, 3.5, Theme::c().text_muted);
                         }
                     }
                     // Resize handle.
@@ -517,11 +517,11 @@ impl DataTable<'_> {
                     // The column chooser sits at the right edge of the visible header.
                     let cx = origin.x + viewport.max.x - chooser_w;
                     let cr = Rect::from_min_size(pos2(cx, hy), vec2(chooser_w, hh));
-                    painter.rect_filled(cr, 0.0, Theme::HEADER);
+                    painter.rect_filled(cr, 0.0, Theme::c().header);
                     painter.line_segment([pos2(cr.left() - 2.5, hy), pos2(cr.left() - 2.5, hy + hh)], line);
                     painter.line_segment([pos2(cr.left() - 0.5, hy), pos2(cr.left() - 0.5, hy + hh)], line);
                     let c = cr.center() - vec2(0.0, 1.5);
-                    let plus = Color32::from_rgb(0x55, 0x55, 0x55);
+                    let plus = Theme::c().icon;
                     painter.rect_filled(Rect::from_center_size(c, vec2(7.0, 2.0)), 0.0, plus);
                     painter.rect_filled(Rect::from_center_size(c, vec2(2.0, 7.0)), 0.0, plus);
                     painter.line_segment([pos2(header_rect.left(), header_rect.bottom() - 0.5), pos2(header_rect.right(), header_rect.bottom() - 0.5)], line);
@@ -713,7 +713,7 @@ pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
                 p.circle_filled(c + vec2(dx, dy), r, color);
             }
             p.rect_filled(Rect::from_min_max(c + vec2(-4.0, 1.0), c + vec2(5.0, 5.0)), 0.0, color);
-            let cut = Theme::TOOLBAR_CONTROL;
+            let cut = Theme::c().toolbar_control;
             p.add(egui::Shape::convex_polygon(vec![c + vec2(0.5, -2.5), c + vec2(3.5, 0.5), c + vec2(-2.5, 0.5)], cut, Stroke::NONE));
             p.rect_filled(Rect::from_min_max(c + vec2(-0.5, 0.0), c + vec2(1.5, 4.0)), 0.0, cut);
         }
@@ -773,22 +773,17 @@ pub fn light_button(ui: &mut Ui, label: &str, width: f32, g: Glyph, enabled: boo
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(vec2(width, Theme::CONTROL_HEIGHT), sense);
     let fill = if !enabled {
-        Theme::CONTROL_DISABLED
+        Theme::c().control_disabled
     } else if resp.hovered() {
-        Theme::CONTROL_HOVER
+        Theme::c().control_hover
     } else {
-        Theme::CONTROL
+        Theme::c().control
     };
-    let text = if enabled { Theme::TEXT } else { Theme::TEXT_DISABLED };
-    let border = if enabled { Theme::CONTROL_BORDER } else { Color32::from_rgb(0xd4, 0xd4, 0xd4) };
+    let text = if enabled { Theme::c().text } else { Theme::c().text_disabled };
+    let border = if enabled { Theme::c().control_border } else { Theme::c().border_faint };
     ui.painter().rect_filled(rect, Theme::radius(), fill);
     ui.painter().rect_stroke(rect, Theme::radius(), Stroke::new(1.0, border), StrokeKind::Inside);
-    glyph(
-        ui.painter(),
-        g,
-        pos2(rect.left() + 15.0, rect.center().y),
-        if enabled { Color32::from_rgb(0x55, 0x55, 0x55) } else { Color32::from_rgb(0xc5, 0xc5, 0xc5) },
-    );
+    glyph(ui.painter(), g, pos2(rect.left() + 15.0, rect.center().y), if enabled { Theme::c().icon } else { Theme::c().text_disabled });
     ui.painter().text(pos2(rect.left() + 26.0, rect.center().y), Align2::LEFT_CENTER, label, Theme::font(Theme::FONT), text);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     resp
@@ -799,21 +794,21 @@ pub fn search_field(ui: &mut Ui, text: &mut String, width: f32, id: &str, hint: 
     let (rect, _) = ui.allocate_exact_size(vec2(width, Theme::CONTROL_HEIGHT), Sense::hover());
     let wid = ui.scope_id().with(id);
     let focused = ui.memory(|m| m.has_focus(wid));
-    ui.painter().rect_filled(rect, CornerRadius::same(4), Theme::WHITE);
-    let border = if focused { Theme::accent() } else { Theme::BORDER };
+    ui.painter().rect_filled(rect, CornerRadius::same(4), Theme::c().surface);
+    let border = if focused { Theme::accent() } else { Theme::c().border };
     ui.painter().rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, border), StrokeKind::Inside);
     let mut left = rect.left() + 6.0;
     if ring {
-        glyph(ui.painter(), Glyph::Ring, pos2(rect.left() + 10.0, rect.center().y), Theme::TEXT_PROMPT);
+        glyph(ui.painter(), Glyph::Ring, pos2(rect.left() + 10.0, rect.center().y), Theme::c().text_prompt);
         left = rect.left() + 20.5;
     }
     let right = if options { rect.right() - 26.0 } else { rect.right() - 4.0 };
     if options {
-        glyph(ui.painter(), Glyph::Sliders, pos2(rect.right() - 15.0, rect.center().y), Theme::TEXT_PROMPT);
+        glyph(ui.painter(), Glyph::Sliders, pos2(rect.right() - 15.0, rect.center().y), Theme::c().text_prompt);
     }
     let edit = egui::TextEdit::singleline(text)
         .id(wid)
-        .hint_text(egui::RichText::new(hint).color(Theme::TEXT_PROMPT))
+        .hint_text(egui::RichText::new(hint).color(Theme::c().text_prompt))
         .font(Theme::font(Theme::FONT))
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
@@ -824,7 +819,7 @@ pub fn search_field(ui: &mut Ui, text: &mut String, width: f32, id: &str, hint: 
 /// A vertical separator between control groups.
 pub fn separator(ui: &mut Ui, height: f32) {
     let (r, _) = ui.allocate_exact_size(vec2(9.0, height), Sense::hover());
-    ui.painter().line_segment([pos2(r.center().x, r.top()), pos2(r.center().x, r.bottom())], Stroke::new(1.0, Theme::BORDER));
+    ui.painter().line_segment([pos2(r.center().x, r.top()), pos2(r.center().x, r.bottom())], Stroke::new(1.0, Theme::c().border));
 }
 
 /// A thin horizontal progress bar with a label on it.
@@ -844,8 +839,8 @@ pub fn progress_bar(ui: &mut Ui, size: Vec2, fraction: f32, label: &str, track: 
 /// A centred grey message on white, for empty or unsupported views.
 pub fn placeholder(ui: &mut Ui, text: &str) {
     let rect = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(rect, 0.0, Theme::WHITE);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, Theme::font(Theme::FONT_EMPTY), Theme::PLACEHOLDER_TEXT);
+    ui.painter().rect_filled(rect, 0.0, Theme::c().surface);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, Theme::font(Theme::FONT_EMPTY), Theme::c().placeholder_text);
     ui.allocate_rect(rect, Sense::hover());
 }
 

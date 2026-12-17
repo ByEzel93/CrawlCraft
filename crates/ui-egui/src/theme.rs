@@ -2,7 +2,7 @@
 //! The values are recorded in MECHANICS.md with their source.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use egui::{Color32, CornerRadius, FontData, FontFamily, FontId, Stroke, Style, TextStyle, Visuals};
 
@@ -10,41 +10,17 @@ pub struct Theme;
 
 /// The accent colour in use, as 0xRRGGBB.
 static ACCENT: AtomicU32 = AtomicU32::new(0x82b544);
+/// Whether the dark palette is in use.
+static DARK: AtomicBool = AtomicBool::new(false);
 
 impl Theme {
     // Accent and status colours. The accent can be changed in Settings › User Interface.
     pub const DEFAULT_ACCENT: Color32 = Color32::from_rgb(0x82, 0xb5, 0x44);
-    pub const DANGER: Color32 = Color32::from_rgb(0xc9, 0x2d, 0x2d);
-    pub const ORANGE: Color32 = Color32::from_rgb(0xff, 0xbc, 0x2b);
-    pub const INFO_BLUE: Color32 = Color32::from_rgb(0x6d, 0x7b, 0xba);
-    pub const MID_GREY: Color32 = Color32::from_rgb(0x84, 0x84, 0x84);
 
     // Surfaces (DESIGN.md).
-    pub const BASE: Color32 = Color32::from_rgb(0xec, 0xec, 0xec);
-    pub const BACKGROUND: Color32 = Color32::from_rgb(0xec, 0xec, 0xec);
-    pub const INNER: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
-    pub const INNER_ALT: Color32 = Color32::from_rgb(0xf9, 0xf9, 0xf9);
     // The Settings and Crawl Config dialogs: a sidebar with the page list, a lighter page with
     // white cards of settings, and a footer strip.
-    pub const DIALOG_SIDEBAR: Color32 = Color32::from_rgb(0xee, 0xee, 0xee);
-    pub const DIALOG_PAGE: Color32 = Color32::from_rgb(0xf7, 0xf7, 0xf7);
-    pub const DIALOG_FOOTER: Color32 = Color32::from_rgb(0xf0, 0xf0, 0xf0);
-    pub const PAGE_ROW_HOVER: Color32 = Color32::from_rgb(0xe0, 0xe0, 0xe0);
-    pub const CARD: Color32 = Color32::WHITE;
-    pub const CARD_BORDER: Color32 = Color32::from_rgb(0xe2, 0xe2, 0xe2);
-    pub const CARD_DIVIDER: Color32 = Color32::from_rgb(0xec, 0xec, 0xec);
     // The coloured notes at the top of a dialog page.
-    pub const NOTE_INFO: Color32 = Color32::from_rgb(0xdf, 0xe1, 0xea);
-    pub const NOTE_WARNING: Color32 = Color32::from_rgb(0xf4, 0xe9, 0xd4);
-    pub const NOTE_SUCCESS: Color32 = Color32::from_rgb(0xe1, 0xea, 0xd5);
-    pub const NOTE_ERROR: Color32 = Color32::from_rgb(0xea, 0xd5, 0xd5);
-    pub const TREE_ROW: Color32 = Color32::from_rgb(0xf9, 0xf9, 0xf9);
-    pub const TREE_LINE: Color32 = Color32::from_rgb(0xdb, 0xdb, 0xdb);
-    pub const CHART_AREA: Color32 = Color32::from_rgb(0xf3, 0xf3, 0xf3);
-    /// The chart pane behind a graph.
-    pub const CHART_DATA: Color32 = Color32::from_rgb(0xf9, 0xf9, 0xf9);
-    /// The legend box beside a graph.
-    pub const CHART_LEGEND: Color32 = Color32::from_rgb(0xf4, 0xf4, 0xf4);
     /// Slice colours in order (the first four measured on the original: HTML, JavaScript, CSS,
     /// Images; the rest are ours).
     pub const CHART_SERIES: [Color32; 11] = [
@@ -66,13 +42,6 @@ impl Theme {
     /// - the add button's fill and the tints for an allowed or blocked drop;
     /// - the smallest size a widget can be resized to.
     pub const DASH_CELL: f32 = 50.0;
-    pub const DASH_BOARD: Color32 = Color32::from_rgb(0xf2, 0xf2, 0xf2);
-    pub const DASH_LATTICE: Color32 = Color32::from_rgb(0xdc, 0xdc, 0xdc);
-    pub const DASH_WIDGET: Color32 = Color32::from_rgb(0xf9, 0xf9, 0xf9);
-    pub const DASH_BORDER: Color32 = Color32::from_rgb(0xd0, 0xd0, 0xd0);
-    pub const DASH_ACCENT: Color32 = Color32::from_rgb(0x73, 0xb7, 0x2b);
-    pub const DASH_DROP_OK: Color32 = Color32::from_rgba_unmultiplied_const(115, 183, 43, 89);
-    pub const DASH_DROP_BLOCKED: Color32 = Color32::from_rgba_unmultiplied_const(201, 45, 45, 89);
     pub const DASH_MIN_W: f32 = 150.0;
     pub const DASH_MIN_H: f32 = 100.0;
     pub const FONT_DASH_TITLE: f32 = 13.0;
@@ -129,49 +98,12 @@ impl Theme {
     pub const CHECK_MENU_ROW: f32 = 26.5;
     pub const FONT_MENU: f32 = 14.0;
     pub const FONT_LEGEND: f32 = 14.0;
-    /// Data-table rows alternate between these two (measured on the original).
-    pub const TABLE_ROW: Color32 = Color32::from_rgb(0xf9, 0xf9, 0xf9);
-    pub const TABLE_ROW_ALT: Color32 = Color32::from_rgb(0xf4, 0xf4, 0xf4);
-    /// A scroll bar's track and thumb.
-    pub const SCROLL_TRACK: Color32 = Color32::from_rgb(0xec, 0xec, 0xec);
-    pub const SCROLL_THUMB: Color32 = Color32::from_rgb(0xb4, 0xb4, 0xb4);
     /// Width of a data table's scroll bars.
     pub const TABLE_SCROLL_BAR: f32 = 12.0;
-    pub const CHART_GLYPH: Color32 = Color32::from_rgb(0xbf, 0xbf, 0xbf);
-    pub const STATUS_BAR: Color32 = Color32::from_rgb(0xf2, 0xf2, 0xf2);
-    pub const BORDER: Color32 = Color32::from_rgb(0xc8, 0xc8, 0xc8);
-    pub const BOX_BORDER: Color32 = Color32::from_rgb(0xc8, 0xc8, 0xc8);
-    pub const CONTROL: Color32 = Color32::from_rgb(0xe7, 0xe7, 0xe7);
-    pub const CONTROL_HOVER: Color32 = Color32::from_rgb(0xdc, 0xdc, 0xdc);
-    pub const CONTROL_BORDER: Color32 = Color32::from_rgb(0xc5, 0xc5, 0xc5);
-    pub const CONTROL_DISABLED: Color32 = Color32::from_rgb(0xea, 0xea, 0xea);
-    pub const CELL_BORDER: Color32 = Color32::from_rgb(0xdc, 0xdc, 0xdc);
-    pub const TAB_IDLE: Color32 = Color32::from_rgb(0xd4, 0xd4, 0xd4);
-    pub const TAB_HOVER: Color32 = Color32::from_rgb(0xc8, 0xc8, 0xc8);
-    pub const HEADER: Color32 = Color32::from_rgb(0xec, 0xec, 0xec);
-    pub const WHITE: Color32 = Color32::WHITE;
-    pub const PLACEHOLDER_TEXT: Color32 = Color32::from_rgb(0xbd, 0xbd, 0xbd);
 
     // Text.
-    pub const TEXT: Color32 = Color32::from_rgb(0x00, 0x00, 0x00);
-    pub const TEXT_TAB: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
-    pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x6e, 0x6e, 0x6e);
-    pub const TEXT_PROMPT: Color32 = Color32::from_rgb(0x7a, 0x7a, 0x7a);
-    pub const TEXT_DISABLED: Color32 = Color32::from_rgb(0xa2, 0xa2, 0xa2);
-    pub const TEXT_ON_ACCENT: Color32 = Color32::WHITE;
-    pub const LINK_BLUE: Color32 = Color32::from_rgb(0x1a, 0x0d, 0xab);
-    pub const SERP_GREEN: Color32 = Color32::from_rgb(0x00, 0x66, 0x21);
 
     // The dark top bar (not affected by theme in the original either).
-    pub const TOOLBAR: Color32 = Color32::from_rgb(0x47, 0x47, 0x47);
-    pub const TOOLBAR_FIELD: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
-    pub const TOOLBAR_FIELD_FOCUSED: Color32 = Color32::from_rgb(0x34, 0x34, 0x34);
-    pub const TOOLBAR_CONTROL: Color32 = Color32::from_rgb(0x29, 0x29, 0x29);
-    pub const TOOLBAR_CONTROL_HOVER: Color32 = Color32::from_rgb(0x3e, 0x3e, 0x3e);
-    pub const TOOLBAR_DISABLED: Color32 = Color32::from_rgb(0x3b, 0x3b, 0x3b);
-    pub const TOOLBAR_DISABLED_TEXT: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x8a);
-    pub const TOOLBAR_PROMPT: Color32 = Color32::from_rgb(0xcc, 0xcc, 0xcc);
-    pub const TOOLBAR_SEPARATOR: Color32 = Color32::from_rgb(0x3c, 0x3c, 0x3c);
 
     // Sizes (points; DESIGN.md).
     pub const RADIUS: u8 = 3;
@@ -243,6 +175,20 @@ impl Theme {
     }
 
     /// Uses `c` as the accent from now on; call [`Theme::apply`] after it for egui's own widgets.
+    /// The palette in use: light or dark.
+    pub fn c() -> &'static Palette {
+        if DARK.load(Ordering::Relaxed) { &Palette::DARK } else { &Palette::LIGHT }
+    }
+
+    pub fn is_dark() -> bool {
+        DARK.load(Ordering::Relaxed)
+    }
+
+    /// Uses the dark palette (or the light one) from now on; call [`Theme::apply`] after it.
+    pub fn set_dark(on: bool) {
+        DARK.store(on, Ordering::Relaxed);
+    }
+
     pub fn set_accent(c: Color32) {
         ACCENT.store(u32::from(c.r()) << 16 | u32::from(c.g()) << 8 | u32::from(c.b()), Ordering::Relaxed);
     }
@@ -277,28 +223,28 @@ impl Theme {
         ctx.set_fonts(fonts);
 
         let mut style = Style::default();
-        let mut v = Visuals::light();
-        v.panel_fill = Self::BACKGROUND;
-        v.window_fill = Self::STATUS_BAR;
-        v.extreme_bg_color = Self::WHITE;
-        v.faint_bg_color = Self::INNER_ALT;
-        v.override_text_color = Some(Self::TEXT);
+        let mut v = if Self::is_dark() { Visuals::dark() } else { Visuals::light() };
+        v.panel_fill = Self::c().background;
+        v.window_fill = Self::c().status_bar;
+        v.extreme_bg_color = Self::c().surface;
+        v.faint_bg_color = Self::c().inner_alt;
+        v.override_text_color = Some(Self::c().text);
         v.selection.bg_fill = Self::accent();
-        v.selection.stroke = Stroke::new(1.0, Self::TEXT_ON_ACCENT);
+        v.selection.stroke = Stroke::new(1.0, Self::c().text_on_accent);
         v.hyperlink_color = Self::accent();
         v.window_corner_radius = Self::radius();
         v.menu_corner_radius = Self::radius();
-        v.window_stroke = Stroke::new(1.0, Self::BOX_BORDER);
+        v.window_stroke = Stroke::new(1.0, Self::c().box_border);
         for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open, &mut v.widgets.noninteractive] {
             w.corner_radius = Self::radius();
         }
-        v.widgets.noninteractive.bg_fill = Self::BACKGROUND;
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Self::BORDER);
-        v.widgets.inactive.bg_fill = Self::BASE;
-        v.widgets.inactive.weak_bg_fill = Self::CONTROL;
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, Self::CONTROL_BORDER);
-        v.widgets.hovered.weak_bg_fill = Self::CONTROL_HOVER;
-        v.widgets.hovered.bg_fill = Self::CONTROL_HOVER;
+        v.widgets.noninteractive.bg_fill = Self::c().background;
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Self::c().border);
+        v.widgets.inactive.bg_fill = Self::c().base;
+        v.widgets.inactive.weak_bg_fill = Self::c().control;
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, Self::c().control_border);
+        v.widgets.hovered.weak_bg_fill = Self::c().control_hover;
+        v.widgets.hovered.bg_fill = Self::c().control_hover;
         v.widgets.hovered.bg_stroke = Stroke::new(1.0, Self::accent());
         v.widgets.active.weak_bg_fill = Self::accent();
         v.widgets.active.bg_fill = Self::accent();
@@ -319,5 +265,268 @@ impl Theme {
         style.spacing.scroll = Self::table_scroll();
         // Both the light and the dark style: the system setting must not bring egui defaults back.
         ctx.all_styles_mut(|s| *s = style.clone());
+    }
+}
+
+/// The colours of one theme; [`Theme::c`] gives the one in use.
+#[derive(Clone, Copy, Debug)]
+pub struct Palette {
+    /// Small drawn icons and arrows on controls.
+    pub icon: Color32,
+    /// A border that has to stand out (a drop-down arrow's box).
+    pub border_strong: Color32,
+    /// A border that has to recede (a disabled control).
+    pub border_faint: Color32,
+    pub danger: Color32,
+    pub orange: Color32,
+    pub info_blue: Color32,
+    pub mid_grey: Color32,
+    pub base: Color32,
+    pub background: Color32,
+    pub inner: Color32,
+    pub inner_alt: Color32,
+    pub dialog_sidebar: Color32,
+    pub dialog_page: Color32,
+    pub dialog_footer: Color32,
+    pub page_row_hover: Color32,
+    pub card: Color32,
+    pub card_border: Color32,
+    pub card_divider: Color32,
+    pub note_info: Color32,
+    pub note_warning: Color32,
+    pub note_success: Color32,
+    pub note_error: Color32,
+    pub tree_row: Color32,
+    pub tree_line: Color32,
+    pub chart_area: Color32,
+    /// The chart pane behind a graph.
+    pub chart_data: Color32,
+    /// The legend box beside a graph.
+    pub chart_legend: Color32,
+    pub dash_board: Color32,
+    pub dash_lattice: Color32,
+    pub dash_widget: Color32,
+    pub dash_border: Color32,
+    pub dash_accent: Color32,
+    pub dash_drop_ok: Color32,
+    pub dash_drop_blocked: Color32,
+    /// Data-table rows alternate between these two (measured on the original).
+    pub table_row: Color32,
+    pub table_row_alt: Color32,
+    /// A scroll bar's track and thumb.
+    pub scroll_track: Color32,
+    pub scroll_thumb: Color32,
+    pub chart_glyph: Color32,
+    pub status_bar: Color32,
+    pub border: Color32,
+    pub box_border: Color32,
+    pub control: Color32,
+    pub control_hover: Color32,
+    pub control_border: Color32,
+    pub control_disabled: Color32,
+    pub cell_border: Color32,
+    pub tab_idle: Color32,
+    pub tab_hover: Color32,
+    pub header: Color32,
+    pub surface: Color32,
+    pub placeholder_text: Color32,
+    pub text: Color32,
+    pub text_tab: Color32,
+    pub text_muted: Color32,
+    pub text_prompt: Color32,
+    pub text_disabled: Color32,
+    pub text_on_accent: Color32,
+    pub link_blue: Color32,
+    pub serp_green: Color32,
+    pub toolbar: Color32,
+    pub toolbar_field: Color32,
+    pub toolbar_field_focused: Color32,
+    pub toolbar_control: Color32,
+    pub toolbar_control_hover: Color32,
+    pub toolbar_disabled: Color32,
+    pub toolbar_disabled_text: Color32,
+    pub toolbar_prompt: Color32,
+    pub toolbar_separator: Color32,
+}
+
+impl Palette {
+    pub const LIGHT: Palette = Palette {
+        icon: Color32::from_rgb(0x55, 0x55, 0x55),
+        border_strong: Color32::from_rgb(0xb4, 0xb4, 0xb4),
+        border_faint: Color32::from_rgb(0xd4, 0xd4, 0xd4),
+        danger: Color32::from_rgb(0xc9, 0x2d, 0x2d),
+        orange: Color32::from_rgb(0xff, 0xbc, 0x2b),
+        info_blue: Color32::from_rgb(0x6d, 0x7b, 0xba),
+        mid_grey: Color32::from_rgb(0x84, 0x84, 0x84),
+        base: Color32::from_rgb(0xec, 0xec, 0xec),
+        background: Color32::from_rgb(0xec, 0xec, 0xec),
+        inner: Color32::from_rgb(0xff, 0xff, 0xff),
+        inner_alt: Color32::from_rgb(0xf9, 0xf9, 0xf9),
+        dialog_sidebar: Color32::from_rgb(0xee, 0xee, 0xee),
+        dialog_page: Color32::from_rgb(0xf7, 0xf7, 0xf7),
+        dialog_footer: Color32::from_rgb(0xf0, 0xf0, 0xf0),
+        page_row_hover: Color32::from_rgb(0xe0, 0xe0, 0xe0),
+        card: Color32::WHITE,
+        card_border: Color32::from_rgb(0xe2, 0xe2, 0xe2),
+        card_divider: Color32::from_rgb(0xec, 0xec, 0xec),
+        note_info: Color32::from_rgb(0xdf, 0xe1, 0xea),
+        note_warning: Color32::from_rgb(0xf4, 0xe9, 0xd4),
+        note_success: Color32::from_rgb(0xe1, 0xea, 0xd5),
+        note_error: Color32::from_rgb(0xea, 0xd5, 0xd5),
+        tree_row: Color32::from_rgb(0xf9, 0xf9, 0xf9),
+        tree_line: Color32::from_rgb(0xdb, 0xdb, 0xdb),
+        chart_area: Color32::from_rgb(0xf3, 0xf3, 0xf3),
+        chart_data: Color32::from_rgb(0xf9, 0xf9, 0xf9),
+        chart_legend: Color32::from_rgb(0xf4, 0xf4, 0xf4),
+        dash_board: Color32::from_rgb(0xf2, 0xf2, 0xf2),
+        dash_lattice: Color32::from_rgb(0xdc, 0xdc, 0xdc),
+        dash_widget: Color32::from_rgb(0xf9, 0xf9, 0xf9),
+        dash_border: Color32::from_rgb(0xd0, 0xd0, 0xd0),
+        dash_accent: Color32::from_rgb(0x73, 0xb7, 0x2b),
+        dash_drop_ok: Color32::from_rgba_unmultiplied_const(115, 183, 43, 89),
+        dash_drop_blocked: Color32::from_rgba_unmultiplied_const(201, 45, 45, 89),
+        table_row: Color32::from_rgb(0xf9, 0xf9, 0xf9),
+        table_row_alt: Color32::from_rgb(0xf4, 0xf4, 0xf4),
+        scroll_track: Color32::from_rgb(0xec, 0xec, 0xec),
+        scroll_thumb: Color32::from_rgb(0xb4, 0xb4, 0xb4),
+        chart_glyph: Color32::from_rgb(0xbf, 0xbf, 0xbf),
+        status_bar: Color32::from_rgb(0xf2, 0xf2, 0xf2),
+        border: Color32::from_rgb(0xc8, 0xc8, 0xc8),
+        box_border: Color32::from_rgb(0xc8, 0xc8, 0xc8),
+        control: Color32::from_rgb(0xe7, 0xe7, 0xe7),
+        control_hover: Color32::from_rgb(0xdc, 0xdc, 0xdc),
+        control_border: Color32::from_rgb(0xc5, 0xc5, 0xc5),
+        control_disabled: Color32::from_rgb(0xea, 0xea, 0xea),
+        cell_border: Color32::from_rgb(0xdc, 0xdc, 0xdc),
+        tab_idle: Color32::from_rgb(0xd4, 0xd4, 0xd4),
+        tab_hover: Color32::from_rgb(0xc8, 0xc8, 0xc8),
+        header: Color32::from_rgb(0xec, 0xec, 0xec),
+        surface: Color32::WHITE,
+        placeholder_text: Color32::from_rgb(0xbd, 0xbd, 0xbd),
+        text: Color32::from_rgb(0x00, 0x00, 0x00),
+        text_tab: Color32::from_rgb(0x33, 0x33, 0x33),
+        text_muted: Color32::from_rgb(0x66, 0x66, 0x66),
+        text_prompt: Color32::from_rgb(0x7a, 0x7a, 0x7a),
+        text_disabled: Color32::from_rgb(0xa2, 0xa2, 0xa2),
+        text_on_accent: Color32::WHITE,
+        link_blue: Color32::from_rgb(0x1a, 0x0d, 0xab),
+        serp_green: Color32::from_rgb(0x00, 0x66, 0x21),
+        toolbar: Color32::from_rgb(0x47, 0x47, 0x47),
+        toolbar_field: Color32::from_rgb(0x6a, 0x6a, 0x6a),
+        toolbar_field_focused: Color32::from_rgb(0x34, 0x34, 0x34),
+        toolbar_control: Color32::from_rgb(0x29, 0x29, 0x29),
+        toolbar_control_hover: Color32::from_rgb(0x3e, 0x3e, 0x3e),
+        toolbar_disabled: Color32::from_rgb(0x3b, 0x3b, 0x3b),
+        toolbar_disabled_text: Color32::from_rgb(0x8a, 0x8a, 0x8a),
+        toolbar_prompt: Color32::from_rgb(0xcc, 0xcc, 0xcc),
+        toolbar_separator: Color32::from_rgb(0x3c, 0x3c, 0x3c),
+    };
+
+    pub const DARK: Palette = Palette {
+        icon: Color32::from_rgb(0xb4, 0xb4, 0xb8),
+        border_strong: Color32::from_rgb(0x5c, 0x5c, 0x60),
+        border_faint: Color32::from_rgb(0x38, 0x38, 0x3b),
+        danger: Color32::from_rgb(0xe0, 0x55, 0x55),
+        orange: Color32::from_rgb(0xff, 0xbc, 0x2b),
+        info_blue: Color32::from_rgb(0x8a, 0x96, 0xd6),
+        mid_grey: Color32::from_rgb(0x8c, 0x8c, 0x8c),
+        base: Color32::from_rgb(0x2a, 0x2a, 0x2c),
+        background: Color32::from_rgb(0x25, 0x25, 0x27),
+        inner: Color32::from_rgb(0x1c, 0x1c, 0x1e),
+        inner_alt: Color32::from_rgb(0x22, 0x22, 0x24),
+        dialog_sidebar: Color32::from_rgb(0x24, 0x24, 0x26),
+        dialog_page: Color32::from_rgb(0x1d, 0x1d, 0x1f),
+        dialog_footer: Color32::from_rgb(0x24, 0x24, 0x26),
+        page_row_hover: Color32::from_rgb(0x34, 0x34, 0x37),
+        card: Color32::from_rgb(0x2a, 0x2a, 0x2d),
+        card_border: Color32::from_rgb(0x3a, 0x3a, 0x3e),
+        card_divider: Color32::from_rgb(0x34, 0x34, 0x37),
+        note_info: Color32::from_rgb(0x2c, 0x32, 0x47),
+        note_warning: Color32::from_rgb(0x47, 0x3a, 0x20),
+        note_success: Color32::from_rgb(0x2b, 0x3a, 0x22),
+        note_error: Color32::from_rgb(0x4a, 0x27, 0x27),
+        tree_row: Color32::from_rgb(0x22, 0x22, 0x24),
+        tree_line: Color32::from_rgb(0x3a, 0x3a, 0x3c),
+        chart_area: Color32::from_rgb(0x23, 0x23, 0x25),
+        chart_data: Color32::from_rgb(0x1e, 0x1e, 0x20),
+        chart_legend: Color32::from_rgb(0x27, 0x27, 0x29),
+        dash_board: Color32::from_rgb(0x1e, 0x1e, 0x20),
+        dash_lattice: Color32::from_rgb(0x33, 0x33, 0x35),
+        dash_widget: Color32::from_rgb(0x27, 0x27, 0x29),
+        dash_border: Color32::from_rgb(0x3c, 0x3c, 0x3e),
+        dash_accent: Color32::from_rgb(0x73, 0xb7, 0x2b),
+        dash_drop_ok: Color32::from_rgba_unmultiplied_const(115, 183, 43, 89),
+        dash_drop_blocked: Color32::from_rgba_unmultiplied_const(201, 45, 45, 89),
+        table_row: Color32::from_rgb(0x1e, 0x1e, 0x20),
+        table_row_alt: Color32::from_rgb(0x24, 0x24, 0x26),
+        scroll_track: Color32::from_rgb(0x25, 0x25, 0x27),
+        scroll_thumb: Color32::from_rgb(0x4c, 0x4c, 0x50),
+        chart_glyph: Color32::from_rgb(0x55, 0x55, 0x58),
+        status_bar: Color32::from_rgb(0x20, 0x20, 0x22),
+        border: Color32::from_rgb(0x3c, 0x3c, 0x3f),
+        box_border: Color32::from_rgb(0x3c, 0x3c, 0x3f),
+        control: Color32::from_rgb(0x33, 0x33, 0x36),
+        control_hover: Color32::from_rgb(0x3e, 0x3e, 0x42),
+        control_border: Color32::from_rgb(0x4c, 0x4c, 0x50),
+        control_disabled: Color32::from_rgb(0x2b, 0x2b, 0x2e),
+        cell_border: Color32::from_rgb(0x33, 0x33, 0x36),
+        tab_idle: Color32::from_rgb(0x2f, 0x2f, 0x32),
+        tab_hover: Color32::from_rgb(0x3b, 0x3b, 0x3e),
+        header: Color32::from_rgb(0x2a, 0x2a, 0x2d),
+        surface: Color32::from_rgb(0x1c, 0x1c, 0x1e),
+        placeholder_text: Color32::from_rgb(0x6a, 0x6a, 0x6e),
+        text: Color32::from_rgb(0xe6, 0xe6, 0xe6),
+        text_tab: Color32::from_rgb(0xd2, 0xd2, 0xd2),
+        text_muted: Color32::from_rgb(0x9e, 0x9e, 0xa2),
+        text_prompt: Color32::from_rgb(0x8c, 0x8c, 0x90),
+        text_disabled: Color32::from_rgb(0x6c, 0x6c, 0x70),
+        text_on_accent: Color32::WHITE,
+        link_blue: Color32::from_rgb(0x8a, 0xb4, 0xf8),
+        serp_green: Color32::from_rgb(0x5c, 0xb8, 0x6c),
+        toolbar: Color32::from_rgb(0x2d, 0x2d, 0x30),
+        toolbar_field: Color32::from_rgb(0x3e, 0x3e, 0x42),
+        toolbar_field_focused: Color32::from_rgb(0x1f, 0x1f, 0x21),
+        toolbar_control: Color32::from_rgb(0x1e, 0x1e, 0x20),
+        toolbar_control_hover: Color32::from_rgb(0x34, 0x34, 0x37),
+        toolbar_disabled: Color32::from_rgb(0x2a, 0x2a, 0x2d),
+        toolbar_disabled_text: Color32::from_rgb(0x72, 0x72, 0x76),
+        toolbar_prompt: Color32::from_rgb(0xb0, 0xb0, 0xb4),
+        toolbar_separator: Color32::from_rgb(0x3a, 0x3a, 0x3d),
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG contrast ratio of two colours.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let lum = |c: Color32| {
+            let ch = |v: u8| {
+                let s = v as f32 / 255.0;
+                if s <= 0.039_28 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+        };
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn text_stays_readable_on_every_surface_in_both_themes() {
+        for (name, p) in [("light", Palette::LIGHT), ("dark", Palette::DARK)] {
+            for (what, bg) in [
+                ("background", p.background),
+                ("inner", p.inner),
+                ("table row", p.table_row),
+                ("card", p.card),
+                ("dialog page", p.dialog_page),
+                ("surface", p.surface),
+            ] {
+                assert!(contrast(p.text, bg) >= 4.5, "{name}: text on {what}");
+                assert!(contrast(p.text_muted, bg) >= 4.5, "{name}: muted text on {what}");
+            }
+            assert!(contrast(Color32::WHITE, p.toolbar) >= 4.5, "{name}: toolbar text");
+        }
     }
 }

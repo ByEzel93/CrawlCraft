@@ -13,7 +13,7 @@ use crawlcraft_core::{FilterId, Side, TabId};
 use crawlcraft_engine::{Command, LinkTable};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
-    ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::BACKGROUND);
+    ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::c().background);
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let shown: Vec<TabId> = TabId::ALL.into_iter().filter(|t| !shell.hidden_tabs.contains(t)).collect();
     let titles: Vec<String> = shown.iter().map(|t| tr(t.title())).collect();
@@ -51,7 +51,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
 
 fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), Theme::FILTER_BAR_HEIGHT), Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, Theme::BACKGROUND);
+    ui.painter().rect_filled(rect, 0.0, Theme::c().background);
     let row = Rect::from_min_max(pos2(rect.left() + 8.5, rect.top() + 6.0), pos2(rect.right() - 7.0, rect.top() + 6.0 + Theme::CONTROL_HEIGHT));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
     let ui = &mut child;
@@ -69,18 +69,18 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     };
     let label = name(current);
     let (r, resp) = ui.allocate_exact_size(vec2(142.5, Theme::CONTROL_HEIGHT), Sense::click());
-    let fill = if resp.hovered() { Theme::CONTROL_HOVER } else { Theme::CONTROL };
+    let fill = if resp.hovered() { Theme::c().control_hover } else { Theme::c().control };
     ui.painter().rect_filled(r, Theme::radius(), fill);
-    ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::CONTROL_BORDER), egui::StrokeKind::Inside);
-    glyph(ui.painter(), Glyph::Funnel, pos2(r.left() + 13.0, r.center().y), egui::Color32::BLACK);
+    ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), egui::StrokeKind::Inside);
+    glyph(ui.painter(), Glyph::Funnel, pos2(r.left() + 13.0, r.center().y), Theme::c().text);
     ui.painter().with_clip_rect(r.shrink(1.0).with_max_x(r.right() - 22.0)).text(
         pos2(r.left() + 29.0, r.center().y),
         Align2::LEFT_CENTER,
         &label,
         Theme::font(Theme::FONT),
-        Theme::TEXT_TAB,
+        Theme::c().text_tab,
     );
-    triangle_down(ui.painter(), pos2(r.right() - 12.0, r.center().y), 4.5, egui::Color32::from_rgb(0x55, 0x55, 0x55));
+    triangle_down(ui.painter(), pos2(r.right() - 12.0, r.center().y), 4.5, Theme::c().icon);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{} {label}", tr("Filter:"))));
     // On Response Codes the list holds one side's filters; the scope list next to it picks the side.
     let side = current.response_parts().map(|p| p.0);
@@ -107,9 +107,9 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     glyph(ui.painter(), Glyph::List, lr.center(), egui::Color32::WHITE);
     ui.add_space(3.5);
     let (tr_rect, tree_resp) = ui.allocate_exact_size(vec2(31.5, Theme::CONTROL_HEIGHT), Sense::hover());
-    ui.painter().rect_filled(tr_rect, Theme::radius(), Theme::CONTROL);
-    ui.painter().rect_stroke(tr_rect, Theme::radius(), Stroke::new(1.0, Theme::CONTROL_BORDER), egui::StrokeKind::Inside);
-    glyph(ui.painter(), Glyph::Hierarchy, tr_rect.center(), egui::Color32::BLACK);
+    ui.painter().rect_filled(tr_rect, Theme::radius(), Theme::c().control);
+    ui.painter().rect_stroke(tr_rect, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), egui::StrokeKind::Inside);
+    glyph(ui.painter(), Glyph::Hierarchy, tr_rect.center(), Theme::c().text);
     tree_resp.on_hover_text(tr("The tree view isn't available in this version yet."));
     ui.add_space(5.0);
     separator(ui, 26.0);
@@ -132,17 +132,17 @@ fn scope_list(shell: &mut Shell, ui: &mut Ui, current: FilterId, a: &crawlcraft_
     let label = |s: Option<Side>| s.map_or_else(|| tr("Internal & External"), |s| tr(s.label()));
     let shown = label(side);
     let (r, resp) = ui.allocate_exact_size(vec2(142.5, Theme::CONTROL_HEIGHT), Sense::click());
-    let fill = if resp.hovered() { Theme::CONTROL_HOVER } else { Theme::CONTROL };
+    let fill = if resp.hovered() { Theme::c().control_hover } else { Theme::c().control };
     ui.painter().rect_filled(r, Theme::radius(), fill);
-    ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::CONTROL_BORDER), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), egui::StrokeKind::Inside);
     ui.painter().with_clip_rect(r.shrink(1.0).with_max_x(r.right() - 22.0)).text(
         pos2(r.left() + 9.0, r.center().y),
         Align2::LEFT_CENTER,
         &shown,
         Theme::font(Theme::FONT),
-        Theme::TEXT_TAB,
+        Theme::c().text_tab,
     );
-    triangle_down(ui.painter(), pos2(r.right() - 12.0, r.center().y), 4.5, egui::Color32::from_rgb(0x55, 0x55, 0x55));
+    triangle_down(ui.painter(), pos2(r.right() - 12.0, r.center().y), 4.5, Theme::c().icon);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{} {shown}", tr("Scope:"))));
     let filters = TabId::ResponseCodes.filters_in(a);
     egui::Popup::menu(&resp).show(|ui| {
@@ -216,7 +216,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     }
     // Table status line.
     let line = Rect::from_min_max(pos2(area.left(), frame.bottom()), pos2(area.right(), frame.bottom() + status_h));
-    ui.painter().rect_filled(line, 0.0, Theme::WHITE);
+    ui.painter().rect_filled(line, 0.0, Theme::c().surface);
     // The original counts selected rows here, whatever the label says.
     let sel = shell.selection.len().max(usize::from(selected_row.is_some()));
     ui.painter().text(
@@ -229,7 +229,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
             format!("{} {}  {} {} ({}%)", tr("Selected Cells:"), sel, tr("Filter Total:"), rows.len(), crate::i18n::decimal(pct, 2))
         },
         Theme::font(Theme::FONT),
-        Theme::TEXT,
+        Theme::c().text,
     );
     ui.allocate_rect(ui.available_rect_before_wrap(), Sense::hover());
 }

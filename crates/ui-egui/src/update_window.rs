@@ -120,7 +120,7 @@ fn available(ui: &mut Ui, r: &Release, crawling: bool) -> Choice {
     ui.add_space(Theme::CFG_INSET);
     if !r.notes.trim().is_empty() {
         ui.label(egui::RichText::new(tr("What's new")).strong());
-        egui::Frame::new().stroke(egui::Stroke::new(1.0, Theme::BORDER)).inner_margin(8).show(ui, |ui| {
+        egui::Frame::new().stroke(egui::Stroke::new(1.0, Theme::c().border)).inner_margin(8).show(ui, |ui| {
             egui::ScrollArea::vertical().max_height(Theme::UPDATE_NOTES_HEIGHT).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 crate::markdown::show(ui, release_notes(&r.notes));
@@ -130,7 +130,7 @@ fn available(ui: &mut Ui, r: &Release, crawling: bool) -> Choice {
     let installable = crate::updates::platform_asset(r).is_some();
     if crawling && installable {
         ui.add_space(6.0);
-        ui.label(egui::RichText::new(tr("Installing restarts CrawlCraft, and the crawl that's running now is lost.")).color(Theme::TEXT_MUTED));
+        ui.label(egui::RichText::new(tr("Installing restarts CrawlCraft, and the crawl that's running now is lost.")).color(Theme::c().text_muted));
     }
     let mut c = Choice::None;
     buttons(ui, |ui| {

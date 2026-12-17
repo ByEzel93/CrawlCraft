@@ -161,11 +161,11 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let mut board = std::mem::take(&mut shell.dashboard);
     let before = (board.layouts.clone(), board.current);
     let area = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(area, 0.0, Theme::DASH_BOARD);
+    ui.painter().rect_filled(area, 0.0, Theme::c().dash_board);
     let bar = Rect::from_min_size(area.min, vec2(area.width(), TOOLBAR));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.0, 6.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
     toolbar(shell, &mut board, &mut child);
-    ui.painter().line_segment([pos2(bar.left(), bar.bottom() - 0.5), pos2(bar.right(), bar.bottom() - 0.5)], Stroke::new(1.0, Theme::DASH_BORDER));
+    ui.painter().line_segment([pos2(bar.left(), bar.bottom() - 0.5), pos2(bar.right(), bar.bottom() - 0.5)], Stroke::new(1.0, Theme::c().dash_border));
     let view = Rect::from_min_max(pos2(area.left(), bar.bottom()), area.max);
     board.view = view;
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(view));
@@ -306,7 +306,7 @@ fn canvas(shell: &mut Shell, b: &mut Board, ui: &mut Ui, view: Rect) {
         }
     });
     if b.widgets().is_empty() {
-        ui.painter().text(view.center(), Align2::CENTER_CENTER, tr("Add a widget"), Theme::font(Theme::FONT_EMPTY), Theme::PLACEHOLDER_TEXT);
+        ui.painter().text(view.center(), Align2::CENTER_CENTER, tr("Add a widget"), Theme::font(Theme::FONT_EMPTY), Theme::c().placeholder_text);
     }
 }
 
@@ -320,7 +320,7 @@ fn lattice(ui: &Ui, board: Rect) {
     while y < clip.bottom() {
         let mut x = first(clip.left(), board.left());
         while x < clip.right() {
-            p.circle_filled(pos2(x, y), 1.5, Theme::DASH_LATTICE);
+            p.circle_filled(pos2(x, y), 1.5, Theme::c().dash_lattice);
             x += step;
         }
         y += step;
@@ -368,7 +368,7 @@ fn widget(shell: &mut Shell, b: &mut Board, ui: &mut Ui, origin: Pos2, w: &Widge
     let title = if w.title.trim().is_empty() { content::title(&w.kind, &th) } else { w.title.clone() };
     let buttons = header_buttons(b, ui, w, head, hovered);
     let shown = crate::widgets::elide(ui.painter(), title.clone(), head.width() - 20.0 - buttons);
-    ui.painter().text(pos2(head.left() + 10.0, head.center().y), Align2::LEFT_CENTER, shown, Theme::bold(Theme::FONT_DASH_TITLE), Theme::TEXT);
+    ui.painter().text(pos2(head.left() + 10.0, head.center().y), Align2::LEFT_CENTER, shown, Theme::bold(Theme::FONT_DASH_TITLE), Theme::c().text);
     let body = Rect::from_min_max(pos2(rect.left() + 10.0, head.bottom() + 6.0), pos2(rect.right() - 10.0, rect.bottom() - 6.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt(("dash_body", w.id)));
     child.set_clip_rect(body.intersect(ui.clip_rect()));
@@ -387,20 +387,20 @@ fn frame(ui: &Ui, rect: Rect, raised: bool, selected: bool) {
         let shadow = egui::epaint::Shadow { offset: [0, 3], blur: 12, spread: 0, color: Color32::from_black_alpha(64) };
         p.add(shadow.as_shape(rect, 5.0));
     }
-    p.rect_filled(rect, 5.0, Theme::DASH_WIDGET);
-    p.rect_stroke(rect, 5.0, Stroke::new(1.0, Theme::DASH_BORDER), egui::StrokeKind::Inside);
+    p.rect_filled(rect, 5.0, Theme::c().dash_widget);
+    p.rect_stroke(rect, 5.0, Stroke::new(1.0, Theme::c().dash_border), egui::StrokeKind::Inside);
     if selected {
-        p.rect_stroke(rect, 5.0, Stroke::new(2.0, Theme::DASH_ACCENT), egui::StrokeKind::Inside);
+        p.rect_stroke(rect, 5.0, Stroke::new(2.0, Theme::c().dash_accent), egui::StrokeKind::Inside);
     }
     let y = rect.top() + HEADER;
-    p.line_segment([pos2(rect.left() + 1.0, y), pos2(rect.right() - 1.0, y)], Stroke::new(1.0, Theme::DASH_BORDER));
+    p.line_segment([pos2(rect.left() + 1.0, y), pos2(rect.right() - 1.0, y)], Stroke::new(1.0, Theme::c().dash_border));
 }
 
 /// Tints the dragged widget green where it may land and red where it may not; on release, puts
 /// it there if allowed.
 fn drop(b: &mut Board, ui: &Ui, id: u64, rect: Rect, d: Drag, t: (i32, i32, i32, i32)) {
     let ok = b.fits(id, t);
-    ui.painter().rect_filled(rect, 5.0, if ok { Theme::DASH_DROP_OK } else { Theme::DASH_DROP_BLOCKED });
+    ui.painter().rect_filled(rect, 5.0, if ok { Theme::c().dash_drop_ok } else { Theme::c().dash_drop_blocked });
     if ui.ctx().input(|i| i.pointer.any_down()) {
         return;
     }
@@ -447,14 +447,14 @@ fn header_buttons(b: &mut Board, ui: &mut Ui, w: &Widget, head: Rect, hovered: b
         let resp = ui.interact(r, ui.scope_id().with(("dash_btn", w.id, btn as u8)), Sense::click()).on_hover_text(&label);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
         if resp.hovered() {
-            ui.painter().rect_filled(r, 3.0, Theme::TABLE_ROW_ALT);
+            ui.painter().rect_filled(r, 3.0, Theme::c().table_row_alt);
         }
         let colour = if resp.hovered() {
-            Theme::TEXT
+            Theme::c().text
         } else if btn == Button::Lock && w.locked {
-            Theme::DASH_ACCENT
+            Theme::c().dash_accent
         } else {
-            Theme::TEXT_MUTED
+            Theme::c().text_muted
         };
         icon(ui.painter(), btn, r.center(), colour, w.locked);
         if resp.clicked() {
@@ -567,7 +567,7 @@ fn handles(b: &mut Board, ui: &mut Ui, w: &Widget, rect: Rect, grip: Rect, title
         }
     }
     let c = rect.right_bottom() - vec2(4.0, 4.0);
-    ui.painter().add(egui::Shape::convex_polygon(vec![c, c - vec2(0.0, 8.0), c - vec2(8.0, 0.0)], Theme::DASH_BORDER, Stroke::NONE));
+    ui.painter().add(egui::Shape::convex_polygon(vec![c, c - vec2(0.0, 8.0), c - vec2(8.0, 0.0)], Theme::c().dash_border, Stroke::NONE));
 }
 
 const ADD_KEYS: [(egui::Key, &str); 11] = [
@@ -597,7 +597,7 @@ fn add_button(b: &mut Board, ui: &mut Ui, c: Pos2) {
         catalogue.iter().map(|(_, k, size)| *k != Kind::Segments && model::free_spot(b.widgets(), size.0, size.1, b.columns).is_some()).collect();
     let any_room = room.iter().any(|r| *r);
     let resp = ui.interact(Rect::from_center_size(c, vec2(76.0, 76.0)), ui.scope_id().with("dash_add"), Sense::click());
-    ui.painter().circle_filled(c, 38.0, if any_room { Theme::DASH_ACCENT } else { Theme::DASH_ACCENT.gamma_multiply(0.25) });
+    ui.painter().circle_filled(c, 38.0, if any_room { Theme::c().dash_accent } else { Theme::c().dash_accent.gamma_multiply(0.25) });
     let plus = Stroke::new(4.0, Color32::WHITE);
     ui.painter().line_segment([c - vec2(14.0, 0.0), c + vec2(14.0, 0.0)], plus);
     ui.painter().line_segment([c - vec2(0.0, 14.0), c + vec2(0.0, 14.0)], plus);
@@ -628,7 +628,7 @@ fn undo_button(b: &mut Board, ui: &mut Ui, c: Pos2) {
     let resp =
         ui.interact(Rect::from_center_size(c, vec2(40.0, 40.0)), ui.scope_id().with("dash_undo"), Sense::click()).on_hover_text(tr("Undo the last change"));
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, can_undo, tr("Undo the last change")));
-    ui.painter().circle_filled(c, 20.0, if can_undo { Theme::DASH_ACCENT } else { Theme::DASH_ACCENT.gamma_multiply(0.25) });
+    ui.painter().circle_filled(c, 20.0, if can_undo { Theme::c().dash_accent } else { Theme::c().dash_accent.gamma_multiply(0.25) });
     // A curved arrow turning back to the left.
     let s = Stroke::new(2.2, Color32::WHITE);
     let arc: Vec<Pos2> = (0..=12)

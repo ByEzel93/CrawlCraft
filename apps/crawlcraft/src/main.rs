@@ -15,8 +15,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use clap::Parser;
+use crawlcraft_ui_egui::Shell;
 use crawlcraft_ui_egui::config_window::Page;
-use crawlcraft_ui_egui::{Shell, Theme};
 
 #[derive(Parser)]
 #[command(name = "crawlcraft", version, about = "CrawlCraft: crawl a website and audit its pages")]
@@ -192,10 +192,9 @@ fn main() -> eframe::Result<()> {
                     None => eprintln!("Unknown language {code}; using the saved or system language."),
                 }
             }
-            cc.egui_ctx.set_theme(egui::Theme::Light);
             let mut shell = Shell::default();
-            // After the shell: it sets the saved accent colour the visuals are made from.
-            Theme::apply(&cc.egui_ctx);
+            // After the shell: it holds the saved theme and accent the visuals are made from.
+            shell.apply_theme(&cc.egui_ctx, true);
             if let Some(t) = tab {
                 shell.tab = t;
             }

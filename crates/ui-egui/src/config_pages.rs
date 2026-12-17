@@ -326,16 +326,33 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig) {
     section(ui, "Following", None, |ui| {
         switch(ui, &mut c.always_follow_redirects, &tr("Always Follow Redirects"), &tr("Follow redirects to the end, also in list mode."));
         switch(ui, &mut c.always_follow_canonicals, &tr("Always Follow Canonicals"), &tr("Crawl canonical targets, also in list mode."));
-        for label in ["Respect noindex", "Respect Canonicals", "Respect Next/Prev", "Respect HSTS Policy", "Respect Self Referencing Meta Refresh"] {
+        for label in ["Respect noindex", "Respect Canonicals", "Respect Next/Prev"] {
             switch_fixed(ui, false, &tr(label));
         }
+        switch(
+            ui,
+            &mut c.respect_hsts,
+            &tr("Respect HSTS Policy"),
+            &tr("After a site sends Strict-Transport-Security, report its http:// links as a 307 to https://, as a browser goes."),
+        );
+        switch_fixed(ui, false, &tr("Respect Self Referencing Meta Refresh"));
     });
     section(ui, "Analysis", None, |ui| {
         field(ui, &tr("Cookie Storage"), "", |ui| {
             crate::widgets::not_yet_combo(ui, "cfg_cookies", "Do Not Store");
         });
-        switch_fixed(ui, false, &tr("Ignore Non-Indexable URLs for Issues"));
-        switch_fixed(ui, false, &tr("Ignore Paginated URLs for Duplicate Filters"));
+        switch(
+            ui,
+            &mut c.ignore_non_indexable_issues,
+            &tr("Ignore Non-Indexable URLs for Issues"),
+            &tr("Don't flag non-indexable pages in the title, description, heading and content filters, nor count them as duplicates."),
+        );
+        switch(
+            ui,
+            &mut c.ignore_paginated_duplicates,
+            &tr("Ignore Paginated URLs for Duplicate Filters"),
+            &tr("Leave pages 2 and on of a series (with rel=\"prev\") out of the duplicate filters."),
+        );
         switch(
             ui,
             &mut c.extract_srcset,

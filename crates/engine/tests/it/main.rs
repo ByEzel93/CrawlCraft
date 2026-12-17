@@ -138,6 +138,11 @@ fn link_tables_of_several_urls_are_put_together_and_exported_whole() {
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {
+    serve_tls_with("", |_| "<html><head><title>private</title></head></html>".to_string())
+}
+
+/// [`serve_tls`] with extra answer headers (each ending in CRLF) and a body made from the port.
+fn serve_tls_with(headers: &'static str, body: fn(u16) -> String) -> (String, String) {
     use std::sync::Arc;
     let rcgen::CertifiedKey { cert, signing_key } = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).expect("certificate");
     let key = rustls::pki_types::PrivateKeyDer::Pkcs8(signing_key.serialize_der().into());
@@ -161,8 +166,8 @@ fn serve_tls() -> (String, String) {
             while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
                 line.clear();
             }
-            let body = "<html><head><title>private</title></head></html>";
-            let _ = write!(tls, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            let body = body(port);
+            let _ = write!(tls, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             tls.conn.send_close_notify();
             let _ = tls.flush();
         }
@@ -231,4 +236,23 @@ fn srcset_images_and_fragments_are_crawled_only_when_switched_on() {
     });
     assert!(all.iter().any(|u| u.ends_with("a-2x.png")), "srcset images are read when asked: {all:?}");
     assert!(all.iter().filter(|u| u.contains("/doc#")).count() >= 2, "each part is a URL of its own when asked: {all:?}");
+}
+
+#[test]
+fn after_a_site_asks_for_https_only_its_http_links_are_a_307_to_https() {
+    use crawlcraft_engine::certs;
+    let (url, pem) = serve_tls_with("Strict-Transport-Security: max-age=31536000\r\n", |port| {
+        format!(r#"<html><body><a href="http://localhost:{port}/plain">x</a></body></html>"#)
+    });
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.system.trusted_certs = certs::read(pem.as_bytes()).expect("pem").into_iter().map(|c| c.der).collect();
+    c.respect_hsts = true;
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(url.clone())).expect("start");
+    s.wait(|_| {});
+    let plain = s.with_data(|d| d.records.iter().find(|r| r.address.starts_with("http://")).map(|r| (r.status_code, r.redirect_url.clone())));
+    let (code, to) = plain.expect("the http:// link is listed");
+    assert_eq!(code, 307, "reported as the browser's internal redirect");
+    assert!(to.is_some_and(|t| t.starts_with("https://") && t.ends_with("/plain")), "to the same URL over https");
 }

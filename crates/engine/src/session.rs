@@ -140,6 +140,8 @@ pub(crate) struct Shared {
     pub(crate) mode: CrawlMode,
     pub(crate) config: CrawlConfig,
     robots: HashMap<String, Arc<Robots>>,
+    /// Hosts that sent Strict-Transport-Security; a leading "." covers their subdomains too.
+    hsts: HashSet<String>,
     pub(crate) started: Option<Instant>,
     /// Wall-clock start of the crawl, "YYYY-MM-DD HH:MM:SS".
     pub(crate) started_at: Option<String>,
@@ -170,6 +172,7 @@ impl Shared {
             mode: CrawlMode::Spider,
             config,
             robots: HashMap::new(),
+            hsts: HashSet::new(),
             started: None,
             started_at: None,
             ended: None,
@@ -224,7 +227,14 @@ impl Session {
     }
 
     pub fn set_config(&self, config: CrawlConfig) {
-        self.lock().config = config;
+        let mut s = self.lock();
+        // Options the analysis reads: a change makes the views work it out again.
+        let reread = s.config.ignore_non_indexable_issues != config.ignore_non_indexable_issues
+            || s.config.ignore_paginated_duplicates != config.ignore_paginated_duplicates;
+        s.config = config;
+        if reread {
+            s.data.generation += 1;
+        }
     }
 
     pub fn state(&self) -> SpiderState {
@@ -259,7 +269,12 @@ impl Session {
         let due = !active || self.analysed_at.is_none_or(|t| t.elapsed() >= RECOUNT_EVERY);
         if self.analysis.0 != g && due {
             let config = self.config();
-            let a = self.with_data(|d| Analysis::compute(&d.records, &d.links, &d.sitemaps)).with_custom(&config.custom_searches, &config.extractors);
+            let options = crawlcraft_core::AnalysisOptions {
+                ignore_non_indexable: config.ignore_non_indexable_issues,
+                ignore_paginated: config.ignore_paginated_duplicates,
+            };
+            let a =
+                self.with_data(|d| Analysis::compute_with(&d.records, &d.links, &d.sitemaps, options)).with_custom(&config.custom_searches, &config.extractors);
             self.analysis = (g, Arc::new(a));
             self.analysed_at = Some(Instant::now());
         }
@@ -681,6 +696,27 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &Cr
         r.status = "Invalid URL".into();
         return Outcome { record: r, scanned: None, sitemap: None };
     };
+    // A host that asked for HTTPS only is reached over it, as a browser does: its http:// URL is
+    // reported as a 307 to the https:// one, without a request.
+    if config.respect_hsts
+        && url.scheme() == "http"
+        && let Some(host) = url.host_str()
+        && hsts_covers(&lock(shared).hsts, host)
+    {
+        let mut secure = url.clone();
+        if secure.set_scheme("https").is_ok() {
+            if secure.port() == Some(80) {
+                let _ = secure.set_port(None);
+            }
+            r.status_code = 307;
+            r.status = "HSTS Policy".into();
+            r.redirect_url = Some(secure.to_string());
+            let (i, s) = indexability_of(&r);
+            r.indexability = i;
+            r.indexability_status = s;
+            return Outcome { record: r, scanned: None, sitemap: None };
+        }
+    }
     // Every host's robots.txt is honoured, external ones too, so a blocked external link is
     // reported as blocked rather than fetched.
     if config.respect_robots && job.role != Role::Sitemap {
@@ -696,6 +732,18 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &Cr
         }
     }
     let fetched = request(agent, &job.url, config);
+    if let Ok(f) = &fetched
+        && url.scheme() == "https"
+        && let Some(host) = url.host_str()
+        && let Some(policy) = f.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("strict-transport-security")).map(|(_, v)| v.to_ascii_lowercase())
+        && !policy.replace(' ', "").contains("max-age=0")
+    {
+        let mut hsts = lock(shared);
+        hsts.hsts.insert(host.to_ascii_lowercase());
+        if policy.contains("includesubdomains") {
+            hsts.hsts.insert(format!(".{}", host.to_ascii_lowercase()));
+        }
+    }
     match fetched {
         Err(reason) => {
             r.status = reason;
@@ -707,6 +755,13 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &Cr
         Ok(f) if job.role == Role::Sitemap => sitemap_outcome(r, f, &url),
         Ok(f) => fill(r, f, job, &url, config, renderer),
     }
+}
+
+/// Whether a Strict-Transport-Security policy covers `host`: its own, or a parent's that
+/// included subdomains.
+fn hsts_covers(hosts: &HashSet<String>, host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    hosts.contains(&host) || host.char_indices().filter(|&(_, c)| c == '.').any(|(i, _)| hosts.contains(&host[i..]))
 }
 
 /// GETs a URL with the configured headers, retrying connection failures and 5xx answers as set,

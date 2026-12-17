@@ -547,7 +547,7 @@ Frames Require Unique Title Attribute	Çerçeveler Benzersiz Başlık Özniteli�
 Heading Levels Should Only Increase By One	Başlık Seviyeleri Yalnızca Birer Birer Artmalıdır
 Headings Should Not Be Empty	Başlıklar Boş Olmamalıdır
 High Carbon Rating	Yüksek Karbon Derecelendirmesi
-HTML Document Over 15MB	15 MB'tan Büyük HTML Belgesi
+HTML Document Over {}MB	{} MB'tan Büyük HTML Belgesi
 HTML Element Lang Attribute Value Must Be Valid	HTML Öğesi Lang Özniteliği Değeri Geçerli Olmalıdır
 HTML Element Requires Lang Attribute	HTML Öğesi Lang Özniteliği Gerektirir
 HTML Lang & XML Lang Value Should Match	HTML Lang ve XML Lang Değeri Eşleşmelidir
@@ -576,7 +576,7 @@ Page Requires At Most One Main Landmark	Sayfada Birden Fazla Main Landmark Bulun
 Page Requires Means To Bypass Repeated Blocks	Sayfa, Tekrarlanan Blokları Atlamak İçin Bir Yönteme İhtiyaç Duyar
 Page Requires One Main Landmark	Sayfa Bir Main Landmark Gerektirir
 Required ARIA Attributes Must Be Provided	Gerekli ARIA Öznitelikleri Sağlanmalıdır
-Resource Over 15MB	15 MB'tan Büyük Kaynak
+Resource Over {}MB	{} MB'tan Büyük Kaynak
 Scope Attribute Should Be Used Correctly On Tables	Scope Özniteliği Tablolarda Doğru Şekilde Kullanılmalıdır
 Select Element Requires Accessible Name	Select Öğesi Erişilebilir Ad Gerektirir
 Server-Side Image Maps Must Not Be Used	Sunucu Taraflı Görsel Haritalar Kullanılmamalıdır

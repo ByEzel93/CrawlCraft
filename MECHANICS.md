@@ -704,3 +704,9 @@ and writes one CSV per supported tab, then prints the issues.
   filters stay empty.
 - Assume Pages are HTML (off): an answer without a Content-Type is read as HTML whatever its URL
   ends in (without it, the URL's extension decides).
+
+## Max valid document and resource size
+
+- Preferences › Max Valid Document Size (MB) and Max Valid Resource Size (MB), 15 each by
+  default (MiB), set the Validation tab's "HTML Document Over N MB" and "Resource Over N MB"
+  filters; the filters' names carry the number.

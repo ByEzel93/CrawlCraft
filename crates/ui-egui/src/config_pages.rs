@@ -377,7 +377,7 @@ fn min_max<T: egui::emath::Numeric>(ui: &mut Ui, unit: &str, min: &mut T, max: &
 }
 
 fn preferences(ui: &mut Ui, c: &mut CrawlConfig) {
-    use crate::pages_dialog::{field, number};
+    use crate::pages_dialog::number;
     let CrawlConfig { thresholds: t, soft_404_phrases: phrases, .. } = c;
     section(ui, "Page Title Width", None, |ui| {
         min_max(ui, "Pixels", &mut t.title_below_px, &mut t.title_over_px);
@@ -404,12 +404,8 @@ fn preferences(ui: &mut Ui, c: &mut CrawlConfig) {
         number(ui, &tr("Max Image Alt Text Chars"), &mut t.alt_over_chars, 0..=10_000);
         number(ui, &tr("Max Image Size Kilobytes"), &mut t.image_over_kb, 0..=10_000);
         number(ui, &tr("Low Content Word Count"), &mut t.low_content_words, 0..=10_000);
-        for label in ["Max Valid Document Size (MB)", "Max Valid Resource Size (MB)"] {
-            field(ui, &tr(label), "", |ui| {
-                let mut two = 2u32;
-                crate::widgets::not_yet(ui, egui::DragValue::new(&mut two));
-            });
-        }
+        number(ui, &tr("Max Valid Document Size (MB)"), &mut t.max_document_mb, 1..=1000);
+        number(ui, &tr("Max Valid Resource Size (MB)"), &mut t.max_resource_mb, 1..=1000);
         ui.add_space(6.0);
         ui.label(tr("Soft 404 Phrases:"));
         lines(ui, phrases, 6, f32::INFINITY, "One phrase a line");

@@ -8,7 +8,6 @@ use std::collections::HashSet;
 use crate::Shell;
 use crate::i18n::tr;
 use crate::pages_dialog;
-use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::rules::UrlRules;
 use crawlcraft_engine::{Command, SpiderState};
@@ -310,22 +309,21 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
     }
     let (mut open, mut apply, mut cancel) = (true, false, false);
     let errs = errors(&shell.config_draft);
-    crate::widgets::dialog(tr("Crawl Config"), ctx)
+    let messages: Vec<&str> = errs.iter().map(|(_, e)| e.as_str()).collect();
+    pages_dialog::window(tr("Crawl Config"), ctx)
         .id(egui::Id::unique("crawl_config"))
         .open(&mut open)
-        .resizable(true)
         .default_size([960.0, 660.0])
         .min_size([700.0, 480.0])
         .show(ctx, |ui| {
-            egui::Panel::bottom("cfg_footer").show_separator_line(true).show(ui, |ui| {
-                let list: Vec<&str> = errs.iter().map(|(_, e)| e.as_str()).collect();
-                (apply, cancel) = pages_dialog::footer(ui, &list);
-            });
-            egui::Panel::left("cfg_tree")
-                .default_size(Theme::CFG_TREE_DEFAULT)
-                .size_range(Theme::CFG_TREE_MIN..=Theme::CFG_TREE_MAX)
-                .show(ui, |ui| tree(shell, ui, &errs));
-            egui::CentralPanel::default().show(ui, |ui| page(shell, ui));
+            pages_dialog::panes(
+                ui,
+                "cfg",
+                shell,
+                |ui, _| (apply, cancel) = pages_dialog::footer(ui, &messages),
+                |ui, shell| tree(shell, ui, &errs),
+                |ui, shell| page(shell, ui),
+            );
         });
     clear_prompt(shell, ctx);
     if apply && errs.is_empty() {
@@ -359,12 +357,11 @@ fn tree(shell: &mut Shell, ui: &mut Ui, errs: &[(Page, String)]) {
     }
     egui::ScrollArea::vertical().id_salt("cfg_tree_scroll").auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        for (index, (p, depth, group)) in rows.into_iter().enumerate() {
+        for (p, depth, group) in rows {
             let error = errs.iter().any(|(e, _)| *e == p || (depth == 0 && e.parent() == Some(p)));
             let label = tr(p.label());
             let row = pages_dialog::PageRow {
                 label: &label,
-                index,
                 depth,
                 chosen: shell.config_ui.page == p,
                 available: p.available(),
@@ -393,11 +390,7 @@ fn toggle_group(collapsed: &mut HashSet<Page>, p: Page) {
 /// The page title (with its parent, "Spider › Crawl"), introduction, separator and content.
 fn page(shell: &mut Shell, ui: &mut Ui) {
     let p = shell.config_ui.page;
-    let title = match p.parent() {
-        Some(parent) => format!("{} › {}", tr(parent.label()), tr(p.label())),
-        None => tr(p.label()),
-    };
-    pages_dialog::header(ui, &title, &tr(p.intro()));
+    pages_dialog::header(ui, p.parent().map(|g| tr(g.label())).as_deref(), &tr(p.label()), &tr(p.intro()));
     let lock = locked(shell) && p != P::Speed && p.available();
     if lock {
         locked_note(shell, ui);

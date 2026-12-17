@@ -474,15 +474,17 @@ and writes one CSV per supported tab, then prints the issues.
     - New clears the crawl.
     - New Window starts a second copy of the app.
     - Settings ⌘, opens our Settings dialog at the page shown last; the items under it open it at
-      their page. The dialog and Crawl Config share one layout (`pages_dialog.rs`): a search field
-      over a list of 30 pt striped rows, the chosen row in the accent with white text, a red "!" on
-      a page with errors and a dot on a changed one; on the right the title ("Settings › Network"),
-      one line on the page, a rule, then coloured notes (info, warning, success, error) and the
-      controls; a footer with "Valid configuration" or the error count on the left and Cancel, OK
-      on the right (OK is off while there are errors). Escape is Cancel.
+      their page. The dialog and Crawl Config share one layout (`pages_dialog.rs`), restyled to be
+      more modern than the original's: a grey sidebar with a search field and the page list (the
+      chosen page a rounded pill in the accent with white text, a red "!" on a page with errors, a
+      dot on a changed one); a lighter page with the page name as a large title, one line on the
+      page, then white rounded cards of settings, each setting a row with its name and a line of
+      help on the left and its control on the right, on/off settings as switches; coloured notes
+      (info, warning, success, error); a footer with "Valid configuration" or the error count on
+      the left and Cancel and a green OK on the right (OK is off while there are errors). Escape is Cancel.
     - Every dialog opens centred on the window (`widgets::dialog`), as the original's do.
-    - Settings pages that work: User Interface (accent colour from a hue slider, with Reset to
-      default; the dark theme and Focus mode are disabled), Language (System follows the
+    - Settings pages that work: User Interface (accent colour from eight ready-made colours or a
+      hue slider, with Reset to default; the dark theme and Focus mode are disabled), Language (System follows the
       computer's language, or a fixed one), Network (an HTTP proxy with address, port and optional
       user name and password; Use IPv4 only, on by default), Export Filename (a pattern with the
       tokens Date, Date and Time, Domain, Crawl Name and Report Name, an example line and Reset),

@@ -183,7 +183,7 @@ pub fn ok_cancel(ui: &mut egui::Ui, ok_enabled: bool) -> Option<bool> {
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let size = vec2(Theme::DIALOG_BUTTON, 0.0);
-            if ui.add_enabled(ok_enabled, egui::Button::new(crate::i18n::tr("OK")).min_size(size)).clicked() {
+            if primary_button(ui, &crate::i18n::tr("OK"), ok_enabled).clicked() {
                 out = Some(true);
             }
             if ui.add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(size)).clicked() {
@@ -192,6 +192,38 @@ pub fn ok_cancel(ui: &mut egui::Ui, ok_enabled: bool) -> Option<bool> {
         })
     });
     out
+}
+
+/// A dialog's main button: white text on the accent.
+pub fn primary_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> Response {
+    let b = egui::Button::new(egui::RichText::new(text).color(Theme::TEXT_ON_ACCENT)).fill(Theme::accent()).min_size(vec2(Theme::DIALOG_BUTTON, 0.0));
+    ui.add_enabled(enabled, b)
+}
+
+/// A switch for a setting that is on or off; clicking it, or Space when focused, flips it.
+pub fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
+    let [w, h] = Theme::TOGGLE;
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let t = ui.ctx().animate_bool_responsive(resp.id, *on);
+    let enabled = ui.is_enabled();
+    let off = if enabled { Theme::CONTROL_BORDER } else { Theme::CARD_BORDER };
+    let track = if enabled { Theme::accent() } else { Theme::accent_alpha() };
+    let fill = off.lerp_to_gamma(track, t);
+    let p = ui.painter();
+    p.rect_filled(rect, h / 2.0, fill);
+    let r = h / 2.0 - 2.0;
+    let x = egui::lerp((rect.left() + r + 2.0)..=(rect.right() - r - 2.0), t);
+    p.circle_filled(pos2(x, rect.center().y), r, Color32::WHITE);
+    if resp.has_focus() {
+        p.rect_stroke(rect.expand(2.0), h / 2.0 + 2.0, Stroke::new(1.5, Theme::accent()), StrokeKind::Outside);
+    }
+    let checked = *on;
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, enabled, checked, label));
+    resp
 }
 
 /// The most browser tabs one action opens, so a big selection doesn't flood the browser.

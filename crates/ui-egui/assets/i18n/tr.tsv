@@ -1195,3 +1195,12 @@ The chosen browser wasn't found.	Seçilen tarayıcı bulunamadı.
 Certificate	Sertifika
 E-mail	E-posta
 Open source	Açık kaynak
+Appearance	Görünüm
+Light or dark colours for the whole window.	Tüm pencere için açık veya koyu renkler.
+The colour of buttons, selections and the chosen tab.	Düğmelerin, seçimlerin ve seçili sekmenin rengi.
+System follows your computer's language.	Sistem, bilgisayarınızın dilini kullanır.
+Send every request through an HTTP proxy.	Tüm istekleri bir HTTP proxy üzerinden gönderir.
+Connect over IPv4 even when a site also has an IPv6 address.	Site bir IPv6 adresine de sahip olsa IPv4 üzerinden bağlanır.
+Tokens in braces are filled in when you export.	Süslü parantez içindeki etiketler dışa aktarırken doldurulur.
+Crawls are kept in memory while CrawlCraft is open.	Taramalar CrawlCraft açıkken bellekte tutulur.
+Saving crawls to a database on disk isn't available in this version yet.	Taramaları diskteki bir veritabanına kaydetmek bu sürümde henüz yok.

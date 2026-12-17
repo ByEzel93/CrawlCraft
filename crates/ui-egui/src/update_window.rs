@@ -135,7 +135,7 @@ fn available(ui: &mut Ui, r: &Release, crawling: bool) -> Choice {
     let mut c = Choice::None;
     buttons(ui, |ui| {
         let label = if installable { tr("Install and Restart") } else { tr("Download") };
-        if ui.add(egui::Button::new(egui::RichText::new(label).color(Theme::TEXT_ON_ACCENT)).fill(Theme::accent())).clicked() {
+        if crate::widgets::primary_button(ui, &label, true).clicked() {
             c = if installable { Choice::Install(r.clone()) } else { Choice::Page(r.page.clone()) };
         }
         if ui.button(tr("Remind Me Later")).clicked() {

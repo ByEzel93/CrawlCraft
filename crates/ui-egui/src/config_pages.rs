@@ -39,30 +39,9 @@ fn group(shell: &mut Shell, ui: &mut Ui, p: Page) {
     }
 }
 
-/// A bordered section with its title on the top border; `width` fixes its width.
+/// A section of settings: a card with its title (see [`crate::pages_dialog::card`]).
 pub fn section<R>(ui: &mut Ui, title: &str, width: Option<f32>, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let frame = egui::Frame::new()
-        .stroke(egui::Stroke::new(1.0, Theme::BOX_BORDER))
-        .corner_radius(Theme::RADIUS)
-        .inner_margin(egui::Margin { left: Theme::CFG_SECTION_PAD, right: Theme::CFG_SECTION_PAD, top: Theme::CFG_SECTION_TOP, bottom: Theme::CFG_SECTION_PAD })
-        .outer_margin(Theme::CFG_SECTION_OUTER);
-    let shown = frame.show(ui, |ui| {
-        if let Some(w) = width {
-            ui.set_min_width(w);
-            ui.set_max_width(w);
-        }
-        // Controls stack top to bottom, whatever layout the section sits in.
-        ui.with_layout(egui::Layout::top_down(egui::Align::Min), add).inner
-    });
-    if !title.is_empty() {
-        let rect = shown.response.rect.shrink(f32::from(Theme::CFG_SECTION_OUTER));
-        let galley = ui.painter().layout_no_wrap(tr(title), Theme::bold(Theme::FONT), Theme::TEXT);
-        let at = egui::pos2(rect.left() + 8.0, rect.top() - galley.size().y / 2.0);
-        let behind = egui::Rect::from_min_size(at, galley.size()).expand2(egui::vec2(3.0, 0.0));
-        ui.painter().rect_filled(behind, 0.0, ui.visuals().panel_fill);
-        ui.painter().galley(at, galley, Theme::TEXT);
-    }
-    shown.inner
+    crate::pages_dialog::card(ui, title, width, add)
 }
 
 /// `count` sections side by side, wrapping into rows as the window narrows. `draw(ui, i)` draws

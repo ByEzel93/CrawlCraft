@@ -27,6 +27,7 @@ pub mod theme;
 pub mod toolbar;
 pub mod update_window;
 pub mod updates;
+pub mod url_tree;
 pub mod widgets;
 
 use std::collections::{HashMap, HashSet};
@@ -161,6 +162,11 @@ pub struct Shell {
     pub detail_search: String,
     pub overview_search: String,
     pub tables: HashMap<TabId, TableState>,
+    /// The main table shows its URLs as a tree of sites and folders.
+    pub tree_view: bool,
+    /// The tree's closed folders (their URL prefixes), and the column widths it keeps per tab.
+    pub tree_collapsed: HashSet<String>,
+    pub tree_tables: HashMap<TabId, TableState>,
     /// The focus row's URL: the lower window shows it.
     pub selected_url: Option<String>,
     /// Every selected URL of the main table (the focus row's too when more than one is).
@@ -233,6 +239,9 @@ impl Default for Shell {
             detail_search: String::new(),
             overview_search: String::new(),
             tables: HashMap::new(),
+            tree_view: false,
+            tree_collapsed: HashSet::new(),
+            tree_tables: HashMap::new(),
             selected_url: None,
             selection: HashSet::new(),
             anchor_url: None,
@@ -425,7 +434,9 @@ impl Shell {
     /// The selected URLs in table order; the focus row alone when no more are selected.
     pub fn selected_urls(&mut self) -> Vec<String> {
         if self.selection.len() <= 1 {
-            return self.selected_url.iter().cloned().collect();
+            // A tree folder that wasn't crawled itself isn't a URL to act on.
+            let url = self.selected_url.clone().filter(|u| self.session.with_data(|d| d.index.contains_key(u)));
+            return url.into_iter().collect();
         }
         let rows = self.visible_rows();
         let sel = &self.selection;

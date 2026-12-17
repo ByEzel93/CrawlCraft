@@ -669,3 +669,12 @@ and writes one CSV per supported tab, then prints the issues.
   graph in both themes (a test checks it); the earlier pale greens and lilacs were hard to tell
   apart. Response Codes graphs colour each class by meaning: blocked grey, no response rose,
   success green, redirect amber, client error red-orange, server error wine.
+## Tree view
+
+- The main table's second view button shows the tab's URLs (with its filter and search) as a
+  tree: a Path column with each site (`https://host/`) as a top folder, each path segment as a
+  folder and the last segment, with its query, as a page; a URLs column with how many URLs are
+  at or under a folder; then the tab's own columns for the lines that are crawled URLs.
+- A folder opens and closes by its arrow, a double-click, or Right and Left. A folder that was
+  crawled itself (its URL ends in `/`) shows that URL's columns. Our choice: the tree is in name
+  order (folders before pages); a column sort applies to the list view only.

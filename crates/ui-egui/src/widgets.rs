@@ -455,6 +455,8 @@ pub struct TableEvents {
     /// Command+A in the focused table.
     pub select_all: bool,
     pub sort_column: Option<usize>,
+    /// A tree folder opened or closed (its arrow, a double-click, or Left and Right).
+    pub toggled_row: Option<usize>,
     /// The table's response, for a context menu.
     pub response: Option<egui::Response>,
 }
@@ -564,6 +566,61 @@ pub struct DataTable<'a> {
     pub row_numbers: bool,
     pub chooser: bool,
     pub empty: Option<&'a str>,
+    /// A tree: each row's place in it, drawn in the first column (indent, an arrow to open or
+    /// close a folder, a folder or page mark).
+    pub tree: Option<&'a dyn Fn(usize) -> TreeCell>,
+}
+
+/// A row's place in a [`DataTable`] tree.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TreeCell {
+    pub depth: usize,
+    pub folder: bool,
+    /// A folder with something under it: it has an arrow.
+    pub branch: bool,
+    pub open: bool,
+}
+
+impl TreeCell {
+    /// Indent per level and the room for the arrow and the mark.
+    const STEP: f32 = 16.0;
+    const MARKS: f32 = 38.0;
+
+    /// Where the text starts, from the cell's inner left edge.
+    fn text_x(self) -> f32 {
+        self.depth as f32 * Self::STEP + Self::MARKS
+    }
+
+    /// Whether `x` (from the cell's inner left edge) is on the folder's arrow.
+    fn on_arrow(self, x: f32) -> bool {
+        self.branch && x < self.depth as f32 * Self::STEP + 18.0
+    }
+
+    fn paint(self, p: &egui::Painter, left: f32, y: f32, color: Color32) {
+        let x = left + self.depth as f32 * Self::STEP;
+        if self.branch {
+            let c = pos2(x + 6.0, y);
+            if self.open {
+                triangle_down(p, c, 4.0, color);
+            } else {
+                triangle_right(p, c, 4.0, color);
+            }
+        }
+        let m = pos2(x + 26.0, y);
+        let mark = Theme::c().icon;
+        if self.folder {
+            // A folder: a tab on the top left and the body.
+            let body = Rect::from_center_size(m + vec2(0.0, 1.0), vec2(15.0, 10.0));
+            p.rect_filled(Rect::from_min_size(body.min - vec2(0.0, 2.5), vec2(6.5, 3.0)), 1.0, mark);
+            p.rect_filled(body, 1.5, mark);
+        } else {
+            // A page: a sheet with a folded corner.
+            let r = Rect::from_center_size(m, vec2(10.0, 13.0));
+            p.rect_stroke(r, 1.0, Stroke::new(1.3, mark), StrokeKind::Inside);
+            p.line_segment([pos2(r.left() + 2.5, r.top() + 5.0), pos2(r.right() - 2.5, r.top() + 5.0)], Stroke::new(1.0, mark));
+            p.line_segment([pos2(r.left() + 2.5, r.top() + 8.0), pos2(r.right() - 2.5, r.top() + 8.0)], Stroke::new(1.0, mark));
+        }
+    }
 }
 
 impl DataTable<'_> {
@@ -642,8 +699,15 @@ impl DataTable<'_> {
                     for (c, w) in widths.iter().enumerate() {
                         let cell_rect = Rect::from_min_size(pos2(x, y), vec2(*w, rh));
                         let text = cell(row, c);
+                        let mut inner = cell_rect.shrink2(vec2(Theme::CELL_PAD, 0.0));
+                        if c == 0
+                            && let Some(tree) = self.tree
+                        {
+                            let t = tree(row);
+                            t.paint(&painter.with_clip_rect(inner), inner.left(), inner.center().y, color);
+                            inner.min.x = (inner.min.x + t.text_x()).min(inner.max.x);
+                        }
                         if !text.is_empty() {
-                            let inner = cell_rect.shrink2(vec2(Theme::CELL_PAD, 0.0));
                             let p = painter.with_clip_rect(inner);
                             let text = elide(&p, text, inner.width());
                             if self.numeric.get(c).copied().unwrap_or(false) {
@@ -732,6 +796,14 @@ impl DataTable<'_> {
                             if resp.double_clicked() {
                                 ev.double_clicked_row = Some(row);
                             }
+                            // A folder opens or closes by its arrow, or by a double-click.
+                            if let Some(tree) = self.tree {
+                                let t = tree(row);
+                                let x = pos.x - origin.x - lead - Theme::CELL_PAD;
+                                if t.branch && ((col == Some(0) && t.on_arrow(x) && resp.clicked()) || resp.double_clicked()) {
+                                    ev.toggled_row = Some(row);
+                                }
+                            }
                         }
                     }
                 }
@@ -770,6 +842,15 @@ impl DataTable<'_> {
                         }
                         if i.consume_key(Modifiers::COMMAND, Key::A) {
                             ev.select_all = true;
+                        }
+                        // In a tree, Right opens the focused folder and Left closes it.
+                        if let (Some(tree), Some(r)) = (self.tree, at) {
+                            let t = tree(r);
+                            if t.branch
+                                && ((!t.open && i.consume_key(Modifiers::NONE, Key::ArrowRight)) || (t.open && i.consume_key(Modifiers::NONE, Key::ArrowLeft)))
+                            {
+                                ev.toggled_row = Some(r);
+                            }
                         }
                     });
                     if let Some(r) = ev.moved_to {

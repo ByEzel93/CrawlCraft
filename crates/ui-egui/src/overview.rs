@@ -518,6 +518,7 @@ fn issues_list(shell: &mut Shell, ui: &mut Ui) {
         row_numbers: false,
         chooser: false,
         empty: Some(&empty),
+        tree: None,
     }
     .show(ui, &mut state, |r, c| {
         let Some(i) = list.get(r) else { return String::new() };

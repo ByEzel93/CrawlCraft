@@ -1154,8 +1154,8 @@ impl FilterId {
             F::HeadNotFirst => "<head> Not First In <html> Element".into(),
             F::MultipleHeads => "Multiple <head> Tags".into(),
             F::MultipleBodies => "Multiple <body> Tags".into(),
-            F::DocumentOver15Mb => "HTML Document Over 15MB".into(),
-            F::ResourceOver15Mb => "Resource Over 15MB".into(),
+            F::DocumentOver15Mb => format!("HTML Document Over {}MB", t.max_document_mb),
+            F::ResourceOver15Mb => format!("Resource Over {}MB", t.max_resource_mb),
             F::BodyBeforeHtml => "<body> Element Preceding <html>".into(),
             F::HighCarbon => "High Carbon Rating".into(),
             F::ViewportNotSet => "Viewport Not Set".into(),
@@ -1366,7 +1366,7 @@ pub fn matches(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &T
         TabId::ResponseCodes => response(filter, r, a),
         TabId::Url => url_filter(filter, r, t, &a.flags_of(&r.address)),
         TabId::Amp => amp(filter, r, &a.flags_of(&r.address)),
-        TabId::Validation => validation(filter, r),
+        TabId::Validation => validation(filter, r, t),
         TabId::JavaScript => javascript(filter, r),
         TabId::Mobile => match filter {
             FilterId::ViewportNotSet => r.audit.viewport.is_none(),
@@ -1733,10 +1733,7 @@ fn javascript(f: FilterId, r: &PageRecord) -> bool {
     }
 }
 
-/// HTML documents over this size are cut off by the main search engine's crawler.
-const FIFTEEN_MB: u64 = 15 * 1024 * 1024;
-
-fn validation(f: FilterId, r: &PageRecord) -> bool {
+fn validation(f: FilterId, r: &PageRecord, t: &Thresholds) -> bool {
     use FilterId as F;
     let s = &r.audit.structure;
     let html = r.is_html();
@@ -1747,8 +1744,8 @@ fn validation(f: FilterId, r: &PageRecord) -> bool {
         F::MultipleHeads => html && s.head_tags > 1,
         F::MissingBodyTag => html && s.body_tags == 0,
         F::MultipleBodies => html && s.body_tags > 1,
-        F::DocumentOver15Mb => html && r.size_bytes > FIFTEEN_MB,
-        F::ResourceOver15Mb => !html && r.size_bytes > FIFTEEN_MB,
+        F::DocumentOver15Mb => html && r.size_bytes > t.max_document_mb * 1024 * 1024,
+        F::ResourceOver15Mb => !html && r.size_bytes > t.max_resource_mb * 1024 * 1024,
         F::BodyBeforeHtml => html && s.body_before_html,
         F::HighCarbon => carbon_rating(co2_mg(r.size_bytes)) == "F",
         _ => false,
@@ -2407,6 +2404,19 @@ mod tests {
         r.kind = ContentKind::Html;
         r.titles = vec![title.into()];
         r
+    }
+
+    #[test]
+    fn the_valid_size_limits_follow_the_preferences() {
+        let a = Analysis::compute(&[], &[], &SitemapInfo::default());
+        let mut doc = page("https://a.test/", "Big");
+        doc.size_bytes = 3 * 1024 * 1024;
+        let mut t = Thresholds::default();
+        let over = |t: &Thresholds| matches(TabId::Validation, FilterId::DocumentOver15Mb, &doc, &a, t);
+        assert!(!over(&t), "3 MB is within the usual limit");
+        t.max_document_mb = 2;
+        assert!(over(&t), "and over a lower one");
+        assert!(FilterId::DocumentOver15Mb.label(TabId::Validation, &t).contains('2'), "the filter's name says the limit");
     }
 
     #[test]

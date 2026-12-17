@@ -566,6 +566,10 @@ pub struct Thresholds {
     pub h2_over_chars: usize,
     pub url_over_chars: usize,
     pub image_over_kb: u64,
+    /// HTML documents and other resources over this many megabytes (MiB) are flagged by the
+    /// Validation tab (the main search engine's crawler reads only the first 15).
+    pub max_document_mb: u64,
+    pub max_resource_mb: u64,
     pub alt_over_chars: usize,
     pub low_content_words: usize,
     pub slow_response_secs: f32,
@@ -589,6 +593,8 @@ impl Default for Thresholds {
             h2_over_chars: 70,
             url_over_chars: 115,
             image_over_kb: 100,
+            max_document_mb: 15,
+            max_resource_mb: 15,
             alt_over_chars: 100,
             low_content_words: 200,
             slow_response_secs: 1.0,

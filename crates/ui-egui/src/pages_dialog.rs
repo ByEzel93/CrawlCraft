@@ -70,24 +70,18 @@ pub struct RowClick {
     pub toggled: bool,
 }
 
-/// Draws a row: a rounded pill in the accent with white text when chosen, a light one on hover, a
+/// Draws a row: a rounded pill tinted with the accent when chosen, a light one on hover, a
 /// red "!" when the page has errors and a dot when it was changed.
 pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), Theme::PAGE_ROW_HEIGHT), Sense::click());
     let pill = rect.shrink2(vec2(0.0, 1.0));
     let p = ui.painter();
     if row.chosen {
-        p.rect_filled(pill, Theme::ROW_RADIUS, Theme::accent());
+        p.rect_filled(pill, Theme::ROW_RADIUS, Theme::selection_on(Theme::c().dialog_sidebar));
     } else if resp.hovered() {
         p.rect_filled(pill, Theme::ROW_RADIUS, Theme::c().page_row_hover);
     }
-    let color = if row.chosen {
-        Theme::c().text_on_accent
-    } else if row.available {
-        Theme::c().text
-    } else {
-        Theme::c().text_disabled
-    };
+    let color = if row.available || row.chosen { Theme::c().text } else { Theme::c().text_disabled };
     let x = rect.left() + 6.0 + 14.0 * row.depth as f32;
     let arrow = Rect::from_min_size(pos2(x, rect.top()), vec2(14.0, rect.height()));
     match row.group {
@@ -96,14 +90,14 @@ pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
         None => {}
     }
     let text_right = rect.right() - if row.error || row.changed { 26.0 } else { 6.0 };
-    let font = if row.group.is_some() { Theme::bold(Theme::FONT) } else { Theme::font(Theme::FONT) };
+    let font = if row.group.is_some() || row.chosen { Theme::bold(Theme::FONT) } else { Theme::font(Theme::FONT) };
     p.with_clip_rect(rect.with_max_x(text_right)).text(pos2(arrow.right() + 4.0, rect.center().y), Align2::LEFT_CENTER, row.label, font, color);
     let mark = pos2(rect.right() - 14.0, rect.center().y);
     if row.error {
         p.circle_filled(mark, 8.0, Theme::c().danger);
         p.text(mark, Align2::CENTER_CENTER, "!", Theme::bold(Theme::FONT), Color32::WHITE);
     } else if row.changed {
-        p.circle_filled(mark, 3.5, if row.chosen { Theme::c().text_on_accent } else { Theme::accent() });
+        p.circle_filled(mark, 3.5, Theme::accent());
     }
     let state = match (row.error, row.changed) {
         (true, _) => format!("{}, {}", row.label, tr("This page has errors.")),

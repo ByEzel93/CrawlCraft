@@ -237,12 +237,12 @@ fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<St
                 resp.scroll_to_me(Some(egui::Align::Center));
             }
             let p = ui.painter();
-            p.rect_filled(r, 0.0, if selected { Theme::accent() } else { Theme::c().tree_row });
+            p.rect_filled(r, 0.0, if selected { Theme::selection_on(Theme::c().tree_row) } else { Theme::c().tree_row });
             p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, Theme::c().tree_line));
             for x in [label_r, url_r] {
                 p.line_segment([pos2(x - 0.5, r.top()), pos2(x - 0.5, r.bottom())], Stroke::new(1.0, Theme::c().tree_line));
             }
-            let color = if selected { Theme::c().text_on_accent } else { Theme::c().text };
+            let color = Theme::c().text;
             let d = row.depth as f32;
             let label_x = r.left() + 23.0 + 12.0 * d;
             if let Some(g) = &row.group {

@@ -489,7 +489,7 @@ and writes one CSV per supported tab, then prints the issues.
     - Settings ⌘, opens our Settings dialog at the page shown last; the items under it open it at
       their page. The dialog and Crawl Config share one layout (`pages_dialog.rs`), restyled to be
       more modern than the original's: a grey sidebar with a search field and the page list (the
-      chosen page a rounded pill in the accent with white text, a red "!" on a page with errors, a
+      chosen page a rounded pill tinted with the accent, its name in bold, a red "!" on a page with errors, a
       dot on a changed one); a lighter page with the page name as a large title, one line on the
       page, then white rounded cards of settings, each setting a row with its name and a line of
       help on the left and its control on the right, on/off settings as switches; coloured notes
@@ -552,6 +552,12 @@ and writes one CSV per supported tab, then prints the issues.
 - What we do:
   - A vertical wheel also scrolls a strip sideways (estimated).
   - A newly selected tab is scrolled into view (estimated).
+  - Our own look (not the original's filled tabs): tabs are plain labels with a soft rounded
+    highlight under the pointer; the selected one is bold with an accent line on the content's
+    side. Labels are measured in bold, so choosing a tab doesn't move the others.
+  - A chosen row (main table, overview tree, dialog page list) is a soft tint of the accent
+    (`Theme::selection`) with the text in its usual colour, readable with any accent; a test
+    checks 4.5:1 for several hues in both themes. Progress bars have round ends.
   - When the main table's tab or filter changes, the tree opens that tab's group, selects the
     matching row and scrolls it to the middle (the scroll position is estimated).
 

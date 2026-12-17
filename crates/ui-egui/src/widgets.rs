@@ -15,8 +15,8 @@ pub struct TabSpec<'a> {
     pub selected: bool,
 }
 
-/// A row of tabs: bold labels, rounded on the side away from the content, grey when idle and
-/// filled with the accent when selected. `top` puts the content below (the strip then has a 2 pt
+/// A row of tabs: plain labels, a soft rounded highlight under the pointer, and the selected tab
+/// in bold with an accent line on the side of the content. `top` puts the content below (the strip then has a 2 pt
 /// gap and a line above the tabs and a line under them). `reserve_right` keeps room at the end for
 /// the overflow button. Tabs that don't fit scroll sideways with the mouse wheel or trackpad, and
 /// the selected tab is scrolled into view when it changes. Returns the clicked tab and the rect
@@ -41,8 +41,7 @@ pub fn tab_strip(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], top: bool, reserve
     let offset = strip_offset(ui, id, rect, limit, &widths, tabs.iter().position(|t| t.selected));
     let mut x = rect.left() + Theme::TAB_PAD - offset;
     let mut clicked = None;
-    let r = Theme::RADIUS;
-    let radius = if top { CornerRadius { nw: r, ne: r, sw: 0, se: 0 } } else { CornerRadius { nw: 0, ne: 0, sw: r, se: r } };
+    let radius = Theme::radius();
     for (i, (t, &w)) in tabs.iter().zip(&widths).enumerate() {
         let tab_rect = Rect::from_min_size(pos2(x, tab_top), vec2(w, Theme::TAB_HEIGHT));
         x += w + Theme::TAB_GAP;
@@ -52,17 +51,17 @@ pub fn tab_strip(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], top: bool, reserve
             continue;
         }
         let resp = ui.interact(visible, ui.scope_id().with(id).with(i), Sense::click());
-        let fill = if t.selected {
-            Theme::accent()
-        } else if resp.hovered() {
-            Theme::c().tab_hover
-        } else {
-            Theme::c().tab_idle
-        };
         let clip = painter.with_clip_rect(visible);
-        clip.rect_filled(tab_rect, radius, fill);
-        let color = if t.selected { Theme::c().text_on_accent } else { Theme::c().text_tab };
-        clip.text(pos2(tab_rect.left() + Theme::TAB_PAD, tab_rect.center().y), Align2::LEFT_CENTER, t.label, Theme::bold(Theme::FONT_TAB), color);
+        if resp.hovered() && !t.selected {
+            clip.rect_filled(tab_rect.shrink2(vec2(0.0, 2.0)), radius, Theme::c().tab_hover);
+        }
+        if t.selected {
+            let y = if top { tab_rect.bottom() - Theme::TAB_LINE / 2.0 } else { tab_rect.top() + Theme::TAB_LINE / 2.0 };
+            clip.line_segment([pos2(tab_rect.left() + 2.0, y), pos2(tab_rect.right() - 2.0, y)], Stroke::new(Theme::TAB_LINE, Theme::accent()));
+        }
+        // Every label is measured in bold, so choosing a tab doesn't shift the others.
+        let (font, color) = if t.selected { (Theme::bold(Theme::FONT_TAB), Theme::c().text) } else { (Theme::font(Theme::FONT_TAB), Theme::c().text_muted) };
+        clip.text(pos2(tab_rect.center().x, tab_rect.center().y), Align2::CENTER_CENTER, t.label, font, color);
         if resp.clicked() {
             clicked = Some(i);
         }
@@ -559,19 +558,19 @@ impl DataTable<'_> {
                     let row_rect = Rect::from_min_size(pos2(origin.x, y), vec2(content.x, rh));
                     let selected = self.selected == Some(row) || self.marked.is_some_and(|m| m(row));
                     let bg = if selected {
-                        Theme::accent()
+                        Theme::selection()
                     } else if row % 2 == 0 {
                         Theme::c().table_row
                     } else {
                         Theme::c().table_row_alt
                     };
                     painter.rect_filled(row_rect, 0.0, bg);
-                    let border = if selected { Theme::accent_light() } else { Theme::c().cell_border };
+                    let border = Theme::c().cell_border;
                     painter.line_segment(
                         [pos2(row_rect.left(), row_rect.bottom() - 0.5), pos2(row_rect.right(), row_rect.bottom() - 0.5)],
                         Stroke::new(1.0, border),
                     );
-                    let color = if selected { Theme::c().text_on_accent } else { Theme::c().text };
+                    let color = Theme::c().text;
                     let mut x = origin.x;
                     if self.row_numbers {
                         let r = Rect::from_min_size(pos2(x, y), vec2(lead, rh));
@@ -952,14 +951,15 @@ pub fn separator(ui: &mut Ui, height: f32) {
     ui.painter().line_segment([pos2(r.center().x, r.top()), pos2(r.center().x, r.bottom())], Stroke::new(1.0, Theme::c().border));
 }
 
-/// A thin horizontal progress bar with a label on it.
+/// A thin, round-ended horizontal progress bar with a label on it.
 pub fn progress_bar(ui: &mut Ui, size: Vec2, fraction: f32, label: &str, track: Color32, bar: Color32, text: Color32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(rect, Theme::radius(), track);
+    // Fully rounded ends; a bar shorter than it is tall is drawn as a dot, so its ends stay round.
+    ui.painter().rect_filled(rect, rect.height() / 2.0, track);
     if fraction > 0.0 {
         let inner = rect.shrink(2.0);
-        let w = inner.width() * fraction.clamp(0.0, 1.0);
-        ui.painter().rect_filled(Rect::from_min_size(inner.min, vec2(w, inner.height())), Theme::radius(), bar);
+        let w = (inner.width() * fraction.clamp(0.0, 1.0)).max(inner.height());
+        ui.painter().rect_filled(Rect::from_min_size(inner.min, vec2(w, inner.height())), inner.height() / 2.0, bar);
     }
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, Theme::font(11.0), text);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, label));

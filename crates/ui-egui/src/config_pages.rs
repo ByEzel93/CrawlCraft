@@ -19,9 +19,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         Page::Advanced => advanced(ui, &mut shell.config_draft),
         Page::Preferences => preferences(ui, &mut shell.config_draft),
         p if !p.children().is_empty() => group(shell, ui, p),
-        p if !p.available() => {
-            ui.label(egui::RichText::new(tr("Not available in this version yet.")).color(Theme::TEXT_MUTED));
-        }
+        p if !p.available() => crate::pages_dialog::not_yet(ui),
         p => crate::config_more::content(shell, ui, p),
     }
 }
@@ -114,7 +112,7 @@ pub fn fixed(ui: &mut Ui, on: bool, label: &str) {
     ui.add_enabled(false, egui::Checkbox::new(&mut v, text)).on_disabled_hover_text(tr(if on {
         "Always on in this version."
     } else {
-        "Not available in this version yet."
+        crate::widgets::NOT_YET
     }));
 }
 
@@ -316,7 +314,7 @@ fn limits(ui: &mut Ui, c: &mut CrawlConfig) {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             for b in ["Add", "Delete All"] {
-                ui.add_enabled(false, egui::Button::new(tr(b))).on_disabled_hover_text(tr("Not available in this version yet."));
+                crate::widgets::not_yet(ui, egui::Button::new(tr(b)));
             }
         });
     });
@@ -331,8 +329,7 @@ fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
             .width(260.0)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut r.mode, Rendering::TextOnly, tr(Rendering::TextOnly.label()));
-                ui.add_enabled(false, egui::Button::selectable(false, tr("Old AJAX Crawling Scheme")))
-                    .on_disabled_hover_text(tr("Not available in this version yet."));
+                crate::widgets::not_yet(ui, egui::Button::selectable(false, tr("Old AJAX Crawling Scheme")));
                 ui.selectable_value(&mut r.mode, Rendering::JavaScript, tr(Rendering::JavaScript.label()));
             })
             .response
@@ -351,9 +348,7 @@ fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
         fixed(ui, false, "Flatten iframes");
         egui::Grid::new("cfg_render").num_columns(2).spacing([24.0, 8.0]).show(ui, |ui| {
             ui.label(tr("Archive Website"));
-            ui.add_enabled_ui(false, |ui| egui::ComboBox::from_id_salt("cfg_archive").selected_text(tr("Do Not Archive")).show_ui(ui, |_| {}))
-                .response
-                .on_disabled_hover_text(tr("Not available in this version yet."));
+            crate::widgets::not_yet_combo(ui, "cfg_archive", "Do Not Archive");
             ui.end_row();
             ui.label(tr("Render Wait"));
             egui::ComboBox::from_id_salt("cfg_render_wait").selected_text(tr(r.wait.label())).show_ui(ui, |ui| {
@@ -435,9 +430,7 @@ fn sample(ui: &mut Ui, (w, h): (u32, u32)) {
 fn advanced(ui: &mut Ui, c: &mut CrawlConfig) {
     egui::Grid::new("cfg_advanced").num_columns(2).spacing([24.0, 8.0]).show(ui, |ui| {
         ui.label(tr("Cookie Storage"));
-        ui.add_enabled_ui(false, |ui| egui::ComboBox::from_id_salt("cfg_cookies").selected_text(tr("Do Not Store")).show_ui(ui, |_| {}))
-            .response
-            .on_disabled_hover_text(tr("Not available in this version yet."));
+        crate::widgets::not_yet_combo(ui, "cfg_cookies", "Do Not Store");
         ui.end_row();
         let row = |ui: &mut Ui, f: &dyn Fn(&mut Ui)| {
             f(ui);
@@ -519,7 +512,7 @@ fn preferences(ui: &mut Ui, c: &mut CrawlConfig) {
                 for label in ["Max Valid Document Size (MB)", "Max Valid Resource Size (MB)"] {
                     ui.label(tr(label));
                     let mut two = 2u32;
-                    ui.add_enabled(false, egui::DragValue::new(&mut two)).on_disabled_hover_text(tr("Not available in this version yet."));
+                    crate::widgets::not_yet(ui, egui::DragValue::new(&mut two));
                     ui.end_row();
                 }
             });

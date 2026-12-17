@@ -1142,3 +1142,56 @@ Pause or stop the crawl before removing URLs	URL kaldırmadan önce taramayı du
 There is no crawl to crawl URLs again in	Yeniden taranacak bir tarama yok
 Redirect Chain	Yönlendirme Zinciri
 Redirect Loop	Yönlendirme Döngüsü
+Valid configuration	Geçerli yapılandırma
+Fix the errors before saving.	Kaydetmeden önce hataları düzeltin.
+Proxy	Proxy
+Connection	Bağlantı
+Theme	Tema
+Light	Açık
+Dark	Koyu
+Focus mode	Odak modu
+Accent Colour	Vurgu Rengi
+Reset to default	Varsayılana dön
+System	Sistem
+Use proxy server	Proxy sunucusu kullan
+Use proxy credentials	Proxy kimlik bilgilerini kullan
+User name	Kullanıcı adı
+Password	Parola
+Port	Port
+The password is kept until CrawlCraft quits; it is never saved.	Parola CrawlCraft kapanana kadar tutulur; hiçbir zaman kaydedilmez.
+Use IPv4 only	Yalnızca IPv4 kullan
+File name	Dosya adı
+Add token	Etiket ekle
+Example:	Örnek:
+Date	Tarih
+Date and Time	Tarih ve Saat
+Report Name	Rapor Adı
+Exports are written to the Downloads folder. A file with the same name is replaced.	Dışa aktarılan dosyalar İndirilenler klasörüne yazılır. Aynı adlı bir dosya varsa yerine yazılır.
+Memory	Bellek
+Database	Veritabanı
+Crawls are kept in memory while CrawlCraft is open. Saving crawls to a database on disk isn't available in this version yet.	Taramalar CrawlCraft açıkken bellekte tutulur. Taramaları diskteki bir veritabanına kaydetmek bu sürümde henüz yok.
+Find an installed Chrome or Chromium	Kurulu bir Chrome veya Chromium bul
+Found:	Bulunan:
+None found on this computer.	Bu bilgisayarda bulunamadı.
+Use this browser	Bu tarayıcıyı kullan
+Browse...	Gözat...
+The browser is used when Configuration › Spider › Rendering is set to JavaScript.	Tarayıcı, Yapılandırma › Örümcek › Oluşturma JavaScript olarak ayarlandığında kullanılır.
+How the window looks.	Pencerenin görünümü.
+How CrawlCraft connects to the sites it crawls.	CrawlCraft'ın taradığı sitelere nasıl bağlandığı.
+How exported files are named.	Dışa aktarılan dosyaların nasıl adlandırıldığı.
+Where the crawl data is kept while you work.	Siz çalışırken tarama verilerinin nerede tutulduğu.
+How long saved crawls are kept.	Kaydedilen taramaların ne kadar süre saklandığı.
+The browser used to render pages with JavaScript.	Sayfaları JavaScript ile oluşturmak için kullanılan tarayıcı.
+Extra certificates to trust when connecting to sites.	Sitelere bağlanırken güvenilecek ek sertifikalar.
+Messages sent when a crawl finishes.	Bir tarama bittiğinde gönderilen iletiler.
+A local server that lets AI assistants use CrawlCraft.	Yapay zekâ asistanlarının CrawlCraft'ı kullanmasını sağlayan yerel bir sunucu.
+The settings couldn't be saved:	Ayarlar kaydedilemedi:
+Enter the proxy server's address.	Proxy sunucusunun adresini girin.
+The proxy address is a host name or IP address only, without a scheme or spaces.	Proxy adresi yalnızca bir ana makine adı veya IP adresidir; şema ya da boşluk içermez.
+The proxy port must be between 1 and 65535.	Proxy portu 1 ile 65535 arasında olmalıdır.
+The export file name can't be empty.	Dışa aktarma dosya adı boş olamaz.
+The export file name can't hold / \ : * ? " < > or |.	Dışa aktarma dosya adı / \ : * ? " < > veya | içeremez.
+The chosen browser wasn't found.	Seçilen tarayıcı bulunamadı.
+Certificate	Sertifika
+E-mail	E-posta
+Open source	Açık kaynak

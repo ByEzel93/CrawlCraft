@@ -63,7 +63,7 @@ pub fn body(shell: &mut Shell, ui: &mut Ui, body: Rect, w: &Widget) {
         Kind::Overview { stats, table } => overview(shell, ui, body, *stats, *table),
         Kind::IssueList { kinds, priorities, top } => issue_list(shell, ui, body, *kinds, *priorities, *top),
         Kind::Audit(items) => audit(shell, ui, body, items),
-        Kind::Segments => note(ui, body, &tr("Not available in this version yet.")),
+        Kind::Segments => note(ui, body, &tr(crate::widgets::NOT_YET)),
         Kind::NonIndexable { reasons, bar } => non_indexable(shell, ui, body, *reasons, *bar),
     }
 }
@@ -284,7 +284,7 @@ fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], prio
                 p.rect_filled(r, 0.0, Theme::TABLE_ROW_ALT);
             }
             if resp.hovered() {
-                p.rect_filled(r, 0.0, Theme::ACCENT_ALPHA);
+                p.rect_filled(r, 0.0, Theme::accent_alpha());
             }
             let name = format!("{}: {}", tr(i.tab.title()), tr(&i.filter.label(i.tab, &th)));
             kind_mark(p, pos2(r.left() + 10.0, r.center().y), i.kind);

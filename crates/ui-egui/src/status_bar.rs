@@ -38,7 +38,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let frac = if p.total == 0 { 0.0 } else { p.completed as f32 / p.total as f32 };
     if frac > 0.0 {
         let fill = Rect::from_min_size(bar.min + vec2(2.0, 2.0), vec2((bar.width() - 4.0) * frac, bar.height() - 4.0));
-        painter.rect_filled(fill, Theme::radius(), Theme::ACCENT_ALPHA);
+        painter.rect_filled(fill, Theme::radius(), Theme::accent_alpha());
     }
     painter.text(
         bar.center(),

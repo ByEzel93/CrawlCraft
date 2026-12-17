@@ -209,7 +209,7 @@ pub fn dialog(shell: &mut Shell, ctx: &egui::Context) {
     let kind = d.kind;
     let title = if kind == DialogKind::Urls { tr("URL List") } else { tr("Download XML Sitemap") };
     let found = read_url_list(&d.text).urls.len();
-    egui::Window::new(title).open(&mut open).collapsible(false).resizable(true).default_width(560.0).show(ctx, |ui| {
+    crate::widgets::dialog(title, ctx).open(&mut open).resizable(true).default_width(560.0).show(ctx, |ui| {
         match kind {
             DialogKind::Urls => {
                 ui.label(tr("Enter one URL per line, or paste rows from a spreadsheet."));
@@ -235,14 +235,11 @@ pub fn dialog(shell: &mut Shell, ctx: &egui::Context) {
             }
         }
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            if ui.add_enabled(found > 0, egui::Button::new(tr("OK"))).clicked() {
-                ok = true;
-            }
-            if ui.button(tr("Cancel")).clicked() {
-                cancel = true;
-            }
-        });
+        match crate::widgets::ok_cancel(ui, found > 0) {
+            Some(true) => ok = true,
+            Some(false) => cancel = true,
+            None => {}
+        }
     });
     if ok {
         let text = std::mem::take(&mut d.text);

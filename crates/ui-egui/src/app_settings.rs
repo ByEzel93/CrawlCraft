@@ -1,0 +1,164 @@
+//! The app's own settings (the Settings dialog), kept in `settings.json` in the settings folder:
+//! the accent colour, the network, the export file names and the rendering browser. The proxy
+//! password is never written down: it lasts until the app quits.
+
+use std::path::PathBuf;
+
+use crawlcraft_core::{ProxySettings, SystemSettings};
+use serde::{Deserialize, Serialize};
+
+use crate::theme::Theme;
+
+/// What the Settings dialog edits, as saved.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppSettings {
+    /// The accent's hue in degrees; `None` keeps the default green.
+    pub accent_hue: Option<f32>,
+    pub proxy: bool,
+    pub proxy_host: String,
+    pub proxy_port: u16,
+    pub proxy_credentials: bool,
+    pub proxy_user: String,
+    /// Kept in memory only.
+    #[serde(skip)]
+    pub proxy_password: String,
+    pub ipv4_only: bool,
+    /// The export file name, with tokens (see [`TOKENS`]); the extension is added.
+    pub export_name: String,
+    /// The browser to render with; empty finds an installed one.
+    pub browser: String,
+}
+
+/// The default export file name: the report's own name.
+pub const DEFAULT_EXPORT_NAME: &str = "{report}";
+
+/// The tokens an export file name can hold, with what they stand for (in English, for `tr`).
+pub const TOKENS: [(&str, &str); 5] =
+    [("{date}", "Date"), ("{datetime}", "Date and Time"), ("{domain}", "Domain"), ("{crawl}", "Crawl Name"), ("{report}", "Report Name")];
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        AppSettings {
+            accent_hue: None,
+            proxy: false,
+            proxy_host: String::new(),
+            proxy_port: 3128,
+            proxy_credentials: false,
+            proxy_user: String::new(),
+            proxy_password: String::new(),
+            ipv4_only: true,
+            export_name: DEFAULT_EXPORT_NAME.into(),
+            browser: String::new(),
+        }
+    }
+}
+
+impl AppSettings {
+    fn path() -> Option<PathBuf> {
+        crate::i18n::settings_file("settings.json")
+    }
+
+    /// The saved settings, or the defaults.
+    pub fn load() -> AppSettings {
+        Self::path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        let path = Self::path().ok_or_else(|| "No home folder to save the settings in.".to_string())?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        std::fs::write(&path, text).map_err(|e| e.to_string())
+    }
+
+    /// The accent colour these settings ask for.
+    pub fn accent(&self) -> egui::Color32 {
+        self.accent_hue.map_or(Theme::DEFAULT_ACCENT, Theme::accent_at)
+    }
+
+    /// The part the crawl engine uses.
+    pub fn system(&self) -> SystemSettings {
+        let proxy = self.proxy.then(|| ProxySettings {
+            host: self.proxy_host.trim().to_string(),
+            port: self.proxy_port,
+            credentials: self.proxy_credentials.then(|| (self.proxy_user.clone(), self.proxy_password.clone())),
+        });
+        let browser = Some(self.browser.trim().to_string()).filter(|b| !b.is_empty());
+        SystemSettings { proxy, ipv4_only: self.ipv4_only, browser }
+    }
+
+    /// What's wrong with these settings, by field (English, for `tr`); empty when they can be saved.
+    pub fn errors(&self) -> Vec<&'static str> {
+        let mut e = Vec::new();
+        if self.proxy && self.proxy_host.trim().is_empty() {
+            e.push("Enter the proxy server's address.");
+        }
+        if self.proxy && (self.proxy_host.contains("://") || self.proxy_host.contains(char::is_whitespace)) {
+            e.push("The proxy address is a host name or IP address only, without a scheme or spaces.");
+        }
+        if self.proxy && self.proxy_port == 0 {
+            e.push("The proxy port must be between 1 and 65535.");
+        }
+        let name = self.export_name.trim();
+        if name.is_empty() {
+            e.push("The export file name can't be empty.");
+        }
+        if name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
+            e.push("The export file name can't hold / \\ : * ? \" < > or |.");
+        }
+        if !self.browser.trim().is_empty() && !std::path::Path::new(self.browser.trim()).is_file() {
+            e.push("The chosen browser wasn't found.");
+        }
+        e
+    }
+}
+
+/// What an export file name's tokens are filled with.
+pub struct NameParts<'a> {
+    pub report: &'a str,
+    /// The crawl's start address, if there is a crawl.
+    pub start: Option<&'a str>,
+    pub now: chrono::DateTime<chrono::Local>,
+}
+
+/// The file name for an export: the pattern with its tokens filled in, and `ext`.
+pub fn export_file_name(pattern: &str, parts: &NameParts<'_>, ext: &str) -> String {
+    let domain = parts.start.and_then(|s| url::Url::parse(s).ok()).and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+    let crawl = parts.start.map(crate::crawl_name).unwrap_or_default();
+    let pattern = if pattern.trim().is_empty() { DEFAULT_EXPORT_NAME } else { pattern.trim() };
+    let name = pattern
+        .replace("{datetime}", &parts.now.format("%Y-%m-%d_%H-%M-%S").to_string())
+        .replace("{date}", &parts.now.format("%Y-%m-%d").to_string())
+        .replace("{domain}", &domain)
+        .replace("{crawl}", &crawl)
+        .replace("{report}", parts.report);
+    // Nothing a file system refuses, and never an empty name.
+    let name: String = name.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c }).collect();
+    let name = if name.trim().is_empty() { parts.report.to_string() } else { name };
+    format!("{name}.{ext}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_names_fill_their_tokens_and_keep_the_report() {
+        let now = chrono::Local::now();
+        let parts = NameParts { report: "internal_all", start: Some("https://www.example.com/blog/"), now };
+        let name = export_file_name("{domain}_{date}_{report}", &parts, "csv");
+        assert!(name.starts_with("www.example.com_"));
+        assert!(name.ends_with("_internal_all.csv"));
+        assert!(!name.contains('{'), "every token is filled: {name}");
+        assert_eq!(export_file_name("", &parts, "csv"), "internal_all.csv", "an empty pattern falls back to the report name");
+    }
+
+    #[test]
+    fn a_proxy_without_an_address_is_refused() {
+        let s = AppSettings { proxy: true, ..Default::default() };
+        assert!(!s.errors().is_empty());
+        assert!(AppSettings::default().errors().is_empty());
+    }
+}

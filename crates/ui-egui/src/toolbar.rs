@@ -17,11 +17,11 @@ fn mark(ui: &mut Ui, rect: Rect) {
     if let Some(tex) = app_icon(ui.ctx()) {
         ui.painter().image(tex.id(), tile, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
     } else {
-        ui.painter().rect_filled(tile, Theme::radius(), Theme::ACCENT);
+        ui.painter().rect_filled(tile, Theme::radius(), Theme::accent());
     }
     let p = ui.painter();
     let r = p.text(pos2(tile.right() + 7.0, rect.center().y), Align2::LEFT_CENTER, "Crawl", Theme::font(24.0), Color32::WHITE);
-    p.text(pos2(r.right(), rect.center().y), Align2::LEFT_CENTER, "Craft", Theme::font(24.0), Theme::ACCENT);
+    p.text(pos2(r.right(), rect.center().y), Align2::LEFT_CENTER, "Craft", Theme::font(24.0), Theme::accent());
 }
 
 /// The app icon as a texture, decoded once and kept in the context.
@@ -90,7 +90,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         ui,
         &label,
         if list { LIST_START_W } else { START_W },
-        BarColors { fill: Theme::ACCENT, hover: Color32::from_rgb(0x8f, 0xc2, 0x52), text: Color32::WHITE },
+        BarColors { fill: Theme::accent(), hover: Color32::from_rgb(0x8f, 0xc2, 0x52), text: Color32::WHITE },
         Some(g),
         true,
     );
@@ -111,10 +111,10 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let p = shell.session.progress();
     let frac = if p.total == 0 { 0.0 } else { p.percent() / 100.0 };
     let label = if p.total == 0 { tr("Crawl") } else { tr(&format!("Crawl {:.0}%", p.percent())) };
-    progress_bar(ui, vec2(PROGRESS_W, h), frac, &label, Theme::TOOLBAR_CONTROL, Theme::ACCENT, Color32::WHITE);
+    progress_bar(ui, vec2(PROGRESS_W, h), frac, &label, Theme::TOOLBAR_CONTROL, Theme::accent(), Color32::WHITE);
     let name = Rect::from_min_size(pos2(bar.right() - NAME_W, top), vec2(NAME_W, h));
     let painter = ui.painter();
-    let r = painter.text(pos2(name.left() + 22.0, name.center().y), Align2::LEFT_CENTER, "SEO", Theme::font(Theme::FONT_TOOLBAR + 1.0), Theme::ACCENT);
+    let r = painter.text(pos2(name.left() + 22.0, name.center().y), Align2::LEFT_CENTER, "SEO", Theme::font(Theme::FONT_TOOLBAR + 1.0), Theme::accent());
     painter.text(pos2(r.right() + 4.0, name.center().y), Align2::LEFT_CENTER, "Crawler", Theme::font(Theme::FONT_TOOLBAR + 1.0), Color32::WHITE);
 }
 
@@ -144,7 +144,7 @@ fn url_field(shell: &mut Shell, ui: &mut Ui, rect: Rect) {
     let fill = if focused { Theme::TOOLBAR_FIELD_FOCUSED } else { Theme::TOOLBAR_FIELD };
     ui.painter().rect_filled(rect, 0.0, fill);
     if focused {
-        ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Theme::ACCENT), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Theme::accent()), egui::StrokeKind::Inside);
     }
     let gc = if focused { Color32::WHITE } else { Theme::TOOLBAR_PROMPT };
     glyph(ui.painter(), Glyph::Globe, pos2(rect.left() + 15.5, rect.center().y), gc);

@@ -607,7 +607,7 @@ fn add_button(b: &mut Board, ui: &mut Ui, c: Pos2) {
     egui::Popup::menu(&resp).show(|ui| {
         for (i, (label, kind, _)) in catalogue.iter().enumerate() {
             let item = ui.add_enabled(room[i], egui::Button::new(tr(label)).shortcut_text(ADD_KEYS[i].1));
-            let item = if *kind == Kind::Segments { item.on_disabled_hover_text(tr("Not available in this version yet.")) } else { item };
+            let item = if *kind == Kind::Segments { item.on_disabled_hover_text(tr(crate::widgets::NOT_YET)) } else { item };
             if item.clicked() {
                 chosen = Some(i);
             }
@@ -664,14 +664,11 @@ fn settings(shell: &mut Shell, b: &mut Board, ctx: &egui::Context) {
     let mut done = true;
     if let Some(w) = b.widgets_mut().iter_mut().find(|w| w.id == id) {
         done = false;
-        egui::Window::new(tr("Configure widget")).id(egui::Id::unique("dash_settings_win")).open(&mut open).collapsible(false).resizable(false).show(
-            ctx,
-            |ui| {
-                content::settings(ui, w, &th, &a);
-                ui.separator();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| done = ui.button(tr("OK")).clicked());
-            },
-        );
+        crate::widgets::dialog(tr("Configure widget"), ctx).id(egui::Id::unique("dash_settings_win")).open(&mut open).resizable(false).show(ctx, |ui| {
+            content::settings(ui, w, &th, &a);
+            ui.separator();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| done = ui.button(tr("OK")).clicked());
+        });
     }
     if done || !open {
         b.settings = None;
@@ -690,14 +687,7 @@ fn confirm(b: &mut Board, ctx: &egui::Context) {
         ui.set_max_width(380.0);
         ui.label(tr(text));
         ui.add_space(10.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button(tr("Cancel")).clicked() {
-                answer = Some(false);
-            }
-            if ui.button(tr("OK")).clicked() {
-                answer = Some(true);
-            }
-        });
+        answer = crate::widgets::ok_cancel(ui, true);
     });
     if answer == Some(true) {
         match c {
@@ -729,15 +719,8 @@ fn rename(b: &mut Board, ctx: &egui::Context) {
         let edit = ui.add(egui::TextEdit::singleline(&mut name).desired_width(300.0));
         edit.request_focus();
         ui.add_space(8.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button(tr("Cancel")).clicked() {
-                answer = Some(false);
-            }
-            let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.add_enabled(!name.trim().is_empty(), egui::Button::new(tr("OK"))).clicked() || enter {
-                answer = Some(true);
-            }
-        });
+        let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        answer = crate::widgets::ok_cancel(ui, !name.trim().is_empty()).or(enter.then_some(true));
     });
     match answer {
         Some(true) if !name.trim().is_empty() => b.layouts[b.current].name = name.trim().to_string(),
@@ -753,7 +736,7 @@ fn take_picture(shell: &mut Shell, b: &mut Board, ctx: &egui::Context) {
     let Some(img) = slot.lock().ok().and_then(|mut g| g.take()) else { return };
     b.shot = None;
     let region = img.region(&b.view, Some(ctx.pixels_per_point()));
-    let path = crate::menu::downloads().join("dashboard.png");
+    let path = shell.export_path("dashboard", "png");
     let raw: Vec<u8> = region.pixels().iter().flat_map(|c| c.to_array()).collect();
     let saved = image::RgbaImage::from_raw(region.resolution()[0] as u32, region.resolution()[1] as u32, raw)
         .ok_or_else(|| "bad image".to_string())

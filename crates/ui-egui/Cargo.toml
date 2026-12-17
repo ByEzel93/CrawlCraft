@@ -19,6 +19,8 @@ rfd = { workspace = true }
 arboard = { workspace = true }
 image = { workspace = true }
 serde_json = { workspace = true }
+serde = { workspace = true }
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 sha2 = { workspace = true }
 ureq = { workspace = true }
 url = { workspace = true }

@@ -77,7 +77,26 @@ pub fn initial_language() -> Lang {
     if let Some(l) = settings_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| Lang::from_code(s.trim())) {
         return l;
     }
+    system_language()
+}
+
+/// The system's language, if we have it, else English.
+fn system_language() -> Lang {
     sys_locale::get_locales().find_map(|l| Lang::from_code(&l)).unwrap_or(Lang::English)
+}
+
+/// Whether no language was chosen, so the app follows the system's.
+pub fn follows_system() -> bool {
+    settings_path().is_none_or(|p| !p.exists())
+}
+
+/// Follows the system's language from now on: forgets the saved choice.
+pub fn choose_system_language() -> Result<(), String> {
+    set_language(system_language());
+    match settings_path() {
+        Some(p) if p.exists() => std::fs::remove_file(p).map_err(|e| e.to_string()),
+        _ => Ok(()),
+    }
 }
 
 /// Switches the language and remembers the choice for the next start.

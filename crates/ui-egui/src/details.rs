@@ -71,11 +71,11 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     if light_button(ui, &tr("Export"), 94.5, Glyph::Upload, exportable).on_hover_text(tip).clicked() {
         match table {
             Some(table) => {
-                let path = crate::downloads(&format!("{}.csv", table.id()));
+                let path = shell.export_path(table.id(), "csv");
                 shell.run(Command::ExportLinks { table, urls, path });
             }
             None => {
-                let path = crate::downloads("url_details.csv");
+                let path = shell.export_path("url_details", "csv");
                 shell.run(Command::ExportRows { tab: TabId::Internal, urls, path });
             }
         }
@@ -252,14 +252,10 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
     };
     let (sources, targets) = (ends(false), ends(true));
     if ui.button(tr("Open Source in Browser")).clicked() {
-        for u in sources.iter().take(20) {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(u));
-        }
+        crate::widgets::open_in_browser(ui.ctx(), &sources);
     }
     if ui.button(tr("Open Target in Browser")).clicked() {
-        for u in targets.iter().take(20) {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(u));
-        }
+        crate::widgets::open_in_browser(ui.ctx(), &targets);
     }
     if ui.button(tr("Crawl Source Again")).clicked() {
         shell.run(Command::Respider(sources));

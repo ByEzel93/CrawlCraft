@@ -10,6 +10,7 @@ pub mod issues;
 pub mod links;
 pub mod overview;
 pub mod render;
+pub mod reports;
 pub mod robots;
 pub mod saved;
 pub mod session;

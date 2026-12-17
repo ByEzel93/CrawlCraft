@@ -144,6 +144,8 @@ pub(crate) struct Shared {
     hsts: HashSet<String>,
     /// The cookies kept and sent back (Cookie Storage).
     cookies: crawlcraft_core::cookies::Jar,
+    /// Pages crawled but left out of the results by the Respect switches.
+    respected_away: usize,
     pub(crate) started: Option<Instant>,
     /// Wall-clock start of the crawl, "YYYY-MM-DD HH:MM:SS".
     pub(crate) started_at: Option<String>,
@@ -178,6 +180,7 @@ impl Shared {
             robots: HashMap::new(),
             hsts: HashSet::new(),
             cookies: crawlcraft_core::cookies::Jar::default(),
+            respected_away: 0,
             started: None,
             started_at: None,
             ended: None,
@@ -317,7 +320,7 @@ impl Session {
         }
         let paused = s.paused_for + s.paused_at.map(|p| clock.duration_since(p)).unwrap_or_default();
         let elapsed = s.started.map(|t| clock.duration_since(t).saturating_sub(paused)).unwrap_or_default();
-        let completed = s.data.records.len();
+        let completed = s.data.records.len() + s.respected_away;
         let secs = elapsed.as_secs_f64();
         let active = s.state == SpiderState::Active;
         Progress {
@@ -598,7 +601,7 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
         return Next::Wait;
     }
     let max = s.config.max_urls;
-    if max > 0 && s.data.records.len() + s.in_flight >= max {
+    if max > 0 && s.data.records.len() + s.respected_away + s.in_flight >= max {
         s.queue.clear();
     }
     if s.config.limit_rate && !s.queue.is_empty() {
@@ -1210,12 +1213,30 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     for (u, kind, follow) in targets {
         enqueue(s, Found { url: &u, kind, follow, depth: job.depth + 1, hops: 0 }, config, start);
     }
+    s.data.links.extend(new_links);
+    if respected_away(&record, config) {
+        // Crawled and followed, but the Respect switches leave it out of the results.
+        s.respected_away += 1;
+        s.data.generation += 1;
+        s.finished.push_back(Instant::now());
+        return;
+    }
     let idx = s.data.records.len();
     s.data.index.insert(record.address.clone(), idx);
     s.data.records.push(record);
-    s.data.links.extend(new_links);
     s.data.generation += 1;
     s.finished.push_back(Instant::now());
+}
+
+/// Whether the Respect noindex, Canonicals or Next/Prev switches leave this page out of the
+/// results (it is still crawled and its links followed).
+fn respected_away(r: &PageRecord, config: &CrawlConfig) -> bool {
+    if !r.is_html() || !(200..300).contains(&r.status_code) {
+        return false;
+    }
+    (config.respect_noindex && (r.has_directive("noindex") || r.has_directive("none")))
+        || (config.respect_canonicals && r.canonicals.first().is_some_and(|c| c != &r.address))
+        || (config.respect_next_prev && !r.rel_prev.is_empty())
 }
 
 /// Notes what a sitemap lists and queues it: child sitemaps of an index, or the internal URLs of a

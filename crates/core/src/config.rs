@@ -447,6 +447,12 @@ pub struct CrawlConfig {
     pub respect_hsts: bool,
     /// Whether cookies are kept and sent back.
     pub cookie_storage: CookieStorage,
+    /// Pages with a noindex directive are crawled (their links followed) but not reported.
+    pub respect_noindex: bool,
+    /// Pages canonicalised to another URL are crawled but not reported.
+    pub respect_canonicals: bool,
+    /// Pages 2 and on of a series (with `rel="prev"`) are crawled but not reported.
+    pub respect_next_prev: bool,
     /// Follow internal links marked nofollow.
     pub follow_nofollow: bool,
     pub follow_external_nofollow: bool,
@@ -531,6 +537,9 @@ impl Default for CrawlConfig {
             ignore_paginated_duplicates: false,
             respect_hsts: false,
             cookie_storage: CookieStorage::DoNotStore,
+            respect_noindex: false,
+            respect_canonicals: false,
+            respect_next_prev: false,
             follow_nofollow: false,
             follow_external_nofollow: false,
             check_images: true,

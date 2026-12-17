@@ -362,9 +362,19 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig) {
     section(ui, "Following", None, |ui| {
         switch(ui, &mut c.always_follow_redirects, &tr("Always Follow Redirects"), &tr("Follow redirects to the end, also in list mode."));
         switch(ui, &mut c.always_follow_canonicals, &tr("Always Follow Canonicals"), &tr("Crawl canonical targets, also in list mode."));
-        for label in ["Respect noindex", "Respect Canonicals", "Respect Next/Prev"] {
-            switch_fixed(ui, false, &tr(label));
-        }
+        switch(
+            ui,
+            &mut c.respect_noindex,
+            &tr("Respect noindex"),
+            &tr("Crawl pages with a noindex directive and follow their links, but leave them out of the results."),
+        );
+        switch(ui, &mut c.respect_canonicals, &tr("Respect Canonicals"), &tr("Crawl pages canonicalised to another URL, but leave them out of the results."));
+        switch(
+            ui,
+            &mut c.respect_next_prev,
+            &tr("Respect Next/Prev"),
+            &tr("Crawl pages 2 and on of a series (with rel=\"prev\"), but leave them out of the results."),
+        );
         switch(
             ui,
             &mut c.respect_hsts,

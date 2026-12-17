@@ -1329,3 +1329,6 @@ Leave pages 2 and on of a series (with rel="prev") out of the duplicate filters.
 Session Only	Yalnızca Oturum
 Persistent	Kalıcı
 Send back the cookies sites set: never, during one crawl, or from crawl to crawl while CrawlCraft runs.	Sitelerin koyduğu çerezleri geri gönder: hiçbir zaman, tek bir tarama boyunca ya da CrawlCraft açık kaldıkça taramadan taramaya.
+Crawl pages with a noindex directive and follow their links, but leave them out of the results.	noindex yönergesi olan sayfaları tara ve bağlantılarını izle, ama sonuçlarda gösterme.
+Crawl pages canonicalised to another URL, but leave them out of the results.	Başka bir URL'ye canonical verilmiş sayfaları tara, ama sonuçlarda gösterme.
+Crawl pages 2 and on of a series (with rel="prev"), but leave them out of the results.	Bir serinin 2. ve sonraki sayfalarını (rel="prev" olanları) tara, ama sonuçlarda gösterme.

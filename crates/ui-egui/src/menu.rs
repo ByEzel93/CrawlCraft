@@ -348,7 +348,10 @@ pub fn model() -> Vec<(String, Vec<Entry>)> {
             .collect(),
         ),
         (tr("Crawl Analysis"), vec![off("Start"), off("Stop"), Entry::Separator, off("Configure")]),
-        (tr("MCP"), vec![off("Start MCP Server"), off("Stop MCP Server"), Entry::Separator, off("Configure")]),
+        (
+            tr("MCP"),
+            vec![off("Start MCP Server"), off("Stop MCP Server"), Entry::Separator, act("Configure", MenuAction::Settings(Some(SettingsPage::McpServer)))],
+        ),
         (tr("Help"), help_menu()),
     ]
 }

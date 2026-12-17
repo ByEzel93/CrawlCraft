@@ -83,7 +83,7 @@ impl SettingsPage {
             SettingsPage::EmbeddedBrowser => &["Chrome", "JavaScript"],
             SettingsPage::TrustedCertificates => &["Certificate", "HTTPS", "Intranet"],
             SettingsPage::Notifications => &["E-mail", "Notify me when a crawl finishes"],
-            SettingsPage::McpServer => &["MCP", "AI"],
+            SettingsPage::McpServer => &["MCP", "AI", "Agent", "Read folder", "Write folder"],
         }
     }
 
@@ -93,7 +93,7 @@ impl SettingsPage {
 
     /// Pages that do something in this version (the rest say they don't yet).
     pub fn available(self) -> bool {
-        !matches!(self, SettingsPage::CrawlRetention | SettingsPage::McpServer)
+        !matches!(self, SettingsPage::CrawlRetention)
     }
 }
 
@@ -185,6 +185,7 @@ fn page_errors(draft: &AppSettings, p: SettingsPage) -> bool {
         SettingsPage::Network => on("proxy"),
         SettingsPage::ExportFilename => on("export file name"),
         SettingsPage::EmbeddedBrowser => on("browser"),
+        SettingsPage::McpServer => on("agent folder"),
         _ => false,
     }
 }
@@ -231,7 +232,8 @@ fn page(shell: &mut Shell, ui: &mut Ui) {
         SettingsPage::EmbeddedBrowser => browser(shell, ui),
         SettingsPage::TrustedCertificates => trusted_certificates(shell, ui),
         SettingsPage::Notifications => notifications(shell, ui),
-        SettingsPage::CrawlRetention | SettingsPage::McpServer => pages_dialog::not_yet(ui),
+        SettingsPage::McpServer => mcp_server(shell, ui),
+        SettingsPage::CrawlRetention => pages_dialog::not_yet(ui),
     }
 }
 
@@ -598,4 +600,62 @@ fn notifications(shell: &mut Shell, ui: &mut Ui) {
             ui.add_enabled_ui(false, |ui| crate::widgets::toggle(ui, &mut off, &tr("Send an e-mail when a crawl finishes")));
         });
     });
+}
+
+fn mcp_server(shell: &mut Shell, ui: &mut Ui) {
+    let d = &mut shell.settings.draft;
+    note(
+        ui,
+        Note::Info,
+        &tr(
+            "An AI assistant that speaks MCP (Model Context Protocol) can crawl sites and read the results through CrawlCraft's command-line tool. The assistant starts the tool itself, so its crawls don't show in this window.",
+        ),
+        |_| {},
+    );
+    card(ui, "Files", None, |ui| {
+        let folder = |ui: &mut Ui, label: &str, help: &str, value: &mut String| {
+            setting(ui, &tr(label), &tr(help), |ui| {
+                if ui.button(tr("Choose...")).clicked()
+                    && let Some(p) = rfd::FileDialog::new().set_directory(AppSettings::agent_root(value)).pick_folder()
+                {
+                    *value = p.display().to_string();
+                }
+            });
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(egui::RichText::new(AppSettings::agent_root(value).display().to_string()).monospace()).truncate());
+        };
+        folder(ui, "Read folder", "The only folder the assistant may open files in (configuration profiles).", &mut d.mcp_read_root);
+        divider(ui);
+        folder(ui, "Write folder", "The only folder the assistant may save files to (exports and profiles).", &mut d.mcp_write_root);
+        divider(ui);
+        setting(ui, &tr("Longest reply"), &tr("Bigger replies are refused, and the assistant is told to ask for fewer rows."), |ui| {
+            ui.add(egui::DragValue::new(&mut d.mcp_max_response).range(10_000..=10_000_000).speed(1000.0).suffix(format!(" {}", tr("bytes"))));
+        });
+    });
+    let (cli, found) = crate::app_settings::cli_path();
+    let config = d.mcp_client_config(&cli);
+    card(ui, "Connect an assistant", None, |ui| {
+        ui.label(tr("Add this to your assistant's MCP settings:"));
+        ui.add_space(6.0);
+        let mut shown = config.as_str();
+        ui.add(egui::TextEdit::multiline(&mut shown).code_editor().desired_width(f32::INFINITY).desired_rows(10));
+        ui.add_space(6.0);
+        if ui.button(tr("Copy")).clicked() {
+            ui.ctx().copy_text(config.clone());
+        }
+    });
+    if !found {
+        note(
+            ui,
+            Note::Warning,
+            &tr(
+                "crawlcraft-cli wasn't found next to CrawlCraft. Download it from the Releases page, put it in a folder on your PATH or next to CrawlCraft, and set the command above to where it is.",
+            ),
+            |ui| {
+                if ui.link(tr("Open the Releases page")).clicked() {
+                    crate::widgets::open_in_browser(ui.ctx(), &[format!("https://github.com/{}/releases/latest", crate::updates::REPO)]);
+                }
+            },
+        );
+    }
 }

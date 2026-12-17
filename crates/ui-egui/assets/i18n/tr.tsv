@@ -1230,3 +1230,18 @@ Send a Test Notification	Deneme Bildirimi Gönder
 The test notification was sent. If it didn't show, allow notifications for CrawlCraft in your system settings.	Deneme bildirimi gönderildi. Görünmediyse sistem ayarlarından CrawlCraft'ın bildirimlerine izin verin.
 The notification couldn't be shown:	Bildirim gösterilemedi:
 Send an e-mail when a crawl finishes	Tarama bitince e-posta gönder
+An AI assistant that speaks MCP (Model Context Protocol) can crawl sites and read the results through CrawlCraft's command-line tool. The assistant starts the tool itself, so its crawls don't show in this window.	MCP (Model Context Protocol) destekleyen bir yapay zekâ asistanı, CrawlCraft'ın komut satırı aracıyla siteleri tarayıp sonuçları okuyabilir. Aracı asistan kendisi başlatır; bu yüzden onun taramaları bu pencerede görünmez.
+Files	Dosyalar
+Read folder	Okuma klasörü
+Write folder	Yazma klasörü
+The only folder the assistant may open files in (configuration profiles).	Asistanın dosya açabileceği tek klasör (yapılandırma profilleri).
+The only folder the assistant may save files to (exports and profiles).	Asistanın dosya kaydedebileceği tek klasör (dışa aktarmalar ve profiller).
+Longest reply	En uzun yanıt
+Bigger replies are refused, and the assistant is told to ask for fewer rows.	Daha büyük yanıtlar reddedilir ve asistana daha az satır istemesi söylenir.
+bytes	bayt
+Connect an assistant	Bir asistan bağlayın
+Add this to your assistant's MCP settings:	Bunu asistanınızın MCP ayarlarına ekleyin:
+crawlcraft-cli wasn't found next to CrawlCraft. Download it from the Releases page, put it in a folder on your PATH or next to CrawlCraft, and set the command above to where it is.	crawlcraft-cli, CrawlCraft'ın yanında bulunamadı. Releases sayfasından indirip PATH'teki bir klasöre ya da CrawlCraft'ın yanına koyun ve yukarıdaki komutu onun yeriyle değiştirin.
+Open the Releases page	Releases sayfasını aç
+An agent folder doesn't exist.	Asistan klasörlerinden biri yok.
+Choose...	Seç...

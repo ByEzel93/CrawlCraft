@@ -63,6 +63,12 @@ pub struct AppSettings {
     pub trusted_certificates: Vec<String>,
     /// Show a desktop notification when a crawl ends while another window is in front.
     pub notify_on_finish: bool,
+    /// The folder an AI agent may read files from through `crawlcraft-cli mcp`; empty: Downloads.
+    pub mcp_read_root: String,
+    /// The folder an AI agent may write files to; empty: Downloads.
+    pub mcp_write_root: String,
+    /// The longest reply the agent server sends, in bytes.
+    pub mcp_max_response: usize,
 }
 
 /// The default export file name: the report's own name.
@@ -88,6 +94,9 @@ impl Default for AppSettings {
             browser: String::new(),
             trusted_certificates: Vec::new(),
             notify_on_finish: true,
+            mcp_read_root: String::new(),
+            mcp_write_root: String::new(),
+            mcp_max_response: 100_000,
         }
     }
 }
@@ -173,7 +182,58 @@ impl AppSettings {
         if !self.browser.trim().is_empty() && !std::path::Path::new(self.browser.trim()).is_file() {
             e.push("The chosen browser wasn't found.");
         }
+        for root in [&self.mcp_read_root, &self.mcp_write_root] {
+            if !root.trim().is_empty() && !std::path::Path::new(root.trim()).is_dir() {
+                e.push("An agent folder doesn't exist.");
+                break;
+            }
+        }
         e
+    }
+}
+
+/// The command-line tool an AI agent starts: next to this app when it's there, else by name (on
+/// the PATH). The flag says whether it was found.
+pub fn cli_path() -> (std::path::PathBuf, bool) {
+    let name = format!("crawlcraft-cli{}", std::env::consts::EXE_SUFFIX);
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(&name)));
+    match beside {
+        Some(p) if p.is_file() => (p, true),
+        _ => (std::path::PathBuf::from(name), false),
+    }
+}
+
+impl AppSettings {
+    /// The folder an agent root stands for: the chosen one, or Downloads.
+    pub fn agent_root(chosen: &str) -> std::path::PathBuf {
+        if chosen.trim().is_empty() { crate::menu::downloads() } else { std::path::PathBuf::from(chosen.trim()) }
+    }
+
+    /// The MCP client configuration that starts CrawlCraft's agent server with these settings
+    /// (the `mcpServers` shape most clients read).
+    pub fn mcp_client_config(&self, cli: &std::path::Path) -> String {
+        let read = Self::agent_root(&self.mcp_read_root);
+        let write = Self::agent_root(&self.mcp_write_root);
+        let quote = |s: &str| serde_json::Value::from(s).to_string();
+        let max = self.mcp_max_response.to_string();
+        let args = [
+            "mcp",
+            "--automation-read-root",
+            &read.display().to_string(),
+            "--automation-write-root",
+            &write.display().to_string(),
+            "--max-response-bytes",
+            &max,
+        ]
+        .iter()
+        .map(|a| format!("        {}", quote(a)))
+        .collect::<Vec<_>>()
+        .join(",\n");
+        // Written out by hand so the command comes before its arguments, as people expect to read it.
+        format!(
+            "{{\n  \"mcpServers\": {{\n    \"crawlcraft\": {{\n      \"command\": {},\n      \"args\": [\n{args}\n      ]\n    }}\n  }}\n}}",
+            quote(&cli.display().to_string())
+        )
     }
 }
 
@@ -210,6 +270,21 @@ pub fn export_file_name(pattern: &str, parts: &NameParts<'_>, ext: &str) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_assistant_config_is_json_that_keeps_odd_paths_whole() {
+        let odd = r#"C:\Users\A "quoted" name\exports"#;
+        let s = AppSettings { mcp_read_root: odd.into(), mcp_write_root: odd.into(), ..AppSettings::default() };
+        let cli = std::path::Path::new(r#"C:\Program Files\Crawl "Craft"\crawlcraft-cli.exe"#);
+        let v: serde_json::Value = serde_json::from_str(&s.mcp_client_config(cli)).expect("valid JSON");
+        let server = &v["mcpServers"]["crawlcraft"];
+        assert_eq!(server["command"].as_str(), cli.to_str());
+        let args: Vec<&str> = server["args"].as_array().expect("args").iter().filter_map(|a| a.as_str()).collect();
+        let after = |flag: &str| args.iter().position(|a| *a == flag).and_then(|i| args.get(i + 1)).copied();
+        assert_eq!(args.first(), Some(&"mcp"));
+        assert_eq!(after("--automation-read-root"), Some(odd));
+        assert_eq!(after("--automation-write-root"), Some(odd));
+    }
 
     #[test]
     fn export_names_fill_their_tokens_and_keep_the_report() {

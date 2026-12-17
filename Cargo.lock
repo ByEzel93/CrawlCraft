@@ -913,6 +913,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-jsonrpc"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=d5197fe5a2454d3adc288c117083f5c80429b8b8#d5197fe5a2454d3adc288c117083f5c80429b8b8"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "craft-mcp"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=d5197fe5a2454d3adc288c117083f5c80429b8b8#d5197fe5a2454d3adc288c117083f5c80429b8b8"
+dependencies = [
+ "craft-jsonrpc",
+ "serde_json",
+]
+
+[[package]]
+name = "craft-mcp-server"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=d5197fe5a2454d3adc288c117083f5c80429b8b8#d5197fe5a2454d3adc288c117083f5c80429b8b8"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "crawlcraft"
 version = "0.1.3"
 dependencies = [
@@ -935,8 +960,11 @@ name = "crawlcraft-cli"
 version = "0.1.3"
 dependencies = [
  "clap",
+ "craft-mcp",
+ "craft-mcp-server",
  "crawlcraft-core",
  "crawlcraft-engine",
+ "serde_json",
 ]
 
 [[package]]

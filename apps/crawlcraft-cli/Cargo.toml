@@ -18,3 +18,10 @@ path = "src/main.rs"
 crawlcraft-core = { workspace = true }
 crawlcraft-engine = { workspace = true }
 clap = { workspace = true }
+craft-mcp = { workspace = true }
+craft-mcp-server = { workspace = true }
+serde_json = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

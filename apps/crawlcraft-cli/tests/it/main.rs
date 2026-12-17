@@ -1,0 +1,71 @@
+//! `crawlcraft-cli` from the outside: the MCP server's file roots.
+
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+/// Runs `crawlcraft-cli mcp` with these roots, sends `calls` (tool name and arguments) after the
+/// handshake and returns each call's (is error, text).
+fn mcp(read: &Path, write: &Path, calls: &[(&str, serde_json::Value)]) -> Vec<(bool, String)> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_crawlcraft-cli"))
+        .args(["mcp", "--automation-read-root"])
+        .arg(read)
+        .arg("--automation-write-root")
+        .arg(write)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the CLI starts");
+    let mut input = String::new();
+    input.push_str(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#);
+    input.push('\n');
+    input.push_str(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+    input.push('\n');
+    for (i, (name, args)) in calls.iter().enumerate() {
+        let msg = serde_json::json!({"jsonrpc": "2.0", "id": i + 1, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        input.push_str(&format!("{msg}\n"));
+    }
+    child.stdin.take().expect("stdin").write_all(input.as_bytes()).expect("write");
+    let out = child.wait_with_output().expect("the CLI ends");
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|m| m["id"].as_u64().is_some_and(|id| id > 0))
+        .map(|m| (m["result"]["isError"].as_bool().unwrap_or(false), m["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string()))
+        .collect()
+}
+
+#[test]
+fn the_agent_server_writes_inside_its_write_root_and_nowhere_else() {
+    let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-{}", std::process::id()));
+    let (read, write) = (dir.join("read"), dir.join("write"));
+    std::fs::create_dir_all(&read).expect("read root");
+    std::fs::create_dir_all(&write).expect("write root");
+    let replies = mcp(
+        &read,
+        &write,
+        &[
+            ("export_overview", serde_json::json!({"path": "inside.csv"})),
+            ("export_overview", serde_json::json!({"path": "../read/escaped.csv"})),
+            ("export_overview", serde_json::json!({"path": read.join("absolute.csv").to_string_lossy()})),
+            ("config_save", serde_json::json!({"path": "profile.json"})),
+        ],
+    );
+    assert_eq!(replies.len(), 4, "every call is answered: {replies:?}");
+    assert!(!replies[0].0 && write.join("inside.csv").exists(), "a relative path lands in the write root: {:?}", replies[0]);
+    assert!(replies[1].0 && replies[2].0, "paths outside the write root are refused: {replies:?}");
+    assert!(std::fs::read_dir(&read).expect("read root").next().is_none(), "nothing was written to the read root");
+    assert!(!replies[3].0 && write.join("profile.json").exists(), "the configuration is saved in the write root");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_agent_server_does_not_start_without_both_roots() {
+    let status = Command::new(env!("CARGO_BIN_EXE_crawlcraft-cli"))
+        .args(["mcp", "--automation-read-root", "."])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("the CLI runs");
+    assert!(!status.success());
+}

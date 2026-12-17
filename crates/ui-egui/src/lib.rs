@@ -6,6 +6,7 @@ pub mod app_settings;
 pub mod config_more;
 pub mod config_pages;
 pub mod config_window;
+pub mod crawls;
 pub mod custom_window;
 pub mod dashboard;
 pub mod dashboard_model;
@@ -198,6 +199,8 @@ pub struct Shell {
     pub native_menu: bool,
     /// The Settings dialog's saved settings, in use.
     pub app: app_settings::AppSettings,
+    /// The crawl library: the crawl shown's id there and the library dialogs.
+    pub library: crawls::Library,
     rows: RowCache,
     /// The spider state last frame, to notice a crawl ending.
     last_state: SpiderState,
@@ -251,6 +254,7 @@ impl Default for Shell {
             updates: updates::Updates::default(),
             dashboard: dashboard::Board::load(),
             show_about: false,
+            library: crawls::Library::default(),
             mode: CrawlMode::Spider,
             list_source: None,
             list_dialog: None,
@@ -267,8 +271,13 @@ impl Default for Shell {
 impl Shell {
     /// Dispatches an engine command and keeps its message for the status bar.
     pub fn run(&mut self, cmd: Command) {
-        let is_clear = matches!(cmd, Command::Clear | Command::Start(_) | Command::StartList(_) | Command::StartSitemapList(_) | Command::OpenCrawl(_));
-        let opened = matches!(cmd, Command::OpenCrawl(_));
+        let is_clear = matches!(
+            cmd,
+            Command::Clear | Command::Start(_) | Command::StartList(_) | Command::StartSitemapList(_) | Command::OpenCrawl(_) | Command::LibraryOpen { .. }
+        );
+        let opened = matches!(cmd, Command::OpenCrawl(_) | Command::LibraryOpen { .. });
+        let cmd_id = cmd.id();
+        let library_id = if let Command::LibraryOpen { id, .. } = &cmd { Some(id.clone()) } else { None };
         // What goes on a recently used list when the command works.
         let remember = match &cmd {
             Command::Start(url) => Some((recent::List::StartUrls, url.clone())),
@@ -291,6 +300,8 @@ impl Shell {
             }
             Err(e) => self.message = Some((e, true)),
         }
+        let ok = !self.message.as_ref().is_some_and(|m| m.1);
+        crawls::after_command(self, cmd_id, library_id, ok);
         if is_clear {
             self.selected_url = None;
             self.selection.clear();
@@ -508,6 +519,7 @@ impl Shell {
         settings_window::show(self, ui.ctx());
         update_window::show(self, ui.ctx());
         menu::about(self, ui.ctx());
+        crawls::tick(self, ui.ctx());
         list_mode::dialog(self, ui.ctx());
         cell_popup(self, ui.ctx());
     }

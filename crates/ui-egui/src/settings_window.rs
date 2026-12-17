@@ -62,7 +62,7 @@ impl SettingsPage {
             SettingsPage::Language => "The language of the menus, tabs and messages.",
             SettingsPage::Network => "How CrawlCraft connects to the sites it crawls.",
             SettingsPage::ExportFilename => "How exported files are named.",
-            SettingsPage::StorageMode => "Where the crawl data is kept while you work.",
+            SettingsPage::StorageMode => "Whether crawls are saved to the crawl library, to open again later.",
             SettingsPage::CrawlRetention => "How long saved crawls are kept.",
             SettingsPage::EmbeddedBrowser => "The browser used to render pages with JavaScript.",
             SettingsPage::TrustedCertificates => "Extra certificates to trust when connecting to sites.",
@@ -78,8 +78,8 @@ impl SettingsPage {
             SettingsPage::Language => &["System"],
             SettingsPage::Network => &["Proxy", "Port", "IPv4", "Password"],
             SettingsPage::ExportFilename => &["Date", "Domain", "Report Name"],
-            SettingsPage::StorageMode => &["Database", "Memory"],
-            SettingsPage::CrawlRetention => &["Delete"],
+            SettingsPage::StorageMode => &["Crawl library", "Folder", "Memory only"],
+            SettingsPage::CrawlRetention => &["Delete crawls automatically after", "Custom number of days"],
             SettingsPage::EmbeddedBrowser => &["Chrome", "JavaScript"],
             SettingsPage::TrustedCertificates => &["Certificate", "HTTPS", "Intranet"],
             SettingsPage::Notifications => &["E-mail", "Notify me when a crawl finishes"],
@@ -93,7 +93,7 @@ impl SettingsPage {
 
     /// Pages that do something in this version (the rest say they don't yet).
     pub fn available(self) -> bool {
-        !matches!(self, SettingsPage::CrawlRetention)
+        true
     }
 }
 
@@ -228,12 +228,12 @@ fn page(shell: &mut Shell, ui: &mut Ui) {
         SettingsPage::Language => language_page(shell, ui),
         SettingsPage::Network => network(shell, ui),
         SettingsPage::ExportFilename => export_name(shell, ui),
-        SettingsPage::StorageMode => storage(ui),
+        SettingsPage::StorageMode => storage(shell, ui),
         SettingsPage::EmbeddedBrowser => browser(shell, ui),
         SettingsPage::TrustedCertificates => trusted_certificates(shell, ui),
         SettingsPage::Notifications => notifications(shell, ui),
         SettingsPage::McpServer => mcp_server(shell, ui),
-        SettingsPage::CrawlRetention => pages_dialog::not_yet(ui),
+        SettingsPage::CrawlRetention => retention(shell, ui),
     }
 }
 
@@ -448,12 +448,76 @@ fn export_name(shell: &mut Shell, ui: &mut Ui) {
     note(ui, Note::Info, &tr("Exports are written to the Downloads folder. A file with the same name is replaced."), |_| {});
 }
 
-fn storage(ui: &mut Ui) {
+fn storage(shell: &mut Shell, ui: &mut Ui) {
+    use crate::app_settings::StorageChoice;
+    let d = &mut shell.settings.draft;
     card(ui, "", None, |ui| {
-        let _ = choice(ui, true, &tr("Memory"), &tr("Crawls are kept in memory while CrawlCraft is open."));
+        if choice(
+            ui,
+            d.storage == StorageChoice::Library,
+            &tr("Crawl library"),
+            &tr("Each crawl is saved to the folder below when it stops or pauses, and again when the window closes, so File › Crawls can open it later. Crawls are kept in memory while you work."),
+        )
+        .clicked()
+        {
+            d.storage = StorageChoice::Library;
+        }
+        let on = d.storage == StorageChoice::Library;
+        ui.add_space(6.0);
+        ui.add_enabled_ui(on, |ui| {
+            setting(ui, &tr("Folder"), &tr("A local disk is best; a network or cloud-synced folder can be slow or lose files."), |ui| {
+                if ui.button(tr("Reset")).clicked() {
+                    d.library_dir.clear();
+                }
+                if ui.button(tr("Choose...")).clicked()
+                    && let Some(p) = rfd::FileDialog::new().pick_folder()
+                {
+                    d.library_dir = p.display().to_string();
+                }
+            });
+            ui.add_space(4.0);
+            let shown = d.library_folder().map(|p| p.display().to_string()).unwrap_or_default();
+            ui.add(egui::Label::new(egui::RichText::new(shown).monospace()).truncate());
+        });
         divider(ui);
-        ui.add_enabled_ui(false, |ui| choice(ui, false, &tr("Database"), &tr("Saving crawls to a database on disk isn't available in this version yet.")));
+        if choice(
+            ui,
+            d.storage == StorageChoice::Memory,
+            &tr("Memory only"),
+            &tr("Crawls are kept in memory while CrawlCraft is open and are gone when it closes, unless you export them (File › Export...)."),
+        )
+        .clicked()
+        {
+            d.storage = StorageChoice::Memory;
+        }
     });
+    note(
+        ui,
+        Note::Info,
+        &tr("Crawls already in the library stay in the old folder when you choose another; move the files yourself to keep them listed."),
+        |_| {},
+    );
+}
+
+fn retention(shell: &mut Shell, ui: &mut Ui) {
+    use crate::app_settings::RetentionChoice;
+    let d = &mut shell.settings.draft;
+    card(ui, "", None, |ui| {
+        setting(ui, &tr("Delete crawls automatically after"), &tr("Applies to the crawls already in the library as soon as you press OK."), |ui| {
+            egui::ComboBox::from_id_salt("retention").selected_text(tr(d.retention.label())).width(120.0).show_ui(ui, |ui| {
+                for c in RetentionChoice::ALL {
+                    ui.selectable_value(&mut d.retention, c, tr(c.label()));
+                }
+            });
+        });
+        divider(ui);
+        ui.add_enabled_ui(d.retention == RetentionChoice::Custom, |ui| {
+            setting(ui, &tr("Custom number of days"), "", |ui| {
+                pages_dialog::spin(ui, &mut d.retention_days, 1..=3650);
+            });
+        });
+    });
+    note(ui, Note::Info, &tr("A crawl marked Keep in File › Crawls is never deleted automatically, and neither is the one open."), |_| {});
 }
 
 fn browser(shell: &mut Shell, ui: &mut Ui) {

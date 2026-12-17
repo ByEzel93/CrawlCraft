@@ -1265,3 +1265,36 @@ Keep the crawl from asking a site for too much at once.	Taramanın bir siteden a
 The name robots.txt rules are matched against.	robots.txt kurallarının eşleştirildiği ad.
 Answer Basic and Digest login requests with the data below.	Basic ve Digest giriş isteklerini aşağıdaki bilgilerle yanıtlar.
 Load a configuration saved as JSON.	JSON olarak kaydedilmiş bir yapılandırmayı yükler.
+A crawl marked Keep in File › Crawls is never deleted automatically, and neither is the one open.	Dosya › Taramalar'da Sakla olarak işaretlenen tarama ve açık olan tarama hiçbir zaman otomatik silinmez.
+A kept crawl isn't deleted when the retention period (Settings › Crawl Retention) is over.	Saklanan bir tarama, saklama süresi (Ayarlar › Tarama Saklama) dolduğunda silinmez.
+A local disk is best; a network or cloud-synced folder can be slow or lose files.	En iyisi yerel bir disktir; ağ ya da bulutla eşitlenen bir klasör yavaş olabilir veya dosya kaybedebilir.
+Applies to the crawls already in the library as soon as you press OK.	Tamam'a bastığınız anda kütüphanedeki taramalara da uygulanır.
+Crawl library	Tarama kütüphanesi
+Crawls	Taramalar
+Crawls already in the library stay in the old folder when you choose another; move the files yourself to keep them listed.	Başka bir klasör seçtiğinizde kütüphanedeki taramalar eski klasörde kalır; listede görünmeleri için dosyaları kendiniz taşıyın.
+Crawls are kept in memory only (Settings › Storage Mode), so new crawls aren't added here.	Taramalar yalnızca bellekte tutuluyor (Ayarlar › Depolama Modu), bu yüzden yeni taramalar buraya eklenmez.
+Crawls are kept in memory while CrawlCraft is open and are gone when it closes, unless you export them (File › Export...).	Taramalar CrawlCraft açıkken bellekte tutulur ve dışa aktarmadıysanız (Dosya › Dışa Aktar...) kapanınca kaybolur.
+Custom number of days	Özel gün sayısı
+Delete Crawl	Taramayı Sil
+Delete crawls automatically after	Taramaları şu süre sonra otomatik sil
+Delete this crawl from the library? This can't be undone:	Bu tarama kütüphaneden silinsin mi? Bu geri alınamaz:
+Delete...	Sil...
+Don't Keep	Saklama
+Each crawl is saved to the folder below when it stops or pauses, and again when the window closes, so File › Crawls can open it later. Crawls are kept in memory while you work.	Her tarama durduğunda ya da duraklatıldığında ve pencere kapanırken aşağıdaki klasöre kaydedilir; Dosya › Taramalar ile sonra yeniden açılabilir. Çalışırken taramalar bellekte tutulur.
+Folder	Klasör
+Folder:	Klasör:
+Keep	Sakla
+Memory only	Yalnızca bellek
+No crawls in the library yet.	Kütüphanede henüz tarama yok.
+Open	Aç
+Rename Crawl	Taramayı Yeniden Adlandır
+Reset	Sıfırla
+Show Folder	Klasörü Göster
+The crawl couldn't be saved to the library:	Tarama kütüphaneye kaydedilemedi:
+There is no folder for the crawl library.	Tarama kütüphanesi için bir klasör yok.
+Saved	Kaydedildi
+Size	Boyut
+30 Days	30 Gün
+7 Days	7 Gün
+Never	Asla
+Whether crawls are saved to the crawl library, to open again later.	Taramaların sonra yeniden açılmak üzere tarama kütüphanesine kaydedilip kaydedilmeyeceği.

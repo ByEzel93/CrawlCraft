@@ -55,6 +55,10 @@ struct Args {
     /// Check for updates at once and show the result (also in debug builds).
     #[arg(long)]
     check_updates: bool,
+    /// Run this menu item once the window opens, by its id (`file.crawls`, `file.rename`,
+    /// `reports.redirect_chains`...).
+    #[arg(long, value_name = "ID")]
+    menu: Option<String>,
 }
 
 const SCREENSHOT_FRAME: u32 = 120;
@@ -187,6 +191,16 @@ fn main() -> eframe::Result<()> {
     let open = args.open.clone().or_else(|| args.file.clone());
     let screenshot = args.screenshot.clone();
     let check_updates = args.check_updates;
+    let menu_action = match args.menu.as_deref() {
+        Some(id) => match crawlcraft_ui_egui::menu::MenuAction::from_id(id) {
+            Some(a) => Some(a),
+            None => {
+                eprintln!("Unknown menu item {id}");
+                None
+            }
+        },
+        None => None,
+    };
     let settings_page = args.settings_page.as_deref().and_then(|id| crawlcraft_ui_egui::settings_window::SettingsPage::ALL.into_iter().find(|p| p.id() == id));
     let config_page = match args.config_page.as_deref().map(|id| (id, Page::all().into_iter().find(|p| p.id() == id))) {
         Some((id, None)) => {
@@ -229,6 +243,9 @@ fn main() -> eframe::Result<()> {
             }
             if let Some(file) = open {
                 shell.run(crawlcraft_engine::Command::OpenCrawl(file));
+            }
+            if let Some(a) = menu_action {
+                crawlcraft_ui_egui::menu::apply(&mut shell, a, &cc.egui_ctx);
             }
             if let Some(file) = list {
                 crawlcraft_ui_egui::list_mode::set_mode(&mut shell, crawlcraft_engine::CrawlMode::List);

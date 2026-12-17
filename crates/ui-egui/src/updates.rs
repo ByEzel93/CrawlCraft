@@ -414,11 +414,14 @@ fn writable(dir: &Path) -> bool {
     ok
 }
 
+/// A path as text, for the macOS and Windows installers' command lines.
+#[cfg(any(target_os = "macos", windows))]
 fn path_str(p: &Path) -> Result<&str, String> {
     p.to_str().ok_or_else(|| "A path isn't valid text.".to_string())
 }
 
-/// Runs a program; its output, or an error with what it said.
+/// Runs a program (the macOS and Windows installers' tools); its output, or an error with what it said.
+#[cfg(any(target_os = "macos", windows))]
 fn run(program: &str, args: &[&str]) -> Result<String, String> {
     let out = std::process::Command::new(program).args(args).output().map_err(|e| format!("{program}: {e}"))?;
     if out.status.success() {

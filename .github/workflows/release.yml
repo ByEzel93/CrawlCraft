@@ -27,7 +27,7 @@ jobs:
     name: macOS (universal)
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install Rust (rust-toolchain.toml)
         run: |
           rustup toolchain install
@@ -81,7 +81,7 @@ jobs:
       # aws-lc (the TLS library) uses its prebuilt assembly instead of needing NASM.
       AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2

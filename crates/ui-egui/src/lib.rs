@@ -485,19 +485,24 @@ impl Shell {
             .exact_size(Theme::STATUS_HEIGHT)
             .frame(egui::Frame::new().fill(Theme::c().status_bar))
             .show(ui, |ui| status_bar::show(self, ui));
+        // The Dashboard has the window to itself: the right pane and the lower pane step aside
+        // (keeping their sizes) while it is shown.
+        let dashboard = self.tab == TabId::Dashboard;
         // The 7 pt gap left of the right pane is the splitter (DESIGN.md).
-        egui::Panel::right("overview")
-            .default_size(Theme::RIGHT_PANE + Theme::SPLITTER)
-            .size_range(260.0..=900.0)
-            .show_separator_line(false)
-            .frame(egui::Frame::new().fill(Theme::c().background).inner_margin(egui::Margin { left: Theme::SPLITTER as i8, ..Default::default() }))
-            .show(ui, |ui| overview::show(self, ui));
-        egui::Panel::bottom("details")
-            .default_size(self.lower_height)
-            .show_separator_line(false)
-            .size_range(120.0..=600.0)
-            .frame(egui::Frame::new().fill(Theme::c().background))
-            .show(ui, |ui| details::show(self, ui));
+        if !dashboard {
+            egui::Panel::right("overview")
+                .default_size(Theme::RIGHT_PANE + Theme::SPLITTER)
+                .size_range(260.0..=900.0)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(Theme::c().background).inner_margin(egui::Margin { left: Theme::SPLITTER as i8, ..Default::default() }))
+                .show(ui, |ui| overview::show(self, ui));
+            egui::Panel::bottom("details")
+                .default_size(self.lower_height)
+                .show_separator_line(false)
+                .size_range(120.0..=600.0)
+                .frame(egui::Frame::new().fill(Theme::c().background))
+                .show(ui, |ui| details::show(self, ui));
+        }
         egui::CentralPanel::no_frame().show(ui, |ui| main_table::show(self, ui));
         config_window::show(self, ui.ctx());
         settings_window::show(self, ui.ctx());

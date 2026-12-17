@@ -37,7 +37,6 @@ No data	Veri yok
 No URL selected	URL seçilmedi
 No data for graph.	Grafik için veri yok.
 Click on an SEO Element to display a graph.	Bir grafik görüntülemek için bir SEO Öğesine tıklayın.
-The tree view isn't available in this version yet.	Ağaç görünümü bu sürümde henüz yok.
 This tab isn't available in this version yet.	Bu sekme bu sürümde henüz yok.
 Not available in this version yet.	Bu sürümde henüz yok.
 Page rendering isn't available in this version.	Sayfa işleme bu sürümde yok.
@@ -1298,3 +1297,5 @@ Size	Boyut
 7 Days	7 Gün
 Never	Asla
 Whether crawls are saved to the crawl library, to open again later.	Taramaların sonra yeniden açılmak üzere tarama kütüphanesine kaydedilip kaydedilmeyeceği.
+List view	Liste görünümü
+Tree view	Ağaç görünümü

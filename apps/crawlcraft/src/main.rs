@@ -46,6 +46,9 @@ struct Args {
     /// Open on this tab, by its command id (`dashboard`, `response_codes`, `social`...).
     #[arg(long)]
     tab: Option<String>,
+    /// Show the main table as a tree of sites and folders.
+    #[arg(long)]
+    tree: bool,
     /// Open the configuration dialog at this page (`crawl`, `rendering`, `include`, `useragent`...).
     #[arg(long)]
     config_page: Option<String>,
@@ -201,6 +204,7 @@ fn main() -> eframe::Result<()> {
         },
         None => None,
     };
+    let tree = args.tree;
     let settings_page = args.settings_page.as_deref().and_then(|id| crawlcraft_ui_egui::settings_window::SettingsPage::ALL.into_iter().find(|p| p.id() == id));
     let config_page = match args.config_page.as_deref().map(|id| (id, Page::all().into_iter().find(|p| p.id() == id))) {
         Some((id, None)) => {
@@ -226,6 +230,7 @@ fn main() -> eframe::Result<()> {
             if let Some(t) = tab {
                 shell.tab = t;
             }
+            shell.tree_view = tree;
             if check_updates {
                 shell.updates.check(true, &cc.egui_ctx);
             }

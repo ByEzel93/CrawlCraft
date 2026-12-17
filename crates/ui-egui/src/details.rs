@@ -223,6 +223,7 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
         row_numbers: false,
         chooser: false,
         empty: Some(&empty),
+        tree: None,
     }
     .show(ui, &mut state, |r, c| rows.cell(r, c));
     let menu_cell = state.menu_cell;

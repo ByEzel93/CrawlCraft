@@ -5,9 +5,10 @@ use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use crate::Shell;
 use crate::i18n::tr;
 use crate::theme::Theme;
+use crate::url_tree;
 use crate::widgets::{
-    DataTable, Glyph, RowSelection, TabSpec, TableEvents, check_menu, glyph, light_button, overflow_button, placeholder, search_field, separator, tab_strip,
-    triangle_down,
+    DataTable, Glyph, RowSelection, TabSpec, TableEvents, TreeCell, check_menu, glyph, light_button, overflow_button, placeholder, search_field, separator,
+    tab_strip, triangle_down,
 };
 use crawlcraft_core::{FilterId, Side, TabId};
 use crawlcraft_engine::{Command, LinkTable};
@@ -104,16 +105,26 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     ui.add_space(5.0);
     separator(ui, 26.0);
     ui.add_space(5.0);
-    // View toggles: the list is the only view this version has; the tree view isn't available.
-    let (lr, _) = ui.allocate_exact_size(vec2(31.5, Theme::CONTROL_HEIGHT), Sense::hover());
-    ui.painter().rect_filled(lr, Theme::radius(), Theme::accent());
-    glyph(ui.painter(), Glyph::List, lr.center(), egui::Color32::WHITE);
-    ui.add_space(3.5);
-    let (tr_rect, tree_resp) = ui.allocate_exact_size(vec2(31.5, Theme::CONTROL_HEIGHT), Sense::hover());
-    ui.painter().rect_filled(tr_rect, Theme::radius(), Theme::c().control);
-    ui.painter().rect_stroke(tr_rect, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), egui::StrokeKind::Inside);
-    glyph(ui.painter(), Glyph::Hierarchy, tr_rect.center(), Theme::c().text);
-    tree_resp.on_hover_text(tr("The tree view isn't available in this version yet."));
+    // View toggles: a list of URLs, or a tree of sites and folders.
+    for (tree, g, label) in [(false, Glyph::List, "List view"), (true, Glyph::Hierarchy, "Tree view")] {
+        let on = shell.tree_view == tree;
+        let (r, resp) = ui.allocate_exact_size(vec2(31.5, Theme::CONTROL_HEIGHT), Sense::click());
+        if on {
+            ui.painter().rect_filled(r, Theme::radius(), Theme::accent());
+        } else {
+            let fill = if resp.hovered() { Theme::c().control_hover } else { Theme::c().control };
+            ui.painter().rect_filled(r, Theme::radius(), fill);
+            ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), egui::StrokeKind::Inside);
+        }
+        glyph(ui.painter(), g, r.center(), if on { Theme::c().text_on_accent } else { Theme::c().text });
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, tr(label)));
+        if resp.on_hover_text(tr(label)).clicked() {
+            shell.tree_view = tree;
+        }
+        if !tree {
+            ui.add_space(3.5);
+        }
+    }
     ui.add_space(5.0);
     separator(ui, 26.0);
     ui.add_space(5.0);
@@ -168,8 +179,31 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let numeric: Vec<bool> = cols.iter().map(|c| c.numeric()).collect();
     let widths: Vec<f32> = cols.iter().map(|c| c.width()).collect();
     let rows = shell.visible_rows();
+    // The tree view: a Path column (the tree) and a URLs column before the tab's own; each line
+    // is a record, or a folder that wasn't crawled itself.
+    let tree = shell.tree_view.then(|| {
+        shell.session.with_data(|d| url_tree::lines(rows.iter().filter_map(|&i| d.records.get(i).map(|r| (i, r.address.as_str()))), &shell.tree_collapsed))
+    });
+    let lead_cols = if tree.is_some() { 2 } else { 0 };
+    let (headers, numeric, widths) = if tree.is_some() {
+        (
+            [tr("Path"), tr("URLs")].into_iter().chain(headers).collect::<Vec<_>>(),
+            [false, true].into_iter().chain(numeric).collect::<Vec<_>>(),
+            [300.0, 60.0].into_iter().chain(widths).collect::<Vec<_>>(),
+        )
+    } else {
+        (headers, numeric, widths)
+    };
+    let records: Vec<Option<usize>> = tree.as_ref().map_or_else(|| rows.iter().map(|&i| Some(i)).collect(), |t| t.iter().map(|l| l.record).collect());
+    // What identifies a row in the selection: its URL, or a folder's prefix.
+    let key = |d: &crawlcraft_engine::CrawlData, row: usize| -> Option<String> {
+        match records.get(row).copied().flatten() {
+            Some(i) => d.records.get(i).map(|r| r.address.clone()),
+            None => tree.as_ref().and_then(|t| t.get(row)).map(|l| l.key.clone()),
+        }
+    };
     let selected = shell.selected_url.clone();
-    let selected_row = selected.as_ref().and_then(|u| shell.session.with_data(|d| d.index.get(u).copied())).and_then(|i| rows.iter().position(|&r| r == i));
+    let selected_row = selected.as_ref().and_then(|u| shell.session.with_data(|d| (0..records.len()).find(|&r| key(d, r).as_ref() == Some(u))));
     let status_h = Theme::TABLE_STATUS_HEIGHT;
     let empty = tr("No data");
     let name = tr(tab.title());
@@ -177,36 +211,67 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     // The table sits inside a faint 1 pt frame.
     let frame = area.with_max_y(area.max.y - status_h).with_min_x(area.min.x + 1.0);
     let table_rect = frame.shrink(1.0);
-    let mut state = shell.tables.remove(&tab).unwrap_or_default();
+    let tables = if tree.is_some() { &mut shell.tree_tables } else { &mut shell.tables };
+    let mut state = tables.remove(&tab).unwrap_or_default();
     state.ensure(&widths);
     let value = |d: &crawlcraft_engine::CrawlData, row: usize, col: usize| -> String {
-        rows.get(row).and_then(|&i| d.records.get(i)).and_then(|r| cols.get(col).map(|c| crate::i18n::cell(*c, c.value(r, &a)))).unwrap_or_default()
+        if let Some(line) = tree.as_ref().and_then(|t| t.get(row)) {
+            match col {
+                0 => return line.label.clone(),
+                1 => return if line.folder { line.urls.to_string() } else { String::new() },
+                _ => {}
+            }
+        }
+        let col = col - lead_cols;
+        records
+            .get(row)
+            .copied()
+            .flatten()
+            .and_then(|i| d.records.get(i))
+            .and_then(|r| cols.get(col).map(|c| crate::i18n::cell(*c, c.value(r, &a))))
+            .unwrap_or_default()
+    };
+    let tree_cell = |row: usize| {
+        tree.as_ref().and_then(|t| t.get(row)).map(|l| TreeCell { depth: l.depth, folder: l.folder, branch: l.branch, open: l.open }).unwrap_or_default()
     };
     let ev = {
         let session = &shell.session;
         let selection = &shell.selection;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(table_rect));
         session.with_data(|d| {
-            let marked = |row: usize| rows.get(row).and_then(|&i| d.records.get(i)).is_some_and(|r| selection.contains(&r.address));
+            let marked = |row: usize| key(d, row).is_some_and(|k| selection.contains(&k));
             DataTable {
-                id: tab.id(),
+                id: if tree.is_some() { "tree" } else { tab.id() },
                 name: &name,
                 headers: &headers,
                 numeric: &numeric,
-                rows: rows.len(),
+                rows: records.len(),
                 selected: selected_row,
                 marked: Some(&marked),
                 row_numbers: true,
                 chooser: true,
                 empty: Some(&empty),
+                tree: tree.is_some().then_some(&tree_cell as &dyn Fn(usize) -> TreeCell),
             }
             .show(&mut child, &mut state, |row, col| value(d, row, col))
         })
     };
     let menu_cell = state.menu_cell;
-    shell.tables.insert(tab, state);
+    if tree.is_some() {
+        // A tree is in name order; a column sort doesn't apply to it.
+        state.sort = None;
+        shell.tree_tables.insert(tab, state);
+    } else {
+        shell.tables.insert(tab, state);
+    }
     ui.painter().rect_stroke(frame, 0.0, Stroke::new(1.0, Theme::c().border_faint), egui::StrokeKind::Inside);
-    pick_rows(shell, &ev, &rows, selected_row);
+    if let Some(line) = ev.toggled_row.and_then(|r| tree.as_ref().and_then(|t| t.get(r)))
+        && !shell.tree_collapsed.remove(&line.key)
+    {
+        shell.tree_collapsed.insert(line.key.clone());
+    }
+    let keys: Vec<Option<String>> = shell.session.with_data(|d| (0..records.len()).map(|r| key(d, r)).collect());
+    pick_rows(shell, &ev, &keys, selected_row);
     if let Some(row) = ev.double_clicked_row
         && let Some(col) = ev.clicked_col
     {
@@ -237,34 +302,30 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     ui.allocate_rect(ui.available_rect_before_wrap(), Sense::hover());
 }
 
-/// Turns this frame's clicks and keys into the selected URLs and the focus row.
-fn pick_rows(shell: &mut Shell, ev: &TableEvents, rows: &[usize], focus: Option<usize>) {
+/// Turns this frame's clicks and keys into the selected URLs and the focus row. `keys` are the
+/// rows' URLs (a tree folder's prefix).
+fn pick_rows(shell: &mut Shell, ev: &TableEvents, keys: &[Option<String>], focus: Option<usize>) {
     if ev.clicked_row.is_none() && ev.moved_to.is_none() && ev.secondary_row.is_none() && !ev.select_all {
         return;
     }
     let (selection, anchor) = (&shell.selection, &shell.anchor_url);
-    let mut sel = shell.session.with_data(|d| {
-        let address = |row: usize| rows.get(row).and_then(|&i| d.records.get(i)).map(|r| &r.address);
-        RowSelection {
-            rows: (0..rows.len()).filter(|&r| address(r).is_some_and(|a| selection.contains(a))).collect(),
-            focus,
-            anchor: anchor.as_ref().and_then(|u| (0..rows.len()).find(|&r| address(r) == Some(u))),
-        }
-    });
+    let address = |row: usize| keys.get(row).and_then(Option::as_ref);
+    let mut sel = RowSelection {
+        rows: (0..keys.len()).filter(|&r| address(r).is_some_and(|a| selection.contains(a))).collect(),
+        focus,
+        anchor: anchor.as_ref().and_then(|u| (0..keys.len()).find(|&r| address(r) == Some(u))),
+    };
     if sel.rows.is_empty()
         && let Some(f) = focus
     {
         sel.rows.insert(f);
     }
-    if !sel.apply(ev, rows.len()) {
+    if !sel.apply(ev, keys.len()) {
         return;
     }
-    shell.session.with_data(|d| {
-        let address = |row: usize| rows.get(row).and_then(|&i| d.records.get(i)).map(|r| r.address.clone());
-        shell.selection = sel.rows.iter().filter_map(|&r| address(r)).collect();
-        shell.selected_url = sel.focus.and_then(address);
-        shell.anchor_url = sel.anchor.and_then(address);
-    });
+    shell.selection = sel.rows.iter().filter_map(|&r| address(r).cloned()).collect();
+    shell.selected_url = sel.focus.and_then(|r| address(r).cloned());
+    shell.anchor_url = sel.anchor.and_then(|r| address(r).cloned());
 }
 
 /// The context menu of the main table's rows: it acts on every selected URL; Copy takes the cell

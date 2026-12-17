@@ -3,6 +3,9 @@
 //! `--screenshot <file.png>` opens the window without taking focus, draws about 120 frames,
 //! saves the window as a PNG and exits. `--url <address>` fills the address field.
 
+// Release builds on Windows open no console window beside the app.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 #[cfg(target_os = "macos")]
 mod mac_window;
 #[cfg(target_os = "macos")]

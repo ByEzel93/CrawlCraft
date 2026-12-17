@@ -6,9 +6,13 @@
 
 **An open-source website crawler and SEO audit tool, written from scratch in Rust.**
 
+**[Download for macOS and Windows](https://github.com/ByEzel93/CrawlCraft/releases/latest)**
+
+[![Latest release](https://img.shields.io/github/v/release/ByEzel93/CrawlCraft?include_prereleases&sort=semver)](https://github.com/ByEzel93/CrawlCraft/releases)
+[![Release build](https://github.com/ByEzel93/CrawlCraft/actions/workflows/release.yml/badge.svg)](https://github.com/ByEzel93/CrawlCraft/actions/workflows/release.yml)
 [![Rust 1.95+](https://img.shields.io/badge/rust-1.95%2B-orange?logo=rust)](https://www.rust-lang.org)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#license)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](#platforms)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-lightgrey)](#download)
 [![Status: early alpha](https://img.shields.io/badge/status-early%20alpha-d69e2e)](#not-yet)
 
 CrawlCraft is a clean-room reimplementation of the desktop SEO crawler people already know how to use. You enter a site, start the crawl, and every URL it finds goes into tabs: response codes, titles, meta descriptions, headings, canonicals, directives, hreflang, images, structured data and more. Each tab has filters for the problems worth fixing. It is a native, GPU-rendered app (no Electron, no web view), and every action in it is a command that the command-line tool and scripts can run too.
@@ -74,18 +78,34 @@ CrawlCraft is in early alpha. These parts of the menus are shown but disabled, w
 
 Where a rule or a value couldn't be read from the original program, it is marked "estimated" in [MECHANICS.md](MECHANICS.md).
 
-## Platforms
+## Download
 
-| | |
-|---|---|
-| **macOS** | developed and tested here |
-| **Windows, Linux** | build from the same code; not tested yet |
+Every release is on the [Releases page](https://github.com/ByEzel93/CrawlCraft/releases), with a `SHA256SUMS.txt` that lists a checksum for every file. `<ver>` in the file names is the version number.
+
+| System | File | What's in it |
+|---|---|---|
+| **macOS** (Apple silicon and Intel) | `CrawlCraft-<ver>-macos-universal.dmg` | The app: open the disk image and drag CrawlCraft to Applications |
+| | `crawlcraft-cli-<ver>-macos-universal.zip` | The command-line crawler |
+| **Windows** (64-bit) | `CrawlCraft-<ver>-windows-x64.zip` | `crawlcraft.exe` (the app) and `crawlcraft-cli.exe`: unzip anywhere and run |
+
+The builds are not signed yet, so macOS and Windows ask before running them the first time:
+
+- **macOS:**
+  1. Open CrawlCraft once and dismiss the warning.
+  2. Go to System Settings › Privacy & Security and choose **Open Anyway**.
+
+  Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/CrawlCraft.app`.
+- **Windows:** on the "Windows protected your PC" screen, choose **More info**, then **Run anyway**.
+
+JavaScript rendering uses an installed Chrome or Chromium; everything else works without it.
+
+macOS is where CrawlCraft is developed and tested. The Windows build comes from the same code and is built on every release, but it has had less testing; please report what you find. Linux builds from source.
 
 ## Build and run
 
-Clone this repository, then from its folder:
-
 ```sh
+git clone https://github.com/ByEzel93/CrawlCraft
+cd CrawlCraft
 cargo run --release -p crawlcraft                      # the desktop app
 cargo run --release -p crawlcraft -- --lang tr         # in Turkish
 ```
@@ -134,11 +154,13 @@ The desktop app can also draw itself without taking focus and save the window as
 
 ## The Craft family
 
-CrawlCraft is an independent community project, built by volunteers for the Craft family of apps. It is not made by the ArtCraft team, and the ArtCraft team is not responsible for it, so please report problems with CrawlCraft in this repository's issues, not to them. We follow the Craft family's conventions because we like them, and we're glad to support the ArtCraft team and their work.
+CrawlCraft is an independent community project, built by volunteers for the Craft family of apps. It is not made by the ArtCraft team, and the ArtCraft team is not responsible for it, so please report problems with CrawlCraft [here](https://github.com/ByEzel93/CrawlCraft/issues), not to them. We follow the Craft family's conventions because we like them, and we're glad to support the ArtCraft team and their work.
 
 ## Contributing
 
-Read [AGENTS.md](AGENTS.md) first (it is for people as much as for agents): the clean-room rules, the licence policy and the checks are short and not negotiable. [DESIGN.md](DESIGN.md) has the layout measurements, and [MECHANICS.md](MECHANICS.md) has the crawl rules. Found a bug and fixed it? Open the report and the pull request together.
+Read [AGENTS.md](AGENTS.md) first (it is for people as much as for agents): the clean-room rules, the licence policy and the checks are short and not negotiable. [DESIGN.md](DESIGN.md) has the layout measurements, and [MECHANICS.md](MECHANICS.md) has the crawl rules. Found a bug and fixed it? Open the [report](https://github.com/ByEzel93/CrawlCraft/issues) and the pull request together.
+
+Maintainers: pushing a tag such as `v0.1.0` runs [the release workflow](.github/workflows/release.yml), which builds the macOS and Windows files and puts them in a draft release to read and publish.
 
 ## License
 

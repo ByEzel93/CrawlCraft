@@ -1,5 +1,5 @@
 # The checks AGENTS.md lists, on every push to main and every pull request: formatting, clippy
-# with warnings as errors, and the tests, on macOS and Windows; and cargo-deny on the dependency
+# with warnings as errors, and the tests, on macOS, Windows and Linux; and cargo-deny on the dependency
 # tree (licences, advisories, sources).
 
 name: CI
@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest]
+        os: [macos-15, windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     env:
       AWS_LC_SYS_PREBUILT_NASM: "1"

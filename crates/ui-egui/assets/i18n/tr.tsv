@@ -1317,4 +1317,5 @@ Check each page's HTML structure for the Validation tab: head and body, elements
 Read an answer with no Content-Type as an HTML page, whatever its URL ends in.	Content-Type'ı olmayan bir yanıtı, URL'si neyle bitiyor olursa olsun HTML sayfası olarak oku.
 Recent URLs	Son URLler
 No recent URLs	Son URL yok
-Clear History	Geçmişi Temizle
+Clear All	Tümünü Temizle
+Remove from history:	Geçmişten kaldır:

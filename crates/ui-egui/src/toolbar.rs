@@ -138,28 +138,147 @@ fn scope_dropdown(shell: &mut Shell, ui: &mut Ui) {
     });
 }
 
-/// The arrow at the right of the address field: a list of the start URLs crawled before (newest
-/// first); picking one puts it in the field.
-fn history(shell: &mut Shell, ui: &mut Ui, rect: Rect, id: egui::Id) {
-    let resp = ui.interact(rect, id.with("history"), Sense::click());
-    let colour = if resp.hovered() { Color32::WHITE } else { Color32::from_rgb(0xee, 0xee, 0xee) };
-    triangle_down(ui.painter(), rect.center(), 5.5, colour);
+/// The arrow at the right of the address field: opens, under the field and as wide as it, the
+/// start URLs crawled before (newest first). Picking one puts it in the field; each has a button
+/// to forget it, and the last line forgets them all. Up, Down and Enter work too; Escape or a
+/// click elsewhere closes it.
+fn history(shell: &mut Shell, ui: &mut Ui, arrow: Rect, field: Rect, id: egui::Id) {
+    let open_id = id.with("history_open");
+    let hot_id = id.with("history_hot");
+    let mut open = ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
+    let resp = ui.interact(arrow, id.with("history"), Sense::click());
+    let colour = if open {
+        Theme::accent()
+    } else if resp.hovered() {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(0xee, 0xee, 0xee)
+    };
+    triangle_down(ui.painter(), arrow.center(), 5.5, colour);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Recent URLs")));
+    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        open = !open;
+        ui.data_mut(|d| d.insert_temp(hot_id, None::<usize>));
+    }
+    if !open {
+        ui.data_mut(|d| d.insert_temp(open_id, false));
+        return;
+    }
     let urls = crate::recent::items(crate::recent::List::StartUrls);
-    egui::Popup::menu(&resp.on_hover_cursor(egui::CursorIcon::PointingHand)).width(rect.width().max(360.0)).show(|ui| {
-        if urls.is_empty() {
-            ui.add_enabled(false, egui::Button::new(tr("No recent URLs")));
-            return;
-        }
-        for url in &urls {
-            if ui.selectable_label(*url == shell.url_input, url).clicked() {
-                shell.url_input = url.clone();
+    let row_h = Theme::TOOLBAR_CONTROL_HEIGHT - 2.0;
+    // The keyboard's line: one per URL, then Clear All.
+    let lines = urls.len() + 1;
+    let mut hot: Option<usize> = ui.data(|d| d.get_temp(hot_id).unwrap_or(None));
+    // Taken from the field while the list is open, so Enter picks a line instead of starting.
+    let (down, up, escape) = ui.input_mut(|i| {
+        (
+            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
+        )
+    });
+    let enter = hot.is_some() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+    if down {
+        hot = Some(hot.map_or(0, |h| (h + 1).min(lines - 1)));
+    }
+    if up {
+        hot = Some(hot.map_or(0, |h| h.saturating_sub(1)));
+    }
+    let mut pick: Option<String> = None;
+    let mut forget: Option<String> = None;
+    let mut clear_all = false;
+    let area = egui::Area::new(id.with("history_list")).order(egui::Order::Foreground).fixed_pos(pos2(field.left(), field.bottom())).show(ui.ctx(), |ui| {
+        let width = field.width();
+        let height = row_h * lines as f32;
+        let (frame, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        let p = ui.painter();
+        // Square at the top, where it meets the field; rounded below.
+        let corners = egui::CornerRadius { nw: 0, ne: 0, sw: Theme::RADIUS, se: Theme::RADIUS };
+        p.rect_filled(frame, corners, Theme::c().toolbar_field_focused);
+        p.rect_stroke(
+            frame,
+            egui::CornerRadius { nw: 0, ne: 0, sw: Theme::RADIUS, se: Theme::RADIUS },
+            Stroke::new(1.0, Theme::accent()),
+            egui::StrokeKind::Inside,
+        );
+        let font = Theme::font(Theme::FONT_URL);
+        for (i, url) in urls.iter().enumerate() {
+            let row = Rect::from_min_size(pos2(frame.left(), frame.top() + row_h * i as f32), vec2(width, row_h));
+            let x = Rect::from_center_size(pos2(row.right() - 24.0, row.center().y), vec2(22.0, 22.0));
+            let r = ui.interact(row, id.with(("history_row", i)), Sense::click());
+            let xr = ui.interact(x, id.with(("history_forget", i)), Sense::click());
+            if r.hovered() || xr.hovered() {
+                hot = Some(i);
+            }
+            let lit = hot == Some(i);
+            if lit {
+                ui.painter().rect_filled(row.shrink2(vec2(1.0, 0.0)), 0.0, Theme::accent());
+            }
+            ui.painter().with_clip_rect(Rect::from_min_max(row.min, pos2(x.left() - 6.0, row.max.y))).text(
+                pos2(row.left() + 12.0, row.center().y),
+                Align2::LEFT_CENTER,
+                url,
+                font.clone(),
+                Color32::WHITE,
+            );
+            glyph(ui.painter(), Glyph::Cross, x.center(), if xr.hovered() || lit { Color32::WHITE } else { Theme::c().toolbar_prompt });
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, url));
+            let forget_name = format!("{} {url}", tr("Remove from history:"));
+            xr.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &forget_name));
+            if xr.clicked() {
+                forget = Some(url.clone());
+            } else if r.clicked() {
+                pick = Some(url.clone());
             }
         }
-        ui.separator();
-        if ui.button(tr("Clear History")).clicked() {
-            crate::recent::clear(crate::recent::List::StartUrls);
+        let row = Rect::from_min_size(pos2(frame.left(), frame.top() + row_h * urls.len() as f32), vec2(width, row_h));
+        let label = if urls.is_empty() { tr("No recent URLs") } else { format!("<{}>", tr("Clear All")) };
+        let r = ui.interact(row, id.with("history_clear"), if urls.is_empty() { Sense::hover() } else { Sense::click() });
+        if r.hovered() && !urls.is_empty() {
+            hot = Some(urls.len());
         }
+        if hot == Some(urls.len()) && !urls.is_empty() {
+            ui.painter().rect_filled(row.shrink2(vec2(1.0, 0.0)), 0.0, Theme::accent());
+        }
+        ui.painter().text(
+            pos2(row.left() + 12.0, row.center().y),
+            Align2::LEFT_CENTER,
+            &label,
+            font,
+            if urls.is_empty() { Theme::c().toolbar_prompt } else { Color32::WHITE },
+        );
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !urls.is_empty(), &label));
+        if r.clicked() {
+            clear_all = true;
+        }
+    });
+    if enter {
+        match hot {
+            Some(h) if h < urls.len() => pick = urls.get(h).cloned(),
+            Some(_) if !urls.is_empty() => clear_all = true,
+            _ => {}
+        }
+    }
+    // A click outside the list and the arrow closes it.
+    let clicked_outside =
+        ui.input(|i| i.pointer.any_click()) && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area.response.rect.contains(p) && !arrow.contains(p));
+    if let Some(url) = pick {
+        shell.url_input = url;
+        open = false;
+    }
+    if let Some(url) = forget {
+        crate::recent::remove(crate::recent::List::StartUrls, &url);
+    }
+    if clear_all {
+        crate::recent::clear(crate::recent::List::StartUrls);
+        open = false;
+    }
+    if escape || clicked_outside {
+        open = false;
+    }
+    ui.data_mut(|d| {
+        d.insert_temp(open_id, open);
+        d.insert_temp(hot_id, hot);
     });
 }
 
@@ -181,7 +300,7 @@ fn url_field(shell: &mut Shell, ui: &mut Ui, rect: Rect) {
     if cr.clicked() {
         shell.url_input.clear();
     }
-    history(shell, ui, Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(26.0, rect.height() - 6.0)), id);
+    history(shell, ui, Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(26.0, rect.height() - 6.0)), rect, id);
     let edit_rect = Rect::from_min_max(pos2(rect.left() + 32.0, rect.top() + 3.0), pos2(clear.left() - 4.0, rect.bottom() - 3.0));
     let edit = egui::TextEdit::singleline(&mut shell.url_input)
         .id(id)

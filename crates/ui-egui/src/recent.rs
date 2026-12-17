@@ -80,6 +80,16 @@ fn save(text: &str) {
     }
 }
 
+/// Takes `item` off the list and saves the lists.
+pub fn remove(list: List, item: &str) {
+    let text = with(|l| {
+        l.get(list).retain(|x| x != item);
+        serde_json::to_string_pretty(&*l).unwrap_or_default()
+    });
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+    save(&text);
+}
+
 /// Empties the list and saves the lists.
 pub fn clear(list: List) {
     let text = with(|l| {

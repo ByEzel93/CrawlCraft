@@ -236,7 +236,8 @@ impl Session {
         let mut s = self.lock();
         // Options the analysis reads: a change makes the views work it out again.
         let reread = s.config.ignore_non_indexable_issues != config.ignore_non_indexable_issues
-            || s.config.ignore_paginated_duplicates != config.ignore_paginated_duplicates;
+            || s.config.ignore_paginated_duplicates != config.ignore_paginated_duplicates
+            || s.config.non_descriptive_anchors != config.non_descriptive_anchors;
         s.config = config;
         if reread {
             s.data.generation += 1;
@@ -278,6 +279,7 @@ impl Session {
             let options = crawlcraft_core::AnalysisOptions {
                 ignore_non_indexable: config.ignore_non_indexable_issues,
                 ignore_paginated: config.ignore_paginated_duplicates,
+                non_descriptive_anchors: config.non_descriptive_anchors.clone(),
             };
             let a =
                 self.with_data(|d| Analysis::compute_with(&d.records, &d.links, &d.sitemaps, options)).with_custom(&config.custom_searches, &config.extractors);

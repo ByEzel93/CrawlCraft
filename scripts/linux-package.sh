@@ -61,7 +61,7 @@ Version: $version
 Architecture: $deb_arch
 Maintainer: CrawlCraft contributors <https://github.com/ByEzel93/CrawlCraft/issues>
 Installed-Size: $size
-Depends: libc6 (>= 2.31), libgcc-s1
+Depends: libc6 (>= 2.28), libgcc-s1 | libgcc1
 Recommends: libxkbcommon0, libxkbcommon-x11-0, libegl1, libgl1, libwayland-client0, libwayland-egl1, xdg-desktop-portal
 Section: web
 Priority: optional

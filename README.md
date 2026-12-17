@@ -118,7 +118,7 @@ The builds are not signed yet, so macOS and Windows ask before running them the 
 
 JavaScript rendering uses an installed Chrome or Chromium (or the one at the path in `CRAWLCRAFT_CHROME`); everything else works without it.
 
-macOS is where CrawlCraft is developed and tested. The Windows and Linux builds come from the same code and are built on every release, but they have had less testing; please report what you find. The Linux builds need glibc 2.31 or later (2020 and later distributions) and use the desktop portal for file dialogs.
+macOS is where CrawlCraft is developed and tested. The Windows and Linux builds come from the same code and are built on every release, but they have had less testing; please report what you find. The Linux builds need glibc 2.28 or later (2018 and later distributions) and use the desktop portal for file dialogs.
 
 ## Build and run
 

@@ -104,7 +104,7 @@ The builds are not signed yet, so macOS and Windows ask before running them the 
 - Then it puts the new version in place of the old one and starts it.
 - Where CrawlCraft can't replace itself (for example, its folder isn't writable), it opens the downloaded file for you to install by hand.
 
-JavaScript rendering uses an installed Chrome or Chromium; everything else works without it.
+JavaScript rendering uses an installed Chrome or Chromium (or the one at the path in `CRAWLCRAFT_CHROME`); everything else works without it.
 
 macOS is where CrawlCraft is developed and tested. The Windows build comes from the same code and is built on every release, but it has had less testing; please report what you find. Linux builds from source.
 

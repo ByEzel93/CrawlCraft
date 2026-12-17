@@ -1,0 +1,52 @@
+name: Report a problem
+description: Something went wrong, crashed, or crawled a site differently from what you expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is **public**. Don't paste passwords, cookies, private URLs or anything from a site you aren't allowed to share. A public site, or an invented example, that shows the problem is best.
+
+        Have a fix? Open the pull request now, with `Closes #` and this issue's number (CONTRIBUTING.md).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem?
+      options:
+        - CrawlCraft closed by itself (crash)
+        - A page was crawled, counted or reported wrongly
+        - An export or report is wrong or missing
+        - Something in the window doesn't work or looks wrong
+        - Installing or updating doesn't work
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: CrawlCraft version
+      description: Help › About CrawlCraft, `crawlcraft-cli --version`, or the release you installed.
+      placeholder: e.g. 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: e.g. macOS 15 Apple silicon, Windows 11 x64
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Rendering
+      options:
+        - Text only (the default)
+        - JavaScript (Chrome or Chromium)
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: The steps, as exactly as you can, with the start URL and the settings you changed.
+    validations:
+      required: true

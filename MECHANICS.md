@@ -280,8 +280,13 @@ and writes one CSV per supported tab, then prints the issues.
 ## JavaScript rendering, the JavaScript tab and the Spider configuration pages
 
 - **Rendering** (Configuration > Spider > Rendering): Text Only (default) or JavaScript. JavaScript mode
-  drives an installed Chrome or Chromium through the DevTools protocol (`headless_chrome`, MIT). If no
-  browser starts, the crawl doesn't start and says why. The Old AJAX Crawling Scheme mode is listed,
+  drives an installed Chrome or Chromium over its remote debugging protocol, with our own client
+  (`crates/engine/src/cdp.rs`).
+  - The browser runs without a window, with a fresh temporary profile that is removed when the crawl
+    ends.
+  - Each page gets its own tab and connection.
+  - The browser is looked for in its usual install places, or at the path in `CRAWLCRAFT_CHROME`.
+  - If no browser starts, the crawl doesn't start and says why. The Old AJAX Crawling Scheme mode is listed,
   disabled.
 - Each internal HTML 2xx page is fetched as before, then loaded in the browser. The rendered DOM
   (`outerHTML`) is the page that gets scanned. The original HTML's title, H1, meta description,

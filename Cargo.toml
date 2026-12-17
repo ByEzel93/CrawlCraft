@@ -34,7 +34,7 @@ regex = { version = "1", default-features = false, features = ["std", "unicode",
 tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 base64 = "0.22"
 # Native macOS menu bar (MIT OR Apache-2.0).
-muda = { version = "0.17", default-features = false }
+muda = { version = "0.22", default-features = false }
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSImage", "NSResponder", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSEnumerator", "NSGeometry", "NSString"] }

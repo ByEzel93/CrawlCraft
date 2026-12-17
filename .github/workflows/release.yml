@@ -37,7 +37,11 @@ jobs:
         id: version
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"; fi
+          cargo_v="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="$cargo_v"; fi
+          # The app compares its own version (Cargo.toml) with the release's; if they differed,
+          # an installed update would keep offering itself.
+          if [[ "$v" != "$cargo_v" ]]; then echo "::error::Tag v$v doesn't match Cargo.toml version $cargo_v"; exit 1; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build
         run: |
@@ -62,7 +66,7 @@ jobs:
           mkdir -p "dist/cli/crawlcraft-cli-$v-macos-universal"
           cp dist/universal/crawlcraft-cli README.md LICENSE-MIT LICENSE-APACHE "dist/cli/crawlcraft-cli-$v-macos-universal/"
           (cd dist/cli && ditto -c -k --keepParent "crawlcraft-cli-$v-macos-universal" "../crawlcraft-cli-$v-macos-universal.zip")
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: macos
           path: |
@@ -85,7 +89,11 @@ jobs:
         id: version
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"; fi
+          cargo_v="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="$cargo_v"; fi
+          # The app compares its own version (Cargo.toml) with the release's; if they differed,
+          # an installed update would keep offering itself.
+          if [[ "$v" != "$cargo_v" ]]; then echo "::error::Tag v$v doesn't match Cargo.toml version $cargo_v"; exit 1; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build
         run: cargo build --release --locked -p crawlcraft -p crawlcraft-cli
@@ -97,7 +105,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Copy-Item target/release/crawlcraft.exe, target/release/crawlcraft-cli.exe, README.md, LICENSE-MIT, LICENSE-APACHE -Destination $dir
           Compress-Archive -Path $dir -DestinationPath "dist/CrawlCraft-$v-windows-x64.zip" -Force
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/*.zip
@@ -111,7 +119,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

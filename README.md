@@ -9,6 +9,7 @@
 **[Download for macOS and Windows](https://github.com/ByEzel93/CrawlCraft/releases/latest)**
 
 [![Latest release](https://img.shields.io/github/v/release/ByEzel93/CrawlCraft?include_prereleases&sort=semver)](https://github.com/ByEzel93/CrawlCraft/releases)
+[![CI](https://github.com/ByEzel93/CrawlCraft/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ByEzel93/CrawlCraft/actions/workflows/ci.yml)
 [![Release build](https://github.com/ByEzel93/CrawlCraft/actions/workflows/release.yml/badge.svg)](https://github.com/ByEzel93/CrawlCraft/actions/workflows/release.yml)
 [![Rust 1.95+](https://img.shields.io/badge/rust-1.95%2B-orange?logo=rust)](https://www.rust-lang.org)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#license)
@@ -164,14 +165,18 @@ CrawlCraft is an independent community project, built by volunteers for the Craf
 
 ## Contributing
 
-Read [AGENTS.md](AGENTS.md) first (it is for people as much as for agents): the clean-room rules, the licence policy and the checks are short and not negotiable. [DESIGN.md](DESIGN.md) has the layout measurements, and [MECHANICS.md](MECHANICS.md) has the crawl rules. Found a bug and fixed it? Open the [report](https://github.com/ByEzel93/CrawlCraft/issues) and the pull request together.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) first (it is for people as much as for agents): the clean-room rules, the licence policy and the checks are short and not negotiable. [DESIGN.md](DESIGN.md) has the layout measurements, and [MECHANICS.md](MECHANICS.md) has the crawl rules. Found a bug and fixed it? Open the [report](https://github.com/ByEzel93/CrawlCraft/issues) and the pull request together.
 
 Maintainers: pushing a tag such as `v0.1.0` runs [the release workflow](.github/workflows/release.yml), which builds the macOS and Windows files and puts them in a draft release to read and publish.
+
+## Security
+
+Please report a vulnerability privately, as [SECURITY.md](SECURITY.md) explains, not in a public issue.
 
 ## License
 
 CrawlCraft is dual-licensed under the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option (`SPDX-License-Identifier: MIT OR Apache-2.0`). Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion in CrawlCraft, as defined in the Apache-2.0 licence, is dual licensed as above, without any additional terms or conditions.
 
-The bundled Roboto fonts keep their own licence (Apache-2.0); see [crates/ui-egui/assets/fonts](crates/ui-egui/assets/fonts).
+The bundled Roboto fonts keep their own licence (Apache-2.0); see [NOTICE](NOTICE) and [ATTRIBUTION.md](ATTRIBUTION.md), which lists every asset and where it came from.
 
 <sub>Screaming Frog and SEO Spider are trademarks of Screaming Frog Ltd. CrawlCraft is an independent, open-source project and is not affiliated with, sponsored by or endorsed by Screaming Frog Ltd.; the name is used only to say what CrawlCraft is an alternative to.</sub>

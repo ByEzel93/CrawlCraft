@@ -1,0 +1,9 @@
+CrawlCraft
+Copyright (c) 2026 The CrawlCraft contributors
+
+This product is dual-licensed under the MIT License or the Apache License, Version 2.0.
+
+It bundles the Roboto font (Regular and Bold), Copyright Google LLC, licensed under the Apache
+License, Version 2.0 (crates/ui-egui/assets/fonts/LICENSE).
+
+Every other asset and its source is listed in ATTRIBUTION.md.

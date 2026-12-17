@@ -1,0 +1,8 @@
+# Short names for the checks AGENTS.md lists, so they read the same everywhere:
+#   cargo lint      clippy on every target, warnings as errors
+#   cargo fmt-check formatting, without changing files
+#   cargo deny-check licences, advisories and sources (needs `cargo install cargo-deny`)
+[alias]
+lint = "clippy --all-targets --locked -- -D warnings"
+fmt-check = "fmt --all -- --check"
+deny-check = "deny --all-features check"

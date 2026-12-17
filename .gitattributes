@@ -1,0 +1,9 @@
+# Text files are stored with LF line endings, whatever the checkout's system.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.tiff binary
+*.icns binary
+*.ttf binary
+*.dmg binary

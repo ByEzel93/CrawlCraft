@@ -1,0 +1,34 @@
+# Contributing to CrawlCraft
+
+Thank you for helping. Before you start:
+
+1. Read [AGENTS.md](AGENTS.md); it is for people as much as for agents. The clean-room rules, the
+   licence policy and the checks are short and not negotiable.
+2. Look through the [issues](https://github.com/ByEzel93/CrawlCraft/issues) and pull requests
+   for the same work, and say in the issue that you're taking it.
+3. One pull request per issue, and nothing the fix doesn't need.
+
+## Checks
+
+Run these before you open a pull request; CI runs them too, on macOS and Windows:
+
+```sh
+cargo fmt-check
+cargo lint
+cargo test
+cargo deny-check   # after `cargo install cargo-deny`
+```
+
+## What goes where
+
+- [DESIGN.md](DESIGN.md): the layout's measurements.
+- [MECHANICS.md](MECHANICS.md) and `mechanics.json`: the crawl rules and every value taken from the
+  program CrawlCraft models, with where it came from, or "estimated".
+- User-facing text goes through `tr()`, with English as the key. Turkish is in
+  `crates/ui-egui/assets/i18n/tr.tsv`.
+- New assets need their provenance in [ATTRIBUTION.md](ATTRIBUTION.md), in the same change.
+
+## Licence
+
+By contributing, you agree that your contribution is dual-licensed under MIT or Apache-2.0, as
+CrawlCraft is (see [README.md](README.md#license)).

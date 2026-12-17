@@ -28,10 +28,11 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
-      - name: Install Rust
+      - name: Install Rust (rust-toolchain.toml)
         run: |
-          rustup toolchain install stable --profile minimal
+          rustup toolchain install
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
       - name: Version
         id: version
         shell: bash
@@ -77,8 +78,9 @@ jobs:
       AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
       - uses: actions/checkout@v5
-      - name: Install Rust
-        run: rustup toolchain install stable --profile minimal
+      - name: Install Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
       - name: Version
         id: version
         shell: bash

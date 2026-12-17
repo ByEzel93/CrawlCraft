@@ -1,0 +1,6 @@
+# The Rust release CI and contributors build with, so every machine compiles the same way and the
+# build caches stay warm. A bump is its own commit that changes `channel`. `rust-version` in
+# Cargo.toml is the oldest release the sources support.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy", "rustfmt"]

@@ -226,7 +226,12 @@ fn install_steps(release: &Release, status: &Mutex<Status>, cancel: &AtomicBool)
         return Err("The download doesn't match the release's checksum, so it wasn't installed.".into());
     }
     set(status, Status::Installing);
-    place(&file, &dir, release)
+    let placed = place(&file, &dir, release);
+    // Once installed, the download isn't needed; a file left for installing by hand stays.
+    if placed == Ok(Status::Restart) {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    placed
 }
 
 #[cfg(target_os = "macos")]

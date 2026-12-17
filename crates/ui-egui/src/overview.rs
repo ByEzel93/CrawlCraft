@@ -1,0 +1,495 @@
+//! The right-hand panel: the Overview tree of every tab and filter with counts, the Issues list,
+//! site structure and response times, and a chart of the selected element.
+
+use std::collections::HashSet;
+
+use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
+
+use crate::i18n::tr;
+use crate::theme::Theme;
+use crate::widgets::{DataTable, TabSpec, bold_text, overflow_button, placeholder, search_field, tab_strip, triangle_down, triangle_right};
+use crate::{OverviewTab, Shell};
+use crawlcraft_core::{FilterId, TabId};
+use crawlcraft_engine::issues;
+
+pub fn show(shell: &mut Shell, ui: &mut Ui) {
+    ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::BACKGROUND);
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let titles: Vec<String> = OverviewTab::ALL.iter().map(|t| tr(t.title())).collect();
+    let specs: Vec<TabSpec<'_>> = OverviewTab::ALL.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.overview_tab }).collect();
+    let (clicked, rest) = tab_strip(ui, "overview_tabs", &specs, true, 28.0);
+    if let Some(i) = clicked {
+        shell.overview_tab = OverviewTab::ALL[i];
+    }
+    let more_resp = overflow_button(ui, rest, true, "more_overview");
+    egui::Popup::menu(&more_resp).show(|ui| {
+        for t in OverviewTab::ALL {
+            if ui.selectable_label(t == shell.overview_tab, tr(t.title())).clicked() {
+                shell.overview_tab = t;
+            }
+        }
+    });
+    search_row(shell, ui);
+    match shell.overview_tab {
+        OverviewTab::Overview => overview(shell, ui),
+        OverviewTab::Issues => issues_list(shell, ui),
+        OverviewTab::SiteStructure => depth(shell, ui),
+        OverviewTab::ResponseTimes => response_times(shell, ui),
+        OverviewTab::Segments | OverviewTab::Api | OverviewTab::Spelling | OverviewTab::SemanticSearch => {
+            placeholder(ui, &tr("Not available in this version yet."))
+        }
+    }
+}
+
+struct TreeRow {
+    depth: usize,
+    label: String,
+    urls: Option<usize>,
+    percent: Option<f32>,
+    group: Option<String>,
+    target: Option<(TabId, FilterId)>,
+}
+
+fn overview(shell: &mut Shell, ui: &mut Ui) {
+    let counts = shell.counts();
+    let a = shell.analysis();
+    let th = shell.session.config().thresholds;
+    let progress = shell.session.progress();
+    let collapsed_id = ui.scope_id().with("collapsed");
+    let mut collapsed: HashSet<String> = ui.data(|d| d.get_temp(collapsed_id)).unwrap_or_default();
+    let scroll_to = follow_main_tab(shell, ui, &mut collapsed);
+    if scroll_to {
+        ui.data_mut(|d| d.insert_temp(collapsed_id, collapsed.clone()));
+    }
+    let mut rows: Vec<TreeRow> = Vec::new();
+    let group = |rows: &mut Vec<TreeRow>, depth: usize, label: String, key: &str| {
+        rows.push(TreeRow { depth, label, urls: None, percent: None, group: Some(key.to_string()), target: None });
+        !collapsed.contains(key)
+    };
+    if group(&mut rows, 0, tr("Summary"), "summary") {
+        let total = progress.total.max(1) as f32;
+        let internal = counts.internal.max(1) as f32;
+        // Indexable and non-indexable are shares of the internal URLs; the rest of the total.
+        // The summary shows one decimal, the crawl data two (as the original does).
+        let summary = [
+            ("Total URLs Encountered", progress.total, total),
+            ("Total Internal Blocked by robots.txt", counts.blocked_internal, total),
+            ("Total External Blocked by robots.txt", counts.blocked_external, total),
+            ("Total URLs Crawled", counts.total, total),
+            ("Total Internal URLs", counts.internal, total),
+            ("Total External URLs", counts.external, total),
+            ("Total Internal Indexable URLs", counts.internal_indexable, internal),
+            ("Total Internal Non-Indexable URLs", counts.internal_non_indexable, internal),
+        ];
+        for (label, n, base) in summary {
+            rows.push(TreeRow {
+                depth: 1,
+                label: tr(label),
+                urls: Some(n),
+                percent: Some((n as f32 * 1000.0 / base).round() / 10.0),
+                group: None,
+                target: None,
+            });
+        }
+    }
+    if group(&mut rows, 0, tr("Crawl Data"), "crawl_data") {
+        for tab in TabId::ALL.into_iter().filter(|t| t.supported()) {
+            let key = format!("tab_{}", tab.id());
+            rows.push(TreeRow { depth: 1, label: tr(tab.title()), urls: None, percent: None, group: Some(key.clone()), target: Some((tab, FilterId::All)) });
+            if collapsed.contains(&key) {
+                continue;
+            }
+            let all = counts.get(tab, FilterId::All);
+            for f in tab.filters_in(&a) {
+                let n = counts.get(tab, f);
+                let pct = if all == 0 { 0.0 } else { n as f32 * 100.0 / all as f32 };
+                rows.push(TreeRow { depth: 2, label: tr(&f.label_in(tab, &th, &a)), urls: Some(n), percent: Some(pct), group: None, target: Some((tab, f)) });
+            }
+        }
+    }
+    let avail = ui.available_rect_before_wrap();
+    // Tree and chart share the height about evenly, with a 40 pt gap between them.
+    let gap = 40.0;
+    let tree_h = ((avail.height() - gap) / 2.0).max(120.0);
+    let tree_rect = Rect::from_min_max(avail.min, pos2(avail.max.x, avail.min.y + tree_h));
+    let chart_rect = Rect::from_min_max(pos2(avail.min.x, tree_rect.max.y + gap), avail.max);
+    let mut toggle: Option<String> = None;
+    {
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(tree_rect));
+        tree(shell, &mut child, &rows, &collapsed, &mut toggle, scroll_to);
+    }
+    if let Some(k) = toggle {
+        let mut c = collapsed.clone();
+        if !c.remove(&k) {
+            c.insert(k);
+        }
+        ui.data_mut(|d| d.insert_temp(collapsed_id, c));
+    }
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(chart_rect));
+    if let Some(title) = chart(shell, &mut child) {
+        // The graph's title sits in the grey band between the tree and the graph.
+        let band = Rect::from_min_max(pos2(avail.min.x, tree_rect.max.y), pos2(avail.max.x, chart_rect.min.y));
+        ui.painter().text(band.center(), Align2::CENTER_CENTER, title, Theme::font(Theme::FONT_CHART_TITLE), Theme::TEXT);
+    }
+    ui.allocate_rect(avail, Sense::hover());
+}
+
+/// The search field and back/forward buttons above the right pane's views.
+fn search_row(shell: &mut Shell, ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), Theme::FILTER_BAR_HEIGHT), Sense::hover());
+    let row = Rect::from_min_size(pos2(rect.left() + 6.5, rect.top() + 6.0), vec2(rect.width() - 6.5, Theme::CONTROL_HEIGHT));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    let ui = &mut child;
+    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+    search_field(ui, &mut shell.overview_search, 277.0, "overview_search", &tr("Search..."), false, false);
+    ui.add_space(4.0);
+    // Back and forward through the selected elements: not available yet, so drawn disabled.
+    for (k, label) in [(-1.0_f32, "Back"), (1.0, "Forward")] {
+        let (r, resp) = ui.allocate_exact_size(vec2(15.5, 19.0), Sense::hover());
+        ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Color32::from_rgb(0xd4, 0xd4, 0xd4)), egui::StrokeKind::Inside);
+        let c = r.center();
+        let col = Color32::from_rgb(0xb4, 0xb4, 0xb4);
+        ui.painter().line_segment([c + vec2(-k * 2.0, -4.0), c + vec2(k * 2.0, 0.0)], Stroke::new(1.0, col));
+        ui.painter().line_segment([c + vec2(k * 2.0, 0.0), c + vec2(-k * 2.0, 4.0)], Stroke::new(1.0, col));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, false, tr(label)));
+        ui.add_space(2.5);
+    }
+}
+
+/// "0%" for whole numbers, otherwise up to two decimals.
+fn percent(pc: f32) -> String {
+    let r = (pc * 100.0).round() / 100.0;
+    if r.fract() == 0.0 {
+        format!("{r:.0}%")
+    } else {
+        let s = crate::i18n::decimal(r as f64, 2);
+        format!("{}%", s.trim_end_matches('0').trim_end_matches(['.', ',']))
+    }
+}
+
+/// Keeps the tree on the main table's tab and filter: when they change, that filter's row (the
+/// tab's "All" row after a tab click) is selected, its groups opened and it's scrolled into view.
+/// Returns whether to scroll.
+fn follow_main_tab(shell: &mut Shell, ui: &Ui, collapsed: &mut HashSet<String>) -> bool {
+    let want = (shell.tab, shell.filter());
+    let key = ui.scope_id().with("followed");
+    let last: Option<(TabId, FilterId)> = ui.data(|d| d.get_temp(key)).flatten();
+    if last == Some(want) {
+        return false;
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(key, Some(want)));
+    if !want.0.supported() || want.0 == TabId::Dashboard {
+        return false;
+    }
+    shell.overview_selected = Some(want);
+    collapsed.remove("crawl_data");
+    collapsed.remove(&format!("tab_{}", want.0.id()));
+    true
+}
+
+fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<String>, toggle: &mut Option<String>, scroll_to: bool) {
+    let rect = ui.available_rect_before_wrap();
+    let line = Stroke::new(1.0, Theme::BORDER);
+    ui.painter().rect_filled(rect, 0.0, Theme::TREE_ROW);
+    let rh = 24.0;
+    let scroll_w = 15.0;
+    let col_w = 105.5;
+    // Header.
+    let header = Rect::from_min_size(rect.min, vec2(rect.width(), Theme::HEADER_HEIGHT));
+    ui.painter().rect_filled(header, 0.0, Theme::HEADER);
+    ui.painter().line_segment([pos2(header.left(), header.bottom() - 0.5), pos2(header.right(), header.bottom() - 0.5)], line);
+    let pct_r = header.right() - scroll_w;
+    let url_r = pct_r - col_w;
+    let label_r = url_r - col_w;
+    for x in [label_r, url_r, pct_r] {
+        ui.painter().line_segment([pos2(x - 0.5, header.top()), pos2(x - 0.5, header.bottom())], line);
+    }
+    ui.painter().text(pos2(label_r + 2.5, header.center().y), Align2::LEFT_CENTER, tr("URLs"), Theme::font(Theme::FONT), Theme::TEXT);
+    ui.painter().text(pos2(url_r + 2.5, header.center().y), Align2::LEFT_CENTER, tr("% of Total"), Theme::font(Theme::FONT), Theme::TEXT);
+    let body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
+    child.spacing_mut().item_spacing = vec2(0.0, 0.0);
+    child.spacing_mut().scroll.bar_width = 10.0;
+    egui::ScrollArea::vertical().id_salt("overview_tree").auto_shrink([false, false]).show(&mut child, |ui| {
+        for row in rows {
+            let (r, resp) = ui.allocate_exact_size(vec2(body.width() - scroll_w, rh), Sense::click());
+            // A tab's heading row isn't highlighted: its "All" row stands for it.
+            let selected = row.group.is_none() && row.target.is_some() && row.target == shell.overview_selected;
+            if selected && scroll_to {
+                resp.scroll_to_me(Some(egui::Align::Center));
+            }
+            let p = ui.painter();
+            p.rect_filled(r, 0.0, if selected { Theme::ACCENT } else { Theme::TREE_ROW });
+            p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, Theme::TREE_LINE));
+            for x in [label_r, url_r] {
+                p.line_segment([pos2(x - 0.5, r.top()), pos2(x - 0.5, r.bottom())], Stroke::new(1.0, Theme::TREE_LINE));
+            }
+            let color = if selected { Theme::TEXT_ON_ACCENT } else { Theme::TEXT };
+            let d = row.depth as f32;
+            let label_x = r.left() + 23.0 + 12.0 * d;
+            if let Some(g) = &row.group {
+                let c = pos2(r.left() + 10.5 + 12.0 * d, r.center().y);
+                if collapsed.contains(g) {
+                    triangle_right(p, c, 4.0, color);
+                } else {
+                    triangle_down(p, c, 4.0, color);
+                }
+                if resp.clicked() && resp.interact_pointer_pos().is_some_and(|pp| pp.x < label_x) {
+                    *toggle = Some(g.clone());
+                }
+            }
+            p.with_clip_rect(r.with_max_x(label_r - 4.0)).text(pos2(label_x, r.center().y), Align2::LEFT_CENTER, &row.label, Theme::font(Theme::FONT), color);
+            if let Some(n) = row.urls {
+                p.text(pos2(url_r - 3.0, r.center().y), Align2::RIGHT_CENTER, n.to_string(), Theme::font(Theme::FONT), color);
+            }
+            if let Some(pc) = row.percent {
+                p.text(pos2(pct_r - 3.0, r.center().y), Align2::RIGHT_CENTER, percent(pc), Theme::font(Theme::FONT), color);
+            }
+            if row.group.is_some() && resp.double_clicked() {
+                if let Some(g) = &row.group {
+                    *toggle = Some(g.clone());
+                }
+            } else if resp.clicked()
+                && let Some((tab, f)) = row.target
+            {
+                shell.overview_selected = Some((tab, f));
+                shell.select(tab, f);
+            }
+        }
+    });
+    ui.painter().rect_stroke(rect, 0.0, line, egui::StrokeKind::Inside);
+}
+
+/// Draws the graph of the selected element; returns its title (drawn by the caller above it).
+fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
+    let rect = ui.available_rect_before_wrap();
+    ui.painter().rect_filled(rect, 0.0, Theme::CHART_AREA);
+    let Some((tab, _)) = shell.overview_selected else {
+        // A grey bar-chart picture over the prompt (positions from DESIGN.md, relative to the centre).
+        let p = ui.painter();
+        let g = Theme::CHART_GLYPH;
+        let c = rect.center();
+        p.rect_filled(Rect::from_min_max(c + vec2(-71.5, -72.5), c + vec2(-62.5, 36.0)), 0.0, g);
+        p.rect_filled(Rect::from_min_max(c + vec2(-71.5, 27.5), c + vec2(72.0, 36.0)), 0.0, g);
+        for (i, h) in [35.0_f32, 72.0, 53.5, 80.5].iter().enumerate() {
+            let x = c.x - 44.5 + i as f32 * 27.0;
+            p.rect_filled(Rect::from_min_max(pos2(x, c.y + 17.5 - h), pos2(x + 17.5, c.y + 17.5)), 0.0, g);
+        }
+        p.text(
+            c + vec2(0.0, 76.5),
+            Align2::CENTER_CENTER,
+            tr("Click on an SEO Element to display a graph."),
+            Theme::font(Theme::FONT_EMPTY),
+            Theme::PLACEHOLDER_TEXT,
+        );
+        return None;
+    };
+    let counts = shell.counts();
+    let a = shell.analysis();
+    let th = shell.session.config().thresholds;
+    // Response Codes graphs only its status classes: its other filters overlap them.
+    let graphed: Vec<FilterId> = if tab == TabId::ResponseCodes {
+        vec![FilterId::BlockedByRobots, FilterId::NoResponse, FilterId::Success, FilterId::Redirection, FilterId::ClientError, FilterId::ServerError]
+    } else if tab == TabId::Accessibility {
+        // One bar per conformance level; the rule filters would crowd the graph.
+        crawlcraft_core::a11y::Level::ALL.into_iter().map(FilterId::A11yLevel).collect()
+    } else {
+        tab.filters_in(&a).into_iter().filter(|f| *f != FilterId::All).collect()
+    };
+    let bars: Vec<(String, usize)> = graphed.into_iter().map(|f| (tr(&f.label_in(tab, &th, &a)), counts.get(tab, f))).collect();
+    let max = bars.iter().map(|b| b.1).max().unwrap_or(0);
+    if max == 0 {
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr("No data for graph."), Theme::font(Theme::FONT_EMPTY), Theme::PLACEHOLDER_TEXT);
+        return None;
+    }
+    ui.painter().rect_filled(rect, 0.0, Theme::CHART_DATA);
+    if matches!(tab, TabId::Internal | TabId::External | TabId::ResponseCodes) {
+        // These filters split the URLs without overlap, so the graph is a ring of shares.
+        donut(ui, rect, &bars);
+        return Some(tr(tab.title()));
+    }
+    bold_text(ui.painter(), pos2(rect.center().x, rect.top() + 12.0), Align2::CENTER_CENTER, &tr(tab.title()), 12.5, Theme::TEXT);
+    let area = Rect::from_min_max(pos2(rect.left() + 170.0, rect.top() + 26.0), pos2(rect.right() - 40.0, rect.bottom() - 8.0));
+    let bh = (area.height() / bars.len() as f32).min(18.0);
+    for (i, (label, n)) in bars.iter().enumerate() {
+        let y = area.top() + i as f32 * bh;
+        let w = area.width() * *n as f32 / max as f32;
+        let bar = Rect::from_min_size(pos2(area.left(), y + 2.0), vec2(w.max(1.0), bh - 4.0));
+        ui.painter().rect_filled(bar, 1.0, Theme::ACCENT);
+        ui.painter().with_clip_rect(Rect::from_min_max(pos2(rect.left(), y), pos2(area.left() - 6.0, y + bh))).text(
+            pos2(area.left() - 6.0, y + bh / 2.0),
+            Align2::RIGHT_CENTER,
+            label,
+            Theme::font(11.0),
+            Theme::TEXT,
+        );
+        ui.painter().text(pos2(bar.right() + 4.0, y + bh / 2.0), Align2::LEFT_CENTER, n.to_string(), Theme::font(11.0), Theme::TEXT_MUTED);
+    }
+    None
+}
+
+/// A ring of shares with a legend box at the left (sizes measured on the original: outer radius
+/// 0.446 of the graph height, ring 47/146 of it; first slice from three o'clock, clockwise; only
+/// non-empty shares are listed).
+pub(crate) fn donut(ui: &mut Ui, rect: Rect, parts: &[(String, usize)]) {
+    donut_with(ui, rect, parts, &|i| Theme::CHART_SERIES[i % Theme::CHART_SERIES.len()]);
+}
+
+/// [`donut`] with the colour of each part given.
+pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], colour: &dyn Fn(usize) -> Color32) {
+    let shown: Vec<(usize, &(String, usize))> = parts.iter().enumerate().filter(|(_, p)| p.1 > 0).collect();
+    let total: usize = shown.iter().map(|(_, p)| p.1).sum();
+    if total == 0 {
+        return;
+    }
+    let p = ui.painter();
+    // Legend: 13 pt dots 21 pt apart in a light box, centred on the ring's height.
+    let item_h = 21.0;
+    let font = Theme::font(Theme::FONT_LEGEND);
+    let text_w = shown.iter().map(|(_, (l, _))| p.layout_no_wrap(l.clone(), font.clone(), Theme::TEXT).size().x).fold(0.0_f32, f32::max);
+    let legend_size = vec2(text_w + 42.0, item_h * shown.len() as f32 + 10.0);
+    // A narrow box (a dashboard card) puts the legend under the ring instead of beside it.
+    let stacked = rect.width() < legend_size.x * 2.2;
+    let legend = if stacked {
+        Rect::from_center_size(pos2(rect.center().x, rect.bottom() - legend_size.y / 2.0), legend_size)
+    } else {
+        Rect::from_center_size(pos2(rect.left() + 5.0 + legend_size.x / 2.0, rect.center().y), legend_size)
+    };
+    p.rect_filled(legend, Theme::radius(), Theme::CHART_LEGEND);
+    for (k, (i, (label, _))) in shown.iter().enumerate() {
+        let y = legend.top() + 5.0 + item_h * (k as f32 + 0.5);
+        p.circle_filled(pos2(legend.left() + 13.5, y), 6.5, colour(*i));
+        p.text(pos2(legend.left() + 27.0, y), Align2::LEFT_CENTER, label, font.clone(), Theme::TEXT);
+    }
+    let (outer, c) = if stacked {
+        let room = Rect::from_min_max(rect.min, pos2(rect.right(), legend.top() - 8.0));
+        let outer = (room.height().min(room.width()) * 0.46).max(10.0);
+        (outer, room.center())
+    } else {
+        let room = Rect::from_min_max(pos2(legend.right() + 10.0, rect.top()), rect.max);
+        let outer = (rect.height() * 0.446).min(room.width() * 0.45);
+        let c = pos2(rect.left() + rect.width() * 0.577, rect.center().y).max(pos2(room.left() + outer, rect.top()));
+        (outer, pos2(c.x, rect.center().y))
+    };
+    let inner = outer * (99.0 / 146.0);
+    let mut start = 0.0_f32;
+    let mut edges = Vec::new();
+    for (i, (_, n)) in &shown {
+        let sweep = std::f32::consts::TAU * *n as f32 / total as f32;
+        let steps = ((sweep / 0.02).ceil() as usize).max(2);
+        let mut mesh = egui::Mesh::default();
+        for s in 0..=steps {
+            let a = start + sweep * s as f32 / steps as f32;
+            let (sin, cos) = a.sin_cos();
+            mesh.colored_vertex(c + vec2(cos, sin) * outer, colour(*i));
+            mesh.colored_vertex(c + vec2(cos, sin) * inner, colour(*i));
+            if s > 0 {
+                let b = (2 * s) as u32;
+                mesh.add_triangle(b - 2, b - 1, b);
+                mesh.add_triangle(b - 1, b + 1, b);
+            }
+        }
+        p.add(egui::Shape::mesh(mesh));
+        edges.push(start);
+        start += sweep;
+    }
+    if shown.len() > 1 {
+        for a in edges {
+            let (sin, cos) = a.sin_cos();
+            p.line_segment([c + vec2(cos, sin) * (inner - 1.0), c + vec2(cos, sin) * (outer + 1.0)], Stroke::new(2.0, Theme::CHART_DATA));
+        }
+    }
+}
+
+fn issues_list(shell: &mut Shell, ui: &mut Ui) {
+    let counts = shell.counts();
+    let th = shell.session.config().thresholds;
+    let list = issues::list(&counts, &th);
+    let headers: Vec<String> = ["Issue Name", "Issue Type", "Issue Priority", "URLs", "% of Total"].iter().map(|h| tr(h)).collect();
+    let numeric = [false, false, false, true, true];
+    let mut state = std::mem::take(&mut shell.issue_table);
+    state.ensure(&[230.0, 90.0, 90.0, 60.0, 80.0]);
+    let selected = list.iter().position(|i| Some((i.tab, i.filter)) == shell.overview_selected);
+    let empty = tr("No data");
+    let ev =
+        DataTable { id: "issues", headers: &headers, numeric: &numeric, rows: list.len(), selected, row_numbers: false, chooser: false, empty: Some(&empty) }
+            .show(ui, &mut state, |r, c| {
+                let Some(i) = list.get(r) else { return String::new() };
+                match c {
+                    0 => format!("{}: {}", tr(i.tab.title()), tr(&i.filter.label(i.tab, &th))),
+                    1 => tr(i.kind.label()),
+                    2 => tr(i.priority.label()),
+                    3 => i.urls.to_string(),
+                    _ => percent(i.percent),
+                }
+            });
+    shell.issue_table = state;
+    if let Some(i) = ev.clicked_row.and_then(|r| list.get(r)) {
+        shell.overview_selected = Some((i.tab, i.filter));
+        shell.select(i.tab, i.filter);
+    }
+}
+
+fn bars_table(ui: &mut Ui, title: &str, rows: &[(String, usize)]) {
+    let rect = ui.available_rect_before_wrap();
+    ui.painter().rect_filled(rect, 0.0, Theme::WHITE);
+    let total: usize = rows.iter().map(|r| r.1).sum();
+    let max = rows.iter().map(|r| r.1).max().unwrap_or(0).max(1);
+    bold_text(ui.painter(), pos2(rect.left() + 12.0, rect.top() + 14.0), Align2::LEFT_CENTER, title, 12.5, Theme::TEXT);
+    if total == 0 {
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr("No data for graph."), Theme::font(13.0), Theme::PLACEHOLDER_TEXT);
+        return;
+    }
+    let mut y = rect.top() + 34.0;
+    for (label, n) in rows {
+        ui.painter().text(pos2(rect.left() + 12.0, y), Align2::LEFT_CENTER, label, Theme::font(Theme::FONT), Theme::TEXT);
+        let bar_x = rect.left() + 120.0;
+        let w = (rect.width() - 230.0).max(40.0) * *n as f32 / max as f32;
+        ui.painter().rect_filled(Rect::from_min_size(pos2(bar_x, y - 7.0), vec2(w.max(1.0), 14.0)), 1.0, Theme::ACCENT);
+        ui.painter().text(
+            pos2(rect.right() - 12.0, y),
+            Align2::RIGHT_CENTER,
+            format!("{n}  ({:.1}%)", *n as f32 * 100.0 / total as f32),
+            Theme::font(Theme::FONT),
+            Color32::from_gray(80),
+        );
+        y += 22.0;
+    }
+}
+
+/// Internal HTML pages by crawl depth (0 to 9, then 10+).
+pub(crate) fn depth_buckets(shell: &Shell) -> Vec<(String, usize)> {
+    let mut buckets: Vec<(String, usize)> = (0..=9).map(|d| (format!("{} {d}", tr("Depth")), 0)).collect();
+    buckets.push((tr("Depth 10+"), 0));
+    shell.session.with_data(|d| {
+        for r in d.records.iter().filter(|r| r.internal && r.is_html()) {
+            let i = (r.crawl_depth as usize).min(10);
+            buckets[i].1 += 1;
+        }
+    });
+    buckets
+}
+
+/// Internal HTML pages by response time, in one-second steps.
+pub(crate) fn response_buckets(shell: &Shell) -> Vec<(String, usize)> {
+    let edges = [(0, 1000, "0 - 1s"), (1000, 2000, "1 - 2s"), (2000, 3000, "2 - 3s"), (3000, 4000, "3 - 4s"), (4000, 5000, "4 - 5s"), (5000, u64::MAX, "5s +")];
+    let mut buckets: Vec<(String, usize)> = edges.iter().map(|e| (e.2.to_string(), 0)).collect();
+    shell.session.with_data(|d| {
+        for r in d.records.iter().filter(|r| r.internal && r.is_html() && r.status_code > 0) {
+            if let Some(i) = edges.iter().position(|e| r.response_time_ms >= e.0 && r.response_time_ms < e.1) {
+                buckets[i].1 += 1;
+            }
+        }
+    });
+    buckets
+}
+
+fn depth(shell: &mut Shell, ui: &mut Ui) {
+    let buckets = depth_buckets(shell);
+    bars_table(ui, &tr("Crawl Depth"), &buckets);
+}
+
+fn response_times(shell: &mut Shell, ui: &mut Ui) {
+    let buckets = response_buckets(shell);
+    bars_table(ui, &tr("Response Times (Internal HTML)"), &buckets);
+}

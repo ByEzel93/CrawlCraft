@@ -1,0 +1,948 @@
+//! A small, forgiving HTML tree with CSS selector and XPath subsets, for custom extraction,
+//! custom search, HTML validation and the accessibility checks.
+//!
+//! The tree builder is not the HTML5 algorithm: it closes elements by name, knows the void
+//! elements and closes an open `p`, `li`, `dt`, `dd`, `tr`, `td`, `th` or `option` when a
+//! sibling of the same kind starts. That is enough for the checks here.
+
+use crate::html::{attributes, decode_entities, find_ci, tag_end, tag_name};
+
+const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"];
+/// Elements that may appear in `<head>`; any other one ends the head early for a parser.
+pub const HEAD_ELEMENTS: &[&str] = &["title", "meta", "link", "script", "style", "base", "noscript", "template"];
+
+/// One node: an element (`tag` set), a text node (`tag` empty) or the document (index 0).
+#[derive(Clone, Debug, Default)]
+pub struct Node {
+    pub tag: String,
+    pub attrs: Vec<(String, String)>,
+    pub parent: usize,
+    pub children: Vec<usize>,
+    /// Text of a text node; raw source of `script` and `style`.
+    pub text: String,
+}
+
+/// Facts about the document's structure the tree builder sees on the way.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Structure {
+    pub html_tags: u32,
+    pub head_tags: u32,
+    pub body_tags: u32,
+    /// An element other than `<head>` opened inside `<html>` before the head.
+    pub head_not_first: bool,
+    /// Elements that may not be in `<head>`, found there.
+    pub invalid_in_head: u32,
+    /// A `<body>` tag before the `<html>` tag.
+    pub body_before_html: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Dom {
+    pub nodes: Vec<Node>,
+    pub structure: Structure,
+}
+
+impl Dom {
+    pub fn parse(html: &str) -> Dom {
+        let mut dom = Dom { nodes: vec![Node { tag: "#document".into(), ..Node::default() }], structure: Structure::default() };
+        let mut stack: Vec<usize> = vec![0];
+        let mut in_head = false;
+        let mut seen_html = false;
+        let mut seen_head = false;
+        let b = html.as_bytes();
+        let (mut i, mut text_start) = (0, 0);
+        while i < b.len() {
+            if b[i] != b'<' {
+                i += 1;
+                continue;
+            }
+            if i > text_start {
+                dom.text(*stack.last().unwrap_or(&0), &html[text_start..i]);
+            }
+            let rest = &html[i..];
+            if rest.starts_with("<!--") {
+                i = rest.find("-->").map(|e| i + e + 3).unwrap_or(b.len());
+            } else if rest.starts_with("<!") || rest.starts_with("<?") {
+                i = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
+            } else if rest.starts_with("</") {
+                let end = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
+                let name = tag_name(&html[i + 2..end.saturating_sub(1).max(i + 2)]);
+                if name == "head" {
+                    in_head = false;
+                }
+                if let Some(p) = stack.iter().rposition(|&n| dom.nodes[n].tag == name)
+                    && p > 0
+                {
+                    stack.truncate(p);
+                }
+                i = end;
+            } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
+                let end = tag_end(b, i + 1);
+                let inner = &html[i + 1..end.saturating_sub(1).max(i + 1)];
+                let name = tag_name(inner);
+                let attrs = attributes(inner.get(name.len()..).unwrap_or(""));
+                i = end;
+                let s = &mut dom.structure;
+                match name.as_str() {
+                    "html" => {
+                        s.html_tags += 1;
+                        seen_html = true;
+                    }
+                    "head" => {
+                        s.head_tags += 1;
+                        seen_head = true;
+                        in_head = true;
+                    }
+                    "body" => {
+                        s.body_tags += 1;
+                        s.body_before_html |= !seen_html;
+                        in_head = false;
+                    }
+                    n => {
+                        if seen_html && !seen_head && !HEAD_ELEMENTS.contains(&n) {
+                            s.head_not_first = true;
+                            seen_head = true;
+                        }
+                        if in_head && !HEAD_ELEMENTS.contains(&n) {
+                            s.invalid_in_head += 1;
+                            in_head = false;
+                        }
+                    }
+                }
+                implicit_close(&dom, &mut stack, &name);
+                let parent = *stack.last().unwrap_or(&0);
+                let id = dom.push(parent, Node { tag: name.clone(), attrs, parent, ..Node::default() });
+                if name == "script" || name == "style" || name == "textarea" || name == "title" {
+                    let body_end = find_ci(html, i, &format!("</{name}")).unwrap_or(b.len());
+                    let raw = &html[i..body_end];
+                    if name == "script" || name == "style" {
+                        dom.nodes[id].text = raw.to_string();
+                    } else {
+                        dom.text(id, raw);
+                    }
+                    i = html[body_end..].find('>').map(|e| body_end + e + 1).unwrap_or(b.len());
+                } else if !VOID.contains(&name.as_str()) && !inner.trim_end().ends_with('/') {
+                    stack.push(id);
+                }
+            } else {
+                i += 1;
+                continue;
+            }
+            text_start = i;
+        }
+        if text_start < b.len() {
+            dom.text(*stack.last().unwrap_or(&0), &html[text_start..]);
+        }
+        dom
+    }
+
+    fn push(&mut self, parent: usize, node: Node) -> usize {
+        let id = self.nodes.len();
+        self.nodes.push(node);
+        self.nodes[parent].children.push(id);
+        id
+    }
+
+    fn text(&mut self, parent: usize, raw: &str) {
+        if raw.is_empty() {
+            return;
+        }
+        self.push(parent, Node { text: decode_entities(raw), parent, ..Node::default() });
+    }
+
+    pub fn attr(&self, id: usize, name: &str) -> Option<&str> {
+        self.nodes[id].attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+    }
+
+    pub fn is_element(&self, id: usize) -> bool {
+        id != 0 && !self.nodes[id].tag.is_empty()
+    }
+
+    /// Every element in document order.
+    pub fn elements(&self) -> impl Iterator<Item = usize> + '_ {
+        (1..self.nodes.len()).filter(|&i| self.is_element(i))
+    }
+
+    pub fn by_tag<'a>(&'a self, tag: &'a str) -> impl Iterator<Item = usize> + 'a {
+        self.elements().filter(move |&i| self.nodes[i].tag == tag)
+    }
+
+    /// Descendants of `id` in document order (not `id` itself).
+    pub fn descendants(&self, id: usize) -> Vec<usize> {
+        let mut out = Vec::new();
+        let mut stack: Vec<usize> = self.nodes[id].children.iter().rev().copied().collect();
+        while let Some(n) = stack.pop() {
+            out.push(n);
+            stack.extend(self.nodes[n].children.iter().rev());
+        }
+        out
+    }
+
+    pub fn ancestors(&self, id: usize) -> impl Iterator<Item = usize> + '_ {
+        let mut cur = id;
+        std::iter::from_fn(move || {
+            if cur == 0 {
+                return None;
+            }
+            cur = self.nodes[cur].parent;
+            Some(cur).filter(|&p| p != 0)
+        })
+    }
+
+    /// The visible text inside `id`, whitespace collapsed (script and style left out).
+    pub fn text_of(&self, id: usize) -> String {
+        let mut s = String::new();
+        if self.nodes[id].tag.is_empty() && id != 0 {
+            s.push_str(&self.nodes[id].text);
+        }
+        for d in self.descendants(id) {
+            let n = &self.nodes[d];
+            if n.tag.is_empty() && !self.ancestors(d).any(|a| matches!(self.nodes[a].tag.as_str(), "script" | "style")) {
+                s.push(' ');
+                s.push_str(&n.text);
+            }
+        }
+        crate::html::collapse(&s)
+    }
+
+    pub fn inner_html(&self, id: usize) -> String {
+        let mut s = String::new();
+        for &c in &self.nodes[id].children {
+            self.write(c, &mut s);
+        }
+        s
+    }
+
+    pub fn outer_html(&self, id: usize) -> String {
+        let mut s = String::new();
+        self.write(id, &mut s);
+        s
+    }
+
+    fn write(&self, id: usize, s: &mut String) {
+        let n = &self.nodes[id];
+        if n.tag.is_empty() {
+            s.push_str(&escape(&n.text, false));
+            return;
+        }
+        s.push('<');
+        s.push_str(&n.tag);
+        for (k, v) in &n.attrs {
+            s.push(' ');
+            s.push_str(k);
+            if !v.is_empty() {
+                s.push_str("=\"");
+                s.push_str(&escape(v, true));
+                s.push('"');
+            }
+        }
+        s.push('>');
+        if VOID.contains(&n.tag.as_str()) {
+            return;
+        }
+        if n.tag == "script" || n.tag == "style" {
+            s.push_str(&n.text);
+        }
+        for &c in &n.children {
+            self.write(c, s);
+        }
+        s.push_str("</");
+        s.push_str(&n.tag);
+        s.push('>');
+    }
+
+    /// Elements matching a CSS selector (a subset: type, `*`, `#id`, `.class`, attribute
+    /// selectors with `= ~= |= ^= $= *=`, `:first-child`, `:last-child`, `:nth-child(n)`,
+    /// `:nth-of-type(n)`, descendant, `>`, `+` and `~` combinators, and `,` lists).
+    /// `None` when the selector can't be read.
+    pub fn select(&self, selector: &str) -> Option<Vec<usize>> {
+        let groups = css::parse(selector)?;
+        Some(self.elements().filter(|&e| groups.iter().any(|g| css::matches(self, e, g))).collect())
+    }
+
+    /// Evaluates an XPath expression (a subset; see [`xpath`]). `None` when it can't be read.
+    pub fn xpath(&self, expr: &str) -> Option<Vec<XValue>> {
+        xpath::eval(self, expr)
+    }
+}
+
+/// One XPath result: a node, or a string (an attribute value or a function's value).
+#[derive(Clone, Debug, PartialEq)]
+pub enum XValue {
+    Node(usize),
+    Str(String),
+}
+
+fn escape(s: &str, attr: bool) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '"' if attr => o.push_str("&quot;"),
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+/// Closes an open element that a new `name` element ends implicitly.
+fn implicit_close(dom: &Dom, stack: &mut Vec<usize>, name: &str) {
+    const BLOCK: &[&str] = &[
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "div",
+        "dl",
+        "fieldset",
+        "footer",
+        "form",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "hr",
+        "main",
+        "nav",
+        "ol",
+        "p",
+        "pre",
+        "section",
+        "table",
+        "ul",
+    ];
+    let closes = |open: &str| match name {
+        "li" => open == "li",
+        "dt" | "dd" => open == "dt" || open == "dd",
+        "tr" => matches!(open, "tr" | "td" | "th"),
+        "td" | "th" => matches!(open, "td" | "th"),
+        "option" => open == "option",
+        n if BLOCK.contains(&n) => open == "p",
+        _ => false,
+    };
+    // Look past inline elements only as far as the nearest scope boundary.
+    let stop = |t: &str| matches!(t, "ul" | "ol" | "dl" | "table" | "tbody" | "thead" | "tfoot" | "select" | "div" | "body" | "html" | "#document");
+    let mut k = stack.len();
+    while k > 1 {
+        let t = dom.nodes[stack[k - 1]].tag.as_str();
+        if closes(t) {
+            stack.truncate(k - 1);
+            return;
+        }
+        if stop(t) {
+            return;
+        }
+        k -= 1;
+    }
+}
+
+mod css {
+    use super::Dom;
+
+    #[derive(Debug, Default)]
+    pub struct Compound {
+        tag: Option<String>,
+        ids: Vec<String>,
+        classes: Vec<String>,
+        attrs: Vec<(String, String, String)>,
+        pseudo: Vec<(String, usize)>,
+    }
+
+    /// A selector read right to left: the subject first, then (combinator, compound) pairs.
+    pub type Complex = Vec<(char, Compound)>;
+
+    pub fn parse(sel: &str) -> Option<Vec<Complex>> {
+        let mut out = Vec::new();
+        for part in split_top(sel, ',') {
+            let part = part.trim();
+            if part.is_empty() {
+                return None;
+            }
+            let mut chain: Vec<(char, Compound)> = Vec::new();
+            let mut comb = ' ';
+            let mut cur = String::new();
+            let mut depth = 0;
+            let flush = |cur: &mut String, comb: char, chain: &mut Vec<(char, Compound)>| -> Option<()> {
+                if !cur.is_empty() {
+                    chain.push((comb, compound(cur)?));
+                    cur.clear();
+                }
+                Some(())
+            };
+            for c in part.chars() {
+                match c {
+                    '[' | '(' => {
+                        depth += 1;
+                        cur.push(c);
+                    }
+                    ']' | ')' => {
+                        depth -= 1;
+                        cur.push(c);
+                    }
+                    '>' | '+' | '~' if depth == 0 => {
+                        flush(&mut cur, comb, &mut chain)?;
+                        comb = c;
+                    }
+                    c if c.is_whitespace() && depth == 0 => {
+                        if !cur.is_empty() {
+                            flush(&mut cur, comb, &mut chain)?;
+                            comb = ' ';
+                        }
+                    }
+                    c => cur.push(c),
+                }
+            }
+            flush(&mut cur, comb, &mut chain)?;
+            if chain.is_empty() {
+                return None;
+            }
+            // Store right to left: each entry's combinator joins it to the entry before it.
+            let mut rev: Complex = Vec::new();
+            let n = chain.len();
+            for k in (0..n).rev() {
+                let joiner = if k + 1 < n { chain[k + 1].0 } else { ' ' };
+                let (_, c) = std::mem::take(&mut chain[k]);
+                rev.push((joiner, c));
+            }
+            out.push(rev);
+        }
+        Some(out)
+    }
+
+    pub fn split_top(s: &str, sep: char) -> Vec<&str> {
+        let mut out = Vec::new();
+        let (mut depth, mut start, mut quote) = (0i32, 0, None::<char>);
+        for (i, c) in s.char_indices() {
+            match (quote, c) {
+                (Some(q), c) if c == q => quote = None,
+                (Some(_), _) => {}
+                (None, '"' | '\'') => quote = Some(c),
+                (None, '[' | '(') => depth += 1,
+                (None, ']' | ')') => depth -= 1,
+                (None, c) if c == sep && depth == 0 => {
+                    out.push(&s[start..i]);
+                    start = i + c.len_utf8();
+                }
+                _ => {}
+            }
+        }
+        out.push(&s[start..]);
+        out
+    }
+
+    fn ident(s: &str) -> (&str, &str) {
+        let end = s.find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_')).unwrap_or(s.len());
+        (&s[..end], &s[end..])
+    }
+
+    fn compound(s: &str) -> Option<Compound> {
+        let mut c = Compound::default();
+        let mut rest = s;
+        if let Some(r) = rest.strip_prefix('*') {
+            rest = r;
+        } else {
+            let (t, r) = ident(rest);
+            if !t.is_empty() {
+                c.tag = Some(t.to_ascii_lowercase());
+                rest = r;
+            }
+        }
+        while !rest.is_empty() {
+            if let Some(r) = rest.strip_prefix('#') {
+                let (id, r) = ident(r);
+                c.ids.push(id.to_string());
+                rest = r;
+            } else if let Some(r) = rest.strip_prefix('.') {
+                let (cl, r) = ident(r);
+                c.classes.push(cl.to_string());
+                rest = r;
+            } else if let Some(r) = rest.strip_prefix('[') {
+                let end = r.find(']')?;
+                let body = &r[..end];
+                rest = &r[end + 1..];
+                let op_at = body.find(['=', '~', '|', '^', '$', '*']);
+                match op_at {
+                    None => c.attrs.push((body.trim().to_ascii_lowercase(), String::new(), String::new())),
+                    Some(p) => {
+                        let name = body[..p].trim().to_ascii_lowercase();
+                        let (op, val) = if body[p..].starts_with('=') { ("=", &body[p + 1..]) } else { (&body[p..p + 1], body.get(p + 2..)?) };
+                        let val = val.trim().trim_matches(|q| q == '"' || q == '\'');
+                        c.attrs.push((name, op.to_string(), val.to_string()));
+                    }
+                }
+            } else {
+                let r = rest.strip_prefix(':')?.trim_start_matches(':');
+                let (name, mut r) = ident(r);
+                let mut n = 0;
+                if let Some(inside) = r.strip_prefix('(') {
+                    let end = inside.find(')')?;
+                    n = inside[..end].trim().parse().ok()?;
+                    r = &inside[end + 1..];
+                }
+                if !matches!(name, "first-child" | "last-child" | "nth-child" | "nth-of-type" | "first-of-type" | "last-of-type") {
+                    return None;
+                }
+                c.pseudo.push((name.to_string(), n));
+                rest = r;
+            }
+        }
+        Some(c)
+    }
+
+    fn element_siblings(dom: &Dom, e: usize) -> Vec<usize> {
+        dom.nodes[dom.nodes[e].parent].children.iter().copied().filter(|&s| dom.is_element(s)).collect()
+    }
+
+    fn matches_compound(dom: &Dom, e: usize, c: &Compound) -> bool {
+        let n = &dom.nodes[e];
+        if c.tag.as_ref().is_some_and(|t| *t != n.tag) {
+            return false;
+        }
+        if !c.ids.iter().all(|id| dom.attr(e, "id") == Some(id.as_str())) {
+            return false;
+        }
+        let classes: Vec<&str> = dom.attr(e, "class").unwrap_or("").split_whitespace().collect();
+        if !c.classes.iter().all(|cl| classes.contains(&cl.as_str())) {
+            return false;
+        }
+        let attrs_ok = c.attrs.iter().all(|(name, op, val)| {
+            let Some(v) = dom.attr(e, name) else { return false };
+            match op.as_str() {
+                "" => true,
+                "=" => v == val,
+                "~" => v.split_whitespace().any(|w| w == val),
+                "|" => v == val || v.starts_with(&format!("{val}-")),
+                "^" => !val.is_empty() && v.starts_with(val.as_str()),
+                "$" => !val.is_empty() && v.ends_with(val.as_str()),
+                "*" => !val.is_empty() && v.contains(val.as_str()),
+                _ => false,
+            }
+        });
+        if !attrs_ok {
+            return false;
+        }
+        c.pseudo.iter().all(|(p, k)| {
+            let sib = element_siblings(dom, e);
+            let typed: Vec<usize> = sib.iter().copied().filter(|&s| dom.nodes[s].tag == n.tag).collect();
+            match p.as_str() {
+                "first-child" => sib.first() == Some(&e),
+                "last-child" => sib.last() == Some(&e),
+                "nth-child" => sib.get(k.wrapping_sub(1)) == Some(&e),
+                "nth-of-type" => typed.get(k.wrapping_sub(1)) == Some(&e),
+                "first-of-type" => typed.first() == Some(&e),
+                "last-of-type" => typed.last() == Some(&e),
+                _ => false,
+            }
+        })
+    }
+
+    pub fn matches(dom: &Dom, e: usize, chain: &Complex) -> bool {
+        matches_from(dom, e, chain, 0)
+    }
+
+    fn matches_from(dom: &Dom, e: usize, chain: &Complex, k: usize) -> bool {
+        if !matches_compound(dom, e, &chain[k].1) {
+            return false;
+        }
+        if k + 1 == chain.len() {
+            return true;
+        }
+        let next = k + 1;
+        match chain[k].0 {
+            '>' => {
+                let p = dom.nodes[e].parent;
+                dom.is_element(p) && matches_from(dom, p, chain, next)
+            }
+            '+' | '~' => {
+                let sib = element_siblings(dom, e);
+                let pos = sib.iter().position(|&s| s == e).unwrap_or(0);
+                if chain[k].0 == '+' {
+                    pos > 0 && matches_from(dom, sib[pos - 1], chain, next)
+                } else {
+                    sib[..pos].iter().any(|&s| matches_from(dom, s, chain, next))
+                }
+            }
+            _ => dom.ancestors(e).any(|a| matches_from(dom, a, chain, next)),
+        }
+    }
+}
+
+/// The XPath subset: location paths of `/` and `//` steps; node tests `name`, `*`, `text()`,
+/// `node()`, `@name`, `@*`, `.` and `..`; predicates `[n]`, `[last()]`, `[@a]`, `[@a='v']`,
+/// `[text()='v']`, `[contains(x,'v')]`, `[starts-with(x,'v')]`, `[not(...)]`, joined with `and`
+/// or `or`; `|` unions; and the functions `count(path)`, `string(path)`, `normalize-space(path)`
+/// and `concat(...)` at the top level.
+pub mod xpath {
+    use super::{Dom, XValue, css::split_top};
+
+    pub fn eval(dom: &Dom, expr: &str) -> Option<Vec<XValue>> {
+        let expr = expr.trim();
+        if expr.is_empty() {
+            return None;
+        }
+        let parts = split_top(expr, '|');
+        if parts.len() > 1 {
+            let mut out = Vec::new();
+            for p in parts {
+                out.extend(eval(dom, p)?);
+            }
+            return Some(out);
+        }
+        if let Some((f, args)) = call(expr) {
+            return match f {
+                "count" => Some(vec![XValue::Str(path(dom, args.first()?, 0)?.len().to_string())]),
+                "string" => Some(vec![XValue::Str(first_string(dom, args.first()?)?)]),
+                "normalize-space" => Some(vec![XValue::Str(crate::html::collapse(&first_string(dom, args.first()?)?))]),
+                "concat" => {
+                    let mut s = String::new();
+                    for a in args {
+                        s.push_str(&literal(a).map(str::to_string).or_else(|| first_string(dom, a))?);
+                    }
+                    Some(vec![XValue::Str(s)])
+                }
+                _ => None,
+            };
+        }
+        path(dom, expr, 0)
+    }
+
+    fn first_string(dom: &Dom, expr: &str) -> Option<String> {
+        Some(path(dom, expr, 0)?.first().map(|v| string_value(dom, v)).unwrap_or_default())
+    }
+
+    pub fn string_value(dom: &Dom, v: &XValue) -> String {
+        match v {
+            XValue::Str(s) => s.clone(),
+            XValue::Node(n) => dom.text_of(*n),
+        }
+    }
+
+    fn call(s: &str) -> Option<(&str, Vec<&str>)> {
+        let open = s.find('(')?;
+        let name = s[..open].trim();
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || !s.ends_with(')') {
+            return None;
+        }
+        // `text()` and `node()` are node tests, not calls.
+        if matches!(name, "text" | "node") {
+            return None;
+        }
+        let inner = &s[open + 1..s.len() - 1];
+        Some((name, if inner.trim().is_empty() { Vec::new() } else { split_top(inner, ',').into_iter().map(str::trim).collect() }))
+    }
+
+    fn literal(s: &str) -> Option<&str> {
+        let s = s.trim();
+        (s.len() >= 2 && ((s.starts_with('\'') && s.ends_with('\'')) || (s.starts_with('"') && s.ends_with('"')))).then(|| &s[1..s.len() - 1])
+    }
+
+    /// Splits a location path into (descendant?, step) pairs.
+    fn steps<'a>(expr: &'a str) -> Option<(bool, Vec<(bool, &'a str)>)> {
+        let absolute = expr.starts_with('/');
+        let mut out: Vec<(bool, &'a str)> = Vec::new();
+        let b = expr.as_bytes();
+        let (mut i, mut depth, mut quote) = (0, 0i32, None::<u8>);
+        let mut desc = false;
+        let mut start = 0;
+        let push = |from: usize, to: usize, desc: bool, out: &mut Vec<(bool, &'a str)>| {
+            if to > from {
+                out.push((desc, &expr[from..to]));
+            }
+        };
+        while i < b.len() {
+            let c = b[i];
+            match (quote, c) {
+                (Some(q), c) if c == q => quote = None,
+                (Some(_), _) => {}
+                (None, b'\'' | b'"') => quote = Some(c),
+                (None, b'[' | b'(') => depth += 1,
+                (None, b']' | b')') => depth -= 1,
+                (None, b'/') if depth == 0 => {
+                    push(start, i, desc, &mut out);
+                    desc = b.get(i + 1) == Some(&b'/');
+                    if desc {
+                        i += 1;
+                    }
+                    start = i + 1;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        push(start, b.len(), desc, &mut out);
+        if out.is_empty() {
+            return None;
+        }
+        Some((absolute, out))
+    }
+
+    fn path(dom: &Dom, expr: &str, context: usize) -> Option<Vec<XValue>> {
+        let (absolute, steps) = steps(expr.trim())?;
+        let mut set: Vec<usize> = vec![if absolute { 0 } else { context }];
+        let mut strings: Option<Vec<XValue>> = None;
+        for (k, (desc, step)) in steps.iter().enumerate() {
+            if strings.is_some() {
+                return None;
+            }
+            let (test, preds) = split_preds(step)?;
+            let mut next: Vec<usize> = Vec::new();
+            for &ctx in &set {
+                let pool: Vec<usize> = if *desc {
+                    let mut v = vec![ctx];
+                    v.extend(dom.descendants(ctx));
+                    v
+                } else {
+                    vec![ctx]
+                };
+                for base in pool {
+                    if let Some(attr) = test.strip_prefix('@') {
+                        let vals: Vec<XValue> =
+                            dom.nodes[base].attrs.iter().filter(|(n, _)| attr == "*" || n == attr).map(|(_, v)| XValue::Str(v.clone())).collect();
+                        strings.get_or_insert_with(Vec::new).extend(vals);
+                        continue;
+                    }
+                    let candidates: Vec<usize> = match test {
+                        "." => vec![base],
+                        ".." => vec![dom.nodes[base].parent],
+                        _ => dom.nodes[base].children.iter().copied().filter(|&c| node_test(dom, c, test)).collect(),
+                    };
+                    let kept = apply_preds(dom, candidates, &preds)?;
+                    for n in kept {
+                        if !next.contains(&n) {
+                            next.push(n);
+                        }
+                    }
+                }
+            }
+            if strings.is_none() {
+                set = next;
+            }
+            let _ = k;
+        }
+        if let Some(s) = strings {
+            return Some(s);
+        }
+        next_values(dom, set)
+    }
+
+    fn next_values(dom: &Dom, set: Vec<usize>) -> Option<Vec<XValue>> {
+        Some(set.into_iter().map(|n| if dom.nodes[n].tag.is_empty() { XValue::Str(dom.nodes[n].text.clone()) } else { XValue::Node(n) }).collect())
+    }
+
+    fn node_test(dom: &Dom, n: usize, test: &str) -> bool {
+        let node = &dom.nodes[n];
+        match test {
+            "text()" => node.tag.is_empty(),
+            "node()" => true,
+            "*" => !node.tag.is_empty(),
+            t => node.tag.eq_ignore_ascii_case(t),
+        }
+    }
+
+    fn split_preds(step: &str) -> Option<(&str, Vec<&str>)> {
+        let Some(open) = step.find('[') else { return Some((step.trim(), Vec::new())) };
+        let test = step[..open].trim();
+        let mut preds = Vec::new();
+        let mut rest = &step[open..];
+        while let Some(r) = rest.strip_prefix('[') {
+            let (mut depth, mut quote, mut end) = (1, None::<char>, None);
+            for (i, c) in r.char_indices() {
+                match (quote, c) {
+                    (Some(q), c) if c == q => quote = None,
+                    (Some(_), _) => {}
+                    (None, '\'' | '"') => quote = Some(c),
+                    (None, '[') => depth += 1,
+                    (None, ']') => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = Some(i);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let end = end?;
+            preds.push(&r[..end]);
+            rest = r[end + 1..].trim_start();
+        }
+        rest.is_empty().then_some((test, preds))
+    }
+
+    fn apply_preds(dom: &Dom, mut nodes: Vec<usize>, preds: &[&str]) -> Option<Vec<usize>> {
+        for p in preds {
+            let p = p.trim();
+            if let Ok(k) = p.parse::<usize>() {
+                nodes = nodes.get(k.wrapping_sub(1)).copied().into_iter().collect();
+                continue;
+            }
+            if p == "last()" {
+                nodes = nodes.last().copied().into_iter().collect();
+                continue;
+            }
+            let mut kept = Vec::new();
+            for n in nodes {
+                if test_pred(dom, n, p)? {
+                    kept.push(n);
+                }
+            }
+            nodes = kept;
+        }
+        Some(nodes)
+    }
+
+    /// The string a predicate operand names on node `n`.
+    fn operand(dom: &Dom, n: usize, s: &str) -> Option<Option<String>> {
+        let s = s.trim();
+        if let Some(l) = literal(s) {
+            return Some(Some(l.to_string()));
+        }
+        if s == "." || s == "text()" || s == "string()" {
+            return Some(Some(if s == "text()" { direct_text(dom, n) } else { dom.text_of(n) }));
+        }
+        if s == "normalize-space()" || s == "normalize-space(.)" {
+            return Some(Some(dom.text_of(n)));
+        }
+        if let Some(a) = s.strip_prefix('@') {
+            return Some(dom.attr(n, a).map(str::to_string));
+        }
+        let vals = path(dom, s, n)?;
+        Some(vals.first().map(|v| string_value(dom, v)))
+    }
+
+    fn direct_text(dom: &Dom, n: usize) -> String {
+        dom.nodes[n].children.iter().filter(|&&c| dom.nodes[c].tag.is_empty()).map(|&c| dom.nodes[c].text.as_str()).collect()
+    }
+
+    fn test_pred(dom: &Dom, n: usize, p: &str) -> Option<bool> {
+        let p = p.trim();
+        let ors = split_word(p, " or ");
+        if ors.len() > 1 {
+            for o in ors {
+                if test_pred(dom, n, o)? {
+                    return Some(true);
+                }
+            }
+            return Some(false);
+        }
+        let ands = split_word(p, " and ");
+        if ands.len() > 1 {
+            for a in ands {
+                if !test_pred(dom, n, a)? {
+                    return Some(false);
+                }
+            }
+            return Some(true);
+        }
+        if let Some((f, args)) = call(p) {
+            return match (f, args.as_slice()) {
+                ("not", [inner]) => test_pred(dom, n, inner).map(|b| !b),
+                ("contains", [a, b]) => Some(operand(dom, n, a)?.unwrap_or_default().contains(&operand(dom, n, b)?.unwrap_or_default())),
+                ("starts-with", [a, b]) => Some(operand(dom, n, a)?.unwrap_or_default().starts_with(&operand(dom, n, b)?.unwrap_or_default())),
+                _ => None,
+            };
+        }
+        for op in ["!=", "="] {
+            let sides = split_word(p, op);
+            if sides.len() == 2 {
+                let (l, r) = (operand(dom, n, sides[0])?, operand(dom, n, sides[1])?);
+                let eq = l.is_some() && l == r;
+                return Some(if op == "=" { eq } else { l.is_some() && !eq });
+            }
+        }
+        // A bare path or attribute: true when it selects something.
+        Some(match p.strip_prefix('@') {
+            Some(a) => dom.attr(n, a).is_some(),
+            None => !path(dom, p, n)?.is_empty(),
+        })
+    }
+
+    /// Splits on `word` outside quotes, brackets and parentheses.
+    fn split_word<'a>(s: &'a str, word: &str) -> Vec<&'a str> {
+        let mut out = Vec::new();
+        let (mut depth, mut quote, mut start) = (0i32, None::<char>, 0);
+        let mut i = 0;
+        while i < s.len() {
+            let c = s[i..].chars().next().unwrap_or(' ');
+            match (quote, c) {
+                (Some(q), c) if c == q => quote = None,
+                (Some(_), _) => {}
+                (None, '\'' | '"') => quote = Some(c),
+                (None, '[' | '(') => depth += 1,
+                (None, ']' | ')') => depth -= 1,
+                (None, _) if depth == 0 && s[i..].starts_with(word) && !(word == "=" && s[..i].ends_with('!')) => {
+                    out.push(&s[start..i]);
+                    i += word.len();
+                    start = i;
+                    continue;
+                }
+                _ => {}
+            }
+            i += c.len_utf8();
+        }
+        out.push(&s[start..]);
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAGE: &str = r#"<!doctype html><html><head><title>Shop</title></head><body>
+        <div id="main" class="wrap big"><h1>Red <b>shoes</b></h1>
+        <ul><li class="p">One<li class="p sale">Two</ul>
+        <p>Price <span itemprop="price">9.99</span><p>Second
+        <a href="/a" rel="next">A</a><img src="x.png" alt="X"></div></body></html>"#;
+
+    #[test]
+    fn css_selectors_find_the_same_elements_as_their_meaning() {
+        let d = Dom::parse(PAGE);
+        let text = |sel: &str| d.select(sel).unwrap().iter().map(|&n| d.text_of(n)).collect::<Vec<_>>();
+        assert_eq!(text("h1"), vec!["Red shoes"]);
+        assert_eq!(text("ul > li"), vec!["One", "Two"]);
+        assert_eq!(text("li.sale"), vec!["Two"]);
+        assert_eq!(text("#main [itemprop=price]"), vec!["9.99"]);
+        assert_eq!(text("li:first-child, a[href^='/']"), vec!["One", "A"]);
+        assert_eq!(d.select("div.wrap.big > p").unwrap().len(), 2);
+        assert!(d.select("a[").is_none());
+    }
+
+    #[test]
+    fn xpath_returns_nodes_attributes_and_function_values() {
+        let d = Dom::parse(PAGE);
+        let strings = |x: &str| d.xpath(x).unwrap().iter().map(|v| xpath::string_value(&d, v)).collect::<Vec<_>>();
+        assert_eq!(strings("/html/head/title"), vec!["Shop"]);
+        assert_eq!(strings("//a/@href"), vec!["/a"]);
+        assert_eq!(strings("//li[2]"), vec!["Two"]);
+        assert_eq!(strings("//li[contains(@class,'sale')]"), vec!["Two"]);
+        assert_eq!(strings("//span[@itemprop='price']/text()"), vec!["9.99"]);
+        assert_eq!(strings("count(//li)"), vec!["2"]);
+        assert_eq!(strings("//h1 | //title"), vec!["Red shoes", "Shop"]);
+        assert!(d.xpath("//li[").is_none());
+    }
+
+    #[test]
+    fn structure_notes_heads_bodies_and_misplaced_elements() {
+        let ok = Dom::parse(PAGE).structure;
+        assert_eq!((ok.head_tags, ok.body_tags, ok.head_not_first, ok.invalid_in_head), (1, 1, false, 0));
+        let bad = Dom::parse("<body><html><div></div><head><title>x</title><img src=a><meta></head><head></head></html>").structure;
+        assert!(bad.body_before_html && bad.head_not_first);
+        assert_eq!(bad.head_tags, 2);
+        let in_head = Dom::parse("<html><head><title>x</title><img src=a><link></head><body></body></html>").structure;
+        assert_eq!(in_head.invalid_in_head, 1);
+    }
+
+    #[test]
+    fn inner_and_outer_html_round_trip_the_element() {
+        let d = Dom::parse("<p class=\"x\">a &amp; <b>b</b><br></p>");
+        let p = d.by_tag("p").next().unwrap();
+        assert_eq!(d.outer_html(p), "<p class=\"x\">a &amp; <b>b</b><br></p>");
+        assert_eq!(d.inner_html(p), "a &amp; <b>b</b><br>");
+    }
+}

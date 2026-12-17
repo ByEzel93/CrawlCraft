@@ -1,0 +1,1099 @@
+# CrawlCraft — Türkçe arayüz metinleri. Biçim: İngilizce<TAB>Türkçe. Sayılar {} ile yazılır.
+# Our own translations; terms that read the same in Turkish (URL, H1, CSS, API, JSON-LD…) are left out.
+# --- Window, toolbar, status ---
+Enter URL to spider	Taranacak URL'yi girin
+Clear address	Adresi temizle
+Start	Başlat
+Pause	Duraklat
+Resume	Devam Et
+Stop	Durdur
+Clear	Temizle
+Crawl	Tarama
+Subfolder	Alt Klasör
+Subdomain	Alt Alan Adı
+Spider Mode:	Spider Modu:
+Idle	Boşta
+Active	Etkin
+Paused	Duraklatıldı
+Average:	Ortalama:
+Current:	Mevcut:
+URL/s.	URL/sn.
+Completed	Tamamlanan
+of	/
+Remaining	Kalan
+Crawl finished:	Tarama bitti:
+Filter:	Filtre:
+Export	Dışa Aktar
+Export this tab and filter to a CSV file in Downloads	Bu sekmeyi ve filtreyi İndirilenler klasörüne CSV olarak aktar
+Exporting this table isn't available in this version yet.	Bu tabloyu dışa aktarma bu sürümde henüz yok.
+Search...	Ara...
+Back	Geri
+Forward	İleri
+All tabs	Tüm sekmeler
+Selected Cells:	Seçilen Hücreler:
+Filter Total:	Filtre Toplamı:
+Total:	Toplam:
+No data	Veri yok
+No URL selected	URL seçilmedi
+No data for graph.	Grafik için veri yok.
+Click on an SEO Element to display a graph.	Bir grafik görüntülemek için bir SEO Öğesine tıklayın.
+The tree view isn't available in this version yet.	Ağaç görünümü bu sürümde henüz yok.
+This tab isn't available in this version yet.	Bu sekme bu sürümde henüz yok.
+Not available in this version yet.	Bu sürümde henüz yok.
+Page rendering isn't available in this version.	Sayfa işleme bu sürümde yok.
+No HTML was kept for this URL.	Bu URL için HTML saklanmadı.
+# --- Main tabs ---
+Internal	Dahili
+External	Harici
+Security	Güvenlik
+Response Codes	Yanıt Kodları
+Page Titles	Sayfa Başlıkları
+Meta Description	Meta Açıklama
+Meta Keywords	Meta Anahtar Kelimeler
+Content	İçerik
+Images	Görseller
+Canonicals	Kanonikler
+Pagination	Sayfalandırma
+Directives	Yönergeler
+Links	Bağlantılar
+Structured Data	Yapılandırılmış Veri
+Sitemaps	Site Haritaları
+# --- Lower tabs ---
+URL Details	URL Ayrıntıları
+Inlinks	Gelen Bağlantılar
+Outlinks	Giden Bağlantılar
+Image Details	Görsel Ayrıntıları
+Resources	Kaynaklar
+SERP Snippet	SERP Snippet'i
+Rendered Page	Oluşturulan Sayfa
+View Source	Kaynağı Görüntüle
+HTTP Headers	HTTP Başlıkları
+# --- Right tabs ---
+Overview	Genel Bakış
+Issues	Sorunlar
+Site Structure	Site Yapısı
+Segments	Segmentler
+Response Times	Yanıt Süreleri
+Spelling & Grammar	Yazım ve Dil Bilgisi
+# --- Overview tree ---
+Summary	Özet
+Crawl Data	Tarama Verisi
+Total URLs Encountered	Karşılaşılan Toplam URL
+Total Internal Blocked by robots.txt	robots.txt Tarafından Engellenen Toplam Dahili
+Total External Blocked by robots.txt	robots.txt Tarafından Engellenen Toplam Harici
+Total URLs Crawled	Taranan Toplam URL
+Total Internal URLs	Toplam Dahili URL
+Total External URLs	Toplam Harici URL
+Total Internal Indexable URLs	Toplam Dahili Dizinlenebilir URL
+Total Internal Non-Indexable URLs	Toplam Dahili Dizinlenemeyen URL
+URLs	URL'ler
+% of Total	Toplamın %'si
+Issue Name	Sorun Adı
+Issue Type	Sorun Türü
+Issue Priority	Sorun Önceliği
+Issue	Sorun
+Warning	Uyarı
+Opportunity	Fırsat
+High	Yüksek
+Medium	Orta
+Low	Düşük
+Crawl Depth	Tarama Derinliği
+Depth	Derinlik
+Depth {}	Derinlik {}
+Depth {}+	Derinlik {}+
+Response Times (Internal HTML)	Yanıt Süreleri (Dahili HTML)
+# --- Filters ---
+All	Tümü
+Missing	Eksik
+Duplicate	Yinelenen
+Multiple	Birden Fazla
+Over {} Characters	{} Karakterden Uzun
+Below {} Characters	{} Karakterden Kısa
+Over {} Pixels	{} Pikselden Geniş
+Below {} Pixels	{} Pikselden Dar
+Over {} kB	{} kB'den Büyük
+Alt Text Over {} Characters	Alt Metni {} Karakterden Uzun
+Same as H1	H1 ile Aynı
+Outside <head>	<head> Dışında
+HTML	HTML
+JavaScript	JavaScript
+Media	Medya
+Fonts	Yazı Tipleri
+Other	Diğer
+Unknown	Bilinmeyen
+Blocked by Robots.txt	Robots.txt Tarafından Engellendi
+No Response	Yanıt Yok
+Success (2xx)	Başarılı (2xx)
+Redirection (3xx)	Yönlendirme (3xx)
+Client Error (4xx)	İstemci Hatası (4xx)
+Server Error (5xx)	Sunucu Hatası (5xx)
+HTTP URLs	HTTP URL'leri
+HTTPS URLs	HTTPS URL'leri
+Mixed Content	Karışık İçerik
+Form URL Insecure	Form URL'si Güvenli Değil
+Form on HTTP URL	HTTP URL'sinde Form
+Missing HSTS Header	Eksik HSTS Başlığı
+Missing Content-Security-Policy Header	Eksik Content-Security-Policy Başlığı
+Missing X-Content-Type-Options Header	Eksik X-Content-Type-Options Başlığı
+Missing X-Frame-Options Header	Eksik X-Frame-Options Başlığı
+Missing Secure Referrer-Policy Header	Eksik Güvenli Referrer-Policy Başlığı
+Non ASCII Characters	ASCII Olmayan Karakterler
+Underscores	Alt Çizgiler
+Uppercase	Büyük Harf
+Multiple Slashes	Birden Fazla Eğik Çizgi
+Parameters	Parametreler
+Exact Duplicates	Tam Yinelenenler
+Low Content Pages	Düşük İçerikli Sayfalar
+Missing Alt Text	Eksik Alt Metni
+Missing Alt Attribute	Eksik Alt Özniteliği
+Missing Size Attributes	Eksik Boyut Öznitelikleri
+Contains Canonical	Kanonik İçeriyor
+Self Referencing	Kendine Referans Veren
+Canonicalised	Kanonikleştirilmiş
+Index	Index
+Noindex	Noindex
+Nofollow	Nofollow
+None	Yok
+NoArchive	NoArchive
+NoSnippet	NoSnippet
+Refresh	Yenileme
+Contains Pagination	Sayfalandırma İçeriyor
+First Page	İlk Sayfa
+Paginated 2+ Pages	2+ Sayfa ile Sayfalandırılmış
+Paginated {}+ Pages	{}+ Sayfalı
+Pagination URL Not in Anchor Tag	Sayfalandırma URL'si Bağlantı Etiketinde Değil
+Non-200 Pagination URLs	200 Olmayan Sayfalandırma URL'leri
+Unlinked Pagination URLs	Bağlantısız Sayfalandırma URL'leri
+Non-Indexable	Dizinlenemeyen
+Multiple Pagination URLs	Birden Fazla Sayfalandırma URL'si
+Pagination Loop	Sayfalandırma Döngüsü
+Sequence Error	Sıralama Hatası
+Contains hreflang	hreflang İçeriyor
+Non-200 hreflang URLs	200 Olmayan hreflang URL'leri
+Unlinked hreflang URLs	Bağlantısız hreflang URL'leri
+Missing Return Links	Eksik Dönüş Bağlantıları
+Inconsistent Language & Region Return Links	Tutarsız Dil ve Bölge Dönüş Bağlantıları
+Non-Canonical Return Links	Kanonik Olmayan Dönüş Bağlantıları
+Noindex Return Links	Noindex Dönüş Bağlantıları
+Incorrect Language & Region Codes	Hatalı Dil ve Bölge Kodları
+Missing Self Reference	Eksik Kendine Referans
+Not Using Canonical	Kanonik Kullanmıyor
+Missing X-Default	Eksik X-Default
+Pages Without Internal Outlinks	Dahili Giden Bağlantısı Olmayan Sayfalar
+Internal Nofollow Outlinks	Dahili Nofollow Giden Bağlantılar
+Internal Outlinks With No Anchor Text	Bağlantı Metni Olmayan Dahili Giden Bağlantılar
+Non-Descriptive Anchor Text In Internal Outlinks	Dahili Giden Bağlantılarda Açıklayıcı Olmayan Bağlantı Metni
+Pages With High External Outlinks	Yüksek Sayıda Harici Giden Bağlantısı Olan Sayfalar
+Pages With High Internal Outlinks	Yüksek Sayıda Dahili Giden Bağlantısı Olan Sayfalar
+Pages With High Crawl Depth	Yüksek Tarama Derinliğine Sahip Sayfalar
+Internal Nofollow Inlinks Only	Yalnızca Dahili Nofollow Gelen Bağlantılar
+Non-Indexable Page Inlinks Only	Yalnızca Dizinlenemeyen Sayfa Gelen Bağlantıları
+Follow & Nofollow Internal Inlinks To Page	Sayfaya Follow ve Nofollow Dahili Gelen Bağlantılar
+Outlinks To Localhost	Localhost'a Giden Bağlantılar
+Pages With Empty Anchor Tags	Boş Bağlantı Etiketine Sahip Sayfalar
+Pages With Uncrawlable Internal Outlinks	Taranamayan Dahili Giden Bağlantılara Sahip Sayfalar
+Contains Structured Data	Yapılandırılmış Veri İçeriyor
+Missing Structured Data	Yapılandırılmış Veri Eksik
+JSON-LD URLs	JSON-LD URL'leri
+Microdata URLs	Microdata URL'leri
+RDFa URLs	RDFa URL'leri
+Parse Errors	Ayrıştırma Hataları
+URLs in Sitemap	Site Haritasındaki URL'ler
+URLs not in Sitemap	Site Haritasında Olmayan URL'ler
+Orphan URLs	Yetim URL'ler
+Non-Indexable URLs in Sitemap	Site Haritasındaki Dizinlenemeyen URL'ler
+URLs in Multiple Sitemaps	Birden Fazla Site Haritasındaki URL'ler
+XML Sitemap with over 50k URLs	50 Binden Fazla URL İçeren XML Site Haritası
+XML Sitemap over 50MB	50 MB'tan Büyük XML Site Haritası
+Self Reference Only	Yalnızca Kendine Referans
+Mismatch with HTML Lang Attribute	HTML Lang Özniteliğiyle Uyuşmazlık
+Multiple Entries	Birden Fazla Giriş
+High Crawl Depth	Yüksek Tarama Derinliği
+High External Outlinks	Yüksek Harici Giden Bağlantı
+High Internal Outlinks	Yüksek Dahili Giden Bağlantı
+# --- Columns ---
+Address	Adres
+Content Type	İçerik Türü
+Status Code	Durum Kodu
+Status	Durum
+Indexability	Dizinlenebilirlik
+Indexability Status	Dizinlenebilirlik Durumu
+Title 1	Başlık 1
+Title 1 Length	Başlık 1 Uzunluğu
+Title 1 Pixel Width	Başlık 1 Piksel Genişliği
+Meta Description 1	Meta Açıklama 1
+Meta Description 1 Length	Meta Açıklama 1 Uzunluğu
+Meta Description 1 Pixel Width	Meta Açıklama 1 Piksel Genişliği
+Meta Keywords 1	Meta Anahtar Kelimeler 1
+Meta Keywords 1 Length	Meta Anahtar Kelimeler 1 Uzunluğu
+H1-1 Length	H1-1 Uzunluğu
+H1-2 Length	H1-2 Uzunluğu
+H2-1 Length	H2-1 Uzunluğu
+H2-2 Length	H2-2 Uzunluğu
+Canonical Link Element 1	Kanonik Bağlantı Öğesi 1
+Size (bytes)	Boyut (bayt)
+Word Count	Kelime Sayısı
+Unique Inlinks	Benzersiz Gelen Bağlantılar
+External Outlinks	Harici Giden Bağlantılar
+Response Time	Yanıt Süresi
+Redirect URL	Yönlendirme URL'si
+Language	Dil
+HTTP Version	HTTP Sürümü
+Last Modified	Son Değiştirilme
+Hash	Hash
+Length	Uzunluk
+Alt Text	Alt Metin
+Occurrences	Görülme Sayısı
+Types	Türler
+Sitemap Entries	Site Haritası Kayıtları
+Name	Ad
+Value	Değer
+Type	Tür
+From	Kimden
+To	Hedef
+Anchor Text	Bağlantı Metni
+Follow	Follow
+True	Doğru
+False	Yanlış
+# --- Cell values ---
+Indexable	Dizine Eklenebilir
+Blocked by robots.txt	robots.txt Tarafından Engellendi
+Redirected	Yönlendirildi
+Client Error	İstemci Hatası
+Server Error	Sunucu Hatası
+Hyperlink	Köprü
+Image	Görsel
+Canonical	Kanonik
+HTTP Redirect	HTTP Yönlendirme
+# --- SERP ---
+Title	Başlık
+Description	Açıklama
+characters	karakter
+# --- Menus ---
+File	Dosya
+View	Görünüm
+Mode	Mod
+Configuration	Yapılandırma
+Bulk Export	Toplu Dışa Aktar
+Reports	Raporlar
+Visualisations	Görselleştirmeler
+Crawl Analysis	Tarama Analizi
+Licence	Lisans
+Help	Yardım
+Start Crawl	Taramayı Başlat
+Open...	Aç...
+Save	Kaydet
+Exit	Çıkış
+Reset Columns for All Tables	Tüm Tablolar için Sütunları Sıfırla
+Reset Tabs	Sekmeleri Sıfırla
+List	Liste
+Compare	Karşılaştır
+Crawl Config...	Tarama Ayarları...
+Scope	Kapsam
+Respect robots.txt	robots.txt'ye Uy
+Crawl Overview	Tarama Genel Bakışı
+Issues Overview	Sorunlar Genel Bakışı
+XML Sitemap	XML Site Haritası
+Images Sitemap	Görseller Site Haritası
+About	Hakkında
+About CrawlCraft	CrawlCraft Hakkında
+Quit CrawlCraft	CrawlCraft'tan Çık
+Language	Dil
+A website crawler and on-page audit tool, written in Rust.	Rust ile yazılmış bir web sitesi tarayıcısı ve sayfa içi denetim aracı.
+Version	Sürüm
+# --- Crawl settings window ---
+Spider Configuration	Spider Ayarları
+Preferences	Tercihler
+Cancel	İptal
+Check Images	Görselleri Denetle
+Check CSS	CSS'i Denetle
+Check JavaScript	JavaScript'i Denetle
+Check External Links	Harici Bağlantıları Denetle
+Check Links Outside of Start Folder	Başlangıç Klasörü Dışındaki Bağlantıları Kontrol Et
+Crawl Hreflang	Hreflang'i Tara
+Crawl Linked XML Sitemaps	Bağlantılı XML Site Haritalarını Tara
+Auto Discover XML Sitemaps via robots.txt	robots.txt Üzerinden XML Site Haritalarını Otomatik Keşfet
+Limit Crawl Total (0 = no limit)	Tarama Toplamını Sınırla (0 = sınırsız)
+Limit Crawl Depth (0 = no limit)	Tarama Derinliğini Sınırla (0 = sınırsız)
+Max Threads	Maksimum İş Parçacığı
+Max Redirects to Follow	Takip Edilecek Maksimum Yönlendirme
+Max URL Length	En Fazla URL Uzunluğu
+Response Timeout (secs)	Yanıt Zaman Aşımı (sn)
+Retries After a Connection Failure	Bağlantı Hatasından Sonra Yeniden Deneme
+Page Title Over (characters)	Sayfa Başlığı Üst Sınırı (karakter)
+Page Title Below (characters)	Sayfa Başlığı Alt Sınırı (karakter)
+Meta Description Over (characters)	Meta Açıklama Üst Sınırı (karakter)
+Meta Description Below (characters)	Meta Açıklama Alt Sınırı (karakter)
+URL Over (characters)	URL Üst Sınırı (karakter)
+H1 Over (characters)	H1 Üst Sınırı (karakter)
+H2 Over (characters)	H2 Üst Sınırı (karakter)
+Image Over (kB)	Görsel Üst Sınırı (kB)
+Image Alt Text Over (characters)	Görsel Alt Metni Üst Sınırı (karakter)
+Low Content Word Count	Düşük İçerik Kelime Sayısı
+Plugins	Eklentiler
+The language couldn't be saved:	Dil kaydedilemedi:
+Spider	Spider
+OK	Tamam
+Upload	Yükle
+From a File...	Bir Dosyadan...
+Enter Manually...	Manuel Olarak Girin...
+Paste	Yapıştır
+Download XML Sitemap...	XML Site Haritası İndir...
+Download XML Sitemap	XML Site Haritası İndir
+URL List	URL Listesi
+Upload URL List	URL Listesi Yükle
+URL lists	URL listeleri
+Enter one URL per line, or paste rows from a spreadsheet.	Her satıra bir URL yazın ya da bir tablodan satır yapıştırın.
+{} URLs found	{} URL bulundu
+XML sitemap address (a sitemap index is read too)	XML site haritası adresi (site haritası dizini de okunur)
+No valid URLs found	Geçerli URL bulunamadı
+URLs to crawl: {}	Taranacak URL: {}
+Repeats dropped: {}	Çıkarılan tekrar: {}
+Lines without a URL: {}	URL içermeyen satır: {}
+Over the crawl limit: {}	Tarama sınırını aşan: {}
+Reading the XML sitemap	XML site haritası okunuyor
+Spreadsheet workbooks can't be read yet: save the list as CSV or text.	Tablo dosyaları henüz okunamıyor: listeyi CSV ya da metin olarak kaydedin.
+The file couldn't be read:	Dosya okunamadı:
+The clipboard holds no text	Panoda metin yok
+Exports the list's URLs in the order they were uploaded	Listedeki URL'leri yüklendikleri sırayla dışa aktarır
+List Mode:	Liste Modu:
+List mode	Liste modu
+Always Follow Redirects	Yönlendirmeleri Her Zaman Takip Et
+Always Follow Canonicals	Kanonikleri Her Zaman Takip Et
+Follow each listed URL's redirects to the final target, whatever the depth limit	Listedeki her URL'nin yönlendirmelerini, derinlik sınırına bakmadan son hedefe kadar izler
+Crawl the canonical of each listed URL, whatever the depth limit	Listedeki her URL'nin kanoniğini, derinlik sınırına bakmadan tarar
+Crawl {}%	Tarama %{}
+Completed {} of {} ({}%) {} Remaining	{1} içinden {0} tamamlandı ({}%) {} kaldı
+Dashboard	Pano
+AMP	AMP
+Social	Sosyal
+Mobile	Mobil
+Accessibility	Erişilebilirlik
+Custom Search	Özel Arama
+Custom Extraction	Özel Çıkarma
+Custom JavaScript	Özel JavaScript
+Analytics	Analitik
+Search Console	Search Console
+Validation	Doğrulama
+Link Metrics	Bağlantı Metrikleri
+AI	Yapay Zeka
+Semantic Search	Anlamsal Arama
+All Error (4xx 5xx & No Response)	Tüm Hatalar (4xx, 5xx ve Yanıt Yok)
+Alt Text in H1	H1'de Alt Metni
+Bad Content Type	Hatalı İçerik Türü
+Blocked Resource	Engellenen Kaynak
+Canonical Is Relative	Kanonik Göreceli
+Contains Fragment URL	Parça URL İçeriyor
+Contains Space	Boşluk İçeriyor
+CSS	CSS
+Duplicate OG Description	Yinelenen OG Açıklaması
+Duplicate OG Title	Yinelenen OG Başlığı
+Duplicate X Card Description	Yinelenen X Kartı Açıklaması
+Duplicate X Card Title	Yinelenen X Kartı Başlığı
+Easy	Kolay
+External All	Harici Tümü
+External All Error (4xx 5xx & No Response)	Harici Tüm Hatalar (4xx, 5xx ve Yanıt Yok)
+External Blocked by Robots.txt	Robots.txt Tarafından Engellenen Harici
+External Blocked Resource	Harici Engellenen Kaynak
+External Client Error (4xx)	Harici İstemci Hatası (4xx)
+External No Response	Harici Yanıt Yok
+External Redirection (3xx)	Harici Yönlendirme (3xx)
+External Redirection (HTTP Refresh)	Harici Yönlendirme (HTTP Yenileme)
+External Redirection (Meta Refresh)	Harici Yönlendirme (Meta Yenileme)
+External Server Error (5xx)	Harici Sunucu Hatası (5xx)
+External Success (2xx)	Harici Başarılı (2xx)
+Fairly Easy	Oldukça Kolay
+Fairly Hard	Oldukça Zor
+Flesch Reading Ease Score	Flesch Okunabilirlik Kolaylığı Puanı
+GA Tracking Parameters	GA Takip Parametreleri
+Hard	Zor
+Incomplete OG Tags	Tamamlanmamış OG Etiketleri
+Incomplete X Cards	Tamamlanmamış X Kartları
+Internal All	Dahili Tümü
+Internal All Error (4xx 5xx & No Response)	Dahili Tüm Hatalar (4xx, 5xx ve Yanıt Yok)
+Internal Blocked by Robots.txt	Robots.txt Tarafından Engellenen Dahili
+Internal Blocked Resource	Dahili Engellenen Kaynak
+Internal Client Error (4xx)	Dahili İstemci Hatası (4xx)
+Internal No Response	Dahili Yanıt Yok
+Internal Redirect Chain	Dahili Yönlendirme Zinciri
+Internal Redirect Loop	Dahili Yönlendirme Döngüsü
+Internal Redirection (3xx)	Dahili Yönlendirme (3xx)
+Internal Redirection (HTTP Refresh)	Dahili Yönlendirme (HTTP Yenileme)
+Internal Redirection (Meta Refresh)	Dahili Yönlendirme (Meta Yenileme)
+Internal Search	Dahili Arama
+Internal Server Error (5xx)	Dahili Sunucu Hatası (5xx)
+Internal Success (2xx)	Dahili Başarılı (2xx)
+Invalid Attribute In Annotation	Ek Açıklamada Geçersiz Öznitelik
+JSON-LD	JSON-LD
+Lorem Ipsum Placeholder	Lorem Ipsum Yer Tutucusu
+Max-Image-Preview	Max-Image-Preview
+Max-Snippet	Max-Snippet
+Max-Video-Preview	Max-Video-Preview
+Microdata	Microdata
+Missing Image Title	Eksik Görsel Başlığı
+Missing OG Tags	Eksik OG Etiketleri
+Missing X Cards	Eksik X Kartları
+Multiple Conflicting	Birden Fazla Çakışan
+Multiple OG Tags	Birden Fazla OG Etiketi
+Multiple X Cards	Birden Fazla X Kartı
+NoImageIndex	NoImageIndex
+Non-Canonical OG URL	Kanonik Olmayan OG URL'si
+Non-Indexable Canonical	Dizine Eklenemeyen Kanonik
+Non-Sequential	Sıralı Olmayan
+NoODP	NoODP
+Normal	Normal
+NoTranslate	NoTranslate
+NoYDIR	NoYDIR
+OG Tags Outside <head>	<head> Dışındaki OG Etiketleri
+PDF	PDF
+Protocol-Relative Resource Links	Protokole Göreli Kaynak Bağlantıları
+RDFa	RDFa
+Readability	Okunabilirlik
+Readability Difficult	Okunabilirlik Zor
+Readability Very Difficult	Okunabilirlik Çok Zor
+Redirection (HTTP Refresh)	Yönlendirme (HTTP Yenileme)
+Redirection (Meta Refresh)	Yönlendirme (Meta Yenileme)
+Relative OG Image URL	Göreli OG Görsel URL'si
+Relative X Card Image URL	Göreli X Kartı Görsel URL'si
+Repetitive Path	Tekrarlayan Yol
+Soft 404 Pages	Yumuşak 404 Sayfaları
+Unavailable_After	Unavailable_After
+Unlinked	Bağlantısız
+Unsafe Cross-Origin Links	Güvenli Olmayan Kaynaklar Arası Bağlantılar
+Very Easy	Çok Kolay
+Very Hard	Çok Zor
+X Cards Outside <head>	<head> Dışındaki X Kartları
+X Cards Using Property	Property Kullanan X Kartları
+XML	XML
+Crawl Progress	Tarama İlerlemesi
+URLs Discovered	Keşfedilen URL'ler
+URLs Completed	Tamamlanan URL'ler
+URLs Remaining	Kalan URL'ler
+% Complete	% Tamamlandı
+Elapsed Time	Geçen Süre
+Est. Time Remaining	Tahmini Kalan Süre
+Crawl Total	Tarama Toplamı
+Issue Count	Sorun Sayısı
+Warnings	Uyarılar
+Opportunities	Fırsatlar
+Total Issues	Toplam Sorunlar
+Issue List	Sorun Listesi
+No issues found	Sorun bulunamadı
+Non-Indexable Status	Dizinlenemeyen Durumu
+Broken Bookmark	Bozuk Yer İmi
+Contains Disallowed HTML	İzin Verilmeyen HTML İçeriyor
+Missing <body> Tag	Eksik <body> Etiketi
+Missing <head> Tag	Eksik <head> Etiketi
+Missing <html amp> Tag	Eksik <html amp> Etiketi
+Missing Canonical	Eksik Kanonik
+Missing Canonical to Non-AMP	AMP Olmayana Kanonik Eksik
+Missing Non-AMP Return Link	AMP Olmayan Dönüş Bağlantısı Eksik
+Missing/Invalid <!doctype html> Tag	Eksik/Geçersiz <!doctype html> Etiketi
+Missing/Invalid <meta charset> Tag	Eksik/Geçersiz <meta charset> Etiketi
+Missing/Invalid <meta viewport> Tag	Eksik/Geçersiz <meta viewport> Etiketi
+Missing/Invalid AMP Boilerplate	Eksik/Geçersiz AMP Şablonu
+Missing/Invalid AMP Script	Eksik/Geçersiz AMP Betiği
+Near Duplicates	Yakın Yinelenenler
+No. Near Duplicates	Yakın Yinelenen Sayısı
+Non-200 OG Image URL	200 Olmayan OG Görsel URL'si
+Non-200 Response	200 Olmayan Yanıt
+Non-200 X Card Image URL	200 Olmayan X Kartı Görsel URL'si
+OG Image Over 5MB	5 MB'tan Büyük OG Görseli
+X Card Image Over 5MB	5 MB'tan Büyük X Kartı Görseli
+Closest Near Duplicate Match	En Yakın Yinelenen Eşleşmesi
+<blink> Elements Deprecated & Must Not Be Used	<blink> Öğeleri Kullanımdan Kaldırılmıştır ve Kullanılmamalıdır
+<body> Element Preceding <html>	<html>'den Önce Gelen <body> Öğesi
+<dl> Must Only Have Ordered <dt> & <dd> Groups	<dl>, Yalnızca Sıralı <dt> ve <dd> Gruplarına Sahip Olmalıdır
+<dt> & <dd> Elements Must Be Contained by <dl>	<dt> ve <dd> Öğeleri <dl> İçinde Yer Almalıdır
+<head> Not First In <html> Element	<head>, <html> Öğesinde İlk Sırada Değil
+<object> Elements Require Alternate Text	<object> Öğeleri Alternatif Metin Gerektirir
+<video> Elements Require <track> For Captions	<video> Öğeleri Altyazılar İçin <track> Gerektirir
+<video> or <audio> Elements Must Not Auto-play	<video> veya <audio> Öğeleri Otomatik Oynatılmamalıdır
+Accesskey Attribute Value Must Be Unique	Accesskey Özniteliği Değeri Benzersiz Olmalıdır
+Active <area> Elements Require Alternate Text	Etkin <area> Öğeleri Alternatif Metin Gerektirir
+All Violations	Tüm İhlaller
+Alt Text Should Not Be Repeated As Text	Alt Metni, Metin Olarak Tekrarlanmamalıdır
+ARIA Attributes Require Valid Names	ARIA Öznitelikleri Geçerli Adlar Gerektirir
+ARIA Commands Require Accessible Name	ARIA Komutları Erişilebilir Ad Gerektirir
+ARIA Dialog & Alertdialog Require Accessible Name	ARIA Dialog ve Alertdialog Erişilebilir Ad Gerektirir
+ARIA Input Fields Require Accessible Name	ARIA Giriş Alanları Erişilebilir Ad Gerektirir
+ARIA Meter Nodes Require Accessible Name	ARIA Meter Düğümleri Erişilebilir Ad Gerektirir
+ARIA Progressbar Nodes Require Accessible Name	ARIA Progressbar Düğümleri Erişilebilir Ad Gerektirir
+ARIA Roles Require Valid Values	ARIA Rolleri Geçerli Değerler Gerektirir
+ARIA Toggle Fields Require Accessible Name	ARIA Toggle Alanları Erişilebilir Ad Gerektirir
+ARIA Tooltip Nodes Require Accessible Name	ARIA Tooltip Düğümleri Erişilebilir Ad Gerektirir
+ARIA Treeitem Nodes Require Accessible Name	ARIA Treeitem Düğümleri Erişilebilir Ad Gerektirir
+Aria-hidden Elements Contains Focusable Elements	Aria-hidden Öğeleri Odaklanabilir Öğeler İçeriyor
+Aria-hidden=true Must Not Be Used In <body>	Aria-hidden=true, <body> İçinde Kullanılmamalıdır
+Autocomplete Attribute Must Be Used Correctly	Autocomplete Özniteliği Doğru Şekilde Kullanılmalıdır
+Banner Landmark Must Not Be In Another Landmark	Banner Landmark Başka Bir Landmark İçinde Olmamalıdır
+Best Practice	En İyi Uygulama
+Best Practice Violation	En İyi Uygulama İhlali
+Buttons Require Discernible Text	Düğmeler Ayırt Edilebilir Metin Gerektirir
+Carbon Rating	Karbon Derecelendirmesi
+CO2 (mg)	CO2 (mg)
+Complementary Landmarks & Asides Must Be Top Level	Complementary Landmark'lar ve Aside Öğeleri En Üst Düzeyde Olmalıdır
+Contains Unsupported Plugins	Desteklenmeyen Eklentiler İçeriyor
+Contentinfo Landmark Must Be Top Level Landmark	Contentinfo Landmark En Üst Düzey Landmark Olmalıdır
+Delayed Meta Refresh Must Not Be Used	Gecikmeli Meta Yenileme Kullanılmamalıdır
+Deprecated <marquee> Element Must Not Be Used	Kullanımdan Kaldırılmış <marquee> Öğesi Kullanılmamalıdır
+Deprecated ARIA Roles Must Not Be Used	Kullanımdan Kaldırılmış ARIA Rolleri Kullanılmamalıdır
+Elements Marked role=img Require Alternate Text	role=img Olarak İşaretlenen Öğeler Alternatif Metin Gerektirir
+Elements Must Not Have Tabindex Greater Than Zero	Öğeler Sıfırdan Büyük Tabindex Değerine Sahip Olmamalıdır
+Elements Must Use Allowed ARIA Attributes	Öğeler İzin Verilen ARIA Özniteliklerini Kullanmalıdır
+Form <input> Elements Require Labels	Form <input> Öğeleri Etiket Gerektirir
+Form Field Must Not Have Multiple Label Elements	Form Alanı Birden Fazla Etiket Öğesine Sahip Olmamalıdır
+Frames Require Title Attribute	Çerçeveler Başlık Özniteliği Gerektirir
+Frames Require Unique Title Attribute	Çerçeveler Benzersiz Başlık Özniteliği Gerektirir
+Heading Levels Should Only Increase By One	Başlık Seviyeleri Yalnızca Birer Birer Artmalıdır
+Headings Should Not Be Empty	Başlıklar Boş Olmamalıdır
+High Carbon Rating	Yüksek Karbon Derecelendirmesi
+HTML Document Over 15MB	15 MB'tan Büyük HTML Belgesi
+HTML Element Lang Attribute Value Must Be Valid	HTML Öğesi Lang Özniteliği Değeri Geçerli Olmalıdır
+HTML Element Requires Lang Attribute	HTML Öğesi Lang Özniteliği Gerektirir
+HTML Lang & XML Lang Value Should Match	HTML Lang ve XML Lang Değeri Eşleşmelidir
+IDs Used In ARIA & Labels Must Be Unique	ARIA ve Etiketlerde Kullanılan Kimlikler Benzersiz Olmalıdır
+Image Button Requires Alternate Text	Görsel Düğme Alternatif Metin Gerektirir
+Images Require Alternate Text	Görseller Alternatif Metin Gerektirir
+Inline Text Spacing Must Be Adjustable	Satır İçi Metin Boşluğu Ayarlanabilir Olmalıdır
+Input Buttons Require Discernible Text	Input Düğmeleri Ayırt Edilebilir Metin Gerektirir
+Interactive Controls Must Not Be Nested	Etkileşimli Kontroller İç İçe Olmamalıdır
+Invalid HTML Elements in <head>	<head> İçinde Geçersiz HTML Öğeleri
+Lang Attribute Requires Valid Value	Lang Özniteliği Geçerli Bir Değer Gerektirir
+Links Require Discernible Text	Bağlantılar Ayırt Edilebilir Metin Gerektirir
+List Items Must Be Contained In List Elements	Liste Maddeleri Liste Öğeleri İçinde Yer Almalıdır
+Lists Must Only Contain <li> Content Elements	Listeler Yalnızca <li> İçerik Öğeleri İçermelidir
+Main Landmark Must Not Be In Another Landmark	Main Landmark Başka Bir Landmark İçinde Olmamalıdır
+Meta Viewport Should Allow Zoom & Scale Up to 500%	Meta Viewport, %500'e Kadar Yakınlaştırma ve Ölçeklendirmeye İzin Vermelidir
+Meta Viewport Zoom & Scaling Disabled	Meta Viewport Yakınlaştırma ve Ölçeklendirme Devre Dışı
+Mobile Alternate Link	Mobil Alternatif Bağlantı
+Multiple <body> Tags	Birden Fazla <body> Etiketi
+Multiple <head> Tags	Birden Fazla <head> Etiketi
+Page Must Contain <h1>	Sayfa Bir <h1> İçermelidir
+Page Must Contain <title>	Sayfa Bir <title> İçermelidir
+Page Must Not Have More Than One Banner Landmark	Sayfada Birden Fazla Banner Landmark Bulunmamalıdır
+Page Must Not Have Multiple Contentinfo Landmarks	Sayfada Birden Fazla Contentinfo Landmark Bulunmamalıdır
+Page Requires At Most One Main Landmark	Sayfada Birden Fazla Main Landmark Bulunmamalıdır
+Page Requires Means To Bypass Repeated Blocks	Sayfa, Tekrarlanan Blokları Atlamak İçin Bir Yönteme İhtiyaç Duyar
+Page Requires One Main Landmark	Sayfa Bir Main Landmark Gerektirir
+Required ARIA Attributes Must Be Provided	Gerekli ARIA Öznitelikleri Sağlanmalıdır
+Resource Over 15MB	15 MB'tan Büyük Kaynak
+Scope Attribute Should Be Used Correctly On Tables	Scope Özniteliği Tablolarda Doğru Şekilde Kullanılmalıdır
+Select Element Requires Accessible Name	Select Öğesi Erişilebilir Ad Gerektirir
+Server-Side Image Maps Must Not Be Used	Sunucu Taraflı Görsel Haritalar Kullanılmamalıdır
+Skip-link Target Should Exist & Be Focusable	Skip-link Hedefi Var Olmalı ve Odaklanabilir Olmalıdır
+Summary Elements Require Discernible Text	Summary Öğeleri Ayırt Edilebilir Metin Gerektirir
+SVG Images & Graphics Require Accessible Text	SVG Görselleri ve Grafikleri Erişilebilir Metin Gerektirir
+Table Header Attr Must Refer To Cell In Same Table	Tablo Başlığı Özniteliği Aynı Tablodaki Bir Hücreye Referans Vermelidir
+Table Headers Require Discernible Text	Tablo Başlıkları Ayırt Edilebilir Metin Gerektirir
+Table With Identical Summary & Caption Text	Özet ve Başlık Metni Aynı Olan Tablo
+Timed Meta Refresh Must Not Exist	Zamanlanmış Meta Yenileme Bulunmamalıdır
+Viewport	Görüntü Alanı
+Viewport Not Set	Görüntü Alanı Ayarlanmamış
+WCAG 2.0 A	WCAG 2.0 A
+WCAG 2.0 A Violation	WCAG 2.0 A İhlali
+WCAG 2.0 AA	WCAG 2.0 AA
+WCAG 2.0 AA Violation	WCAG 2.0 AA İhlali
+WCAG 2.0 AAA	WCAG 2.0 AAA
+WCAG 2.0 AAA Violation	WCAG 2.0 AAA İhlali
+WCAG 2.1 A	WCAG 2.1 A
+WCAG 2.1 A Violation	WCAG 2.1 A İhlali
+WCAG 2.1 AA	WCAG 2.1 AA
+WCAG 2.1 AA Violation	WCAG 2.1 AA İhlali
+WCAG 2.2 AA	WCAG 2.2 AA
+WCAG 2.2 AA Violation	WCAG 2.2 AA İhlali
+No Custom Searches Configured	Yapılandırılmış Özel Arama yok
+No Custom Extractors Configured	Yapılandırılmış Özel Çıkarıcı Yok
+Enter name	Ad girin
+Enter search query	Arama sorgusunu girin
+Text	Metin
+Case Sensitive	Büyük/Küçük Harfe Duyarlı
+Enter CSS Path	CSS Path Girin
+Enter XPath	XPath Girin
+Enter Regular Expression	Düzenli İfade Girin
+Attribute (optional)	Öznitelik (isteğe bağlı)
+Extract Inner HTML	İç HTML'i Çıkar
+Extract HTML Element	HTML Öğesini Çıkar
+Extract Text	Metni Çıkar
+Function Value	Fonksiyon Değeri
+Page Text No Anchors	Bağlantısız Sayfa Metni
+HTML Head	HTML Head
+HTML Body	HTML Body
+Page Text	Sayfa Metni
+Does Not Contain	İçermez
+Contains	İçerir
+Custom	Özel
+Remove	Kaldır
+Search	Ara
+WCAG 2.0 A Violations	WCAG 2.0 A İhlalleri
+WCAG 2.0 AA Violations	WCAG 2.0 AA İhlalleri
+WCAG 2.0 AAA Violations	WCAG 2.0 AAA İhlalleri
+WCAG 2.1 A Violations	WCAG 2.1 A İhlalleri
+WCAG 2.1 AA Violations	WCAG 2.1 AA İhlalleri
+WCAG 2.2 AA Violations	WCAG 2.2 AA İhlalleri
+Best Practice Violations	En İyi Uygulama İhlalleri
+Custom Search...	Özel Arama...
+Custom Extraction...	Özel Çıkarma...
++ Add	+ Ekle
+Changes apply to the next crawl.	Değişiklikler bir sonraki taramada uygulanır.
+Invalid regular expression	Geçersiz düzenli ifade
+Search the source code or text of internal HTML pages. Results show in the Custom Search tab.	Dahili HTML sayfalarının kaynak kodunda veya metninde arama yapın. Sonuçlar Özel Arama sekmesinde görünür.
+Extract data from internal HTML pages with XPath, CSS Path or regex. Results show in the Custom Extraction tab.	XPath, CSS Path veya regex ile dahili HTML sayfalarından veri çıkarın. Sonuçlar Özel Çıkarma sekmesinde görünür.
+Extractor	Çıkarıcı
+Crawling	Taranıyor
+Exported {} rows to	{} satır şuraya aktarıldı:
+Exported {} issues to	{} sorun şuraya aktarıldı:
+Wrote an XML sitemap of {} URLs to	{} URL içeren XML site haritası şuraya yazıldı:
+Couldn't write	Yazılamadı:
+Crawl limit: {}	Tarama sınırı: {}
+Max threads: {}	En fazla iş parçacığı: {}
+Reading sitemaps: {}	Site haritaları okunuyor: {}
+Target Size	Hedef Boyut
+Content Not Sized Correctly	İçerik Doğru Boyutlandırılmamış
+Illegible Font Size	Okunaksız Yazı Tipi Boyutu
+Uses Old AJAX Crawling Scheme URLs	Eski AJAX Tarama Şeması URL'lerini Kullanıyor
+Uses Old AJAX Crawling Scheme Meta Fragment Tag	Eski AJAX Tarama Şeması Meta Fragment Etiketini Kullanıyor
+Page Title Only in Rendered HTML	Sayfa Başlığı Yalnızca Oluşturulan HTML'de
+Page Title Updated by JavaScript	Sayfa Başlığı JavaScript Tarafından Güncellendi
+H1 Only in Rendered HTML	H1 Yalnızca Oluşturulan HTML'de
+H1 Updated by JavaScript	H1 JavaScript Tarafından Güncellendi
+Meta Description Only in Rendered HTML	Meta Açıklama Yalnızca Oluşturulan HTML'de
+Meta Description Updated by JavaScript	Meta Açıklama JavaScript Tarafından Güncellendi
+Canonical Only in Rendered HTML	Kanonik Yalnızca Oluşturulan HTML'de
+Canonical Mismatch	Kanonik Uyuşmazlığı
+Noindex Only in Original HTML	Noindex Yalnızca Orijinal HTML'de
+Nofollow Only in Original HTML	Nofollow Yalnızca Orijinal HTML'de
+Contains JavaScript Links	JavaScript Bağlantıları İçerir
+Contains JavaScript Content	JavaScript İçeriği İçeriyor
+Pages with Blocked Resources	Engellenen Kaynaklara Sahip Sayfalar
+Pages with JavaScript Errors	JavaScript Hatalarına Sahip Sayfalar
+Pages with JavaScript Warnings	JavaScript Uyarılarına Sahip Sayfalar
+Pages with Chrome Issues	Chrome Sorunlarına Sahip Sayfalar
+HTML Word Count	HTML Kelime Sayısı
+Rendered HTML Word Count	İşlenmiş HTML Kelime Sayısı
+Word Count Change	Kelime Sayısı Değişimi
+JS Word Count %	JS Kelime Sayısı %
+HTML Title	HTML Başlığı
+Rendered HTML Title	İşlenmiş HTML Başlığı
+HTML H1	HTML H1
+Rendered HTML H1	İşlenmiş HTML H1
+HTML Meta Description	HTML Meta Açıklaması
+Rendered HTML Meta Description	İşlenmiş HTML Meta Açıklaması
+HTML Canonical	HTML Kanonik
+Rendered HTML Canonical	İşlenmiş HTML Kanonik
+Unique JS Outlinks	Benzersiz JS Giden Bağlantılar
+JS Error	JS Hatası
+JS Warning	JS Uyarısı
+JS Issue	JS Sorunu
+Chrome Console Log	Chrome Konsol Günlüğü
+Cookies	Çerezler
+Duplicate Details	Yinelenen Ayrıntılar
+Structured Data Details	Yapılandırılmış Veri Ayrıntıları
+Accessibility Details	Erişilebilirlik Ayrıntıları
+Rendered HTML	Oluşturulmuş HTML
+Message	Mesaj
+Cookie Name	Çerez Adı
+Cookie Value	Çerez Değeri
+Domain	Alan Adı
+Path	Yol
+SameSite	SameSite
+Similarity	Benzerlik
+Format	Biçim
+Level	Düzey
+Text Requires Higher Color Contrast to Background	Metin, Arka Plana Göre Daha Yüksek Renk Kontrastı Gerektirir
+Touch Targets Require Sufficient Size & Spacing	Dokunma Hedefleri Yeterli Boyut ve Boşluk Gerektirir
+URL Rewriting	URL Yeniden Yazma
+CDNs	CDN'ler
+Include	Dahil Et
+Exclude	Hariç Tut
+Speed	Hız
+User-Agent	Kullanıcı Aracısı
+HTTP Header	HTTP Başlığı
+API Access	API Erişimi
+Authentication	Kimlik Doğrulama
+Resource Links	Kaynak Bağlantıları
+Page Links	Sayfa Bağlantıları
+Crawl Behaviour	Tarama Davranışı
+XML Sitemaps	XML Site Haritaları
+Store	Depola
+SWF	SWF
+Internal Hyperlinks	Dahili Köprüler
+External Links	Harici Bağlantılar
+Pagination (Rel Next/Prev)	Sayfalandırma (Rel Next/Prev)
+Hreflang	Hreflang
+Meta Refresh	Meta Refresh
+iframes	iframe'ler
+Mobile Alternate	Mobil Alternatif
+Crawl Outside of Start Folder	Başlangıç Klasörü Dışını Tara
+Crawl All Subdomains	Tüm Alt Alan Adlarını Tara
+Crawl These Sitemaps:	Bu Site Haritalarını Tara:
+Extraction	Çıkarma
+Limits	Sınırlar
+Rendering	Render
+Advanced	Gelişmiş
+Page Details	Sayfa Ayrıntıları
+Store PDF	PDF'yi Sakla
+Extract PDF Properties	PDF Özelliklerini Çıkar
+Store HTML	HTML'yi Sakla
+Store Rendered HTML	Render Edilen HTML'yi Sakla
+Text to Code Ratio	Metin/Kod Oranı
+Hash Value	Hash Değeri
+Page Size	Sayfa Boyutu
+Forms	Formlar
+Social Meta Tags	Sosyal Meta Etiketleri
+Meta Robots	Meta Robots
+X-Robots-Tag	X-Robots-Tag
+Limit Crawl Total	Toplam Taramayı Sınırla
+Limit Crawl Depth	Tarama Derinliğini Sınırla
+Limit URLs Per Crawl Depth	Tarama Derinliği Başına URL'leri Sınırla
+Limit Max Folder Depth	Maksimum Klasör Derinliğini Sınırla
+Limit Number of Query Strings	Sorgu Dizesi Sayısını Sınırla
+Max URL Length to Crawl	Taranacak Maksimum URL Uzunluğu
+Max Links per URL to Crawl	URL Başına Taranacak Maksimum Bağlantı
+Max Page Size (KB) to Crawl	Taranacak Maksimum Sayfa Boyutu (KB)
+Text Only	Yalnızca Metin
+Old AJAX Crawling Scheme	Eski AJAX Tarama Şeması
+Enable Rendered Page Screenshots	Render Edilen Sayfa Ekran Görüntülerini Etkinleştir
+Enable JavaScript Error Reporting	JavaScript Hata Raporlamayı Etkinleştir
+Flatten Shadow DOM	Shadow DOM'u Düzleştir
+Flatten iframes	iframe'leri Düzleştir
+AJAX Timeout (secs)	AJAX Zaman Aşımı (sn)
+Render Wait	Render Bekleme
+Page Load	Sayfa Yüklemesi
+Fixed Timeout	Sabit Zaman Aşımı
+Network Idle	Ağ Boşta
+Window Size	Pencere Boyutu
+Presets	Ön Ayarlar
+Width	Genişlik
+Height	Yükseklik
+Rotate	Döndür
+Googlebot Mobile: Smartphone	Googlebot Mobil: Akıllı Telefon
+Googlebot Desktop	Googlebot Masaüstü
+Tablet	Tablet
+Netbook	Netbook
+Ultrabook	Ultrabook
+Large Ultrabook	Büyük Ultrabook
+Desktop	Masaüstü
+Large Desktop	Büyük Masaüstü
+Ignore Non-Indexable URLs for Issues	Sorunlar için Dizinlenemeyen URL'leri Yoksay
+Ignore Paginated URLs for Duplicate Filters	Yinelenen Filtreler için Sayfalandırılmış URL'leri Yoksay
+Respect noindex	noindex'e Uy
+Respect Canonicals	Kanoniklere Uy
+Respect HSTS Policy	HSTS Politikasına Uy
+Respect Self Referencing Meta Refresh	Kendine Referans Veren Meta Yenilemeye Uy
+Extract Images from srcset Attribute	Görselleri srcset Özniteliğinden Çıkar
+Crawl Fragment Identifiers	Parça Tanımlayıcılarını Tara
+Perform HTML Validation	HTML Doğrulaması Yap
+Connection Failure Retries	Bağlantı Hatası Yeniden Denemeleri
+Min	Min
+Max	Maks
+Characters	Karakter
+Pixels	Piksel
+Page Title Width	Sayfa Başlığı Genişliği
+Meta Description Width	Meta Açıklama Genişliği
+Max URL Length Chars	Maksimum URL Uzunluğu (Karakter)
+Max H1 Length Chars	Maksimum H1 Uzunluğu (Karakter)
+Max H2 Length Chars	Maksimum H2 Uzunluğu (Karakter)
+Max Image Alt Text Chars	Maksimum Görsel Alt Metni (Karakter)
+Max Image Size Kilobytes	Maksimum Görsel Boyutu (Kilobayt)
+Limit URL/s	URL/sn Sınırla
+Duplicates	Yinelenenler
+Google Analytics 4	Google Analytics 4
+Google Search Console	Google Search Console
+PageSpeed Insights	PageSpeed Insights
+Only available when JavaScript Rendering is enabled	Yalnızca JavaScript Oluşturma etkinleştirildiğinde kullanılabilir
+Only available when JavaScript Rendering is enabled and configured to take screenshots	Yalnızca JavaScript Oluşturma etkinleştirildiğinde ve ekran görüntüsü alacak şekilde yapılandırıldığında kullanılabilir
+Always on in this version.	Bu sürümde her zaman açık.
+Stored whenever crawled in this version.	Bu sürümde taranan her şey saklanır.
+Info	Bilgi
+Debug	Hata Ayıklama
+items	öge
+Error	Hata
+Original HTML	Orijinal HTML
+Expiry	Son Kullanma
+Secure	Güvenli
+HttpOnly	HttpOnly
+Rule	Kural
+Elements	Öğeler
+Link Positions	Bağlantı Konumları
+Follow External "nofollow"	Harici "nofollow" Bağlantıları İzle
+Pages are read as the server sends them; their JavaScript isn't run.	Sayfalar sunucunun gönderdiği haliyle okunur; JavaScript'leri çalıştırılmaz.
+Needs Google Chrome or Chromium installed on this computer.	Bu bilgisayarda Google Chrome veya Chromium kurulu olmalı.
+Internal & External	Dahili ve Harici
+Crawl Name	Tarama Adı
+Start URL	Başlangıç URL'si
+Start Date	Başlangıç Tarihi
+Start Time	Başlangıç Saati
+Elapsed	Geçen Süre
+APIs	API'ler
+Chart	Grafik
+Counter	Sayaç
+Percentage	Yüzde
+Overview Tables	Genel Bakış Tabloları
+Crawl Audit	Tarama Denetimi
+Segments Chart	Segment Grafiği
+Default	Varsayılan
+My Dashboard	Panom
+New Dashboard	Yeni Pano
+Rename Dashboard	Panoyu Yeniden Adlandır
+Enter a name for this dashboard	Bu pano için bir ad girin
+Could Not Import Dashboard	Pano İçe Aktarılamadı
+Could Not Export Dashboard	Pano Dışa Aktarılamadı
+Auto Arrange	Otomatik Düzenle
+Clear Widgets	Widget'ları Temizle
+Restore Default	Varsayılanı Geri Yükle
+Save Image	Görseli Kaydet
+Configure widget	Widget'ı Yapılandır
+Remove widget	Widget'ı Kaldır
+Duplicate widget	Widget'ı Çoğalt
+Lock widget in place	Widget'ı Yerine Kilitle
+Unlock widget	Widget Kilidini Aç
+Add a widget	Widget Ekle
+No room on the dashboard for this widget	Bu widget için panoda yer yok
+Undo the last change	Son değişikliği geri al
+Choose which dashboard to show	Gösterilecek panoyu seç
+New	Yeni
+Rename	Yeniden Adlandır
+Delete	Sil
+Import	İçe Aktar
+Open the tab behind this widget	Bu widget'ın arkasındaki sekmeyi aç
+All widgets will be removed from this dashboard. Undo brings them back.	Bu panodaki tüm widget'lar kaldırılacak. Geri Al ile geri getirebilirsiniz.
+This dashboard will be replaced with the default widgets. Undo brings yours back.	Bu pano varsayılan widget'larla değiştirilecek. Geri Al ile kendinizinkileri geri getirebilirsiniz.
+This dashboard and its widgets will be deleted. This cannot be undone.	Bu pano ve widget'ları silinecek. Bu işlem geri alınamaz.
+Tab	Sekme
+Filter	Filtre
+As a Percentage Of	Yüzde Tabanı
+Show	Göster
+Table	Tablo
+Summary Item	Özet Öğesi
+Progress Item	İlerleme Öğesi
+Show Top	İlk Kaçını Göster
+Details	Ayrıntılar
+Reasons	Nedenler
+Graph Type	Grafik Türü
+Doughnut	Halka
+Bar	Çubuk
+Indexability reasons can overlap; counts are not a total of unique URLs.	Dizinlenebilirlik nedenleri çakışabilir; sayılar benzersiz URL toplamını yansıtmaz.
+noindex	noindex
+The crawl summary is not drawn as a chart	Tarama özeti grafik olarak çizilmez
+The dashboard couldn't be saved:	Pano kaydedilemedi:
+The image couldn't be saved:	Görsel kaydedilemedi:
+Content Area	İçerik Alanı
+Embeddings	Gömmeler (Embeddings)
+Markdown	Markdown
+Link Paths	Bağlantı Yolları
+Custom Link Positions	Özel Bağlantı Konumları
+Standards Based	Standartlara Dayalı
+Forms Based	Formlara Dayalı
+Profiles	Profiller
+Crawl Config	Tarama Yapılandırması
+Valid config	Geçerli yapılandırma
+Clear Crawl	Taramayı Temizle
+Yes	Evet
+No	Hayır
+Pages	Sayfalar
+Range: {0} to {1}	Aralık: {0} - {1}
+Crawl Invalid Links	Geçersiz Bağlantıları Tara
+Uncrawlable Links	Taranamayan Bağlantılar
+Additionally:	Ayrıca:
+Page Title	Sayfa Başlığı
+Schema.org Validation	Schema.org Doğrulaması
+Google Rich Result Feature Validation	Google Zengin Sonuç Özelliği Doğrulaması
+Case-Sensitive	Büyük/Küçük Harfe Duyarlı
+Extract Links	Bağlantıları Çıkar
+Extract Link Text	Bağlantı Metnini Çıkar
+Limit Crawl Total Per Subdomain	Alt Alan Adı Başına Toplam Taramayı Sınırla
+Limit by URL Path	URL Yoluna Göre Sınırla
+No URL path limits configured	Yapılandırılmış URL yolu sınırı yok
+Add	Ekle
+Delete All	Tümünü Sil
+Archive Website	Web Sitesini Arşivle
+Do Not Archive	Arşivleme Yok
+Scaling Factor	Ölçekleme Faktörü
+Touch Enabled	Dokunmatik Etkin
+Resize to Content	İçeriğe Göre Yeniden Boyutlandır
+Window Resize Time (secs)	Pencere Yeniden Boyutlandırma Süresi (sn)
+Sample	Örnek
+Cookie Storage	Çerez Depolama
+Do Not Store	Saklama Yok
+Respect Next/Prev	Next/Prev'e Uy
+Green Hosting Carbon Calculation	Yeşil Barındırma Karbon Hesaplaması
+Assume Pages are HTML	Sayfaların HTML Olduğunu Varsay
+5xx Response Retries	5xx Yanıt Yeniden Denemeleri
+Non-Descriptive Anchor Text:	Açıklayıcı Olmayan Bağlantı Metni:
+Max Valid Document Size (MB)	Maksimum Geçerli Belge Boyutu (MB)
+Max Valid Resource Size (MB)	Maksimum Geçerli Kaynak Boyutu (MB)
+Soft 404 Phrases:	Soft 404 İfadeleri:
+Ignore robots.txt	robots.txt'yi Yoksay
+Ignore robots.txt but report status	robots.txt'yi Yoksay ancak durumu raporla
+Normalisation	Normalleştirme
+Trailing Slash	Sondaki Eğik Çizgi
+Percent Encoding Mode	Yüzde Kodlama Modu
+Convert HTTP to HTTPS	HTTP'yi HTTPS'ye Dönüştür
+Lowercase discovered URLs	Keşfedilen URL'leri küçük harfe çevir
+Remove Parameters	Parametreleri Kaldır
+Remove all	Tümünü kaldır
+Regex Replace	Regex Değiştirme
+Enter Replacement Text	Değiştirme Metnini Girin
+No rewrite rules configured	Yapılandırılmış yeniden yazma kuralı yok
+Options	Seçenekler
+Case Insensitive	Büyük/Küçük Harfe Duyarsız
+Test	Test
+Move Up	Yukarı Taşı
+Move Down	Aşağı Taşı
+URL before rewriting	Yeniden yazmadan önceki URL
+URL after rewriting	Yeniden yazmadan sonraki URL
+Input URL invalid	Girilen URL geçersiz
+Test URL	Test URL'si
+Encoded URL	Kodlanmış URL
+No Includes configured	Yapılandırılmış Dahil Etme yok
+Included ({0})	Dahil Edildi ({0})
+Not Included	Dahil Edilmedi
+No Excludes configured	Yapılandırılmış Hariç Tutma yok
+Excluded ({0})	Hariç Tutuldu ({0})
+Not Excluded	Hariç Tutulmadı
+Max URL/s	Maksimum URL/sn
+Preset User-Agents	Ön Tanımlı Kullanıcı Aracıları
+HTTP Request User-Agent	HTTP İsteği Kullanıcı Aracısı
+Robots User-Agent	Robots Kullanıcı Aracısı
+Header Name	Başlık Adı
+Header Value	Başlık Değeri
+Reset to Default	Varsayılana Sıfırla
+Allow standards based authentication	Standartlara dayalı kimlik doğrulamaya izin ver
+Authentication Data	Kimlik Doğrulama Verileri
+No authentication data	Kimlik doğrulama verisi yok
+Add Authentication	Kimlik Doğrulama Ekle
+URL/Host:	URL/Ana Bilgisayar:
+Username:	Kullanıcı Adı:
+Password:	Parola:
+Enter URL or host	URL veya ana bilgisayar girin
+Duplicate URL or host specified	Yinelenen URL veya ana bilgisayar belirtildi
+Import...	İçe Aktar...
+Export...	Dışa Aktar...
+Default Configuration	Varsayılan Yapılandırma
+Set Current as Default	Mevcut Olanı Varsayılan Yap
+Clear Default	Varsayılanı Temizle
+New Window	Yeni Pencere
+Open Recent	Son Açılanları Aç
+Save As...	Farklı Kaydet...
+Settings	Ayarlar
+User Interface	Kullanıcı Arayüzü
+Network	Ağ
+Export Filename	Dışa Aktarma Dosya Adı
+Storage Mode	Depolama Modu
+Crawl Retention	Tarama Saklama
+Memory Allocation	Bellek Ayırma
+Embedded Browser	Gömülü Tarayıcı
+Trusted Certificates	Güvenilir Sertifikalar
+Notifications	Bildirimler
+MCP Server	MCP Sunucusu
+Crawl Recent	Son Taramalar
+Scheduling	Zamanlama
+Request API Data	API Verisi İste
+Load...	Yükle...
+Load Recent	Son Yüklenenler
+Save Current Configuration as Default	Geçerli Yapılandırmayı Varsayılan Olarak Kaydet
+Clear Default Configuration	Varsayılan Yapılandırmayı Temizle
+Found in Crawl	Taramada Bulunanlar
+All Issues	Tüm Sorunlar
+Segments Overview	Segmentler Genel Bakış
+Redirects	Yönlendirmeler
+All Redirects	Tüm Yönlendirmeler
+Redirect Chains	Yönlendirme Zincirleri
+Redirect & Canonical Chains	Yönlendirme ve Kanonik Zincirleri
+Redirects to Error	Hataya Yönlendirenler
+Canonical Chains	Kanonik Zincirleri
+Non-Indexable Canonicals	Dizinlenemeyen Kanonikler
+All hreflang URLs	Tüm hreflang URL'leri
+Non Canonical Return Links	Kanonik Olmayan Dönüş Bağlantıları
+Non-200 OG Image URLs	200 Olmayan OG Görsel URL'leri
+Non-200 X Card Image URLs	200 Olmayan X Kartı Görsel URL'leri
+Insecure Content	Güvenli Olmayan İçerik
+SERP Summary	SERP Özeti
+Orphan Pages	Yetim Sayfalar
+Validation Errors & Warnings Summary	Doğrulama Hataları ve Uyarıları Özeti
+Validation Errors & Warnings	Doğrulama Hataları ve Uyarıları
+Google Rich Results Features Summary	Google Zengin Sonuç Özellikleri Özeti
+Google Rich Results Features	Google Zengin Sonuç Özellikleri
+Javascript	JavaScript
+Javascript Console Log Summary	JavaScript Konsol Günlüğü Özeti
+PageSpeed Opportunities Summary	PageSpeed Fırsatları Özeti
+CSS Coverage Summary	CSS Kapsama Özeti
+JavaScript Coverage Summary	JavaScript Kapsama Özeti
+Accessibility Violations Summary	Erişilebilirlik İhlalleri Özeti
+HTTP Header Summary	HTTP Başlığı Özeti
+Cookie Summary	Çerez Özeti
+User Guide	Kullanım Kılavuzu
+Support	Destek
+Feedback	Geri Bildirim
+Check for Updates	Güncellemeleri Kontrol Et
+Auto Check for Updates	Güncellemeleri Otomatik Kontrol Et
+Usage Stats	Kullanım İstatistikleri
+Debug...	Hata Ayıklama...
+Focus Mode	Odak Modu
+Crawl Tree Graph	Tarama Ağacı Grafiği
+Directory Tree Graph	Dizin Ağacı Grafiği
+Force-Directed Crawl Diagram	Kuvvet Yönlendirmeli Tarama Diyagramı
+Force-Directed Directory Tree Diagram	Kuvvet Yönlendirmeli Dizin Ağacı Diyagramı
+3D Force-Directed Crawl Diagram	3B Kuvvet Yönlendirmeli Tarama Diyagramı
+3D Force-Directed Directory Tree Diagram	3B Kuvvet Yönlendirmeli Dizin Ağacı Diyagramı
+Configure	Yapılandır
+Start MCP Server	MCP Sunucusunu Başlat
+Stop MCP Server	MCP Sunucusunu Durdur
+Buy a Licence	Lisans Satın Al
+Enter Licence...	Lisans Girin...
+Settings for how the crawler finds, fetches and reads URLs.	Tarayıcının URL'leri nasıl bulduğu, getirdiği ve okuduğuyla ilgili ayarlar.
+Choose which kinds of links are crawled, and which are only stored.	Hangi bağlantı türlerinin taranacağını, hangilerinin yalnızca saklanacağını seçin.
+Choose what is read from each page.	Her sayfadan neyin okunacağını seçin.
+Limit how much, how deep and how far the crawl goes.	Taramanın ne kadar, ne derine ve ne uzağa gideceğini sınırlayın.
+Read pages as the server sends them, or after running their JavaScript in a browser.	Sayfaları sunucunun gönderdiği gibi ya da JavaScript'leri bir tarayıcıda çalıştırıldıktan sonra okuyun.
+Settings that change how pages are fetched, followed and reported.	Sayfaların nasıl getirildiğini, izlendiğini ve raporlandığını değiştiren ayarlar.
+The thresholds the filters use, such as the longest page title.	Filtrelerin kullandığı eşikler; örneğin en uzun sayfa başlığı.
+Settings for content analysis.	İçerik analizi ayarları.
+Choose whether robots.txt is obeyed.	robots.txt kurallarına uyulup uyulmayacağını seçin.
+Change discovered URLs before they are crawled: normalise them, drop parameters or rewrite them with regular expressions.	Bulunan URL'leri taranmadan önce değiştirin: normalleştirin, parametreleri kaldırın ya da düzenli ifadelerle yeniden yazın.
+Hosts listed here are treated as internal, as a site's own content delivery network. One host or URL prefix a line.	Buradaki ana bilgisayarlar sitenin kendi içerik dağıtım ağı gibi dahili sayılır. Her satıra bir ana bilgisayar veya URL öneki.
+Only internal URLs that match one of these regular expressions are crawled. One expression a line; it must match the whole URL.	Yalnızca bu düzenli ifadelerden biriyle eşleşen dahili URL'ler taranır. Her satıra bir ifade; URL'nin tamamıyla eşleşmelidir.
+Keep URLs out of the crawl.	URL'leri taramanın dışında tutun.
+URLs that match one of these regular expressions are not crawled. One expression a line; it must match the whole URL.	Bu düzenli ifadelerden biriyle eşleşen URL'ler taranmaz. Her satıra bir ifade; URL'nin tamamıyla eşleşmelidir.
+How many requests run at once, and how many a second at most.	Aynı anda kaç istek çalışacağı ve saniyede en fazla kaç istek yapılacağı.
+The user-agent sent with each request, and the one robots.txt is read for.	Her istekle gönderilen kullanıcı aracısı ve robots.txt'nin okunacağı kullanıcı aracısı.
+Extra headers sent with each request.	Her istekle gönderilen ek başlıklar.
+Your own searches and extractions, run on every internal HTML page.	Her dahili HTML sayfasında çalışan kendi aramalarınız ve çıkarmalarınız.
+Sign in to sites that need it.	Giriş gerektiren sitelerde oturum açın.
+Answer a site's sign-in request (HTTP Basic) with the credentials entered here. Passwords are kept only while the app is open.	Bir sitenin giriş isteğini (HTTP Basic) burada girilen bilgilerle yanıtlayın. Parolalar yalnızca uygulama açıkken tutulur.
+Save the configuration to a file, load one, or make it the default for new crawls. Passwords are never saved.	Yapılandırmayı bir dosyaya kaydedin, bir dosyadan yükleyin ya da yeni taramalar için varsayılan yapın. Parolalar hiçbir zaman kaydedilmez.
+Fix the errors in the configuration before saving it.	Kaydetmeden önce yapılandırmadaki hataları düzeltin.
+Collapse	Daralt
+Expand	Genişlet
+This page has errors.	Bu sayfada hatalar var.
+Changed from the default	Varsayılandan değiştirildi
+The configuration can't be changed while a crawl is running or loaded.	Bir tarama çalışırken veya yüklüyken yapılandırma değiştirilemez.
+Clear the crawl? Its results will be lost.	Tarama temizlensin mi? Sonuçları kaybolacak.
+Follow Internal "nofollow"	Dahili "nofollow" Bağlantıları İzle
+One URL a line	Her satıra bir URL
+Set the most URLs to crawl for URLs that match a regular expression.	Bir düzenli ifadeyle eşleşen URL'ler için taranacak en fazla URL sayısını belirleyin.
+See your site as a crawler that reads only the HTML sees it, or as one that runs JavaScript does.	Sitenizi yalnızca HTML okuyan bir tarayıcının ya da JavaScript çalıştıran bir tarayıcının gördüğü gibi görün.
+This list can't be changed in this version yet.	Bu liste bu sürümde henüz değiştirilemiyor.
+One phrase a line	Her satıra bir ifade
+robots.txt Settings	robots.txt Ayarları
+One parameter name a line	Her satıra bir parametre adı
+Each discovered URL is rewritten with these rules, top to bottom.	Bulunan her URL bu kurallarla yukarıdan aşağıya yeniden yazılır.
+Replace	Değiştir
+No headers configured	Yapılandırılmış başlık yok
+The user-agent is set on the User-Agent page.	Kullanıcı aracısı Kullanıcı Aracısı sayfasından ayarlanır.
+Import/Export Configuration	Yapılandırmayı İçe/Dışa Aktar
+Loaded the configuration from	Yapılandırma şuradan yüklendi:
+The configuration couldn't be loaded:	Yapılandırma yüklenemedi:
+The default configuration was cleared.	Varsayılan yapılandırma temizlendi.
+Saved the configuration to	Yapılandırma şuraya kaydedildi:
+The configuration couldn't be saved:	Yapılandırma kaydedilemedi:
+{0} is not a valid URL	{0} geçerli bir URL değil
+{n} unresolved error(s)	{n} çözülmemiş hata
+Close	Kapat
+Rename...	Yeniden Adlandır...
+Import Recent	Son İçe Aktarılanlar
+Crawls...	Taramalar...
+Settings...	Ayarlar...
+A new window couldn't be opened:	Yeni pencere açılamadı:
+The language of the menus, tabs and messages.	Menülerin, sekmelerin ve mesajların dili.

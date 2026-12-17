@@ -1,0 +1,211 @@
+//! The URL rules a crawl applies before queueing: URL Rewriting, Include, Exclude, CDNs and
+//! subdomains. Compiled once per crawl from the configuration.
+
+use regex::{Regex, RegexBuilder};
+use url::Url;
+
+use crate::config::{CrawlConfig, Normalise, UrlRewrite};
+
+#[derive(Debug, Default)]
+pub struct UrlRules {
+    include: Vec<(String, Regex)>,
+    exclude: Vec<(String, Regex)>,
+    replace: Vec<(Regex, String)>,
+    rewrite: UrlRewrite,
+    cdns: Vec<String>,
+    subdomains: bool,
+}
+
+/// A whole-text match of `pattern`, as Include and Exclude use.
+fn whole(pattern: &str, case_insensitive: bool) -> Result<Regex, String> {
+    RegexBuilder::new(&format!("^(?:{pattern})$")).case_insensitive(case_insensitive).build().map_err(|e| format!("{pattern}: {e}"))
+}
+
+fn lines(list: &[String]) -> impl Iterator<Item = &str> {
+    list.iter().map(|s| s.trim()).filter(|s| !s.is_empty())
+}
+
+impl UrlRules {
+    /// Compiles the rules, or says which pattern is not a valid regex.
+    pub fn compile(c: &CrawlConfig) -> Result<UrlRules, String> {
+        let list = |v: &[String]| lines(v).map(|p| whole(p, false).map(|r| (p.to_string(), r))).collect::<Result<Vec<_>, _>>();
+        let replace = c
+            .rewrite
+            .replace
+            .iter()
+            .filter(|(p, _)| !p.trim().is_empty())
+            .map(|(p, with)| {
+                RegexBuilder::new(p).case_insensitive(c.rewrite.case_insensitive).build().map(|r| (r, with.clone())).map_err(|e| format!("{p}: {e}"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(UrlRules {
+            include: list(&c.include)?,
+            exclude: list(&c.exclude)?,
+            replace,
+            rewrite: c.rewrite.clone(),
+            cdns: lines(&c.cdns).map(|s| s.to_ascii_lowercase()).collect(),
+            subdomains: c.crawl_all_subdomains,
+        })
+    }
+
+    /// The Include pattern `url` matches; `None` when there are includes and none matches.
+    pub fn included(&self, url: &str) -> Option<&str> {
+        if self.include.is_empty() {
+            return Some("");
+        }
+        self.include.iter().find(|(_, r)| r.is_match(url)).map(|(p, _)| p.as_str())
+    }
+
+    pub fn has_includes(&self) -> bool {
+        !self.include.is_empty()
+    }
+
+    pub fn has_excludes(&self) -> bool {
+        !self.exclude.is_empty()
+    }
+
+    /// The Exclude pattern `url` matches, if any.
+    pub fn excluded(&self, url: &str) -> Option<&str> {
+        self.exclude.iter().find(|(_, r)| r.is_match(url)).map(|(p, _)| p.as_str())
+    }
+
+    /// Whether an internal URL may be crawled under Include and Exclude.
+    pub fn allows(&self, url: &str) -> bool {
+        self.included(url).is_some() && self.excluded(url).is_none()
+    }
+
+    /// Whether `u` counts as internal: the start host, its subdomains when asked, or a CDN.
+    pub fn is_internal(&self, start: &Url, u: &Url) -> bool {
+        if crate::urls::is_internal(start, u) {
+            return true;
+        }
+        let (Some(a), Some(b)) = (start.host_str(), u.host_str()) else { return false };
+        let b = b.to_ascii_lowercase();
+        if self.subdomains {
+            let root = a.to_ascii_lowercase();
+            let root = root.strip_prefix("www.").unwrap_or(&root);
+            if b.ends_with(&format!(".{root}")) {
+                return true;
+            }
+        }
+        self.cdns.iter().any(
+            |c| {
+                if c.contains("://") { u.as_str().to_ascii_lowercase().starts_with(c.as_str()) } else { b == *c || b.ends_with(&format!(".{c}")) }
+            },
+        )
+    }
+
+    /// `u` after URL Rewriting.
+    pub fn rewrite(&self, u: &Url) -> Url {
+        let r = &self.rewrite;
+        let mut out = u.clone();
+        if r.https && out.scheme() == "http" {
+            let _ = out.set_scheme("https");
+            if out.port() == Some(80) {
+                let _ = out.set_port(None);
+            }
+        }
+        if let Some(host) = out.host_str().map(str::to_string) {
+            let bare = host.strip_prefix("www.").map(str::to_string);
+            let wanted = match (r.www, bare) {
+                (Normalise::Add, None) if host.contains('.') => Some(format!("www.{host}")),
+                (Normalise::Remove, Some(b)) => Some(b),
+                _ => None,
+            };
+            if let Some(h) = wanted {
+                let _ = out.set_host(Some(&h));
+            }
+        }
+        let path = out.path().to_string();
+        let last = path.rsplit('/').next().unwrap_or("");
+        match r.trailing_slash {
+            Normalise::Add if !path.ends_with('/') && !last.contains('.') => out.set_path(&format!("{path}/")),
+            Normalise::Remove if path.len() > 1 && path.ends_with('/') => out.set_path(path.trim_end_matches('/')),
+            _ => {}
+        }
+        if !r.remove_params.is_empty() && out.query().is_some() {
+            let kept: Vec<(String, String)> = out
+                .query_pairs()
+                .filter(|(k, _)| !r.remove_params.iter().any(|p| p.trim() == k.as_ref()))
+                .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                .collect();
+            if kept.is_empty() {
+                out.set_query(None);
+            } else {
+                out.query_pairs_mut().clear().extend_pairs(kept);
+            }
+        }
+        if r.lowercase {
+            let lower = out.as_str().to_lowercase();
+            if let Ok(l) = Url::parse(&lower) {
+                out = l;
+            }
+        }
+        if !self.replace.is_empty() {
+            let mut text = out.as_str().to_string();
+            for (re, with) in &self.replace {
+                text = re.replace_all(&text, with.as_str()).into_owned();
+            }
+            if let Ok(n) = Url::parse(&text) {
+                out = n;
+            }
+        }
+        out
+    }
+}
+
+/// The number of folders in a URL's path (`/a/b/page.html` has 2).
+pub fn folder_depth(u: &Url) -> u32 {
+    let segments: Vec<&str> = u.path().split('/').filter(|s| !s.is_empty()).collect();
+    let folders = if u.path().ends_with('/') { segments.len() } else { segments.len().saturating_sub(1) };
+    folders as u32
+}
+
+/// The number of query string parameters in a URL.
+pub fn query_count(u: &Url) -> u32 {
+    u.query_pairs().count() as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules(f: impl FnOnce(&mut CrawlConfig)) -> UrlRules {
+        let mut c = CrawlConfig::default();
+        f(&mut c);
+        UrlRules::compile(&c).expect("valid")
+    }
+
+    #[test]
+    fn include_and_exclude_match_the_whole_url() {
+        let r = rules(|c| {
+            c.include = vec!["https://a.test/blog/.*".into()];
+            c.exclude = vec![".*\\?replytocom=.*".into()];
+        });
+        assert!(r.allows("https://a.test/blog/post"));
+        assert!(!r.allows("https://a.test/shop/blog/x"), "a partial match is not enough");
+        assert!(!r.allows("https://a.test/blog/post?replytocom=4"));
+        assert!(UrlRules::compile(&CrawlConfig { exclude: vec!["(".into()], ..CrawlConfig::default() }).is_err());
+    }
+
+    #[test]
+    fn rewriting_drops_parameters_and_applies_replacements_in_order() {
+        let r = rules(|c| {
+            c.rewrite.remove_params = vec!["utm_source".into()];
+            c.rewrite.replace = vec![("/old/".into(), "/new/".into())];
+            c.rewrite.https = true;
+        });
+        let u = Url::parse("http://a.test/old/page?utm_source=x&id=2").expect("url");
+        assert_eq!(r.rewrite(&u).as_str(), "https://a.test/new/page?id=2");
+    }
+
+    #[test]
+    fn subdomains_and_cdns_count_as_internal_only_when_set() {
+        let start = Url::parse("https://www.a.test/").expect("url");
+        let sub = Url::parse("https://shop.a.test/").expect("url");
+        let cdn = Url::parse("https://cdn.example.net/x.css").expect("url");
+        assert!(!rules(|_| {}).is_internal(&start, &sub));
+        assert!(rules(|c| c.crawl_all_subdomains = true).is_internal(&start, &sub));
+        assert!(rules(|c| c.cdns = vec!["cdn.example.net".into()]).is_internal(&start, &cdn));
+    }
+}

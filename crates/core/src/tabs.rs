@@ -1,0 +1,2434 @@
+//! The tabs of the main table, their filters and columns, and which records each filter keeps.
+
+use std::collections::HashMap;
+
+use crate::config::Thresholds;
+use crate::crosspage::{self, PageFlags, SitemapInfo};
+use crate::page::{ContentKind, Indexability, LinkKind, LinkRecord, PageRecord};
+use crate::{codes, pixels, urls};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TabId {
+    Dashboard,
+    Internal,
+    External,
+    Security,
+    ResponseCodes,
+    Url,
+    PageTitles,
+    MetaDescription,
+    MetaKeywords,
+    H1,
+    H2,
+    Content,
+    Images,
+    Canonicals,
+    Pagination,
+    Directives,
+    Hreflang,
+    JavaScript,
+    Links,
+    Amp,
+    StructuredData,
+    Social,
+    Sitemaps,
+    PageSpeed,
+    Mobile,
+    Accessibility,
+    CustomSearch,
+    CustomExtraction,
+    CustomJavaScript,
+    Analytics,
+    SearchConsole,
+    Validation,
+    LinkMetrics,
+    Ai,
+}
+
+impl TabId {
+    /// Every tab, in the order of the strip.
+    pub const ALL: [TabId; 34] = [
+        TabId::Dashboard,
+        TabId::Internal,
+        TabId::External,
+        TabId::Security,
+        TabId::ResponseCodes,
+        TabId::Url,
+        TabId::PageTitles,
+        TabId::MetaDescription,
+        TabId::MetaKeywords,
+        TabId::H1,
+        TabId::H2,
+        TabId::Content,
+        TabId::Images,
+        TabId::Canonicals,
+        TabId::Pagination,
+        TabId::Directives,
+        TabId::Hreflang,
+        TabId::JavaScript,
+        TabId::Links,
+        TabId::Amp,
+        TabId::StructuredData,
+        TabId::Social,
+        TabId::Sitemaps,
+        TabId::PageSpeed,
+        TabId::Mobile,
+        TabId::Accessibility,
+        TabId::CustomSearch,
+        TabId::CustomExtraction,
+        TabId::CustomJavaScript,
+        TabId::Analytics,
+        TabId::SearchConsole,
+        TabId::Validation,
+        TabId::LinkMetrics,
+        TabId::Ai,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            TabId::Internal => "Internal",
+            TabId::External => "External",
+            TabId::Security => "Security",
+            TabId::ResponseCodes => "Response Codes",
+            TabId::Url => "URL",
+            TabId::PageTitles => "Page Titles",
+            TabId::MetaDescription => "Meta Description",
+            TabId::MetaKeywords => "Meta Keywords",
+            TabId::H1 => "H1",
+            TabId::H2 => "H2",
+            TabId::Content => "Content",
+            TabId::Images => "Images",
+            TabId::Canonicals => "Canonicals",
+            TabId::Pagination => "Pagination",
+            TabId::Directives => "Directives",
+            TabId::Hreflang => "Hreflang",
+            TabId::JavaScript => "JavaScript",
+            TabId::Links => "Links",
+            TabId::StructuredData => "Structured Data",
+            TabId::Sitemaps => "Sitemaps",
+            TabId::PageSpeed => "PageSpeed",
+            TabId::Dashboard => "Dashboard",
+            TabId::Amp => "AMP",
+            TabId::Social => "Social",
+            TabId::Mobile => "Mobile",
+            TabId::Accessibility => "Accessibility",
+            TabId::CustomSearch => "Custom Search",
+            TabId::CustomExtraction => "Custom Extraction",
+            TabId::CustomJavaScript => "Custom JavaScript",
+            TabId::Analytics => "Analytics",
+            TabId::SearchConsole => "Search Console",
+            TabId::Validation => "Validation",
+            TabId::LinkMetrics => "Link Metrics",
+            TabId::Ai => "AI",
+        }
+    }
+
+    /// Stable id for commands (`view.tab.page_titles`).
+    pub fn id(self) -> &'static str {
+        match self {
+            TabId::Internal => "internal",
+            TabId::External => "external",
+            TabId::Security => "security",
+            TabId::ResponseCodes => "response_codes",
+            TabId::Url => "url",
+            TabId::PageTitles => "page_titles",
+            TabId::MetaDescription => "meta_description",
+            TabId::MetaKeywords => "meta_keywords",
+            TabId::H1 => "h1",
+            TabId::H2 => "h2",
+            TabId::Content => "content",
+            TabId::Images => "images",
+            TabId::Canonicals => "canonicals",
+            TabId::Pagination => "pagination",
+            TabId::Directives => "directives",
+            TabId::Hreflang => "hreflang",
+            TabId::JavaScript => "javascript",
+            TabId::Links => "links",
+            TabId::StructuredData => "structured_data",
+            TabId::Sitemaps => "sitemaps",
+            TabId::PageSpeed => "pagespeed",
+            TabId::Dashboard => "dashboard",
+            TabId::Amp => "amp",
+            TabId::Social => "social",
+            TabId::Mobile => "mobile",
+            TabId::Accessibility => "accessibility",
+            TabId::CustomSearch => "custom_search",
+            TabId::CustomExtraction => "custom_extraction",
+            TabId::CustomJavaScript => "custom_javascript",
+            TabId::Analytics => "analytics",
+            TabId::SearchConsole => "search_console",
+            TabId::Validation => "validation",
+            TabId::LinkMetrics => "link_metrics",
+            TabId::Ai => "ai",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<TabId> {
+        TabId::ALL.into_iter().find(|t| t.id() == id)
+    }
+
+    /// Tabs this version doesn't analyse yet: they say so instead of showing an empty table.
+    pub fn supported(self) -> bool {
+        !matches!(
+            self,
+            TabId::Dashboard | TabId::PageSpeed | TabId::CustomJavaScript | TabId::Analytics | TabId::SearchConsole | TabId::LinkMetrics | TabId::Ai
+        )
+    }
+
+    pub fn filters(self) -> Vec<FilterId> {
+        use FilterId as F;
+        let kinds = vec![F::All, F::Html, F::JavaScript, F::Css, F::Images, F::Media, F::Fonts, F::Xml, F::Pdf, F::Plugins, F::Other, F::Unknown];
+        match self {
+            TabId::Internal | TabId::External => kinds,
+            TabId::Security => vec![
+                F::All,
+                F::HttpUrls,
+                F::HttpsUrls,
+                F::MixedContent,
+                F::FormUrlInsecure,
+                F::FormOnHttpUrl,
+                F::UnsafeCrossOrigin,
+                F::MissingHsts,
+                F::BadContentType,
+                F::MissingContentTypeOptions,
+                F::MissingFrameOptions,
+                F::ProtocolRelative,
+                F::MissingCsp,
+                F::MissingReferrerPolicy,
+            ],
+            TabId::ResponseCodes => {
+                // The original's order; its JavaScript-redirect filters need a rendering crawl, so
+                // they are left out.
+                use Resp as R;
+                let mut v = vec![
+                    F::All,
+                    F::BlockedByRobots,
+                    F::Response(None, R::BlockedResource),
+                    F::NoResponse,
+                    F::Success,
+                    F::Redirection,
+                    F::Response(None, R::MetaRefresh),
+                    F::Response(None, R::HttpRefresh),
+                    F::ClientError,
+                    F::ServerError,
+                    F::Response(None, R::AllErrors),
+                ];
+                for side in [Side::Internal, Side::External] {
+                    for k in [R::All, R::Blocked, R::BlockedResource, R::NoResponse, R::Success, R::Redirection, R::MetaRefresh, R::HttpRefresh] {
+                        v.push(F::Response(Some(side), k));
+                    }
+                    if side == Side::Internal {
+                        v.extend([F::Response(Some(side), R::RedirectChain), F::Response(Some(side), R::RedirectLoop)]);
+                    }
+                    for k in [R::ClientError, R::ServerError, R::AllErrors] {
+                        v.push(F::Response(Some(side), k));
+                    }
+                }
+                v
+            }
+            TabId::Url => vec![
+                F::All,
+                F::NonAscii,
+                F::Underscores,
+                F::Uppercase,
+                F::Parameters,
+                F::UrlOverChars,
+                F::MultipleSlashes,
+                F::RepetitivePath,
+                F::ContainsSpace,
+                F::InternalSearch,
+                F::GaTracking,
+                F::BrokenBookmark,
+            ],
+            TabId::PageTitles => {
+                vec![F::All, F::Missing, F::Duplicate, F::OverChars, F::BelowChars, F::OverPixels, F::BelowPixels, F::SameAsH1, F::Multiple, F::OutsideHead]
+            }
+            TabId::MetaDescription => {
+                vec![F::All, F::Missing, F::Duplicate, F::OverChars, F::BelowChars, F::OverPixels, F::BelowPixels, F::Multiple, F::OutsideHead]
+            }
+            TabId::MetaKeywords => vec![F::All, F::Missing, F::Duplicate, F::Multiple],
+            TabId::H1 => vec![F::All, F::Missing, F::Duplicate, F::OverChars, F::Multiple, F::AltTextInH1, F::NonSequential],
+            TabId::H2 => vec![F::All, F::Missing, F::Duplicate, F::OverChars, F::Multiple, F::NonSequential],
+            TabId::Content => {
+                vec![
+                    F::All,
+                    F::NearDuplicates,
+                    F::ExactDuplicates,
+                    F::LowContentPages,
+                    F::ReadabilityDifficult,
+                    F::ReadabilityVeryDifficult,
+                    F::LoremIpsum,
+                    F::Soft404,
+                ]
+            }
+            TabId::Images => {
+                vec![F::All, F::ImageOverKb, F::MissingAltText, F::MissingAltAttribute, F::AltOverChars, F::MissingSizeAttributes, F::MissingImageTitle]
+            }
+            TabId::Canonicals => vec![
+                F::All,
+                F::ContainsCanonical,
+                F::SelfReferencing,
+                F::Canonicalised,
+                F::Missing,
+                F::Multiple,
+                F::NonIndexableCanonical,
+                F::MultipleConflicting,
+                F::CanonicalRelative,
+                F::UnlinkedCanonical,
+                F::InvalidAttribute,
+                F::ContainsFragment,
+                F::OutsideHead,
+            ],
+            TabId::Directives => vec![
+                F::All,
+                F::Index,
+                F::Noindex,
+                F::Follow,
+                F::Nofollow,
+                F::NoneDirective,
+                F::NoArchive,
+                F::NoSnippet,
+                F::MaxSnippet,
+                F::MaxImagePreview,
+                F::MaxVideoPreview,
+                F::NoOdp,
+                F::NoYdir,
+                F::NoImageIndex,
+                F::NoTranslate,
+                F::UnavailableAfter,
+                F::Refresh,
+            ],
+            TabId::Social => vec![
+                F::All,
+                F::MissingOg,
+                F::IncompleteOg,
+                F::DuplicateOgTitle,
+                F::DuplicateOgDescription,
+                F::MultipleOg,
+                F::NonCanonicalOgUrl,
+                F::NonOkOgImage,
+                F::RelativeOgImage,
+                F::OgImageOver5Mb,
+                F::OgOutsideHead,
+                F::MissingX,
+                F::IncompleteX,
+                F::DuplicateXTitle,
+                F::DuplicateXDescription,
+                F::MultipleX,
+                F::XUsingProperty,
+                F::NonOkXImage,
+                F::RelativeXImage,
+                F::XImageOver5Mb,
+                F::XOutsideHead,
+            ],
+            TabId::Validation => vec![
+                F::All,
+                F::InvalidInHead,
+                F::HeadNotFirst,
+                F::MissingHeadTag,
+                F::MultipleHeads,
+                F::MissingBodyTag,
+                F::MultipleBodies,
+                F::DocumentOver15Mb,
+                F::ResourceOver15Mb,
+                F::BodyBeforeHtml,
+                F::HighCarbon,
+            ],
+            TabId::Mobile => vec![F::All, F::ViewportNotSet, F::TargetSize, F::ContentNotSized, F::IllegibleFont, F::UnsupportedPlugins, F::MobileAltLink],
+            TabId::JavaScript => vec![
+                F::All,
+                F::OldAjaxUrls,
+                F::OldAjaxMeta,
+                F::TitleJsOnly,
+                F::TitleJsUpdated,
+                F::H1JsOnly,
+                F::H1JsUpdated,
+                F::MetaJsOnly,
+                F::MetaJsUpdated,
+                F::CanonicalJsOnly,
+                F::CanonicalMismatch,
+                F::NoindexOnlyHtml,
+                F::NofollowOnlyHtml,
+                F::ContainsJsLinks,
+                F::ContainsJsContent,
+                F::BlockedResources,
+                F::JsErrors,
+                F::JsWarnings,
+                F::ChromeIssues,
+            ],
+            TabId::Accessibility => {
+                let mut v = vec![F::All];
+                v.extend(crate::a11y::Level::ALL.into_iter().map(F::A11yLevel));
+                v.extend((0..crate::a11y::RULES.len() as u16).map(F::A11yRule));
+                v
+            }
+            TabId::Amp => vec![
+                F::All,
+                F::AmpNonOk,
+                F::AmpMissingReturn,
+                F::AmpMissingCanonicalToNonAmp,
+                F::AmpNonIndexableCanonical,
+                F::AmpIndexable,
+                F::AmpNonIndexable,
+                F::AmpMissingHtmlTag,
+                F::AmpDoctype,
+                F::MissingHeadTag,
+                F::MissingBodyTag,
+                F::AmpMissingCanonical,
+                F::AmpCharset,
+                F::AmpViewport,
+                F::AmpScript,
+                F::AmpBoilerplate,
+                F::AmpDisallowed,
+            ],
+            TabId::Pagination => vec![
+                F::All,
+                F::ContainsPagination,
+                F::FirstPage,
+                F::PaginatedTwoPlus,
+                F::PaginationNotInAnchor,
+                F::NonOkPagination,
+                F::UnlinkedPagination,
+                F::NonIndexable,
+                F::MultiplePagination,
+                F::PaginationLoop,
+                F::SequenceError,
+            ],
+            TabId::Hreflang => vec![
+                F::All,
+                F::ContainsHreflang,
+                F::NonOkHreflang,
+                F::UnlinkedHreflang,
+                F::MissingReturnLinks,
+                F::InconsistentReturnLinks,
+                F::NonCanonicalReturnLinks,
+                F::NoindexReturnLinks,
+                F::IncorrectCodes,
+                F::MultipleEntries,
+                F::MissingSelfReference,
+                F::SelfReferenceOnly,
+                F::HtmlLangMismatch,
+                F::NotUsingCanonical,
+                F::MissingXDefault,
+                F::Missing,
+                F::HreflangOutsideHead,
+            ],
+            TabId::Links => vec![
+                F::All,
+                F::NoInternalOutlinks,
+                F::InternalNofollowOutlinks,
+                F::NoAnchorTextOutlinks,
+                F::NonDescriptiveAnchors,
+                F::HighExternalOutlinks,
+                F::HighInternalOutlinks,
+                F::FollowNofollowInlinks,
+                F::NofollowInlinksOnly,
+                F::HighCrawlDepth,
+                F::LocalhostOutlinks,
+                F::NonIndexableInlinksOnly,
+                F::UncrawlableOutlinks,
+                F::EmptyAnchorTags,
+            ],
+            TabId::StructuredData => vec![F::All, F::ContainsStructuredData, F::Missing, F::ParseErrors, F::MicrodataUrls, F::JsonLdUrls, F::RdfaUrls],
+            TabId::Sitemaps => vec![
+                F::All,
+                F::InSitemap,
+                F::NotInSitemap,
+                F::OrphanUrls,
+                F::NonIndexableInSitemap,
+                F::InMultipleSitemaps,
+                F::SitemapOver50k,
+                F::SitemapOver50Mb,
+            ],
+            _ => vec![F::All],
+        }
+    }
+
+    pub fn columns(self) -> Vec<Column> {
+        use Column as C;
+        match self {
+            TabId::Internal => vec![
+                C::Address,
+                C::ContentType,
+                C::StatusCode,
+                C::Status,
+                C::Indexability,
+                C::IndexabilityStatus,
+                C::Title1,
+                C::Title1Length,
+                C::Title1Pixels,
+                C::Meta1,
+                C::Meta1Length,
+                C::Meta1Pixels,
+                C::H1First,
+                C::H1FirstLength,
+                C::H2First,
+                C::H2FirstLength,
+                C::MetaRobots1,
+                C::XRobotsTag1,
+                C::Canonical1,
+                C::Size,
+                C::WordCount,
+                C::CrawlDepth,
+                C::Inlinks,
+                C::UniqueInlinks,
+                C::Outlinks,
+                C::ExternalOutlinks,
+                C::ResponseTime,
+                C::RedirectUrl,
+                C::Language,
+                C::HttpVersion,
+                C::LastModified,
+                C::Hash,
+                C::Co2,
+                C::CarbonRating,
+            ],
+            TabId::External => vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::CrawlDepth, C::Inlinks, C::ResponseTime, C::RedirectUrl],
+            TabId::Security => vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::Indexability, C::IndexabilityStatus],
+            TabId::ResponseCodes => {
+                vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::Indexability, C::IndexabilityStatus, C::Inlinks, C::ResponseTime, C::RedirectUrl]
+            }
+            TabId::Url => vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::Indexability, C::IndexabilityStatus, C::Hash, C::UrlLength],
+            TabId::PageTitles => {
+                vec![C::Address, C::Occurrences(Element::Title), C::Title1, C::Title1Length, C::Title1Pixels, C::Indexability, C::IndexabilityStatus]
+            }
+            TabId::MetaDescription => {
+                vec![C::Address, C::Occurrences(Element::Meta), C::Meta1, C::Meta1Length, C::Meta1Pixels, C::Indexability, C::IndexabilityStatus]
+            }
+            TabId::MetaKeywords => {
+                vec![C::Address, C::Occurrences(Element::Keywords), C::Keywords1, C::Keywords1Length, C::Indexability, C::IndexabilityStatus]
+            }
+            TabId::H1 => vec![
+                C::Address,
+                C::Occurrences(Element::H1),
+                C::H1First,
+                C::H1FirstLength,
+                C::H1Second,
+                C::H1SecondLength,
+                C::Indexability,
+                C::IndexabilityStatus,
+            ],
+            TabId::H2 => vec![
+                C::Address,
+                C::Occurrences(Element::H2),
+                C::H2First,
+                C::H2FirstLength,
+                C::H2Second,
+                C::H2SecondLength,
+                C::Indexability,
+                C::IndexabilityStatus,
+            ],
+            TabId::Amp => vec![C::Address, C::StatusCode, C::Status, C::Canonical1, C::Indexability, C::IndexabilityStatus],
+            TabId::Validation => {
+                vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::Size, C::Co2, C::CarbonRating, C::Indexability, C::IndexabilityStatus]
+            }
+            TabId::Mobile => vec![C::Address, C::Viewport, C::MobileAlt, C::Indexability, C::IndexabilityStatus],
+            TabId::JavaScript => vec![
+                C::Address,
+                C::StatusCode,
+                C::Status,
+                C::HtmlWordCount,
+                C::JsWordCount,
+                C::WordCountChange,
+                C::JsWordPercent,
+                C::HtmlTitle,
+                C::JsTitle,
+                C::HtmlH1,
+                C::JsH1,
+                C::HtmlMeta,
+                C::JsMeta,
+                C::HtmlCanonical,
+                C::JsCanonical,
+                C::JsUniqueOutlinks,
+                C::JsConsole("error"),
+                C::JsConsole("warning"),
+                C::JsConsole("issue"),
+                C::Indexability,
+                C::IndexabilityStatus,
+            ],
+            TabId::Accessibility => {
+                let mut v = vec![C::Address, C::A11yAll];
+                v.extend(crate::a11y::Level::ALL.into_iter().map(C::A11yLevel));
+                v.extend([C::Indexability, C::IndexabilityStatus]);
+                v
+            }
+            TabId::CustomSearch | TabId::CustomExtraction => vec![C::Address, C::StatusCode, C::Status],
+            TabId::Content => vec![
+                C::Address,
+                C::WordCount,
+                C::ClosestSimilarity,
+                C::NearDuplicateCount,
+                C::ReadingEase,
+                C::Readability,
+                C::Hash,
+                C::Size,
+                C::Indexability,
+                C::IndexabilityStatus,
+            ],
+            TabId::Social => vec![
+                C::Address,
+                C::SocialTag("og:title"),
+                C::SocialTag("og:description"),
+                C::SocialTag("og:image"),
+                C::SocialTag("og:url"),
+                C::SocialTag("og:type"),
+                C::SocialTag("twitter:card"),
+                C::SocialTag("twitter:title"),
+                C::SocialTag("twitter:description"),
+                C::SocialTag("twitter:image"),
+                C::Indexability,
+                C::IndexabilityStatus,
+            ],
+            TabId::Images => vec![C::Address, C::ContentType, C::Size, C::StatusCode, C::Status, C::AltText, C::Inlinks],
+            TabId::Canonicals => vec![C::Address, C::Occurrences(Element::Canonical), C::Canonical1, C::Indexability, C::IndexabilityStatus],
+            TabId::Directives => {
+                vec![C::Address, C::Occurrences(Element::Robots), C::MetaRobots1, C::XRobotsTag1, C::MetaRefresh1, C::Indexability, C::IndexabilityStatus]
+            }
+            TabId::Pagination => vec![C::Address, C::Occurrences(Element::Pagination), C::NextUrl, C::PrevUrl, C::Indexability, C::IndexabilityStatus],
+            TabId::Hreflang => vec![
+                C::Address,
+                C::Occurrences(Element::Hreflang),
+                C::Language,
+                C::HreflangCode(0),
+                C::HreflangUrl(0),
+                C::HreflangCode(1),
+                C::HreflangUrl(1),
+                C::Indexability,
+                C::IndexabilityStatus,
+            ],
+            TabId::Links => {
+                vec![C::Address, C::CrawlDepth, C::Inlinks, C::UniqueInlinks, C::Outlinks, C::ExternalOutlinks, C::Indexability, C::IndexabilityStatus]
+            }
+            TabId::StructuredData => vec![C::Address, C::SchemaTypes, C::JsonLd, C::Microdata, C::Rdfa, C::ParseErrors, C::Indexability, C::IndexabilityStatus],
+            TabId::Sitemaps => {
+                vec![C::Address, C::ContentType, C::StatusCode, C::Indexability, C::IndexabilityStatus, C::InSitemaps, C::SitemapEntries, C::Inlinks]
+            }
+            _ => vec![C::Address, C::StatusCode, C::Status],
+        }
+    }
+
+    /// Whether a record belongs in this tab at all (before the filter).
+    pub fn includes(self, r: &PageRecord) -> bool {
+        let crawled_html = r.internal && r.is_html() && r.status_code > 0;
+        match self {
+            TabId::Internal => r.internal,
+            TabId::External => !r.internal,
+            TabId::Security | TabId::Url => r.internal,
+            TabId::ResponseCodes => true,
+            TabId::Images => r.kind == ContentKind::Image,
+            TabId::PageTitles
+            | TabId::MetaDescription
+            | TabId::MetaKeywords
+            | TabId::H1
+            | TabId::H2
+            | TabId::Content
+            | TabId::Canonicals
+            | TabId::Directives
+            | TabId::Pagination
+            | TabId::Hreflang
+            | TabId::Links
+            | TabId::Social
+            | TabId::StructuredData => crawled_html && r.status_code < 300,
+            TabId::Amp => r.internal && r.status_code > 0,
+            TabId::Validation => r.internal && (200..300).contains(&r.status_code),
+            TabId::Mobile | TabId::Accessibility | TabId::JavaScript | TabId::CustomSearch | TabId::CustomExtraction => {
+                crawled_html && (200..300).contains(&r.status_code)
+            }
+            TabId::Sitemaps => r.internal && ((r.is_html() && r.status_code > 0) || r.sitemap_entries.is_some()),
+            _ => false,
+        }
+    }
+}
+
+/// Which element an "Occurrences" column counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Element {
+    Title,
+    Meta,
+    Keywords,
+    H1,
+    H2,
+    Canonical,
+    Robots,
+    Pagination,
+    Hreflang,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FilterId {
+    All,
+    Html,
+    JavaScript,
+    Css,
+    Images,
+    Media,
+    Fonts,
+    Xml,
+    Pdf,
+    Plugins,
+    Other,
+    Unknown,
+    HttpUrls,
+    HttpsUrls,
+    MixedContent,
+    FormUrlInsecure,
+    FormOnHttpUrl,
+    MissingHsts,
+    MissingContentTypeOptions,
+    MissingFrameOptions,
+    MissingCsp,
+    MissingReferrerPolicy,
+    BlockedByRobots,
+    NoResponse,
+    Success,
+    Redirection,
+    ClientError,
+    ServerError,
+    NonAscii,
+    Underscores,
+    Uppercase,
+    MultipleSlashes,
+    Parameters,
+    UrlOverChars,
+    Missing,
+    Duplicate,
+    OverChars,
+    BelowChars,
+    OverPixels,
+    BelowPixels,
+    SameAsH1,
+    Multiple,
+    ExactDuplicates,
+    LowContentPages,
+    ImageOverKb,
+    MissingAltText,
+    MissingAltAttribute,
+    AltOverChars,
+    MissingSizeAttributes,
+    ContainsCanonical,
+    SelfReferencing,
+    Canonicalised,
+    Index,
+    Noindex,
+    Follow,
+    Nofollow,
+    NoneDirective,
+    NoArchive,
+    NoSnippet,
+    Refresh,
+    ContainsPagination,
+    FirstPage,
+    PaginatedTwoPlus,
+    PaginationNotInAnchor,
+    NonOkPagination,
+    UnlinkedPagination,
+    NonIndexable,
+    MultiplePagination,
+    PaginationLoop,
+    SequenceError,
+    ContainsHreflang,
+    NonOkHreflang,
+    UnlinkedHreflang,
+    MissingReturnLinks,
+    InconsistentReturnLinks,
+    NonCanonicalReturnLinks,
+    NoindexReturnLinks,
+    IncorrectCodes,
+    MultipleEntries,
+    MissingSelfReference,
+    SelfReferenceOnly,
+    HtmlLangMismatch,
+    NotUsingCanonical,
+    MissingXDefault,
+    HreflangOutsideHead,
+    NoInternalOutlinks,
+    InternalNofollowOutlinks,
+    NoAnchorTextOutlinks,
+    NonDescriptiveAnchors,
+    HighExternalOutlinks,
+    HighInternalOutlinks,
+    FollowNofollowInlinks,
+    NofollowInlinksOnly,
+    HighCrawlDepth,
+    LocalhostOutlinks,
+    NonIndexableInlinksOnly,
+    UncrawlableOutlinks,
+    EmptyAnchorTags,
+    ContainsStructuredData,
+    ParseErrors,
+    MicrodataUrls,
+    JsonLdUrls,
+    RdfaUrls,
+    InSitemap,
+    NotInSitemap,
+    OrphanUrls,
+    NonIndexableInSitemap,
+    InMultipleSitemaps,
+    SitemapOver50k,
+    SitemapOver50Mb,
+    UnsafeCrossOrigin,
+    BadContentType,
+    ProtocolRelative,
+    /// A Response Codes filter for internal or external URLs only (or, with `None`, the checks
+    /// that have no older filter of their own).
+    Response(Option<Side>, Resp),
+    RepetitivePath,
+    ContainsSpace,
+    InternalSearch,
+    GaTracking,
+    OutsideHead,
+    AltTextInH1,
+    NonSequential,
+    MissingImageTitle,
+    NonIndexableCanonical,
+    MultipleConflicting,
+    CanonicalRelative,
+    UnlinkedCanonical,
+    InvalidAttribute,
+    ContainsFragment,
+    MaxSnippet,
+    MaxImagePreview,
+    MaxVideoPreview,
+    NoOdp,
+    NoYdir,
+    NoImageIndex,
+    NoTranslate,
+    UnavailableAfter,
+    LoremIpsum,
+    ReadabilityDifficult,
+    ReadabilityVeryDifficult,
+    Soft404,
+    MissingOg,
+    IncompleteOg,
+    DuplicateOgTitle,
+    DuplicateOgDescription,
+    MultipleOg,
+    NonCanonicalOgUrl,
+    RelativeOgImage,
+    OgOutsideHead,
+    MissingX,
+    IncompleteX,
+    DuplicateXTitle,
+    DuplicateXDescription,
+    MultipleX,
+    XUsingProperty,
+    RelativeXImage,
+    XOutsideHead,
+    BrokenBookmark,
+    NonOkOgImage,
+    OgImageOver5Mb,
+    NonOkXImage,
+    XImageOver5Mb,
+    NearDuplicates,
+    AmpNonOk,
+    AmpMissingReturn,
+    AmpMissingCanonicalToNonAmp,
+    AmpNonIndexableCanonical,
+    AmpIndexable,
+    AmpNonIndexable,
+    AmpMissingHtmlTag,
+    AmpDoctype,
+    MissingHeadTag,
+    MissingBodyTag,
+    AmpMissingCanonical,
+    AmpCharset,
+    AmpViewport,
+    AmpScript,
+    AmpBoilerplate,
+    AmpDisallowed,
+    InvalidInHead,
+    HeadNotFirst,
+    MultipleHeads,
+    MultipleBodies,
+    DocumentOver15Mb,
+    ResourceOver15Mb,
+    BodyBeforeHtml,
+    HighCarbon,
+    ViewportNotSet,
+    UnsupportedPlugins,
+    MobileAltLink,
+    A11yLevel(crate::a11y::Level),
+    /// An accessibility rule, by index into [`crate::a11y::RULES`].
+    A11yRule(u16),
+    TargetSize,
+    ContentNotSized,
+    IllegibleFont,
+    OldAjaxUrls,
+    OldAjaxMeta,
+    TitleJsOnly,
+    TitleJsUpdated,
+    H1JsOnly,
+    H1JsUpdated,
+    MetaJsOnly,
+    MetaJsUpdated,
+    CanonicalJsOnly,
+    CanonicalMismatch,
+    NoindexOnlyHtml,
+    NofollowOnlyHtml,
+    ContainsJsLinks,
+    ContainsJsContent,
+    BlockedResources,
+    JsErrors,
+    JsWarnings,
+    ChromeIssues,
+    /// A configured custom search, by position.
+    CustomSearch(u8),
+    /// A configured extractor, by position.
+    Extractor(u8),
+}
+
+/// Which side of the site a Response Codes filter looks at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Side {
+    Internal,
+    External,
+}
+
+/// The response checks the Response Codes filters repeat for internal and external URLs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Resp {
+    All,
+    Blocked,
+    BlockedResource,
+    NoResponse,
+    Success,
+    Redirection,
+    MetaRefresh,
+    HttpRefresh,
+    RedirectChain,
+    RedirectLoop,
+    ClientError,
+    ServerError,
+    AllErrors,
+}
+
+impl Resp {
+    fn label(self) -> &'static str {
+        match self {
+            Resp::All => "All",
+            Resp::Blocked => "Blocked by Robots.txt",
+            Resp::BlockedResource => "Blocked Resource",
+            Resp::NoResponse => "No Response",
+            Resp::Success => "Success (2xx)",
+            Resp::Redirection => "Redirection (3xx)",
+            Resp::MetaRefresh => "Redirection (Meta Refresh)",
+            Resp::HttpRefresh => "Redirection (HTTP Refresh)",
+            Resp::RedirectChain => "Redirect Chain",
+            Resp::RedirectLoop => "Redirect Loop",
+            Resp::ClientError => "Client Error (4xx)",
+            Resp::ServerError => "Server Error (5xx)",
+            Resp::AllErrors => "All Error (4xx 5xx & No Response)",
+        }
+    }
+}
+
+impl FilterId {
+    /// The label shown in the filter list, with the tab's threshold filled in.
+    pub fn label(self, tab: TabId, t: &Thresholds) -> String {
+        use FilterId as F;
+        match self {
+            F::All => "All".into(),
+            F::Html => "HTML".into(),
+            F::JavaScript => "JavaScript".into(),
+            F::Css => "CSS".into(),
+            F::Images => "Images".into(),
+            F::Media => "Media".into(),
+            F::Fonts => "Fonts".into(),
+            F::Xml => "XML".into(),
+            F::Pdf => "PDF".into(),
+            F::Plugins => "Plugins".into(),
+            F::Other => "Other".into(),
+            F::Unknown => "Unknown".into(),
+            F::HttpUrls => "HTTP URLs".into(),
+            F::HttpsUrls => "HTTPS URLs".into(),
+            F::MixedContent => "Mixed Content".into(),
+            F::FormUrlInsecure => "Form URL Insecure".into(),
+            F::FormOnHttpUrl => "Form on HTTP URL".into(),
+            F::MissingHsts => "Missing HSTS Header".into(),
+            F::MissingContentTypeOptions => "Missing X-Content-Type-Options Header".into(),
+            F::MissingFrameOptions => "Missing X-Frame-Options Header".into(),
+            F::MissingCsp => "Missing Content-Security-Policy Header".into(),
+            F::MissingReferrerPolicy => "Missing Secure Referrer-Policy Header".into(),
+            F::BlockedByRobots => "Blocked by Robots.txt".into(),
+            F::NoResponse => "No Response".into(),
+            F::Success => "Success (2xx)".into(),
+            F::Redirection => "Redirection (3xx)".into(),
+            F::ClientError => "Client Error (4xx)".into(),
+            F::ServerError => "Server Error (5xx)".into(),
+            F::NonAscii => "Non ASCII Characters".into(),
+            F::Underscores => "Underscores".into(),
+            F::Uppercase => "Uppercase".into(),
+            F::MultipleSlashes => "Multiple Slashes".into(),
+            F::Parameters => "Parameters".into(),
+            F::UrlOverChars => format!("Over {} Characters", t.url_over_chars),
+            F::Missing => "Missing".into(),
+            F::Duplicate => "Duplicate".into(),
+            F::OverChars => format!("Over {} Characters", over_chars(tab, t)),
+            F::BelowChars => format!("Below {} Characters", if tab == TabId::PageTitles { t.title_below_chars } else { t.meta_below_chars }),
+            F::OverPixels => format!("Over {} Pixels", if tab == TabId::PageTitles { t.title_over_px } else { t.meta_over_px }),
+            F::BelowPixels => format!("Below {} Pixels", if tab == TabId::PageTitles { t.title_below_px } else { t.meta_below_px }),
+            F::SameAsH1 => "Same as H1".into(),
+            F::Multiple => "Multiple".into(),
+            F::ExactDuplicates => "Exact Duplicates".into(),
+            F::LowContentPages => "Low Content Pages".into(),
+            F::ImageOverKb => format!("Over {} kB", t.image_over_kb),
+            F::MissingAltText => "Missing Alt Text".into(),
+            F::MissingAltAttribute => "Missing Alt Attribute".into(),
+            F::AltOverChars => format!("Alt Text Over {} Characters", t.alt_over_chars),
+            F::MissingSizeAttributes => "Missing Size Attributes".into(),
+            F::ContainsCanonical => "Contains Canonical".into(),
+            F::SelfReferencing => "Self Referencing".into(),
+            F::Canonicalised => "Canonicalised".into(),
+            F::Index => "Index".into(),
+            F::Noindex => "Noindex".into(),
+            F::Follow => "Follow".into(),
+            F::Nofollow => "Nofollow".into(),
+            F::NoneDirective => "None".into(),
+            F::NoArchive => "NoArchive".into(),
+            F::NoSnippet => "NoSnippet".into(),
+            F::Refresh => "Refresh".into(),
+            F::ContainsPagination => "Contains Pagination".into(),
+            F::FirstPage => "First Page".into(),
+            F::PaginatedTwoPlus => "Paginated 2+ Pages".into(),
+            F::PaginationNotInAnchor => "Pagination URL Not in Anchor Tag".into(),
+            F::NonOkPagination => "Non-200 Pagination URLs".into(),
+            F::UnlinkedPagination => "Unlinked Pagination URLs".into(),
+            F::NonIndexable => "Non-Indexable".into(),
+            F::MultiplePagination => "Multiple Pagination URLs".into(),
+            F::PaginationLoop => "Pagination Loop".into(),
+            F::SequenceError => "Sequence Error".into(),
+            F::ContainsHreflang => "Contains hreflang".into(),
+            F::NonOkHreflang => "Non-200 hreflang URLs".into(),
+            F::UnlinkedHreflang => "Unlinked hreflang URLs".into(),
+            F::MissingReturnLinks => "Missing Return Links".into(),
+            F::InconsistentReturnLinks => "Inconsistent Language & Region Return Links".into(),
+            F::NonCanonicalReturnLinks => "Non-Canonical Return Links".into(),
+            F::NoindexReturnLinks => "Noindex Return Links".into(),
+            F::IncorrectCodes => "Incorrect Language & Region Codes".into(),
+            F::MultipleEntries => "Multiple Entries".into(),
+            F::MissingSelfReference => "Missing Self Reference".into(),
+            F::SelfReferenceOnly => "Self Reference Only".into(),
+            F::HtmlLangMismatch => "Mismatch with HTML Lang Attribute".into(),
+            F::NotUsingCanonical => "Not Using Canonical".into(),
+            F::MissingXDefault => "Missing X-Default".into(),
+            F::HreflangOutsideHead => "Outside <head>".into(),
+            F::NoInternalOutlinks => "Pages Without Internal Outlinks".into(),
+            F::InternalNofollowOutlinks => "Internal Nofollow Outlinks".into(),
+            F::NoAnchorTextOutlinks => "Internal Outlinks With No Anchor Text".into(),
+            F::NonDescriptiveAnchors => "Non-Descriptive Anchor Text In Internal Outlinks".into(),
+            F::HighExternalOutlinks => "Pages With High External Outlinks".into(),
+            F::HighInternalOutlinks => "Pages With High Internal Outlinks".into(),
+            F::FollowNofollowInlinks => "Follow & Nofollow Internal Inlinks To Page".into(),
+            F::NofollowInlinksOnly => "Internal Nofollow Inlinks Only".into(),
+            F::HighCrawlDepth => "Pages With High Crawl Depth".into(),
+            F::LocalhostOutlinks => "Outlinks To Localhost".into(),
+            F::NonIndexableInlinksOnly => "Non-Indexable Page Inlinks Only".into(),
+            F::UncrawlableOutlinks => "Pages With Uncrawlable Internal Outlinks".into(),
+            F::EmptyAnchorTags => "Pages With Empty Anchor Tags".into(),
+            F::ContainsStructuredData => "Contains Structured Data".into(),
+            F::ParseErrors => "Parse Errors".into(),
+            F::MicrodataUrls => "Microdata URLs".into(),
+            F::JsonLdUrls => "JSON-LD URLs".into(),
+            F::RdfaUrls => "RDFa URLs".into(),
+            F::InSitemap => "URLs in Sitemap".into(),
+            F::NotInSitemap => "URLs not in Sitemap".into(),
+            F::OrphanUrls => "Orphan URLs".into(),
+            F::NonIndexableInSitemap => "Non-Indexable URLs in Sitemap".into(),
+            F::InMultipleSitemaps => "URLs in Multiple Sitemaps".into(),
+            F::SitemapOver50k => "XML Sitemap with over 50k URLs".into(),
+            F::SitemapOver50Mb => "XML Sitemap over 50MB".into(),
+            F::UnsafeCrossOrigin => "Unsafe Cross-Origin Links".into(),
+            F::BadContentType => "Bad Content Type".into(),
+            F::ProtocolRelative => "Protocol-Relative Resource Links".into(),
+            F::Response(None, k) => k.label().into(),
+            F::Response(Some(Side::Internal), k) => format!("Internal {}", k.label()),
+            F::Response(Some(Side::External), k) => format!("External {}", k.label()),
+            F::RepetitivePath => "Repetitive Path".into(),
+            F::ContainsSpace => "Contains Space".into(),
+            F::InternalSearch => "Internal Search".into(),
+            F::GaTracking => "GA Tracking Parameters".into(),
+            F::OutsideHead => "Outside <head>".into(),
+            F::AltTextInH1 => "Alt Text in H1".into(),
+            F::NonSequential => "Non-Sequential".into(),
+            F::MissingImageTitle => "Missing Image Title".into(),
+            F::NonIndexableCanonical => "Non-Indexable Canonical".into(),
+            F::MultipleConflicting => "Multiple Conflicting".into(),
+            F::CanonicalRelative => "Canonical Is Relative".into(),
+            F::UnlinkedCanonical => "Unlinked".into(),
+            F::InvalidAttribute => "Invalid Attribute In Annotation".into(),
+            F::ContainsFragment => "Contains Fragment URL".into(),
+            F::MaxSnippet => "Max-Snippet".into(),
+            F::MaxImagePreview => "Max-Image-Preview".into(),
+            F::MaxVideoPreview => "Max-Video-Preview".into(),
+            F::NoOdp => "NoODP".into(),
+            F::NoYdir => "NoYDIR".into(),
+            F::NoImageIndex => "NoImageIndex".into(),
+            F::NoTranslate => "NoTranslate".into(),
+            F::UnavailableAfter => "Unavailable_After".into(),
+            F::LoremIpsum => "Lorem Ipsum Placeholder".into(),
+            F::ReadabilityDifficult => "Readability Difficult".into(),
+            F::ReadabilityVeryDifficult => "Readability Very Difficult".into(),
+            F::Soft404 => "Soft 404 Pages".into(),
+            F::MissingOg => "Missing OG Tags".into(),
+            F::IncompleteOg => "Incomplete OG Tags".into(),
+            F::DuplicateOgTitle => "Duplicate OG Title".into(),
+            F::DuplicateOgDescription => "Duplicate OG Description".into(),
+            F::MultipleOg => "Multiple OG Tags".into(),
+            F::NonCanonicalOgUrl => "Non-Canonical OG URL".into(),
+            F::RelativeOgImage => "Relative OG Image URL".into(),
+            F::OgOutsideHead => "OG Tags Outside <head>".into(),
+            F::MissingX => "Missing X Cards".into(),
+            F::IncompleteX => "Incomplete X Cards".into(),
+            F::DuplicateXTitle => "Duplicate X Card Title".into(),
+            F::DuplicateXDescription => "Duplicate X Card Description".into(),
+            F::MultipleX => "Multiple X Cards".into(),
+            F::XUsingProperty => "X Cards Using Property".into(),
+            F::RelativeXImage => "Relative X Card Image URL".into(),
+            F::XOutsideHead => "X Cards Outside <head>".into(),
+            F::BrokenBookmark => "Broken Bookmark".into(),
+            F::NonOkOgImage => "Non-200 OG Image URL".into(),
+            F::OgImageOver5Mb => "OG Image Over 5MB".into(),
+            F::NonOkXImage => "Non-200 X Card Image URL".into(),
+            F::XImageOver5Mb => "X Card Image Over 5MB".into(),
+            F::NearDuplicates => "Near Duplicates".into(),
+            F::AmpNonOk => "Non-200 Response".into(),
+            F::AmpMissingReturn => "Missing Non-AMP Return Link".into(),
+            F::AmpMissingCanonicalToNonAmp => "Missing Canonical to Non-AMP".into(),
+            F::AmpNonIndexableCanonical => "Non-Indexable Canonical".into(),
+            F::AmpIndexable => "Indexable".into(),
+            F::AmpNonIndexable => "Non-Indexable".into(),
+            F::AmpMissingHtmlTag => "Missing <html amp> Tag".into(),
+            F::AmpDoctype => "Missing/Invalid <!doctype html> Tag".into(),
+            F::MissingHeadTag => "Missing <head> Tag".into(),
+            F::MissingBodyTag => "Missing <body> Tag".into(),
+            F::AmpMissingCanonical => "Missing Canonical".into(),
+            F::AmpCharset => "Missing/Invalid <meta charset> Tag".into(),
+            F::AmpViewport => "Missing/Invalid <meta viewport> Tag".into(),
+            F::AmpScript => "Missing/Invalid AMP Script".into(),
+            F::AmpBoilerplate => "Missing/Invalid AMP Boilerplate".into(),
+            F::AmpDisallowed => "Contains Disallowed HTML".into(),
+            F::InvalidInHead => "Invalid HTML Elements in <head>".into(),
+            F::HeadNotFirst => "<head> Not First In <html> Element".into(),
+            F::MultipleHeads => "Multiple <head> Tags".into(),
+            F::MultipleBodies => "Multiple <body> Tags".into(),
+            F::DocumentOver15Mb => "HTML Document Over 15MB".into(),
+            F::ResourceOver15Mb => "Resource Over 15MB".into(),
+            F::BodyBeforeHtml => "<body> Element Preceding <html>".into(),
+            F::HighCarbon => "High Carbon Rating".into(),
+            F::ViewportNotSet => "Viewport Not Set".into(),
+            F::UnsupportedPlugins => "Contains Unsupported Plugins".into(),
+            F::MobileAltLink => "Mobile Alternate Link".into(),
+            F::TargetSize => "Target Size".into(),
+            F::ContentNotSized => "Content Not Sized Correctly".into(),
+            F::IllegibleFont => "Illegible Font Size".into(),
+            F::OldAjaxUrls => "Uses Old AJAX Crawling Scheme URLs".into(),
+            F::OldAjaxMeta => "Uses Old AJAX Crawling Scheme Meta Fragment Tag".into(),
+            F::TitleJsOnly => "Page Title Only in Rendered HTML".into(),
+            F::TitleJsUpdated => "Page Title Updated by JavaScript".into(),
+            F::H1JsOnly => "H1 Only in Rendered HTML".into(),
+            F::H1JsUpdated => "H1 Updated by JavaScript".into(),
+            F::MetaJsOnly => "Meta Description Only in Rendered HTML".into(),
+            F::MetaJsUpdated => "Meta Description Updated by JavaScript".into(),
+            F::CanonicalJsOnly => "Canonical Only in Rendered HTML".into(),
+            F::CanonicalMismatch => "Canonical Mismatch".into(),
+            F::NoindexOnlyHtml => "Noindex Only in Original HTML".into(),
+            F::NofollowOnlyHtml => "Nofollow Only in Original HTML".into(),
+            F::ContainsJsLinks => "Contains JavaScript Links".into(),
+            F::ContainsJsContent => "Contains JavaScript Content".into(),
+            F::BlockedResources => "Pages with Blocked Resources".into(),
+            F::JsErrors => "Pages with JavaScript Errors".into(),
+            F::JsWarnings => "Pages with JavaScript Warnings".into(),
+            F::ChromeIssues => "Pages with Chrome Issues".into(),
+            F::A11yLevel(l) => format!("{} Violation", l.label()),
+            F::A11yRule(i) => crate::a11y::RULES.get(usize::from(i)).map(|r| r.label).unwrap_or_default().into(),
+            F::CustomSearch(i) => format!("Filter {}", u16::from(i) + 1),
+            F::Extractor(i) => format!("Extractor {}", u16::from(i) + 1),
+        }
+    }
+}
+
+fn over_chars(tab: TabId, t: &Thresholds) -> usize {
+    match tab {
+        TabId::PageTitles => t.title_over_chars,
+        TabId::MetaDescription => t.meta_over_chars,
+        TabId::H1 => t.h1_over_chars,
+        _ => t.h2_over_chars,
+    }
+}
+
+/// What the crawl knows across pages: duplicates, inlinks and image alt text.
+#[derive(Clone, Debug, Default)]
+pub struct Analysis {
+    pub titles: HashMap<String, usize>,
+    pub metas: HashMap<String, usize>,
+    pub keywords: HashMap<String, usize>,
+    pub h1s: HashMap<String, usize>,
+    pub h2s: HashMap<String, usize>,
+    pub hashes: HashMap<u64, usize>,
+    /// Target URL → (all inlinks, unique linking pages).
+    pub inlinks: HashMap<String, (u32, u32)>,
+    pub images: HashMap<String, ImageInfo>,
+    /// Cross-page facts per address (pagination, hreflang, links, sitemaps).
+    pub flags: HashMap<String, PageFlags>,
+    /// At least one XML sitemap was read.
+    pub sitemaps_read: bool,
+    pub og_titles: HashMap<String, usize>,
+    pub og_descriptions: HashMap<String, usize>,
+    pub x_titles: HashMap<String, usize>,
+    pub x_descriptions: HashMap<String, usize>,
+    /// Near duplicates per address: (how many other pages, closest similarity 0 to 1).
+    pub near: HashMap<String, (u32, f32)>,
+    /// Names of the configured custom searches and extractors (see [`Analysis::with_custom`]).
+    pub searches: Vec<String>,
+    pub extractors: Vec<String>,
+    /// Most values any page has per extractor (one column each).
+    pub extract_width: Vec<usize>,
+}
+
+/// Alt text and size attributes across every `<img>` that shows an image.
+#[derive(Clone, Debug, Default)]
+pub struct ImageInfo {
+    pub alt: Option<String>,
+    pub missing_alt_attribute: bool,
+    pub missing_alt_text: bool,
+    pub missing_size: bool,
+    pub missing_title: bool,
+}
+
+impl Analysis {
+    pub fn compute(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo) -> Analysis {
+        let mut a = Analysis { flags: crosspage::compute(records, links, sitemaps), sitemaps_read: sitemaps.read, ..Analysis::default() };
+        for r in records.iter().filter(|r| r.internal && r.is_html() && r.status_code >= 200 && r.status_code < 300) {
+            if let Some(t) = r.titles.first() {
+                *a.titles.entry(t.clone()).or_default() += 1;
+            }
+            if let Some(t) = r.meta_descriptions.first() {
+                *a.metas.entry(t.clone()).or_default() += 1;
+            }
+            if let Some(t) = r.meta_keywords.first() {
+                *a.keywords.entry(t.clone()).or_default() += 1;
+            }
+            if let Some(t) = r.h1.first() {
+                *a.h1s.entry(t.clone()).or_default() += 1;
+            }
+            if let Some(t) = r.h2.first() {
+                *a.h2s.entry(t.clone()).or_default() += 1;
+            }
+            if r.hash != 0 {
+                *a.hashes.entry(r.hash).or_default() += 1;
+            }
+            let au = &r.audit;
+            for (map, tags, name) in [
+                (&mut a.og_titles, &au.og, "og:title"),
+                (&mut a.og_descriptions, &au.og, "og:description"),
+                (&mut a.x_titles, &au.x_cards, "twitter:title"),
+                (&mut a.x_descriptions, &au.x_cards, "twitter:description"),
+            ] {
+                if let Some(v) = crate::page::PageAudit::tag(tags, name).filter(|v| !v.is_empty()) {
+                    *map.entry(v.to_string()).or_default() += 1;
+                }
+            }
+        }
+        a.near = near_duplicates(records);
+        for r in records {
+            for (i, v) in r.audit.extracted.iter().enumerate() {
+                if a.extract_width.len() <= i {
+                    a.extract_width.resize(i + 1, 0);
+                }
+                a.extract_width[i] = a.extract_width[i].max(v.len());
+            }
+        }
+        let mut unique: HashMap<&str, std::collections::HashSet<&str>> = HashMap::new();
+        for l in links {
+            let e = a.inlinks.entry(l.to.clone()).or_default();
+            e.0 += 1;
+            if unique.entry(l.to.as_str()).or_default().insert(l.from.as_str()) {
+                e.1 += 1;
+            }
+            if l.kind == LinkKind::Image {
+                let info = a.images.entry(l.to.clone()).or_default();
+                match &l.alt {
+                    None => info.missing_alt_attribute = true,
+                    Some(s) if s.trim().is_empty() => info.missing_alt_text = true,
+                    Some(s) => {
+                        if info.alt.is_none() {
+                            info.alt = Some(s.clone());
+                        }
+                    }
+                }
+                if !l.has_title {
+                    info.missing_title = true;
+                }
+                if !l.has_size_attrs {
+                    info.missing_size = true;
+                }
+            }
+        }
+        a
+    }
+
+    fn count(map: &HashMap<String, usize>, v: Option<&String>) -> usize {
+        v.and_then(|v| map.get(v)).copied().unwrap_or(0)
+    }
+
+    pub fn inlinks_of(&self, url: &str) -> (u32, u32) {
+        self.inlinks.get(url).copied().unwrap_or((0, 0))
+    }
+
+    pub fn flags_of(&self, url: &str) -> PageFlags {
+        self.flags.get(url).copied().unwrap_or_default()
+    }
+}
+
+fn kind_filter(f: FilterId) -> Option<ContentKind> {
+    use FilterId as F;
+    Some(match f {
+        F::Html => ContentKind::Html,
+        F::JavaScript => ContentKind::JavaScript,
+        F::Css => ContentKind::Css,
+        F::Images => ContentKind::Image,
+        F::Media => ContentKind::Media,
+        F::Fonts => ContentKind::Font,
+        F::Xml => ContentKind::Xml,
+        F::Pdf => ContentKind::Pdf,
+        F::Plugins => ContentKind::Plugin,
+        F::Other => ContentKind::Other,
+        F::Unknown => ContentKind::Unknown,
+        _ => return None,
+    })
+}
+
+/// Whether record `r` shows under `tab` with `filter`.
+pub fn matches(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thresholds) -> bool {
+    if !tab.includes(r) {
+        return false;
+    }
+    // The AMP tab holds AMP pages: marked `<html amp>`, or named by another page's amphtml link.
+    if tab == TabId::Amp && !(r.audit.amp.html_amp || a.flags_of(&r.address).amp_target) {
+        return false;
+    }
+    if filter == FilterId::All {
+        return true;
+    }
+    if let Some(k) = kind_filter(filter) {
+        return r.kind == k;
+    }
+    match tab {
+        TabId::Security => security(filter, r),
+        TabId::PageTitles if filter == FilterId::OutsideHead => r.audit.title_outside_head,
+        TabId::MetaDescription if filter == FilterId::OutsideHead => r.audit.meta_outside_head,
+        TabId::H1 if filter == FilterId::AltTextInH1 => r.audit.h1_alt_text,
+        TabId::H1 if filter == FilterId::NonSequential => r.audit.h1_non_sequential,
+        TabId::H2 if filter == FilterId::NonSequential => r.audit.h2_non_sequential,
+        TabId::ResponseCodes => response(filter, r, a),
+        TabId::Url => url_filter(filter, r, t, &a.flags_of(&r.address)),
+        TabId::Amp => amp(filter, r, &a.flags_of(&r.address)),
+        TabId::Validation => validation(filter, r),
+        TabId::JavaScript => javascript(filter, r),
+        TabId::Mobile => match filter {
+            FilterId::ViewportNotSet => r.audit.viewport.is_none(),
+            FilterId::UnsupportedPlugins => r.audit.plugins > 0,
+            FilterId::MobileAltLink => r.audit.mobile_alt.is_some(),
+            // Lighthouse-style limits: any target under 24px; over 40% of the text under 12px.
+            FilterId::TargetSize => r.js.as_ref().is_some_and(|j| j.small_targets > 0),
+            FilterId::ContentNotSized => r.js.as_ref().is_some_and(|j| j.content_wider),
+            FilterId::IllegibleFont => r.js.as_ref().is_some_and(|j| j.small_text_share > 0.4),
+            _ => false,
+        },
+        TabId::Accessibility => match filter {
+            FilterId::A11yLevel(l) => r.audit.a11y.iter().any(|(i, _)| crate::a11y::RULES.get(usize::from(*i)).is_some_and(|x| x.level == l)),
+            FilterId::A11yRule(k) => r.audit.a11y.iter().any(|(i, _)| *i == k),
+            _ => false,
+        },
+        TabId::CustomSearch => match filter {
+            FilterId::CustomSearch(i) => r.audit.search_hits.get(usize::from(i)).is_some_and(|&n| n > 0),
+            _ => false,
+        },
+        TabId::CustomExtraction => match filter {
+            FilterId::Extractor(i) => r.audit.extracted.get(usize::from(i)).is_some_and(|v| !v.is_empty()),
+            _ => false,
+        },
+        TabId::PageTitles => text_element(filter, &r.titles, &a.titles, t.title_over_chars, t.title_below_chars, (t.title_over_px, t.title_below_px, true), r),
+        TabId::MetaDescription => {
+            text_element(filter, &r.meta_descriptions, &a.metas, t.meta_over_chars, t.meta_below_chars, (t.meta_over_px, t.meta_below_px, false), r)
+        }
+        TabId::MetaKeywords => text_element(filter, &r.meta_keywords, &a.keywords, usize::MAX, 0, (u32::MAX, 0, false), r),
+        TabId::H1 => text_element(filter, &r.h1, &a.h1s, t.h1_over_chars, 0, (u32::MAX, 0, false), r),
+        TabId::H2 => text_element(filter, &r.h2, &a.h2s, t.h2_over_chars, 0, (u32::MAX, 0, false), r),
+        TabId::Content => match filter {
+            FilterId::NearDuplicates => a.near.get(&r.address).is_some_and(|n| n.0 > 0),
+            FilterId::ExactDuplicates => r.hash != 0 && a.hashes.get(&r.hash).copied().unwrap_or(0) > 1,
+            FilterId::LowContentPages => r.word_count < t.low_content_words,
+            // Flesch bands: 30 to 49 is difficult, under 30 very difficult.
+            FilterId::ReadabilityDifficult => r.audit.reading_ease.is_some_and(|s| (30.0..50.0).contains(&s)),
+            FilterId::ReadabilityVeryDifficult => r.audit.reading_ease.is_some_and(|s| s < 30.0),
+            FilterId::LoremIpsum => r.audit.lorem_ipsum,
+            FilterId::Soft404 => r.status_code == 200 && r.audit.soft_404,
+            _ => false,
+        },
+        TabId::Images => image(filter, r, a, t),
+        TabId::Canonicals => canonical(filter, r, &a.flags_of(&r.address)),
+        TabId::Social => social(filter, r, a),
+        TabId::Directives => directive(filter, r),
+        TabId::Pagination => pagination(filter, r, &a.flags_of(&r.address)),
+        TabId::Hreflang => hreflang(filter, r, &a.flags_of(&r.address)),
+        TabId::Links => links_filter(filter, r, &a.flags_of(&r.address), t),
+        TabId::StructuredData => structured(filter, r),
+        TabId::Sitemaps => sitemap_filter(filter, r, a),
+        _ => false,
+    }
+}
+
+fn pagination(f: FilterId, r: &PageRecord, x: &PageFlags) -> bool {
+    use FilterId as F;
+    let has = !r.rel_next.is_empty() || !r.rel_prev.is_empty();
+    match f {
+        F::ContainsPagination => has,
+        F::FirstPage => !r.rel_next.is_empty() && r.rel_prev.is_empty(),
+        F::PaginatedTwoPlus => !r.rel_prev.is_empty(),
+        F::PaginationNotInAnchor => x.pagination_not_in_anchor,
+        F::NonOkPagination => x.pagination_non_200,
+        F::UnlinkedPagination => x.pagination_unlinked,
+        F::NonIndexable => has && r.indexability == Indexability::NonIndexable,
+        F::MultiplePagination => r.rel_next.len() > 1 || r.rel_prev.len() > 1,
+        F::PaginationLoop => x.pagination_loop,
+        F::SequenceError => x.pagination_sequence_error,
+        _ => false,
+    }
+}
+
+fn hreflang(f: FilterId, r: &PageRecord, x: &PageFlags) -> bool {
+    use FilterId as F;
+    let has = !r.hreflang.is_empty();
+    let own = r.hreflang.iter().find(|h| h.url == r.address);
+    match f {
+        F::ContainsHreflang => has,
+        F::NonOkHreflang => x.hreflang_non_200,
+        F::UnlinkedHreflang => x.hreflang_unlinked,
+        F::MissingReturnLinks => x.hreflang_missing_return,
+        F::InconsistentReturnLinks => x.hreflang_inconsistent_return,
+        F::NonCanonicalReturnLinks => x.hreflang_non_canonical_return,
+        F::NoindexReturnLinks => x.hreflang_noindex_return,
+        F::IncorrectCodes => r.hreflang.iter().any(|h| !codes::valid_hreflang(&h.code)),
+        F::MultipleEntries => {
+            let mut seen = std::collections::HashSet::new();
+            r.hreflang.iter().any(|h| !seen.insert(h.code.to_ascii_lowercase()))
+        }
+        F::MissingSelfReference => has && own.is_none(),
+        F::SelfReferenceOnly => has && r.hreflang.iter().all(|h| h.url == r.address),
+        F::HtmlLangMismatch => {
+            own.is_some_and(|h| !h.code.eq_ignore_ascii_case("x-default"))
+                && r.language.as_ref().is_some_and(|l| own.is_some_and(|h| codes::language_of(l) != codes::language_of(&h.code)))
+        }
+        F::NotUsingCanonical => has && r.canonicals.first().is_some_and(|c| !r.hreflang.iter().any(|h| &h.url == c)),
+        F::MissingXDefault => has && !r.hreflang.iter().any(|h| h.code.eq_ignore_ascii_case("x-default")),
+        F::Missing => !has,
+        F::HreflangOutsideHead => r.hreflang_outside_head,
+        _ => false,
+    }
+}
+
+fn links_filter(f: FilterId, r: &PageRecord, x: &PageFlags, t: &Thresholds) -> bool {
+    use FilterId as F;
+    match f {
+        F::NoInternalOutlinks => r.outlinks == 0,
+        F::InternalNofollowOutlinks => x.nofollow_outlinks,
+        F::NoAnchorTextOutlinks => x.no_anchor_outlinks,
+        F::NonDescriptiveAnchors => x.non_descriptive_outlinks,
+        F::HighExternalOutlinks => r.external_outlinks > t.high_external_outlinks,
+        F::HighInternalOutlinks => r.outlinks > t.high_internal_outlinks,
+        F::FollowNofollowInlinks => x.follow_and_nofollow_inlinks,
+        F::NofollowInlinksOnly => x.nofollow_inlinks_only,
+        F::HighCrawlDepth => r.crawl_depth > t.high_crawl_depth,
+        F::LocalhostOutlinks => x.localhost_outlinks,
+        F::NonIndexableInlinksOnly => x.hyperlink_inlinks > 0 && x.non_indexable_inlinks_only,
+        F::UncrawlableOutlinks => r.uncrawlable_links > 0,
+        F::EmptyAnchorTags => r.empty_hrefs > 0,
+        _ => false,
+    }
+}
+
+fn structured(f: FilterId, r: &PageRecord) -> bool {
+    use FilterId as F;
+    let d = &r.structured;
+    match f {
+        F::ContainsStructuredData => d.any(),
+        F::Missing => !d.any(),
+        F::ParseErrors => d.parse_errors > 0,
+        F::MicrodataUrls => d.microdata > 0,
+        F::JsonLdUrls => d.jsonld > 0,
+        F::RdfaUrls => d.rdfa > 0,
+        _ => false,
+    }
+}
+
+fn sitemap_filter(f: FilterId, r: &PageRecord, a: &Analysis) -> bool {
+    use FilterId as F;
+    if !a.sitemaps_read {
+        return false;
+    }
+    let x = a.flags_of(&r.address);
+    let page = r.sitemap_entries.is_none() && r.is_html();
+    match f {
+        F::InSitemap => page && x.in_sitemaps > 0,
+        F::NotInSitemap => page && x.in_sitemaps == 0 && r.status_code == 200 && r.indexability == Indexability::Indexable,
+        F::OrphanUrls => page && x.in_sitemaps > 0 && x.hyperlink_inlinks == 0 && r.crawl_depth > 0,
+        F::NonIndexableInSitemap => page && x.in_sitemaps > 0 && r.indexability == Indexability::NonIndexable,
+        F::InMultipleSitemaps => page && x.in_sitemaps > 1,
+        F::SitemapOver50k => r.sitemap_entries.is_some_and(|n| n > 50_000),
+        F::SitemapOver50Mb => r.sitemap_entries.is_some() && r.size_bytes > 50 * 1024 * 1024,
+        _ => false,
+    }
+}
+
+fn security(f: FilterId, r: &PageRecord) -> bool {
+    use FilterId as F;
+    let html_ok = r.is_html() && r.status_code >= 200 && r.status_code < 300;
+    match f {
+        F::HttpUrls => !r.https(),
+        F::HttpsUrls => r.https(),
+        F::MixedContent => r.mixed_content,
+        F::FormUrlInsecure => r.insecure_form,
+        F::FormOnHttpUrl => !r.https() && r.insecure_form,
+        F::MissingHsts => r.https() && html_ok && r.header("strict-transport-security").is_none(),
+        F::UnsafeCrossOrigin => r.audit.unsafe_cross_origin > 0,
+        F::ProtocolRelative => r.audit.protocol_relative > 0,
+        // A 2xx answer whose type is missing or isn't the kind its address names (estimated).
+        F::BadContentType => {
+            (200..300).contains(&r.status_code) && {
+                let named = ContentKind::from_extension(&r.address);
+                r.content_type.trim().is_empty() || (!matches!(named, ContentKind::Html | ContentKind::Unknown) && named != r.kind)
+            }
+        }
+        F::MissingContentTypeOptions => html_ok && r.header("x-content-type-options").is_none(),
+        F::MissingFrameOptions => html_ok && r.header("x-frame-options").is_none(),
+        F::MissingCsp => html_ok && r.header("content-security-policy").is_none(),
+        F::MissingReferrerPolicy => {
+            html_ok
+                && !r.header("referrer-policy").is_some_and(|v| {
+                    let v = v.to_ascii_lowercase();
+                    ["no-referrer", "strict-origin", "same-origin", "strict-origin-when-cross-origin", "no-referrer-when-downgrade"]
+                        .iter()
+                        .any(|p| v.contains(p))
+                })
+        }
+        _ => false,
+    }
+}
+
+fn response(f: FilterId, r: &PageRecord, a: &Analysis) -> bool {
+    use FilterId as F;
+    if let F::Response(side, k) = f {
+        let on_side = match side {
+            None => true,
+            Some(Side::Internal) => r.internal,
+            Some(Side::External) => !r.internal,
+        };
+        return on_side && response_kind(k, r, a);
+    }
+    match f {
+        F::BlockedByRobots => r.blocked_by_robots,
+        F::NoResponse => r.status_code == 0 && !r.blocked_by_robots && !r.status.is_empty(),
+        F::Success => (200..300).contains(&r.status_code),
+        F::Redirection => (300..400).contains(&r.status_code),
+        F::ClientError => (400..500).contains(&r.status_code),
+        F::ServerError => r.status_code >= 500,
+        _ => false,
+    }
+}
+
+fn response_kind(k: Resp, r: &PageRecord, a: &Analysis) -> bool {
+    let no_response = r.status_code == 0 && !r.blocked_by_robots && !r.status.is_empty();
+    let refresh_url = |v: &str| v.to_ascii_lowercase().contains("url=");
+    match k {
+        Resp::All => true,
+        Resp::Blocked => r.blocked_by_robots,
+        Resp::BlockedResource => r.blocked_by_robots && !r.is_html(),
+        Resp::NoResponse => no_response,
+        Resp::Success => (200..300).contains(&r.status_code),
+        Resp::Redirection => (300..400).contains(&r.status_code),
+        Resp::MetaRefresh => r.meta_refresh.as_deref().is_some_and(refresh_url),
+        Resp::HttpRefresh => r.header("refresh").is_some_and(refresh_url),
+        Resp::RedirectChain => a.flags_of(&r.address).redirect_chain,
+        Resp::RedirectLoop => a.flags_of(&r.address).redirect_loop,
+        Resp::ClientError => (400..500).contains(&r.status_code),
+        Resp::ServerError => r.status_code >= 500,
+        Resp::AllErrors => r.status_code >= 400 || no_response,
+    }
+}
+
+fn url_filter(f: FilterId, r: &PageRecord, t: &Thresholds, x: &PageFlags) -> bool {
+    use FilterId as F;
+    let s = &r.address;
+    match f {
+        F::NonAscii => urls::has_non_ascii(s),
+        F::Underscores => urls::has_underscores(s),
+        F::Uppercase => urls::has_uppercase(s),
+        F::MultipleSlashes => urls::has_multiple_slashes(s),
+        F::Parameters => urls::has_parameters(s),
+        F::UrlOverChars => s.encode_utf16().count() > t.url_over_chars,
+        F::RepetitivePath => urls::has_repetitive_path(s),
+        F::ContainsSpace => urls::has_space(s),
+        F::InternalSearch => urls::is_internal_search(s),
+        F::GaTracking => urls::has_ga_tracking(s),
+        F::BrokenBookmark => x.broken_bookmark,
+        _ => false,
+    }
+}
+
+fn text_element(f: FilterId, values: &[String], counts: &HashMap<String, usize>, over: usize, below: usize, px: (u32, u32, bool), r: &PageRecord) -> bool {
+    use FilterId as F;
+    // Each value is checked on its own and any match flags the URL; lengths are UTF-16 units and
+    // every comparison is strict (a value equal to a threshold isn't flagged).
+    let len = |v: &String| v.encode_utf16().count();
+    let width = |v: &String| if px.2 { pixels::title_width(v) } else { pixels::description_width(v) };
+    let first = values.first();
+    match f {
+        F::Missing => values.iter().all(|v| v.is_empty()),
+        F::Duplicate => first.is_some_and(|v| !v.is_empty()) && Analysis::count(counts, first) > 1,
+        F::OverChars => values.iter().any(|v| len(v) > over),
+        F::BelowChars => values.iter().any(|v| !v.is_empty() && len(v) < below),
+        F::OverPixels => values.iter().any(|v| width(v) > px.0),
+        F::BelowPixels => values.iter().any(|v| !v.is_empty() && width(v) < px.1),
+        F::SameAsH1 => values.iter().any(|v| {
+            let v = v.trim().to_lowercase();
+            !v.is_empty() && r.h1.iter().any(|h| h.trim().to_lowercase() == v)
+        }),
+        F::Multiple => values.len() > 1,
+        _ => false,
+    }
+}
+
+fn image(f: FilterId, r: &PageRecord, a: &Analysis, t: &Thresholds) -> bool {
+    use FilterId as F;
+    let info = a.images.get(&r.address);
+    match f {
+        F::ImageOverKb => r.size_bytes > t.image_over_kb * 1024,
+        F::MissingAltText => info.is_some_and(|i| i.missing_alt_text),
+        F::MissingAltAttribute => info.is_some_and(|i| i.missing_alt_attribute),
+        F::AltOverChars => info.and_then(|i| i.alt.as_ref()).is_some_and(|s| s.chars().count() > t.alt_over_chars),
+        F::MissingSizeAttributes => info.is_some_and(|i| i.missing_size),
+        F::MissingImageTitle => info.is_some_and(|i| i.missing_title),
+        _ => false,
+    }
+}
+
+fn canonical(f: FilterId, r: &PageRecord, x: &PageFlags) -> bool {
+    use FilterId as F;
+    let first = r.canonicals.first();
+    match f {
+        F::NonIndexableCanonical => x.canonical_non_indexable,
+        F::MultipleConflicting => r.canonicals.iter().any(|c| Some(c) != first),
+        F::CanonicalRelative => r.audit.canonical_relative,
+        F::UnlinkedCanonical => x.canonical_unlinked,
+        F::InvalidAttribute => r.audit.canonical_invalid_attr,
+        F::ContainsFragment => r.audit.canonical_fragment,
+        F::OutsideHead => r.audit.canonical_outside_head,
+        F::ContainsCanonical => first.is_some(),
+        F::SelfReferencing => first.is_some_and(|c| c == &r.address),
+        F::Canonicalised => first.is_some_and(|c| c != &r.address),
+        F::Missing => first.is_none(),
+        F::Multiple => r.canonicals.len() > 1,
+        _ => false,
+    }
+}
+
+fn directive(f: FilterId, r: &PageRecord) -> bool {
+    use FilterId as F;
+    match f {
+        F::Index => r.has_directive("index"),
+        F::Noindex => r.has_directive("noindex"),
+        F::Follow => r.has_directive("follow"),
+        F::Nofollow => r.has_directive("nofollow"),
+        F::NoneDirective => r.has_directive("none"),
+        F::NoArchive => r.has_directive("noarchive"),
+        F::NoSnippet => r.has_directive("nosnippet"),
+        F::MaxSnippet => r.has_directive("max-snippet"),
+        F::MaxImagePreview => r.has_directive("max-image-preview"),
+        F::MaxVideoPreview => r.has_directive("max-video-preview"),
+        F::NoOdp => r.has_directive("noodp"),
+        F::NoYdir => r.has_directive("noydir"),
+        F::NoImageIndex => r.has_directive("noimageindex"),
+        F::NoTranslate => r.has_directive("notranslate"),
+        F::UnavailableAfter => r.has_directive("unavailable_after"),
+        F::Refresh => r.meta_refresh.is_some(),
+        _ => false,
+    }
+}
+
+fn javascript(f: FilterId, r: &PageRecord) -> bool {
+    use FilterId as F;
+    match f {
+        F::OldAjaxUrls => r.address.contains("#!") || r.address.contains("_escaped_fragment_"),
+        F::OldAjaxMeta => r.audit.ajax_meta_fragment,
+        _ => {
+            let Some(j) = r.js.as_deref() else { return false };
+            let first = |v: &[String]| v.first().map(|s| s.trim().to_string());
+            let only = |raw: &[String], now: &[String]| raw.is_empty() && !now.is_empty();
+            let updated = |raw: &[String], now: &[String]| matches!((first(raw), first(now)), (Some(a), Some(b)) if a != b);
+            let robots = |v: &[String], word: &str| v.iter().any(|m| m.to_ascii_lowercase().split([',', ' ']).any(|t| t == word || t == "none"));
+            match f {
+                F::TitleJsOnly => only(&j.raw_titles, &r.titles),
+                F::TitleJsUpdated => updated(&j.raw_titles, &r.titles),
+                F::H1JsOnly => only(&j.raw_h1, &r.h1),
+                F::H1JsUpdated => updated(&j.raw_h1, &r.h1),
+                F::MetaJsOnly => only(&j.raw_metas, &r.meta_descriptions),
+                F::MetaJsUpdated => updated(&j.raw_metas, &r.meta_descriptions),
+                F::CanonicalJsOnly => only(&j.raw_canonicals, &r.canonicals),
+                F::CanonicalMismatch => updated(&j.raw_canonicals, &r.canonicals),
+                F::NoindexOnlyHtml => robots(&j.raw_meta_robots, "noindex") && !robots(&r.meta_robots, "noindex"),
+                F::NofollowOnlyHtml => robots(&j.raw_meta_robots, "nofollow") && !robots(&r.meta_robots, "nofollow"),
+                F::ContainsJsLinks => !j.js_outlinks.is_empty(),
+                F::ContainsJsContent => r.word_count > j.raw_word_count,
+                F::BlockedResources => j.failed_resources > 0,
+                F::JsErrors => j.count("error") > 0,
+                F::JsWarnings => j.count("warning") > 0,
+                F::ChromeIssues => j.count("issue") > 0,
+                _ => false,
+            }
+        }
+    }
+}
+
+/// HTML documents over this size are cut off by the main search engine's crawler.
+const FIFTEEN_MB: u64 = 15 * 1024 * 1024;
+
+fn validation(f: FilterId, r: &PageRecord) -> bool {
+    use FilterId as F;
+    let s = &r.audit.structure;
+    let html = r.is_html();
+    match f {
+        F::InvalidInHead => html && s.invalid_in_head > 0,
+        F::HeadNotFirst => html && s.head_not_first,
+        F::MissingHeadTag => html && s.head_tags == 0,
+        F::MultipleHeads => html && s.head_tags > 1,
+        F::MissingBodyTag => html && s.body_tags == 0,
+        F::MultipleBodies => html && s.body_tags > 1,
+        F::DocumentOver15Mb => html && r.size_bytes > FIFTEEN_MB,
+        F::ResourceOver15Mb => !html && r.size_bytes > FIFTEEN_MB,
+        F::BodyBeforeHtml => html && s.body_before_html,
+        F::HighCarbon => carbon_rating(co2_mg(r.size_bytes)) == "F",
+        _ => false,
+    }
+}
+
+/// Estimated CO2 of one page view in milligrams, from the transfer size, with the sustainable web
+/// design model (0.81 kWh per GB, 442 g per kWh, 75% first visits and 25% returns reloading 2%).
+pub fn co2_mg(bytes: u64) -> f64 {
+    bytes as f64 / 1e9 * 0.81 * 442.0 * (0.75 + 0.25 * 0.02) * 1000.0
+}
+
+/// The digital carbon rating of a page view (A+ to F) from its CO2 in milligrams.
+pub fn carbon_rating(mg: f64) -> &'static str {
+    const BANDS: [(f64, &str); 6] = [(95.0, "A+"), (186.0, "A"), (341.0, "B"), (493.0, "C"), (656.0, "D"), (846.0, "E")];
+    BANDS.iter().find(|(max, _)| mg <= *max).map(|(_, r)| *r).unwrap_or("F")
+}
+
+fn amp(f: FilterId, r: &PageRecord, x: &PageFlags) -> bool {
+    use FilterId as F;
+    let m = &r.audit.amp;
+    // The markup checks need the page's HTML, so they apply to pages that answered 2xx.
+    let html = r.is_html() && (200..300).contains(&r.status_code);
+    match f {
+        F::AmpNonOk => r.status_code != 200,
+        F::AmpMissingReturn => x.amp_missing_return,
+        F::AmpMissingCanonicalToNonAmp => x.amp_no_canonical_to_non_amp,
+        F::AmpNonIndexableCanonical => x.amp_canonical_non_indexable,
+        F::AmpIndexable => r.indexability == Indexability::Indexable,
+        F::AmpNonIndexable => r.indexability == Indexability::NonIndexable,
+        F::AmpMissingHtmlTag => html && !m.html_amp,
+        F::AmpDoctype => html && !m.doctype_html,
+        F::MissingHeadTag => html && !m.head_tag,
+        F::MissingBodyTag => html && !m.body_tag,
+        F::AmpMissingCanonical => html && r.canonicals.is_empty(),
+        F::AmpCharset => html && !m.meta_charset_utf8,
+        F::AmpViewport => html && !m.meta_viewport,
+        F::AmpScript => html && !m.amp_script,
+        F::AmpBoilerplate => html && !m.amp_boilerplate,
+        F::AmpDisallowed => html && m.disallowed > 0,
+        _ => false,
+    }
+}
+
+fn social(f: FilterId, r: &PageRecord, a: &Analysis) -> bool {
+    use FilterId as F;
+    let au = &r.audit;
+    let tag = |tags: &[(String, String)], n: &str| crate::page::PageAudit::tag(tags, n).map(str::to_string);
+    let repeated = |tags: &[(String, String)]| {
+        let mut seen = std::collections::HashSet::new();
+        tags.iter().any(|(n, _)| !seen.insert(n.as_str()))
+    };
+    let relative = |v: Option<String>| v.is_some_and(|v| !v.trim().is_empty() && url::Url::parse(v.trim()).is_err());
+    let dup = |map: &HashMap<String, usize>, v: Option<String>| v.is_some_and(|v| !v.is_empty() && map.get(&v).copied().unwrap_or(0) > 1);
+    match f {
+        F::MissingOg => au.og.is_empty(),
+        // The four properties every Open Graph object needs.
+        F::IncompleteOg => !au.og.is_empty() && ["og:title", "og:type", "og:image", "og:url"].iter().any(|n| tag(&au.og, n).is_none()),
+        F::DuplicateOgTitle => dup(&a.og_titles, tag(&au.og, "og:title")),
+        F::DuplicateOgDescription => dup(&a.og_descriptions, tag(&au.og, "og:description")),
+        F::MultipleOg => repeated(&au.og),
+        F::NonCanonicalOgUrl => tag(&au.og, "og:url").is_some_and(|u| {
+            let canonical = r.canonicals.first().unwrap_or(&r.address);
+            u.trim().trim_end_matches('/') != canonical.trim_end_matches('/')
+        }),
+        F::RelativeOgImage => relative(tag(&au.og, "og:image")),
+        F::NonOkOgImage => a.flags_of(&r.address).og_image_non_200,
+        F::OgImageOver5Mb => a.flags_of(&r.address).og_image_over_5mb,
+        F::NonOkXImage => a.flags_of(&r.address).x_image_non_200,
+        F::XImageOver5Mb => a.flags_of(&r.address).x_image_over_5mb,
+        F::OgOutsideHead => au.og_outside_head,
+        F::MissingX => au.x_cards.is_empty(),
+        F::IncompleteX => {
+            !au.x_cards.is_empty() && ["twitter:card", "twitter:title", "twitter:description", "twitter:image"].iter().any(|n| tag(&au.x_cards, n).is_none())
+        }
+        F::DuplicateXTitle => dup(&a.x_titles, tag(&au.x_cards, "twitter:title")),
+        F::DuplicateXDescription => dup(&a.x_descriptions, tag(&au.x_cards, "twitter:description")),
+        F::MultipleX => repeated(&au.x_cards),
+        F::XUsingProperty => au.x_cards_by_property,
+        F::RelativeXImage => relative(tag(&au.x_cards, "twitter:image")),
+        F::XOutsideHead => au.x_cards_outside_head,
+        _ => false,
+    }
+}
+
+impl TabId {
+    /// [`TabId::filters`] plus one filter per configured custom search or extractor.
+    pub fn filters_in(self, a: &Analysis) -> Vec<FilterId> {
+        let mut v = self.filters();
+        let n = |len: usize| 0..len.min(usize::from(u8::MAX)) as u8;
+        match self {
+            TabId::CustomSearch => v.extend(n(a.searches.len()).map(FilterId::CustomSearch)),
+            TabId::CustomExtraction => v.extend(n(a.extractors.len()).map(FilterId::Extractor)),
+            _ => {}
+        }
+        v
+    }
+
+    /// [`TabId::columns`] plus the columns of the configured custom searches and extractors.
+    pub fn columns_in(self, a: &Analysis) -> Vec<Column> {
+        let mut v = self.columns();
+        let n = |len: usize| 0..len.min(usize::from(u8::MAX)) as u8;
+        match self {
+            TabId::CustomSearch => v.extend(n(a.searches.len()).map(Column::SearchHits)),
+            TabId::CustomExtraction => {
+                for i in n(a.extractors.len()) {
+                    let width = a.extract_width.get(usize::from(i)).copied().unwrap_or(0).max(1);
+                    v.extend(n(width).map(|k| Column::Extracted(i, k)));
+                }
+            }
+            _ => {}
+        }
+        v
+    }
+}
+
+impl FilterId {
+    /// The filter's name, with custom searches and extractors named as configured.
+    pub fn label_in(self, tab: TabId, t: &Thresholds, a: &Analysis) -> String {
+        let named = |names: &[String], i: u8| names.get(usize::from(i)).filter(|n| !n.trim().is_empty()).cloned();
+        match self {
+            FilterId::CustomSearch(i) => named(&a.searches, i),
+            FilterId::Extractor(i) => named(&a.extractors, i),
+            _ => None,
+        }
+        .unwrap_or_else(|| self.label(tab, t))
+    }
+}
+
+impl Column {
+    /// The column's heading, with custom searches and extractors named as configured.
+    pub fn header_in(self, a: &Analysis) -> String {
+        let named = |names: &[String], i: u8, base: &str| {
+            names.get(usize::from(i)).filter(|n| !n.trim().is_empty()).cloned().unwrap_or_else(|| format!("{base} {}", u16::from(i) + 1))
+        };
+        match self {
+            Column::SearchHits(i) => named(&a.searches, i, "Filter"),
+            Column::Extracted(i, k) => format!("{} {}", named(&a.extractors, i, "Extractor"), u16::from(k) + 1),
+            c => c.header().to_string(),
+        }
+    }
+}
+
+impl Analysis {
+    /// Records the names of the configured custom searches and extractors.
+    pub fn with_custom(mut self, searches: &[crate::custom::CustomSearch], extractors: &[crate::custom::Extractor]) -> Analysis {
+        self.searches = searches.iter().map(|s| s.name.clone()).collect();
+        self.extractors = extractors.iter().map(|e| e.name.clone()).collect();
+        self
+    }
+}
+
+/// The JavaScript tab's cells: the original HTML's values, and (when the page was rendered) the
+/// rendered HTML's. Without rendering, the page's own values are the original HTML's.
+fn js_value(c: Column, r: &PageRecord) -> String {
+    use Column as C;
+    let first = |v: &[String]| v.first().cloned().unwrap_or_default();
+    let Some(j) = r.js.as_deref() else {
+        return match c {
+            C::HtmlWordCount => r.word_count.to_string(),
+            C::HtmlTitle => first(&r.titles),
+            C::HtmlH1 => first(&r.h1),
+            C::HtmlMeta => first(&r.meta_descriptions),
+            C::HtmlCanonical => first(&r.canonicals),
+            _ => String::new(),
+        };
+    };
+    let change = r.word_count as i64 - j.raw_word_count as i64;
+    match c {
+        C::HtmlWordCount => j.raw_word_count.to_string(),
+        C::JsWordCount => r.word_count.to_string(),
+        C::WordCountChange => change.to_string(),
+        C::JsWordPercent => {
+            if r.word_count == 0 {
+                "0".into()
+            } else {
+                format!("{:.2}", change.max(0) as f64 * 100.0 / r.word_count as f64)
+            }
+        }
+        C::HtmlTitle => first(&j.raw_titles),
+        C::JsTitle => first(&r.titles),
+        C::HtmlH1 => first(&j.raw_h1),
+        C::JsH1 => first(&r.h1),
+        C::HtmlMeta => first(&j.raw_metas),
+        C::JsMeta => first(&r.meta_descriptions),
+        C::HtmlCanonical => first(&j.raw_canonicals),
+        C::JsCanonical => first(&r.canonicals),
+        C::JsUniqueOutlinks => j.js_outlinks.len().to_string(),
+        C::JsConsole(level) => j.count(level).to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Similarity from which two pages count as near duplicates (the modelled program's default).
+pub const NEAR_DUPLICATE_THRESHOLD: f32 = 0.9;
+
+/// Pages whose MinHash signatures agree on at least [`NEAR_DUPLICATE_THRESHOLD`] of their values.
+/// Candidate pairs come from banding (16 bands of 4 values), so not every pair is compared.
+fn near_duplicates(records: &[PageRecord]) -> HashMap<String, (u32, f32)> {
+    use crate::html::MINHASH_LEN;
+    const ROWS: usize = 4;
+    let pages: Vec<&PageRecord> =
+        records.iter().filter(|r| r.internal && r.is_html() && (200..300).contains(&r.status_code) && r.audit.minhash.len() == MINHASH_LEN).collect();
+    let mut buckets: HashMap<(usize, &[u32]), Vec<usize>> = HashMap::new();
+    for (i, p) in pages.iter().enumerate() {
+        for (b, band) in p.audit.minhash.chunks(ROWS).enumerate() {
+            buckets.entry((b, band)).or_default().push(i);
+        }
+    }
+    let mut pairs: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
+    for group in buckets.values().filter(|g| g.len() > 1 && g.len() < 500) {
+        for (k, &i) in group.iter().enumerate() {
+            for &j in &group[k + 1..] {
+                pairs.insert((i.min(j), i.max(j)));
+            }
+        }
+    }
+    let mut out: HashMap<String, (u32, f32)> = HashMap::new();
+    for (i, j) in pairs {
+        let (a, b) = (&pages[i].audit.minhash, &pages[j].audit.minhash);
+        let sim = a.iter().zip(b).filter(|(x, y)| x == y).count() as f32 / MINHASH_LEN as f32;
+        // Exact duplicates are listed under their own filter.
+        if sim < NEAR_DUPLICATE_THRESHOLD || pages[i].hash == pages[j].hash {
+            continue;
+        }
+        for p in [i, j] {
+            let e = out.entry(pages[p].address.clone()).or_insert((0, 0.0));
+            e.0 += 1;
+            e.1 = e.1.max(sim);
+        }
+    }
+    out
+}
+
+/// The Flesch band of a reading-ease score.
+pub fn readability_band(score: f32) -> &'static str {
+    match score {
+        s if s >= 90.0 => "Very Easy",
+        s if s >= 80.0 => "Easy",
+        s if s >= 70.0 => "Fairly Easy",
+        s if s >= 60.0 => "Normal",
+        s if s >= 50.0 => "Fairly Hard",
+        s if s >= 30.0 => "Hard",
+        _ => "Very Hard",
+    }
+}
+
+/// A table column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Column {
+    Address,
+    ContentType,
+    StatusCode,
+    Status,
+    Indexability,
+    IndexabilityStatus,
+    Title1,
+    Title1Length,
+    Title1Pixels,
+    Meta1,
+    Meta1Length,
+    Meta1Pixels,
+    Keywords1,
+    Keywords1Length,
+    H1First,
+    H1FirstLength,
+    H1Second,
+    H1SecondLength,
+    H2First,
+    H2FirstLength,
+    H2Second,
+    H2SecondLength,
+    MetaRobots1,
+    XRobotsTag1,
+    MetaRefresh1,
+    Canonical1,
+    Size,
+    WordCount,
+    CrawlDepth,
+    Inlinks,
+    UniqueInlinks,
+    Outlinks,
+    ExternalOutlinks,
+    ResponseTime,
+    RedirectUrl,
+    Language,
+    HttpVersion,
+    LastModified,
+    Hash,
+    UrlLength,
+    AltText,
+    Occurrences(Element),
+    NextUrl,
+    PrevUrl,
+    HreflangCode(usize),
+    HreflangUrl(usize),
+    SchemaTypes,
+    JsonLd,
+    Microdata,
+    Rdfa,
+    ParseErrors,
+    InSitemaps,
+    SitemapEntries,
+    /// The first value of an Open Graph or card tag, by its name (`og:title`).
+    SocialTag(&'static str),
+    ReadingEase,
+    Readability,
+    ClosestSimilarity,
+    NearDuplicateCount,
+    Co2,
+    CarbonRating,
+    Viewport,
+    MobileAlt,
+    A11yAll,
+    A11yLevel(crate::a11y::Level),
+    HtmlWordCount,
+    JsWordCount,
+    WordCountChange,
+    JsWordPercent,
+    HtmlTitle,
+    JsTitle,
+    HtmlH1,
+    JsH1,
+    HtmlMeta,
+    JsMeta,
+    HtmlCanonical,
+    JsCanonical,
+    JsUniqueOutlinks,
+    /// Console entries of one level (`error`, `warning`, `issue`).
+    JsConsole(&'static str),
+    /// Matches of a custom search, by position.
+    SearchHits(u8),
+    /// The n-th value of an extractor: (extractor, value).
+    Extracted(u8, u8),
+}
+
+impl Column {
+    pub fn header(self) -> &'static str {
+        use Column as C;
+        match self {
+            C::Address => "Address",
+            C::ContentType => "Content Type",
+            C::StatusCode => "Status Code",
+            C::Status => "Status",
+            C::Indexability => "Indexability",
+            C::IndexabilityStatus => "Indexability Status",
+            C::Title1 => "Title 1",
+            C::Title1Length => "Title 1 Length",
+            C::Title1Pixels => "Title 1 Pixel Width",
+            C::Meta1 => "Meta Description 1",
+            C::Meta1Length => "Meta Description 1 Length",
+            C::Meta1Pixels => "Meta Description 1 Pixel Width",
+            C::Keywords1 => "Meta Keywords 1",
+            C::Keywords1Length => "Meta Keywords 1 Length",
+            C::H1First => "H1-1",
+            C::H1FirstLength => "H1-1 Length",
+            C::H1Second => "H1-2",
+            C::H1SecondLength => "H1-2 Length",
+            C::H2First => "H2-1",
+            C::H2FirstLength => "H2-1 Length",
+            C::H2Second => "H2-2",
+            C::H2SecondLength => "H2-2 Length",
+            C::MetaRobots1 => "Meta Robots 1",
+            C::XRobotsTag1 => "X-Robots-Tag 1",
+            C::MetaRefresh1 => "Meta Refresh 1",
+            C::Canonical1 => "Canonical Link Element 1",
+            C::Size => "Size (bytes)",
+            C::WordCount => "Word Count",
+            C::CrawlDepth => "Crawl Depth",
+            C::Inlinks => "Inlinks",
+            C::UniqueInlinks => "Unique Inlinks",
+            C::Outlinks => "Outlinks",
+            C::ExternalOutlinks => "External Outlinks",
+            C::ResponseTime => "Response Time",
+            C::RedirectUrl => "Redirect URL",
+            C::Language => "Language",
+            C::HttpVersion => "HTTP Version",
+            C::LastModified => "Last Modified",
+            C::Hash => "Hash",
+            C::UrlLength => "Length",
+            C::AltText => "Alt Text",
+            C::Occurrences(_) => "Occurrences",
+            C::NextUrl => "rel=\"next\" 1",
+            C::PrevUrl => "rel=\"prev\" 1",
+            C::HreflangCode(0) => "HTML hreflang 1",
+            C::HreflangCode(_) => "HTML hreflang 2",
+            C::HreflangUrl(0) => "HTML hreflang 1 URL",
+            C::HreflangUrl(_) => "HTML hreflang 2 URL",
+            C::SchemaTypes => "Types",
+            C::JsonLd => "JSON-LD",
+            C::Microdata => "Microdata",
+            C::Rdfa => "RDFa",
+            C::ParseErrors => "Parse Errors",
+            C::InSitemaps => "Sitemaps",
+            C::SitemapEntries => "Sitemap Entries",
+            C::SocialTag(name) => name,
+            C::ReadingEase => "Flesch Reading Ease Score",
+            C::Readability => "Readability",
+            C::Co2 => "CO2 (mg)",
+            C::CarbonRating => "Carbon Rating",
+            C::Viewport => "Viewport",
+            C::MobileAlt => "Mobile Alternate Link",
+            C::A11yAll => "All Violations",
+            C::A11yLevel(l) => match l {
+                crate::a11y::Level::Wcag2A => "WCAG 2.0 A Violations",
+                crate::a11y::Level::Wcag2AA => "WCAG 2.0 AA Violations",
+                crate::a11y::Level::Wcag2AAA => "WCAG 2.0 AAA Violations",
+                crate::a11y::Level::Wcag21A => "WCAG 2.1 A Violations",
+                crate::a11y::Level::Wcag21AA => "WCAG 2.1 AA Violations",
+                crate::a11y::Level::Wcag22AA => "WCAG 2.2 AA Violations",
+                crate::a11y::Level::BestPractice => "Best Practice Violations",
+            },
+            C::HtmlWordCount => "HTML Word Count",
+            C::JsWordCount => "Rendered HTML Word Count",
+            C::WordCountChange => "Word Count Change",
+            C::JsWordPercent => "JS Word Count %",
+            C::HtmlTitle => "HTML Title",
+            C::JsTitle => "Rendered HTML Title",
+            C::HtmlH1 => "HTML H1",
+            C::JsH1 => "Rendered HTML H1",
+            C::HtmlMeta => "HTML Meta Description",
+            C::JsMeta => "Rendered HTML Meta Description",
+            C::HtmlCanonical => "HTML Canonical",
+            C::JsCanonical => "Rendered HTML Canonical",
+            C::JsUniqueOutlinks => "Unique JS Outlinks",
+            C::JsConsole("error") => "JS Error",
+            C::JsConsole("warning") => "JS Warning",
+            C::JsConsole(_) => "JS Issue",
+            C::SearchHits(_) => "Custom Search",
+            C::Extracted(..) => "Extractor",
+            C::ClosestSimilarity => "Closest Near Duplicate Match",
+            C::NearDuplicateCount => "No. Near Duplicates",
+        }
+    }
+
+    /// Default width in points.
+    pub fn width(self) -> f32 {
+        use Column as C;
+        match self {
+            // Address, Content Type and Status Code measured on the original (500, 200, 100 pt).
+            C::Address | C::RedirectUrl | C::Canonical1 | C::NextUrl | C::PrevUrl | C::HreflangUrl(_) => 500.0,
+            C::SchemaTypes => 220.0,
+            C::Title1 | C::Meta1 | C::Keywords1 | C::H1First | C::H1Second | C::H2First | C::H2Second | C::AltText => 220.0,
+            C::ContentType => 200.0,
+            C::IndexabilityStatus | C::MetaRobots1 | C::XRobotsTag1 | C::MetaRefresh1 | C::LastModified => 150.0,
+            C::Hash => 140.0,
+            C::Status | C::Indexability => 110.0,
+            _ => 100.0,
+        }
+    }
+
+    pub fn numeric(self) -> bool {
+        use Column as C;
+        matches!(
+            self,
+            C::StatusCode
+                | C::Title1Length
+                | C::Title1Pixels
+                | C::Meta1Length
+                | C::Meta1Pixels
+                | C::Keywords1Length
+                | C::H1FirstLength
+                | C::H1SecondLength
+                | C::H2FirstLength
+                | C::H2SecondLength
+                | C::Size
+                | C::WordCount
+                | C::CrawlDepth
+                | C::Inlinks
+                | C::UniqueInlinks
+                | C::Outlinks
+                | C::ExternalOutlinks
+                | C::ResponseTime
+                | C::UrlLength
+                | C::Occurrences(_)
+                | C::JsonLd
+                | C::Microdata
+                | C::Rdfa
+                | C::ParseErrors
+                | C::ReadingEase
+                | C::NearDuplicateCount
+                | C::Co2
+                | C::A11yAll
+                | C::A11yLevel(_)
+                | C::SearchHits(_)
+                | C::HtmlWordCount
+                | C::JsWordCount
+                | C::WordCountChange
+                | C::JsUniqueOutlinks
+                | C::JsConsole(_)
+                | C::InSitemaps
+                | C::SitemapEntries
+        )
+    }
+
+    /// The cell text for record `r`.
+    pub fn value(self, r: &PageRecord, a: &Analysis) -> String {
+        use Column as C;
+        let nth = |v: &Vec<String>, i: usize| v.get(i).cloned().unwrap_or_default();
+        let len = |v: &Vec<String>, i: usize| v.get(i).map(|s| s.chars().count().to_string()).unwrap_or_else(|| "0".into());
+        let fetched = r.status_code > 0;
+        match self {
+            C::Address => r.address.clone(),
+            C::ContentType => r.content_type.clone(),
+            C::StatusCode => r.status_code.to_string(),
+            C::Status => r.status.clone(),
+            C::Indexability => r.indexability.label().into(),
+            C::IndexabilityStatus => r.indexability_status.clone(),
+            C::Title1 => nth(&r.titles, 0),
+            C::Title1Length => len(&r.titles, 0),
+            C::Title1Pixels => r.titles.first().map(|t| pixels::title_width(t)).unwrap_or(0).to_string(),
+            C::Meta1 => nth(&r.meta_descriptions, 0),
+            C::Meta1Length => len(&r.meta_descriptions, 0),
+            C::Meta1Pixels => r.meta_descriptions.first().map(|t| pixels::description_width(t)).unwrap_or(0).to_string(),
+            C::Keywords1 => nth(&r.meta_keywords, 0),
+            C::Keywords1Length => len(&r.meta_keywords, 0),
+            C::H1First => nth(&r.h1, 0),
+            C::H1FirstLength => len(&r.h1, 0),
+            C::H1Second => nth(&r.h1, 1),
+            C::H1SecondLength => len(&r.h1, 1),
+            C::H2First => nth(&r.h2, 0),
+            C::H2FirstLength => len(&r.h2, 0),
+            C::H2Second => nth(&r.h2, 1),
+            C::H2SecondLength => len(&r.h2, 1),
+            C::MetaRobots1 => nth(&r.meta_robots, 0),
+            C::XRobotsTag1 => r.x_robots_tag.clone().unwrap_or_default(),
+            C::MetaRefresh1 => r.meta_refresh.clone().unwrap_or_default(),
+            C::Canonical1 => nth(&r.canonicals, 0),
+            C::Size => {
+                if fetched {
+                    r.size_bytes.to_string()
+                } else {
+                    String::new()
+                }
+            }
+            C::WordCount => {
+                if r.is_html() && fetched {
+                    r.word_count.to_string()
+                } else {
+                    String::new()
+                }
+            }
+            C::CrawlDepth => r.crawl_depth.to_string(),
+            C::Inlinks => a.inlinks_of(&r.address).0.to_string(),
+            C::UniqueInlinks => a.inlinks_of(&r.address).1.to_string(),
+            C::Outlinks => r.outlinks.to_string(),
+            C::ExternalOutlinks => r.external_outlinks.to_string(),
+            C::ResponseTime => {
+                if fetched {
+                    format!("{:.3}", r.response_time_ms as f64 / 1000.0)
+                } else {
+                    String::new()
+                }
+            }
+            C::RedirectUrl => r.redirect_url.clone().unwrap_or_default(),
+            C::Language => r.language.clone().unwrap_or_default(),
+            C::HttpVersion => r.http_version.clone(),
+            C::LastModified => r.last_modified.clone().unwrap_or_default(),
+            C::Hash => {
+                if r.hash != 0 {
+                    format!("{:016x}", r.hash)
+                } else {
+                    String::new()
+                }
+            }
+            C::UrlLength => r.address.chars().count().to_string(),
+            C::AltText => a.images.get(&r.address).and_then(|i| i.alt.clone()).unwrap_or_default(),
+            C::Occurrences(e) => match e {
+                Element::Title => r.titles.len(),
+                Element::Meta => r.meta_descriptions.len(),
+                Element::Keywords => r.meta_keywords.len(),
+                Element::H1 => r.h1.len(),
+                Element::H2 => r.h2.len(),
+                Element::Canonical => r.canonicals.len(),
+                Element::Robots => r.meta_robots.len() + usize::from(r.x_robots_tag.is_some()),
+                Element::Pagination => r.rel_next.len() + r.rel_prev.len(),
+                Element::Hreflang => r.hreflang.len(),
+            }
+            .to_string(),
+            C::NextUrl => nth(&r.rel_next, 0),
+            C::PrevUrl => nth(&r.rel_prev, 0),
+            C::HreflangCode(i) => r.hreflang.get(i).map(|h| h.code.clone()).unwrap_or_default(),
+            C::HreflangUrl(i) => r.hreflang.get(i).map(|h| h.url.clone()).unwrap_or_default(),
+            C::SchemaTypes => r.structured.types.join(", "),
+            C::JsonLd => r.structured.jsonld.to_string(),
+            C::Microdata => r.structured.microdata.to_string(),
+            C::Rdfa => r.structured.rdfa.to_string(),
+            C::ParseErrors => r.structured.parse_errors.to_string(),
+            C::InSitemaps => a.flags_of(&r.address).in_sitemaps.to_string(),
+            C::SitemapEntries => r.sitemap_entries.map(|n| n.to_string()).unwrap_or_default(),
+            C::SocialTag(name) => {
+                let tags = if name.starts_with("og:") { &r.audit.og } else { &r.audit.x_cards };
+                crate::page::PageAudit::tag(tags, name).unwrap_or_default().to_string()
+            }
+            C::ReadingEase => r.audit.reading_ease.map(|s| format!("{s:.3}")).unwrap_or_default(),
+            C::Co2 => format!("{:.1}", co2_mg(r.size_bytes)),
+            C::CarbonRating => carbon_rating(co2_mg(r.size_bytes)).into(),
+            C::Viewport => r.audit.viewport.clone().unwrap_or_default(),
+            C::MobileAlt => r.audit.mobile_alt.clone().unwrap_or_default(),
+            C::A11yAll => r.audit.a11y.iter().map(|(_, n)| n).sum::<u32>().to_string(),
+            C::A11yLevel(l) => r
+                .audit
+                .a11y
+                .iter()
+                .filter(|(i, _)| crate::a11y::RULES.get(usize::from(*i)).is_some_and(|x| x.level == l))
+                .map(|(_, n)| n)
+                .sum::<u32>()
+                .to_string(),
+            C::HtmlWordCount
+            | C::JsWordCount
+            | C::WordCountChange
+            | C::JsWordPercent
+            | C::HtmlTitle
+            | C::JsTitle
+            | C::HtmlH1
+            | C::JsH1
+            | C::HtmlMeta
+            | C::JsMeta
+            | C::HtmlCanonical
+            | C::JsCanonical
+            | C::JsUniqueOutlinks
+            | C::JsConsole(_) => js_value(self, r),
+            C::SearchHits(i) => r.audit.search_hits.get(usize::from(i)).copied().unwrap_or(0).to_string(),
+            C::Extracted(i, k) => r.audit.extracted.get(usize::from(i)).and_then(|v| v.get(usize::from(k))).cloned().unwrap_or_default(),
+            C::ClosestSimilarity => a.near.get(&r.address).map(|n| format!("{:.0}%", n.1 * 100.0)).unwrap_or_default(),
+            C::NearDuplicateCount => a.near.get(&r.address).map(|n| n.0).unwrap_or(0).to_string(),
+            C::Readability => r.audit.reading_ease.map(|s| readability_band(s).to_string()).unwrap_or_default(),
+        }
+    }
+}
+
+/// Indexability of a fetched page from its status, directives and canonical.
+pub fn indexability_of(r: &PageRecord) -> (Indexability, String) {
+    if r.blocked_by_robots {
+        return (Indexability::NonIndexable, "Blocked by robots.txt".into());
+    }
+    match r.status_code {
+        0 => (Indexability::NonIndexable, "No Response".into()),
+        300..=399 => (Indexability::NonIndexable, "Redirected".into()),
+        400..=499 => (Indexability::NonIndexable, "Client Error".into()),
+        500.. => (Indexability::NonIndexable, "Server Error".into()),
+        _ if !r.is_html() => (Indexability::Indexable, String::new()),
+        _ if r.has_directive("noindex") || r.has_directive("none") => (Indexability::NonIndexable, "noindex".into()),
+        _ if r.canonicals.first().is_some_and(|c| c != &r.address) => (Indexability::NonIndexable, "Canonicalised".into()),
+        _ => (Indexability::Indexable, String::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(addr: &str, title: &str) -> PageRecord {
+        let mut r = PageRecord::new(addr.into(), true, 0);
+        r.status_code = 200;
+        r.kind = ContentKind::Html;
+        r.titles = vec![title.into()];
+        r
+    }
+
+    #[test]
+    fn javascript_filters_compare_the_original_html_with_the_rendered_one() {
+        let a = Analysis::compute(&[], &[], &SitemapInfo::default());
+        let t = Thresholds::default();
+        let hit = |r: &PageRecord, f| matches(TabId::JavaScript, f, r, &a, &t);
+        let mut r = page("https://a.test/", "Rendered title");
+        r.meta_robots = vec!["index".into()];
+        // Without rendering nothing can differ.
+        assert!(!hit(&r, FilterId::TitleJsOnly) && !hit(&r, FilterId::NoindexOnlyHtml));
+        r.js = Some(Box::new(crate::JsAudit { raw_meta_robots: vec!["noindex, follow".into()], ..crate::JsAudit::default() }));
+        assert!(hit(&r, FilterId::TitleJsOnly) && !hit(&r, FilterId::TitleJsUpdated));
+        assert!(hit(&r, FilterId::NoindexOnlyHtml) && !hit(&r, FilterId::NofollowOnlyHtml));
+        r.js = Some(Box::new(crate::JsAudit { raw_titles: vec!["Server title".into()], ..crate::JsAudit::default() }));
+        assert!(hit(&r, FilterId::TitleJsUpdated) && !hit(&r, FilterId::TitleJsOnly));
+    }
+
+    fn with_body(addr: &str, body: &str) -> PageRecord {
+        let s = crate::html::scan(&format!("<html><body>{body}</body></html>"));
+        let mut r = page(addr, addr);
+        r.hash = s.text_hash;
+        r.audit.minhash = s.minhash;
+        r.audit.ids = s.ids;
+        r
+    }
+
+    #[test]
+    fn pages_that_differ_in_a_word_are_near_duplicates_and_others_are_not() {
+        let words: Vec<String> = (0..300).map(|i| format!("word{i}")).collect();
+        let text = words.join(" ");
+        let changed = text.replace("word150", "other");
+        let different: String = (0..300).map(|i| format!("thing{i} ")).collect();
+        let recs = vec![with_body("https://a.test/1", &text), with_body("https://a.test/2", &changed), with_body("https://a.test/3", &different)];
+        let near = near_duplicates(&recs);
+        assert!(near.contains_key("https://a.test/1") && near.contains_key("https://a.test/2"));
+        assert!(!near.contains_key("https://a.test/3"));
+    }
+
+    #[test]
+    fn a_link_to_a_missing_bookmark_is_broken() {
+        let mut from = with_body("https://a.test/from", "<a href='/to#here'>x</a>");
+        from.audit.bookmarks = vec![("https://a.test/to".into(), "here".into()), ("https://a.test/ok".into(), "there".into())];
+        let to = with_body("https://a.test/to", "<p id='elsewhere'>y</p>");
+        let ok = with_body("https://a.test/ok", "<p id='there'>z</p>");
+        let flags = crosspage::compute(&[from, to, ok], &[], &SitemapInfo::default());
+        assert!(flags["https://a.test/from"].broken_bookmark);
+    }
+
+    #[test]
+    fn duplicate_titles_show_under_duplicate_only_when_shared() {
+        let recs = vec![page("https://a/1", "Same"), page("https://a/2", "Same"), page("https://a/3", "Other")];
+        let a = Analysis::compute(&recs, &[], &SitemapInfo::default());
+        let t = Thresholds::default();
+        let dup: Vec<_> = recs.iter().filter(|r| matches(TabId::PageTitles, FilterId::Duplicate, r, &a, &t)).collect();
+        assert_eq!(dup.len(), 2);
+    }
+
+    #[test]
+    fn a_title_longer_than_the_threshold_is_over() {
+        let t = Thresholds::default();
+        let long = page("https://a/1", &"x".repeat(t.title_over_chars + 1));
+        let short = page("https://a/2", "short");
+        let a = Analysis::compute(&[], &[], &SitemapInfo::default());
+        assert!(matches(TabId::PageTitles, FilterId::OverChars, &long, &a, &t));
+        assert!(!matches(TabId::PageTitles, FilterId::OverChars, &short, &a, &t));
+    }
+}

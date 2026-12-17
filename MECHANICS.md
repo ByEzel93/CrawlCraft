@@ -1,0 +1,502 @@
+# CrawlCraft mechanics
+
+How CrawlCraft behaves, and where each value came from. "jar" means the style sheets and string tables in the installed
+program's resources, which we read but did not copy. A source written as `class.method @offset` is a decompiled method
+in the original's Java archive (names are the archive's own, obfuscated ones; offsets are bytecode offsets). The
+native program on macOS is only a launcher: its `_main` (0x100001494) quotes the arguments and runs the bundled Java
+start script through `system()`, so all behaviour lives in the Java archive. "estimated" means we picked the value.
+
+## Window layout
+
+Window 1470 × 846, right pane 615 wide, lower pane 315 high, light theme: taken from the original's saved window
+preferences on this computer. The original lists more tabs than CrawlCraft has (for example Dashboard, AMP, Social,
+Mobile, Accessibility, custom search and extraction, Analytics, Search Console, and several lower-pane tabs);
+those are left out for now.
+
+| Part | What it does | Source |
+|---|---|---|
+| Menu bar | File, View, Mode, Configuration, Bulk Export, Reports, Sitemaps, Visualisations, Crawl Analysis, Licence, Help. On macOS they sit in the system menu bar at the top of the screen, after an application menu (About, Services, Hide, Quit ⌘Q), as the person's picture of the original shows; elsewhere they're a bar inside the window. Both are drawn from one menu list. Reports writes the crawl overview and the issues list as CSV; Sitemaps writes an XML sitemap of the indexable pages (all into Downloads). Items with no feature yet are greyed out. | jar (menu names); person's picture |
+| Toolbar | Dark strip: logo tile, URL field ("Enter URL to spider"), scope menu, Start / Pause / Resume, Clear, then "Crawl" and a percentage bar. | jar (toolbar style) |
+| Main tabs | 21 tabs: Internal, External, Security, Response Codes, URL, Page Titles, Meta Description, Meta Keywords, H1, H2, Content, Images, Canonicals, Pagination, Directives, Hreflang, JavaScript, Links, Structured Data, Sitemaps, PageSpeed. Those that don't fit go in a ▾ menu. | jar |
+| Filter bar | "Filter:" menu with counts, Export, view toggles, search box. | jar |
+| Main table | Sortable, resizable columns; striped rows; "Selected Cells / Filter Total" below. Double-click opens the URL in a browser. | jar (row height 2em at 12 px) |
+| Lower pane | URL Details, Inlinks, Outlinks, Image Details, Resources, SERP Snippet, Rendered Page, View Source, HTTP Headers, tabs along the bottom edge. | jar |
+| Right pane | Overview, Issues, Site Structure, Segments, Response Times, API, Spelling & Grammar. Overview is a tree of Summary and Crawl Data → tab → filter with URLs and % of Total; clicking a row opens that tab and filter. | jar |
+| Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
+
+Not available yet: the JavaScript tab (needs a page renderer) and PageSpeed (needs an outside speed service); Rendered
+Page; Segments, API and Spelling & Grammar; List, SERP and Compare modes; Visualisations and Crawl Analysis. Each shows a
+plain note or a greyed-out item saying it isn't available.
+
+## Theme
+
+| Token | Value | Source |
+|---|---|---|
+| Accent green | #73b72b (selected tab, Start when ready, progress) | jar |
+| Accent green, light | #73b72b at 20% (status progress) | jar |
+| Background / base / inner / border | #f2f2f2 / #ececec / #f9f9f9 / #d0d0d0 | jar |
+| Danger / orange / info blue | #c92d2d / #ffbc2b / #6d7bba | jar |
+| Toolbar / URL field / field focused / buttons | #474747 / #6a6a6a / #343434 / #292929 | jar |
+| URL field text / prompt | 16 px / #cccccc | jar |
+| Corner radius | 3 px | jar |
+| Table text / row height | 12 px / 24 px | jar |
+| Font | Roboto: Regular 13 pt for body text, Bold 13 pt for tabs, 15 pt in the top bar, 20 pt for empty-view messages (sizes solved from text widths in a screenshot, DESIGN.md). Embedded from Google's own Roboto v2.138 release (Apache-2.0, crates/ui-egui/assets/fonts/PROVENANCE.md), not from the original's install. | screenshot, measured |
+
+## Crawling
+
+Defaults from `seo.spider.config.SpiderCrawlConfig.<init>()` (pairs of constant and field, offsets 205–558).
+
+| Rule | Value | Source |
+|---|---|---|
+| Threads | 5 at a time (1 to 32) | `SpiderCrawlConfig.<init> @306` (mMaxThreads = 5) |
+| Response timeout | 20 s | `SpiderCrawlConfig.<init> @316` (mResponseTimeoutInSeconds = 20) |
+| Crawl total limit | 5,000,000 URLs, on by default | `SpiderCrawlConfig.<init> @295–302` (mLimitSearchTotal = true, mSearchTotalLimit = 5000000) |
+| Depth limit | off (0) | `SpiderCrawlConfig.<init> @285–291` |
+| Links outside the start folder | checked (status), not explored | `SpiderCrawlConfig.<init> @310` (mCheckLinksOutsideFolder = true) |
+| Retries after a connection failure | 2; none after a 5xx answer | `SpiderCrawlConfig.<init> @327–333` (mMax5xxRetries = 0, mConnectionFailureRetries = 2) |
+| Redirects | the target is queued like a link, keeping the redirecting URL's depth; at most 10 in one chain | `SpiderCrawlConfig.<init> @351` (mMaxRedirects = 10); queueing estimated |
+| Longest URL queued | 10,000 UTF-16 units | `SpiderCrawlConfig.<init> @358` (mMaxURLLength = 10000) |
+| Respect noindex / canonical, always follow redirects or canonicals | all off | `SpiderCrawlConfig.<init> @337–347, @542` |
+| Nofollow links | not followed, internal or external | `SpiderCrawlConfig.<init> @275–281` |
+| Images, CSS, JavaScript, internal and external links, canonicals | checked | `SpiderCrawlConfig.<init> @205–271, @384` |
+| Media files, hreflang | not crawled | `SpiderCrawlConfig.<init> @215, @487` (not implemented either way) |
+| Blocked by robots.txt (internal and external) | shown | `SpiderCrawlConfig.<init> @394–400` |
+| Pagination links (`rel="next"`/`"prev"`) | always read and checked; their URLs are queued only when "Crawl Pagination" is on (off) | `SpiderCrawlConfig.<init> @410–421` (mCrawlRelNextPrev = false, mStoreRelNextPrev = true) |
+| Hreflang links | always read and checked; queued only when "Crawl Hreflang" is on (off) | `SpiderCrawlConfig.<init> @487–493` (mCrawlHreflang = false, mStoreHreflang = true) |
+| XML sitemaps | read only when "Crawl Linked XML Sitemaps" is on (off); then found through robots.txt `Sitemap:` lines, or `/sitemap.xml` when there are none ("Auto Discover", on). Index files are followed; a redirected sitemap is followed. Listed internal URLs are crawled at depth 1. Gzipped sitemaps aren't read. | `SpiderCrawlConfig.<init> @548–558` (mCrawlSitemaps = false, mAutoDiscoverSitemaps = true); fallback, depth and gzip estimated |
+| Scope | Subfolder (default) or Subdomain | jar (names); rules estimated |
+| Internal | Same host, any case; a host and its `www.` twin are one site (so a start URL redirecting to `www.` is crawled). Other subdomains count as external. | estimated |
+| robots.txt | Respected by default. The longest matching rule wins; on a tie Allow wins; `*` and `$` work. | estimated |
+| HTML kept for View Source | Up to 512 KB per page | estimated |
+| User agent | `Mozilla/5.0 (compatible; CrawlCraft/<version>)` | our own |
+
+## Filter thresholds
+
+Defaults from `seo.spider.config.SpiderFilterWatermarkConfig.<init>()`; the pixel maximums come from a static table in
+`seo.spider.h.id1274404172.<clinit>` read by `seo.spider.h.id1274404172.id1595569444() @0000–0043`.
+
+| Filter | Value | Source |
+|---|---|---|
+| Page title below / over | 30 / 60 characters | `SpiderFilterWatermarkConfig.<init> @001a, @0020` |
+| Page title below / over | 200 / 561 px | `@0008`; table `[0][0]` = 561 at `id1274404172.<clinit> @000b` |
+| Meta description below / over | 70 / 155 characters | `@0038, @003e` |
+| Meta description below / over | 400 / 985 px | `@0026`; table `[0][2]` = 985 at `id1274404172.<clinit> @0017` |
+| H1, H2 over | 70 characters | `@005d, @0063` |
+| URL over | 115 characters | `@0057` |
+| Image over | 100 KB (1 KB = 1024 bytes) | `@0069` |
+| Alt text over | 100 characters | `@006f` |
+| Low content | under 200 words | `@0075` |
+| High external / internal outlinks | over 10 / over 1000 | `@0045, @004b`; "over" (strict) estimated |
+| High crawl depth | over 3 | `@0052`; "over" (strict) estimated |
+| HTML document / resource over | 2 MB (Validation tab, not built yet) | `@007c, @0081` |
+| Slow response | over 1 s | estimated |
+
+### How the filters compare
+
+From the page-title checker `uk.co.screamingfrog.seospider.as.a.id1980069457.id1595569444(…)`:
+
+- Each title is checked on its own and any match flags the URL.
+- Lengths are Java string lengths, i.e. UTF-16 units.
+- Comparisons are strict, so a value equal to a threshold isn't flagged. "Over" means length > limit; "Below" means
+  the title isn't empty and length < limit. The same holds for pixel widths.
+- Missing means no title with any text. Multiple means more than one title element.
+- Same as H1 compares every title with every H1, both trimmed, ignoring case.
+
+CrawlCraft applies the same rules to page titles, meta descriptions, H1 and H2 (for the last three the pattern is
+assumed from the title checker).
+
+### Pixel widths and the snippet cut-off
+
+- Width is AWT `FontMetrics.stringWidth` of the text in Roboto Regular. The program bundles its own copy and uses it
+  when the font is installed, otherwise the same file loaded from its resources. Titles use a 20 px font and
+  descriptions a 14 px font (`seo.spider.h.id1274404172.id1595569444() @000f, @0024, @0039`;
+  `seo.spider.h.id.id1595569444(String,int)`; `seo.spider.h.id1302500759.id1595569444()`).
+- The text is first reduced to its visible text and trimmed (`seo.spider.h.id704034140.id(String)`, an HTML parse).
+  An empty text measures 0 (`seo.spider.h.id704034140.id1595569444(String,int)`).
+- CrawlCraft uses Roboto Regular's advance widths (Apache-2.0; 2048 units per em) for U+0020 to U+017F. Each glyph is
+  rounded to whole pixels and the results summed, as integer font metrics do. Other characters use the width of a
+  digit (estimated). The font file itself isn't copied; only its advance table is used.
+- Cut-off: when the text is wider than the limit, the program halves the length step by step to find the longest
+  start that fits. In word mode, if that cut falls inside a word, it moves back to the last space. Scripts written
+  without spaces (CJK and similar) are left as cut (`seo.spider.h.id704034140.id1595569444(String,int,int,int)
+  @0000–00d0`). CrawlCraft's snippet preview uses word mode and adds " ..." to show a cut (our choice).
+
+## Pagination, Hreflang, Links, Structured Data and Sitemaps tabs
+
+Filter names and order come from the original's tab filter list (`seo.spider.seoelements.id2015206484`) and its English
+string table. These tabs list internal HTML pages that answered 2xx (Sitemaps also lists the sitemap files). How each
+cross-page filter decides is ours, written from the filter names, except where a source is given.
+
+| Tab | Filters and rules | Source |
+|---|---|---|
+| Pagination | Contains Pagination; First Page (next, no prev); Paginated 2+ Pages (has prev); Not in Anchor Tag (a next/prev URL the page doesn't also link with `<a>`); Non-200 (a next/prev URL that was crawled and didn't answer 200); Unlinked (no `<a>` anywhere links to it); Non-Indexable; Multiple (more than one next or prev); Loop (points at itself, or next's next points back); Sequence Error (next's prev, or prev's next, isn't this page) | names: jar; rules estimated |
+| Hreflang | Contains hreflang; Non-200 and Unlinked hreflang URLs; Missing Return Links (a crawled 200 alternate doesn't list this page back); Inconsistent Language & Region Return Links (the code it lists this page under differs from this page's own); Non-Canonical and Noindex Return Links (the alternate is canonicalised / noindex); Incorrect Language & Region Codes (not ISO 639-1, optional four-letter script, optional ISO 3166-1 alpha-2 region, joined by `-`, or `x-default`); Multiple Entries (a code twice); Missing Self Reference; Self Reference Only; Mismatch with HTML Lang Attribute; Not Using Canonical (the page's canonical isn't among its hreflang URLs); Missing X-Default; Missing; Outside `<head>`. Read from `<link>` tags only, not HTTP headers or sitemaps. | names: jar; rules estimated |
+| Links | Pages Without Internal Outlinks; Internal Nofollow Outlinks; Internal Outlinks With No Anchor Text (alt text counts as anchor text); Non-Descriptive Anchor Text (the whole anchor, ignoring case, surrounding spaces and `" ' ! .`, equals one of: click here, click this, find out more, go, here, learn more, more, over here, read here, read more, right here, start, this; internal outlinks only, self links skipped); High External / Internal Outlinks; Follow & Nofollow Internal Inlinks; Internal Nofollow Inlinks Only; High Crawl Depth; Outlinks To Localhost; Non-Indexable Page Inlinks Only; Uncrawlable Internal Outlinks (`javascript:` links); Empty Anchor Tags (`href=""`) | word list and matching rule: `seo.spider.config.LinksFilterConfig.<clinit>`; others estimated |
+| Structured Data | Contains Structured Data; Missing; Parse Errors (a JSON-LD block that isn't valid JSON); Microdata URLs (`itemscope`); JSON-LD URLs; RDFa URLs (`typeof`). Types are named from `@type`, `itemtype` and `typeof`. The original's schema and rich-result validation filters are left out. | names: jar; rules estimated |
+| Sitemaps | URLs in Sitemap; URLs not in Sitemap (indexable 200 pages no sitemap lists); Orphan URLs (listed, crawled, no internal hyperlink to them); Non-Indexable URLs in Sitemap; URLs in Multiple Sitemaps; XML Sitemap with over 50k URLs; XML Sitemap over 50MB (52,428,800 bytes). Empty until a sitemap has been read. | names: jar; rules estimated |
+
+## Issues
+
+Each filter's issue type and priority come from the table built in `uk.co.screamingfrog.seospider.au.a.id.<clinit>`.
+That table pairs a filter key with a type (`au.a.id850207755`: ISSUE, WARNING, OPPORTUNITY) and a priority
+(`au.a.id850912242`: HIGH, MEDIUM, LOW). Issues are listed issues first, then by priority, then by URL count (sort
+order estimated). CrawlCraft uses these pairs for every filter it has:
+
+| Type | Priority | Filters |
+|---|---|---|
+| Issue | High | Response Codes: No Response, Client Error (4xx), Server Error (5xx); Security: HTTP URLs, Mixed Content, Form URL Insecure, Form on HTTP URL; Page Titles: Missing, Multiple; Content: Exact Duplicates |
+| Issue | Medium | Meta Description: Multiple; H1: Missing |
+| Issue | Low | URL: Multiple Slashes; Images: Missing Alt Text, Missing Alt Attribute |
+| Warning | High | Response Codes: Blocked by robots.txt; Directives: Noindex, Nofollow, None; Canonicals: Canonicalised |
+| Warning | Medium | H1: Multiple; Canonicals: Missing |
+| Warning | Low | Response Codes: Redirection (3xx); Directives: Nosnippet; Canonicals: Multiple; H2: Missing, Multiple; Security: missing HSTS, CSP, X-Content-Type-Options, X-Frame-Options, secure Referrer-Policy; URL: Non ASCII, Uppercase, Parameters |
+| Opportunity | Medium | Page Titles: Duplicate, Over/Below characters, Over/Below pixels; Content: Low Content Pages; Images: Over 100 KB |
+| Opportunity | Low | Page Titles: Same as H1; Meta Description: Missing, Duplicate, Over/Below characters, Over/Below pixels; H1, H2: Duplicate, Over characters; Images: Alt Text Over characters, Missing Size Attributes; URL: Underscores, Over characters |
+
+Pagination, hreflang, links, structured data and sitemap filters use the same table (for example Pagination Non-200
+and Hreflang Missing Return Links are Issue/High, Links High Crawl Depth is Opportunity/Medium, Sitemaps Orphan URLs is
+Issue/Medium, Structured Data Missing is Opportunity/Low).
+
+The original splits response codes into internal ones (Issue, High) and external ones (Warning, Low). CrawlCraft's
+response-code filters don't split them yet, so all of them get the internal pair.
+
+## List mode
+
+Mode › List crawls only an uploaded list. Starting a list crawl sets the crawl depth limit to 0, so the
+links on listed pages are not followed (the original's list-crawl entry point sets the depth to 0 on a copy of the
+configuration; `seo.spider.config.SpiderCrawlConfig`). Redirect and canonical targets are followed only with
+"Always Follow Redirects" / "Always Follow Canonicals". The list keeps its first-seen order; repeated URLs are
+dropped and counted, and lines without a web address are counted. Upload offers a file (text, CSV/TSV, or a
+sitemap .xml on disk; workbooks are refused with a message), typed URLs, the clipboard, and downloading an XML
+sitemap (an index is followed). Export next to Upload writes the Internal columns in upload order, with an empty
+row for a URL not crawled. Switching mode clears the crawl. CrawlCraft reads every `http(s)://` cell of a CSV line
+and a single bare host per line (estimated).
+
+## Automation
+
+Every action is a command: crawl.start, crawl.list, crawl.sitemap_list, export.list, crawl.pause, crawl.resume, crawl.stop, crawl.clear, config.scope,
+config.threads, config.max_urls, config.robots, config.set, export.csv, export.sitemap, export.issues,
+export.overview. The command-line app has `--sitemaps` and `--follow-alternates` (pagination and hreflang URLs), and list mode
+through `--list <file>` or `--sitemap-list <url>` (with `--always-follow-redirects`/`--always-follow-canonicals`),
+which also writes `list_export.csv`. The command-line app crawls without a window
+and writes one CSV per supported tab, then prints the issues.
+
+## Overview and table details (measured from a screenshot of the original after a crawl)
+
+- Total Internal Indexable / Non-Indexable count every internal URL whatever its type, and
+  their % is of Total Internal URLs; the other summary rows are % of URLs encountered. The
+  summary shows one decimal, the crawl data two.
+- Internal, External and Response Codes draw a ring chart: outer radius 0.446 of the graph
+  height, ring width 47/146 of the radius, first slice at three o'clock going clockwise,
+  legend box at the left listing only non-empty shares. Colours HTML #82b545, JavaScript
+  #c2dc70, CSS #e1f8c7, Images #adb7d5 (the rest are ours). Title in the band above the graph.
+- Data-table rows are 20 pt, striped #f9f9f9 / #f4f4f4 with #dbdbdb rules; the row number
+  column is 30 pt, bold and centred. Address 500 pt, Content Type 200 pt, other columns 100 pt.
+  Cut text ends in "...". The "+" column chooser stays at the visible header's right edge.
+- The filter total line adds the share of the tab ("496 (100,00%)"). Numbers use the
+  language's decimal mark. The window title is "<start URL with non-alphanumerics as -> -
+  <app> <version>".
+
+## Filters added from the original's filter list (rules estimated unless noted)
+
+- Response Codes: the original's list, repeated for Internal and External; "Blocked Resource"
+  is a non-HTML URL blocked by robots.txt; Meta Refresh / HTTP Refresh redirects need `url=` in
+  the tag or `Refresh` header; Redirect Chain is a redirect whose target redirects again,
+  Redirect Loop one that comes back to a URL already passed. The JavaScript-redirect filters
+  need a rendering crawl and are left out.
+- URL: Repetitive Path (a path segment repeated), Contains Space (space, `%20`, `+` in the path),
+  Internal Search (`s`, `q`, `search`, `query`... parameters or a `/search` path), GA Tracking
+  Parameters (`utm_*`, `_ga`, `_gl`). Broken Bookmark is not done yet.
+- Security: Unsafe Cross-Origin Links (`target="_blank"` to another host without
+  `noopener`/`noreferrer`), Protocol-Relative Resource Links (`//host` script, style, image),
+  Bad Content Type (2xx with no type, or a type other than the kind its extension names).
+- Titles, meta descriptions, canonicals: Outside `<head>`. H1: Alt Text in H1, Non-Sequential
+  (an H1 that isn't the first heading); H2 Non-Sequential (an H2 before any H1).
+- Canonicals: Non-Indexable Canonical, Multiple Conflicting, Canonical Is Relative, Unlinked,
+  Invalid Attribute In Annotation (`hreflang`, `media` or `lang` on the canonical), Contains
+  Fragment URL. Directives: max-snippet, max-image-preview, max-video-preview, noodp, noydir,
+  noimageindex, notranslate, unavailable_after.
+- Content: Flesch reading ease (English pages and pages with no `lang` only); Difficult is 30
+  to 49, Very Difficult under 30; Lorem Ipsum Placeholder; Soft 404 (a 200 page whose title or
+  H1 says 404 / not found).
+- Images: Missing Image Title (an `<img>` without `title`).
+- Social: Open Graph and X card checks (missing, incomplete, duplicate title and description,
+  multiple, non-canonical og:url, relative image URL, outside `<head>`, cards written with
+  `property=`). The image size and status checks need the images fetched and are left out.
+
+## Dashboard, AMP, bookmarks, social images, near duplicates
+
+- Dashboard: the widget kinds are the original's (Crawl Progress, Crawl Total, Issue Count,
+  Issue List, Non-Indexable Status, tab charts); the default board's choice and layout are
+  estimated: three number cards on top, list and three ring charts below. Not editable yet.
+- Content area: word count, readability and near duplicates read the body without `<nav>` and
+  `<footer>` (the original's default content area); the exact-duplicate hash keeps the whole body.
+- Near duplicates: MinHash (64 values) of five-word shingles, 90% threshold (the original's
+  default, from its issue text), exact duplicates excluded; candidates come from 16 bands of 4.
+- Broken Bookmark: a same-site link `#fragment` whose target (crawled as 200 HTML) has no such
+  `id` or `<a name>`; `#!`, `#/` routes and `#top` are left out (estimated). The page holding the
+  link is the one flagged.
+- og:image and twitter:image are fetched like images (when images are checked) so Non-200 and
+  Over 5MB can be told; they don't count as links of the page.
+- AMP: pages marked `<html amp>`/`<html ⚡>` or named by a `rel="amphtml"` link (which is
+  followed). Markup checks: doctype, head, body, canonical, `<meta charset="utf-8">`, viewport
+  with `width=device-width`, the `v0.js` script with `async`, `<style amp-boilerplate>`, and
+  tags AMP disallows (`img`, `iframe`, `video`, `audio`, `frame`, `object`, `embed`, plain
+  scripts). The full AMP validator's other errors are not checked.
+- Issue kinds and priorities for every filter added in this round are estimated.
+- Internal Search does not count a `q` parameter (too common, e.g. image quality).
+
+## Validation, Mobile, Accessibility, Custom Search and Custom Extraction
+
+- Pages are also read as a tree (`crates/core/src/dom.rs`): a forgiving builder, not the HTML5
+  algorithm, with a CSS selector subset and an XPath subset (see the module docs for what each
+  understands). Expressions outside the subset are reported as a parsing error.
+- Validation: filter names and order are the original's. `<head>` counts as "not first" when
+  another element opens inside `<html>` before it; an element that may not be in `<head>`
+  (anything but title, meta, link, script, style, base, noscript, template) counts once and ends
+  the head, as a browser parser would. 15MB is the original's default limit.
+- CO2 (mg) and Carbon Rating (estimated): transfer size of the URL alone, sustainable web design
+  model v3 per visit (0.81 kWh/GB, 442 g/kWh, 75% new and 25% returning visits reloading 2%),
+  rated A+ (≤ 95 mg) to F (> 846 mg). High Carbon Rating is F, as the original's issue text says.
+- Mobile: only the checks the HTML answers are run (Viewport Not Set, Contains Unsupported
+  Plugins, Mobile Alternate Link). Target Size, Content Not Sized Correctly and Illegible Font
+  Size need a rendered page and are left out.
+- Accessibility: the original runs an open rule engine on the rendered page. We run the rules
+  that the HTML alone can decide (72 of them), with the original's rule names; rules that need
+  layout or colour (contrast, target size, region, scrollable regions, links in text blocks,
+  focus order) are not run, and the accessibility scores are left out. Each rule's WCAG level
+  follows the rule catalogue; filter order (levels, then rules by level) is estimated. Elements
+  under `inert` count as unfocusable.
+- Custom Search: modes Contains / Does Not Contain, text (case-insensitive unless "Case
+  Sensitive") or regex, searched in HTML, Page Text, Page Text No Anchors, HTML Head or HTML
+  Body. The column holds the number of matches; Does Not Contain holds 1 when there is none.
+  XPath scopes are not offered yet.
+- Custom Extraction: XPath, CSSPath (optional attribute) or Regex (first group, else the
+  whole match); HTML element, inner HTML, text or function value. Up to 10 values per page,
+  one column each ("Name 1", "Name 2"…). The visual extractor is not built.
+- Issue kinds and priorities for the Validation, Mobile and accessibility-level filters are
+  estimated.
+
+## JavaScript rendering, the JavaScript tab and the Spider configuration pages
+
+- **Rendering** (Configuration > Spider > Rendering): Text Only (default) or JavaScript. JavaScript mode
+  drives an installed Chrome or Chromium through the DevTools protocol (`headless_chrome`, MIT). If no
+  browser starts, the crawl doesn't start and says why. The Old AJAX Crawling Scheme mode is listed,
+  disabled.
+- Each internal HTML 2xx page is fetched as before, then loaded in the browser. The rendered DOM
+  (`outerHTML`) is the page that gets scanned. The original HTML's title, H1, meta description,
+  canonical, meta robots and word count are kept for comparison. Render Wait: Page Load, Fixed
+  Timeout or Network Idle (the original's default; AJAX Timeout 5 s, 1–300 s). Network Idle means no
+  new requests for 0.5 s, at most the timeout; the 0.5 s is estimated.
+- Window size presets: the original's 17, in its order, with width, height, scaling factor, mobile,
+  touch and resize-to-content (see "Configuration dialog" below).
+- **Departure from rule 11 (apps SHOULD be Rust only):** a small measuring script (`PROBE` in
+  `crates/engine/src/render.rs`) runs inside the page being rendered. A browser exposes layout,
+  computed font sizes and colours only to page script, so there is no Rust-only way to measure
+  them. It runs only in JavaScript mode, in the crawled page, never in our own UI. It counts:
+  - tap targets under 24×24 px (Target Size; a11y `target-size`, WCAG 2.2 AA);
+  - the share of text under 12 px (Illegible Font Size above 40%);
+  - content wider than the viewport (Content Not Sized Correctly);
+  - text below the WCAG contrast ratio (a11y `color-contrast`, WCAG 2.0 AA; 4.5:1, or 3:1 for large text);
+  - resources that failed or returned 400 or more (Pages with Blocked Resources).
+  The limits follow Lighthouse and WCAG.
+- **JavaScript tab filters**, in the original's order:
+  - "Only in Rendered HTML": absent from the original HTML, present after rendering.
+  - "Updated by JavaScript": the first value differs.
+  - Canonical Mismatch: the first canonical differs.
+  - Noindex and Nofollow Only in Original HTML.
+  - Contains JavaScript Links: hyperlinks found only after rendering.
+  - Contains JavaScript Content: rendered word count above the original's.
+  - Errors, Warnings and Chrome Issues come from the console, exceptions and DevTools Audits issues.
+- **Columns:**
+  - Word Count Change = rendered − original.
+  - JS Word Count % = the change (if positive) as a share of the rendered count.
+- **Lower tabs added:**
+  - Rendered Page (screenshot) and Chrome Console Log.
+  - Cookies (Set-Cookie headers).
+  - Duplicate Details (exact hash or ≥ the near-duplicate threshold).
+  - Structured Data Details and Accessibility Details.
+  - View Source shows the original and rendered HTML side by side.
+- The Spider pages now live in the configuration dialog (next section).
+
+## Dashboard (from a static reading of the original's layout file, stylesheet and classes)
+
+- **Board:**
+  - A free grid of 50 px cells, at least 20 columns wide; it grows to the last used row + 6, at most 120 rows.
+  - The background is #f2f2f2 with a dot every 25 px (radius 1.5, #dcdcdc).
+  - Widgets are moved by the header and resized from the 8 edges and corners. Positions snap to whole cells, and a widget is at least 150 × 100 px.
+  - While dragging, the widget is tinted green where it may land and red where it would overlap.
+- **Widget look:**
+  - Fill #f9f9f9, 1 px #d0d0d0 border, radius 5, shadow on hover.
+  - A bold 13 px title in a header with a rule under it.
+  - The selected widget gets a 2 px outline in the accent colour #73b72b.
+- **Header buttons**, shown on hover, in order: Configure widget, Duplicate widget, Remove widget, Open the tab behind this widget (only where there is one), Lock widget in place. A locked widget can't be moved or resized, and keeps showing its lock.
+- **Default board** (as the original's `default_layout.json`, as `col,row,cols,rows`):
+  - URLs Crawled 1,0,5,4; Internal 7,0,5,4; External 13,0,5,4;
+  - Issues 19,0,5,4; Warnings 25,0,5,4; Opportunities 31,0,5,4;
+  - Crawl Audit 1,5,8,7; Response Times 10,5,8,7;
+  - Internal doughnut 1,13,8,8; Response Codes doughnut 10,13,8,8;
+  - Issue List 19,5,17,16 (all types and priorities, top 50);
+  - Crawl Depth 1,22,35,10.
+- **Widget kinds**, in add-menu order with keys 1–9, 0, -: Chart, Counter, Percentage, Overview Tables, Crawl Total, Crawl Progress, Issue Count, Issue List, Crawl Audit, Segments Chart, Non-Indexable Status. Segments Chart is listed disabled: segments aren't there yet.
+  - Overview Tables: a chart or a table. Summary is a table only.
+  - Non-Indexable Status: a doughnut or bars in the original's per-reason colours: Canonicalised #6d7bba, noindex #abb7d8, robots.txt #848484, No Response #ff8d8d, Redirected #fcbb31, 4xx #c92d2d, 5xx #7c1414.
+- **Settings:** Title, then per kind:
+  - Tab and Filter, plus As a Percentage Of for Percentage.
+  - Show (Internal & External / Internal / External) for the response code chart.
+  - Overview and View; Summary Item; Progress Item; Issue Count.
+  - Issue Type, Issue Priority and Show Top.
+  - Details; Reasons and Graph Type.
+- **Toolbar and floating buttons:**
+  - Toolbar: a layout picker (New, Duplicate, Rename, Delete, Export, Import), then Save Image, Auto Arrange, Clear Widgets and Restore Default. The last two ask first; Undo brings the widgets back.
+  - Floating at the bottom right: a 76 px round add button (faded when nothing fits) and a 40 px round undo button.
+- **Layout names:** the first new layout is "My Dashboard", later ones "New Dashboard". Layouts are saved in the settings folder (`dashboard.json`) and exported or imported as `.json` in our own format.
+- **Ours or estimated:**
+  - Auto Arrange keeps a one-cell gap, as the default board does.
+  - Save Image keeps the visible part of the board, not the whole scrolled board.
+  - Crawl Name and APIs show "-": crawls aren't named and no APIs are connected yet.
+
+## Configuration dialog and menus (from a static reading of the original's classes and resources)
+
+- **One dialog**, "Crawl Config": a searchable tree of pages on the left (140–305 px wide), the page on
+  the right under its title ("Spider › Crawl"), a short introduction and a separator. Insets 10 px,
+  spacing 15 px. Every Configuration menu item opens the dialog at its page. Group pages (Spider,
+  Content, Exclude, Custom, Authentication) list links to their pages. The tree is the
+  Configuration menu, in its order.
+- The footer reads "Valid config", or "{n} unresolved error(s)" in red. OK is blocked while there are
+  errors: an invalid Include, Exclude or rewrite regex, or an invalid URL under Crawl These Sitemaps.
+  Tree rows show an error mark and a changed-from-default mark. Our marks are "!" and a green dot;
+  the original's glyphs were not read.
+- While a crawl is running or loaded, the pages are read-only, with a Clear Crawl action that asks
+  first, as in the original. Speed stays editable; this is estimated.
+- The dialog opens at 960×660. The original only restores the last size, so this size is estimated.
+  Our intro texts are our own words.
+- **Bordered sections**: the title sits on the border; padding is 15/10/10/10 and the outer margin 5.
+  Sections flow side by side and wrap as the window narrows.
+- **Crawl page:**
+  - Resource Links and Page Links use a Crawl/Store grid. Store is always on here, because links are
+    always kept.
+  - New settings: Crawl All Subdomains (every subdomain of the start host is internal), Follow
+    External "nofollow", AMP (queue `rel=amphtml`; off by default as in the original), and Crawl
+    These Sitemaps (sitemap URLs, one a line).
+  - Media, SWF, Meta Refresh, iframes, Mobile Alternate and Crawl Invalid Links are disabled.
+- **Limits page:**
+  - Limit Crawl Total (default on, 5,000,000), Crawl Depth, URLs Per Crawl Depth (1000), Max Folder
+    Depth (5), Number of Query Strings (5) and Crawl Total Per Subdomain (1000). Each is a checkbox
+    with its value; the defaults are the original's.
+  - Max Redirects 10 (1–20), Max URL Length 10000 (0–10000), Max Links per URL 10000 (1–50000), and
+    Max Page Size 50000 KB (KB = 1000 bytes).
+  - The limits apply to internal URLs as they are queued.
+  - Folder depth counts the folders in the path (`/a/b/page` has 2). Query strings count the
+    parameters. Both readings are estimated.
+  - Limit by URL Path is shown disabled.
+- **Rendering page:**
+  - Render Wait defaults to Network Idle. AJAX Timeout is disabled for Page Load.
+  - The 17 window presets come from the original, in its order. The scale of 1 is estimated.
+  - Editing a preset's values switches it to Custom.
+  - Scaling Factor and Touch Enabled are applied through DevTools emulation. Rotate swaps width and
+    height.
+  - Resize to Content grows the window to the page height (at most 16000 px) and waits Window Resize
+    Time (1–300 s) before the screenshot.
+  - JavaScript Error Reporting is off by default, as in the original.
+  - Flatten Shadow DOM, Flatten iframes and Archive Website are disabled.
+- **Advanced page:** the original's 18 rows, in order. 5xx Response Retries (default 0) retries 5xx
+  answers. Connection Failure Retries ranges 0–20. Rows this version doesn't do are disabled.
+- **Preferences page:**
+  - The original's sections: title and description widths as Min/Max × Pixels/Characters, Links,
+    and Other.
+  - Soft 404 Phrases are editable. Our defaults are "404", "not found", "page cannot be found" and
+    "sayfa bulunamadı".
+  - Non-descriptive anchor text and the valid-size limits are shown but can't be changed.
+- **robots.txt** (layout estimated): Respect or Ignore. "Ignore but report status" is disabled.
+- **URL Rewriting:**
+  - Discovered links are rewritten before they are queued and recorded. The start URL is rewritten
+    too.
+  - Normalisation: `www.` and Trailing Slash, each None/Add/Remove (estimated options); Convert
+    HTTP to HTTPS; Lowercase discovered URLs. Percent Encoding Mode is disabled.
+  - Remove Parameters drops query parameters by name.
+  - Regex Replace rules apply in order, to the whole URL (`replace_all`), with Case Insensitive as
+    an option. A Test box shows the result.
+  - The order is estimated: HTTPS, www, trailing slash, parameters, lowercase, then regex.
+- **Include / Exclude:**
+  - One regex a line. A pattern must match the whole URL (anchored); a partial match is not enough.
+  - Exclude applies to every URL. Include applies to internal URLs. The start URL is always crawled.
+    Both scopes are estimated.
+  - The tester shows "Included ({pattern})", "Not Included", "No Includes configured", or
+    "Input URL invalid" (and the Exclude equivalents).
+  - Exclude › Link Paths is disabled.
+- **CDNs** (layout estimated): listed hosts (or URL prefixes) count as internal.
+- **Speed:** Max Threads; Limit URL/s with Max URL/s (default 2.0, estimated), spaced across all
+  threads.
+- **User-Agent:**
+  - Presets, HTTP Request User-Agent and Robots User-Agent.
+  - The presets are the original's 43 names, in its order, after our own "CrawlCraft" (the
+    default). The user-agent strings are public strings for those agents.
+  - Picking a preset fills both fields. Any other text shows "Custom".
+  - robots.txt groups are matched against the Robots User-Agent.
+- **HTTP Header:** extra request headers (Add, Reset to Default), sent with page, robots.txt and
+  browser requests.
+- **Authentication › Standards Based:**
+  - With "Allow standards based authentication", a 401 answer is retried once with `Authorization:
+    Basic` for the first credential whose URL prefix or host matches.
+  - Credentials are kept in memory only and never saved.
+  - Forms Based is disabled (it needs an embedded browser).
+- **Profiles:**
+  - The configuration saves and loads as JSON (serde), without passwords. Missing settings take
+    their defaults.
+  - Import/Export and Set Current as Default / Clear Default are on the page. Configuration >
+    Profiles has Load, Save As, Save Current Configuration as Default and Clear Default
+    Configuration.
+  - The default is `default_config.json` in the settings folder and loads at start.
+  - Commands `config.load` and `config.save`; the CLI takes `--config FILE`, plus `--include`,
+    `--exclude`, `--user-agent` and `--header`.
+- **Menus**, in the original's bar order: File, View, Mode, Configuration, Bulk Export, Reports,
+  Sitemaps, Visualisations, Crawl Analysis, MCP, Licence, Help. Each menu has the original's items,
+  in order. Items this version doesn't have are disabled.
+  - From the operator's screenshots of the original on macOS (database storage, its default):
+    - **Application menu:** About, a separator, Settings ▸ (Settings ⌘, then a separator, then
+      Licence … MCP Server), Hide ⌘H, Hide Others ⌥⌘H, Show All, a separator and Quit ⌘Q. There is
+      no Services item.
+    - **File:** New ⌘N, New Window ⇧⌘N, Crawls… ⌘O, Open Recent ▸; Close ⌘W, Rename…, Delete;
+      Import…, Import Recent ▸, Export…; Crawl Recent ▸; Scheduling ⌘T. Settings and Exit appear in
+      File only on other systems.
+    - **Configuration** opens with Crawl Config ⌘; (the dialog at the last page shown) and a
+      separator. There is no JSON Config item.
+  - What works here:
+    - New clears the crawl.
+    - New Window starts a second copy of the app.
+    - Settings opens our Settings dialog: a 200 px page list on the left, as the original's settings
+      windows have. Only its Language page is built.
+  - Saved crawls (Crawls…, Close, Rename, Delete, Import, Export) and Scheduling are disabled.
+  - Start, Pause, Stop and Clear are no longer in File (the original has them only on the toolbar).
+  - The old Scope menu is gone: Crawl Outside of Start Folder on the Crawl page sets it.
+  - Mode items are disabled while a crawl runs.
+  - Bulk Export keeps our per-tab exports; its structure doesn't follow the original yet.
+- The desktop app takes `--config-page ID` and `--settings-page ID` to open those dialogs at a page (for screenshots).
+
+
+## Tab strips and the overview tree
+
+- From the operator's screenshots of the original:
+  - The tab strips (main tabs on the left, overview tabs on the right, detail tabs at the bottom)
+    scroll sideways with the mouse wheel or trackpad when the tabs don't fit.
+  - Choosing a main tab selects that tab's "All" row in the Overview tree and shows its graph.
+- What we do:
+  - A vertical wheel also scrolls a strip sideways (estimated).
+  - A newly selected tab is scrolled into view (estimated).
+  - When the main table's tab or filter changes, the tree opens that tab's group, selects the
+    matching row and scrolls it to the middle (the scroll position is estimated).
+
+## App identity on macOS
+
+- From the operator's screenshots of the original:
+  - The window title is centred, with the app icon in front of it.
+- What we do:
+  - The top bar's mark is our app icon (the engraved toad, `assets/app-icon`) beside the two-tone name.
+  - The title bar has our icon before the title. It is the document icon of a window that represents
+    the running program, so Cmd-clicking it shows that program's path.
+  - The binary records SDK 15 (`apps/crawlcraft/build.rs`): binaries built against newer SDKs get
+    AppKit's newer title bar, which puts the title on the left.
+  - `scripts/macos-bundle.sh` wraps the binary in `CrawlCraft.app`, so the Dock and the app
+    switcher say "CrawlCraft" (a bare binary shows its lowercase file name). Run the app from
+    `target/debug/CrawlCraft.app/Contents/MacOS/crawlcraft`.

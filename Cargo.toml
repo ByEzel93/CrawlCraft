@@ -1,0 +1,64 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*"]
+default-members = ["crates/*", "apps/crawlcraft", "apps/crawlcraft-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+
+[workspace.dependencies]
+# internal
+crawlcraft-core = { path = "crates/core" }
+crawlcraft-engine = { path = "crates/engine" }
+crawlcraft-ui-egui = { path = "crates/ui-egui" }
+
+# external
+eframe = { version = "0.37" }
+egui = { version = "0.37" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+ureq = { version = "3.5" }
+url = "2.5"
+serde_json = "1"
+# Saving and loading configuration profiles (MIT OR Apache-2.0); already in the tree through serde_json.
+serde = { version = "1", features = ["derive"] }
+# Custom search and regex extraction (MIT OR Apache-2.0).
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+# Drives an installed Chrome for JavaScript rendering (MIT).
+headless_chrome = { version = "1.0.22" }
+# Native macOS menu bar (MIT OR Apache-2.0).
+muda = { version = "0.17", default-features = false }
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSImage", "NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSEnumerator", "NSGeometry", "NSString"] }
+clap = { version = "4", features = ["derive"] }
+# Open/save dialogs for list uploads (MIT).
+rfd = "0.17"
+# Clipboard for "Paste" in list mode; already in the tree through eframe (MIT OR Apache-2.0).
+arboard = { version = "3.7", default-features = false }
+# The macOS hook that keeps a `--screenshot` run from taking focus; same version eframe uses.
+winit = { version = "=0.30.13", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+cognitive_complexity = "deny"
+too_many_arguments = "deny"
+wildcard_imports = "deny"
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

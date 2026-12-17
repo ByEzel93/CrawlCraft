@@ -1,0 +1,328 @@
+//! Checks that compare pages with each other: pagination sequences, hreflang return links, how
+//! pages link to one another, and which URLs the XML sitemaps list. Computed once per data change
+//! into one [`PageFlags`] per address.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::page::{LinkKind, LinkRecord, PageRecord};
+
+/// Anchor text the original treats as non-descriptive (`seo.spider.config.LinksFilterConfig`).
+pub const NON_DESCRIPTIVE_ANCHORS: [&str; 13] =
+    ["click here", "click this", "find out more", "go", "here", "learn more", "more", "over here", "read here", "read more", "right here", "start", "this"];
+
+/// A sitemap file the crawl read.
+#[derive(Clone, Debug, Default)]
+pub struct SitemapFile {
+    pub entries: usize,
+    pub bytes: u64,
+}
+
+/// What the XML sitemaps list.
+#[derive(Clone, Debug, Default)]
+pub struct SitemapInfo {
+    /// At least one sitemap was read.
+    pub read: bool,
+    /// URL → how many sitemaps list it.
+    pub listed: HashMap<String, u32>,
+    pub files: HashMap<String, SitemapFile>,
+}
+
+/// Cross-page facts about one URL.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PageFlags {
+    pub pagination_not_in_anchor: bool,
+    pub pagination_non_200: bool,
+    pub pagination_unlinked: bool,
+    pub pagination_loop: bool,
+    pub pagination_sequence_error: bool,
+    pub hreflang_non_200: bool,
+    pub hreflang_unlinked: bool,
+    pub hreflang_missing_return: bool,
+    pub hreflang_inconsistent_return: bool,
+    pub hreflang_non_canonical_return: bool,
+    pub hreflang_noindex_return: bool,
+    pub nofollow_outlinks: bool,
+    pub no_anchor_outlinks: bool,
+    pub non_descriptive_outlinks: bool,
+    pub localhost_outlinks: bool,
+    pub follow_and_nofollow_inlinks: bool,
+    pub nofollow_inlinks_only: bool,
+    pub non_indexable_inlinks_only: bool,
+    /// How many sitemaps list this URL.
+    pub in_sitemaps: u32,
+    /// Hyperlinks pointing here from other pages.
+    pub hyperlink_inlinks: u32,
+    /// A redirect whose target redirects again.
+    pub redirect_chain: bool,
+    /// Following the redirects comes back to a URL already passed.
+    pub redirect_loop: bool,
+    /// The canonical target was crawled and isn't indexable.
+    pub canonical_non_indexable: bool,
+    /// No hyperlink on the site points at the canonical target.
+    pub canonical_unlinked: bool,
+    /// A same-site link points at a bookmark its target page doesn't have.
+    pub broken_bookmark: bool,
+    pub og_image_non_200: bool,
+    pub og_image_over_5mb: bool,
+    pub x_image_non_200: bool,
+    pub x_image_over_5mb: bool,
+    /// Another page names this one as its AMP version.
+    pub amp_target: bool,
+    /// An AMP page whose canonical page doesn't name it back with `rel="amphtml"`.
+    pub amp_missing_return: bool,
+    /// An AMP page with no canonical, or one pointing at itself.
+    pub amp_no_canonical_to_non_amp: bool,
+    pub amp_canonical_non_indexable: bool,
+}
+
+/// Lower-cases and strips whitespace and `" ' ! .` from both ends, as the original compares anchors.
+pub fn normalise_anchor(s: &str) -> String {
+    s.trim_matches(|c: char| c.is_whitespace() || "\"'!.".contains(c)).to_lowercase()
+}
+
+pub fn is_non_descriptive(anchor: &str) -> bool {
+    let a = normalise_anchor(anchor);
+    !a.is_empty() && NON_DESCRIPTIVE_ANCHORS.contains(&a.as_str())
+}
+
+fn host(url: &str) -> &str {
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
+    if authority.starts_with('[') {
+        authority.split(']').next().map(|h| h.trim_start_matches('[')).unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    }
+}
+
+fn is_localhost(url: &str) -> bool {
+    let h = host(url).to_ascii_lowercase();
+    h == "localhost" || h.ends_with(".localhost") || h.starts_with("127.") || h == "::1" || h == "0.0.0.0"
+}
+
+#[derive(Default)]
+struct Inlinks {
+    follow: u32,
+    nofollow: u32,
+    from_indexable: u32,
+}
+
+/// Works out every page's [`PageFlags`].
+pub fn compute(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo) -> HashMap<String, PageFlags> {
+    let by_addr: HashMap<&str, &PageRecord> = records.iter().map(|r| (r.address.as_str(), r)).collect();
+    let mut flags: HashMap<String, PageFlags> = HashMap::new();
+    let mut anchors_from: HashMap<&str, HashSet<&str>> = HashMap::new();
+    let mut hyperlinked: HashSet<&str> = HashSet::new();
+    let mut inlinks: HashMap<&str, Inlinks> = HashMap::new();
+    for l in links.iter().filter(|l| l.kind == LinkKind::Hyperlink) {
+        anchors_from.entry(l.from.as_str()).or_default().insert(l.to.as_str());
+        hyperlinked.insert(l.to.as_str());
+        let Some(from) = by_addr.get(l.from.as_str()) else { continue };
+        let internal = by_addr.get(l.to.as_str()).map(|t| t.internal).unwrap_or_else(|| host(&l.to).eq_ignore_ascii_case(host(&l.from)));
+        if is_localhost(&l.to) && !is_localhost(&l.from) {
+            flags.entry(l.from.clone()).or_default().localhost_outlinks = true;
+        }
+        if !internal || !from.internal || l.from == l.to {
+            continue;
+        }
+        let f = flags.entry(l.from.clone()).or_default();
+        if !l.follow {
+            f.nofollow_outlinks = true;
+        }
+        let text = if l.anchor.trim().is_empty() { l.alt.as_deref().unwrap_or("") } else { l.anchor.as_str() };
+        if normalise_anchor(text).is_empty() {
+            f.no_anchor_outlinks = true;
+        } else if is_non_descriptive(text) {
+            f.non_descriptive_outlinks = true;
+        }
+        let i = inlinks.entry(l.to.as_str()).or_default();
+        if l.follow {
+            i.follow += 1;
+        } else {
+            i.nofollow += 1;
+        }
+        if from.indexability == crate::page::Indexability::Indexable {
+            i.from_indexable += 1;
+        }
+    }
+    for (to, i) in &inlinks {
+        let f = flags.entry((*to).to_string()).or_default();
+        f.hyperlink_inlinks = i.follow + i.nofollow;
+        f.follow_and_nofollow_inlinks = i.follow > 0 && i.nofollow > 0;
+        f.nofollow_inlinks_only = i.nofollow > 0 && i.follow == 0;
+        f.non_indexable_inlinks_only = i.from_indexable == 0;
+    }
+    let status = |u: &str| by_addr.get(u).map(|r| r.status_code);
+    let html_ok = |u: &str| by_addr.get(u).copied().filter(|r| r.is_html() && r.status_code == 200);
+    for r in records.iter().filter(|r| !r.rel_next.is_empty() || !r.rel_prev.is_empty()) {
+        let me = r.address.as_str();
+        let targets: Vec<&str> = r.rel_next.iter().chain(&r.rel_prev).map(String::as_str).collect();
+        let anchors = anchors_from.get(me);
+        let f = flags.entry(r.address.clone()).or_default();
+        f.pagination_not_in_anchor = targets.iter().any(|t| !anchors.is_some_and(|a| a.contains(t)));
+        f.pagination_non_200 = targets.iter().any(|t| status(t).is_some_and(|s| s != 200));
+        f.pagination_unlinked = targets.iter().any(|t| !hyperlinked.contains(t));
+        f.pagination_loop = targets.contains(&me) || r.rel_next.iter().any(|n| html_ok(n).is_some_and(|p| p.rel_next.iter().any(|x| x == me)));
+        f.pagination_sequence_error = r.rel_next.iter().any(|n| html_ok(n).is_some_and(|p| !p.rel_prev.is_empty() && !p.rel_prev.iter().any(|x| x == me)))
+            || r.rel_prev.iter().any(|n| html_ok(n).is_some_and(|p| !p.rel_next.is_empty() && !p.rel_next.iter().any(|x| x == me)));
+    }
+    for r in records.iter().filter(|r| !r.hreflang.is_empty()) {
+        let me = r.address.as_str();
+        let own_code = r.hreflang.iter().find(|h| h.url == me).map(|h| h.code.to_ascii_lowercase());
+        let mut f = flags.get(me).copied().unwrap_or_default();
+        for h in r.hreflang.iter().filter(|h| h.url != me) {
+            if status(&h.url).is_some_and(|s| s != 200) {
+                f.hreflang_non_200 = true;
+            }
+            if !hyperlinked.contains(h.url.as_str()) {
+                f.hreflang_unlinked = true;
+            }
+            let Some(target) = html_ok(&h.url) else { continue };
+            match target.hreflang.iter().find(|b| b.url == me) {
+                None => f.hreflang_missing_return = true,
+                Some(back) => {
+                    if own_code.as_ref().is_some_and(|c| *c != back.code.to_ascii_lowercase()) {
+                        f.hreflang_inconsistent_return = true;
+                    }
+                }
+            }
+            if target.canonicals.first().is_some_and(|c| c != &target.address) {
+                f.hreflang_non_canonical_return = true;
+            }
+            if target.has_directive("noindex") || target.has_directive("none") {
+                f.hreflang_noindex_return = true;
+            }
+        }
+        flags.insert(r.address.clone(), f);
+    }
+    redirects_and_canonicals(records, &by_addr, &hyperlinked, &mut flags);
+    bookmarks_and_social_images(records, &by_addr, &mut flags);
+    amp_pages(records, &by_addr, &mut flags);
+    for (url, n) in &sitemaps.listed {
+        flags.entry(url.clone()).or_default().in_sitemaps = *n;
+    }
+    flags
+}
+
+/// Redirect chains and loops, and canonicals that point at non-indexable or unlinked pages.
+fn redirects_and_canonicals(records: &[PageRecord], by_addr: &HashMap<&str, &PageRecord>, hyperlinked: &HashSet<&str>, flags: &mut HashMap<String, PageFlags>) {
+    let redirects = |u: &str| by_addr.get(u).and_then(|r| r.redirect_url.as_deref().filter(|_| (300..400).contains(&r.status_code)));
+    for r in records.iter().filter(|r| r.internal) {
+        let Some(first) = redirects(&r.address) else { continue };
+        let mut seen: HashSet<&str> = HashSet::from([r.address.as_str()]);
+        let mut at = first;
+        let mut hops = 1;
+        let mut looped = false;
+        while let Some(next) = redirects(at) {
+            if !seen.insert(at) {
+                looped = true;
+                break;
+            }
+            hops += 1;
+            at = next;
+            if hops > 50 {
+                break;
+            }
+        }
+        let f = flags.entry(r.address.clone()).or_default();
+        f.redirect_chain = hops > 1;
+        f.redirect_loop = looped;
+    }
+    for r in records.iter().filter(|r| r.internal) {
+        let Some(c) = r.canonicals.first().filter(|c| **c != r.address) else { continue };
+        let non_indexable = by_addr.get(c.as_str()).is_some_and(|t| t.indexability == crate::page::Indexability::NonIndexable);
+        let unlinked = !hyperlinked.contains(c.as_str());
+        let f = flags.entry(r.address.clone()).or_default();
+        f.canonical_non_indexable = non_indexable;
+        f.canonical_unlinked = unlinked;
+    }
+}
+
+/// Links to bookmarks a page doesn't have, and social images that fail or are too big.
+fn bookmarks_and_social_images(records: &[PageRecord], by_addr: &HashMap<&str, &PageRecord>, flags: &mut HashMap<String, PageFlags>) {
+    let html_ok = |u: &str| by_addr.get(u).copied().filter(|r| r.is_html() && r.status_code == 200);
+    for r in records.iter().filter(|r| r.internal && !r.audit.bookmarks.is_empty()) {
+        // Only targets crawled as HTML can be checked.
+        let broken = r.audit.bookmarks.iter().any(|(to, frag)| html_ok(to).is_some_and(|t| !t.audit.ids.iter().any(|id| id == frag)));
+        if broken {
+            flags.entry(r.address.clone()).or_default().broken_bookmark = true;
+        }
+    }
+    const FIVE_MB: u64 = 5 * 1024 * 1024;
+    for r in records.iter().filter(|r| r.audit.og_image_url.is_some() || r.audit.x_image_url.is_some()) {
+        let check =
+            |u: &Option<String>| u.as_deref().and_then(|u| by_addr.get(u)).map(|t| (t.status_code != 200, t.size_bytes > FIVE_MB)).unwrap_or((false, false));
+        let (og_bad, og_big) = check(&r.audit.og_image_url);
+        let (x_bad, x_big) = check(&r.audit.x_image_url);
+        let f = flags.entry(r.address.clone()).or_default();
+        f.og_image_non_200 = og_bad;
+        f.og_image_over_5mb = og_big;
+        f.x_image_non_200 = x_bad;
+        f.x_image_over_5mb = x_big;
+    }
+}
+
+/// AMP versions: which pages are one, and whether their canonical pages name them back.
+fn amp_pages(records: &[PageRecord], by_addr: &HashMap<&str, &PageRecord>, flags: &mut HashMap<String, PageFlags>) {
+    let mut amp_versions: HashMap<&str, Vec<&str>> = HashMap::new();
+    for r in records {
+        if let Some(a) = r.audit.amphtml.as_deref() {
+            amp_versions.entry(a).or_default().push(r.address.as_str());
+            flags.entry(a.to_string()).or_default().amp_target = true;
+        }
+    }
+    for r in records.iter().filter(|r| r.audit.amp.html_amp || amp_versions.contains_key(r.address.as_str())) {
+        let canonical = r.canonicals.first().filter(|c| **c != r.address);
+        let f = flags.entry(r.address.clone()).or_default();
+        f.amp_no_canonical_to_non_amp = canonical.is_none();
+        f.amp_missing_return = canonical.is_some_and(|c| by_addr.get(c.as_str()).is_some_and(|t| t.audit.amphtml.as_deref() != Some(r.address.as_str())));
+        f.amp_canonical_non_indexable =
+            canonical.is_some_and(|c| by_addr.get(c.as_str()).is_some_and(|t| t.indexability == crate::page::Indexability::NonIndexable));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::page::{ContentKind, Hreflang};
+
+    fn page(addr: &str) -> PageRecord {
+        let mut r = PageRecord::new(addr.into(), true, 0);
+        r.status_code = 200;
+        r.kind = ContentKind::Html;
+        r
+    }
+
+    #[test]
+    fn an_hreflang_target_without_a_link_back_is_missing_its_return_link() {
+        let mut en = page("https://a.test/en");
+        let de = page("https://a.test/de");
+        en.hreflang = vec![Hreflang { code: "de".into(), url: de.address.clone() }];
+        let f = compute(&[en, de], &[], &SitemapInfo::default());
+        assert!(f["https://a.test/en"].hreflang_missing_return);
+    }
+
+    #[test]
+    fn redirects_that_redirect_again_are_chains_and_coming_back_is_a_loop() {
+        let hop = |from: &str, to: &str| {
+            let mut r = page(from);
+            r.status_code = 301;
+            r.redirect_url = Some(to.into());
+            r
+        };
+        let recs = vec![hop("https://a.test/1", "https://a.test/2"), hop("https://a.test/2", "https://a.test/3"), page("https://a.test/3")];
+        let f = compute(&recs, &[], &SitemapInfo::default());
+        assert!(f["https://a.test/1"].redirect_chain && !f["https://a.test/1"].redirect_loop);
+        assert!(!f["https://a.test/2"].redirect_chain);
+        let looped = vec![hop("https://a.test/x", "https://a.test/y"), hop("https://a.test/y", "https://a.test/x")];
+        let f = compute(&looped, &[], &SitemapInfo::default());
+        assert!(f["https://a.test/x"].redirect_loop);
+    }
+
+    #[test]
+    fn vague_anchors_match_whole_text_only() {
+        assert!(is_non_descriptive(" Click Here! "));
+        assert!(!is_non_descriptive("click here for more"));
+    }
+}

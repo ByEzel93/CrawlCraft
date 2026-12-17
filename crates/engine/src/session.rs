@@ -1,0 +1,1185 @@
+//! A crawl session: the frontier, the worker threads, and the records they produce.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use crawlcraft_core::crosspage::SitemapFile;
+use crawlcraft_core::dom::Dom;
+use crawlcraft_core::rules::{self, UrlRules};
+use crawlcraft_core::{ConsoleEntry, JsAudit, Rendering};
+
+use crate::render::{Rendered, Renderer};
+use crawlcraft_core::html::{self, Scanned};
+use crawlcraft_core::tabs::indexability_of;
+use crawlcraft_core::{
+    Analysis, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkRecord, PageAudit, PageRecord, SitemapInfo, a11y, custom, sitemap, structured, urls,
+};
+use url::Url;
+
+use crate::fetch::{self, Fetched};
+use crate::overview::FilterCounts;
+use crate::robots::Robots;
+
+/// How URLs get into the crawl: by following links from a start URL, or from an uploaded list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CrawlMode {
+    #[default]
+    Spider,
+    List,
+}
+
+impl CrawlMode {
+    pub const ALL: [CrawlMode; 2] = [CrawlMode::Spider, CrawlMode::List];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CrawlMode::Spider => "Spider",
+            CrawlMode::List => "List",
+        }
+    }
+}
+
+/// What reading an uploaded list did.
+#[derive(Clone, Debug, Default)]
+pub struct ListSummary {
+    pub queued: usize,
+    pub duplicates: usize,
+    pub invalid: usize,
+    /// URLs left out by the crawl limit.
+    pub over_limit: usize,
+}
+
+/// What the spider is doing, as the status bar says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpiderState {
+    Idle,
+    Active,
+    Paused,
+}
+
+impl SpiderState {
+    pub fn label(self) -> &'static str {
+        match self {
+            SpiderState::Idle => "Idle",
+            SpiderState::Active => "Active",
+            SpiderState::Paused => "Paused",
+        }
+    }
+}
+
+/// Everything the crawl has found.
+#[derive(Default)]
+pub struct CrawlData {
+    pub records: Vec<PageRecord>,
+    pub index: HashMap<String, usize>,
+    pub links: Vec<LinkRecord>,
+    /// What the XML sitemaps list (read when `crawl_sitemaps` is on).
+    pub sitemaps: SitemapInfo,
+    /// List mode: the uploaded URLs in upload order (for the order-keeping export).
+    pub list_order: Vec<String>,
+    /// Bumped on every change, so views can cache what they compute.
+    pub generation: u64,
+}
+
+impl CrawlData {
+    pub fn get(&self, url: &str) -> Option<&PageRecord> {
+        self.index.get(url).and_then(|&i| self.records.get(i))
+    }
+}
+
+/// Numbers for the status bar and the progress bar.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Progress {
+    pub completed: usize,
+    pub total: usize,
+    pub average_rate: f64,
+    pub current_rate: f64,
+    pub elapsed_secs: u64,
+}
+
+impl Progress {
+    pub fn remaining(&self) -> usize {
+        self.total.saturating_sub(self.completed)
+    }
+
+    pub fn percent(&self) -> f32 {
+        if self.total == 0 { 0.0 } else { self.completed as f32 * 100.0 / self.total as f32 }
+    }
+}
+
+/// What a queued URL is fetched for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Role {
+    Page,
+    /// Read robots.txt for `Sitemap:` lines (or fall back to `/sitemap.xml`); `url` is the start URL.
+    Discover,
+    Sitemap,
+}
+
+struct Job {
+    url: String,
+    role: Role,
+    depth: u32,
+    internal: bool,
+    /// Follow its links (internal HTML in scope).
+    explore: bool,
+    /// Redirects followed to reach it.
+    hops: u32,
+}
+
+struct Shared {
+    data: CrawlData,
+    queue: VecDeque<Job>,
+    seen: HashSet<String>,
+    in_flight: usize,
+    state: SpiderState,
+    stop: bool,
+    start: Option<Url>,
+    mode: CrawlMode,
+    config: CrawlConfig,
+    robots: HashMap<String, Arc<Robots>>,
+    started: Option<Instant>,
+    /// Wall-clock start of the crawl, "YYYY-MM-DD HH:MM:SS".
+    started_at: Option<String>,
+    /// When the crawl stopped or ran out of URLs; the clock stops there.
+    ended: Option<Instant>,
+    paused_for: Duration,
+    paused_at: Option<Instant>,
+    finished: VecDeque<Instant>,
+    /// URL Rewriting, Include, Exclude, CDNs and subdomains, compiled when the crawl starts.
+    rules: Arc<UrlRules>,
+    /// URLs queued at each crawl depth and on each host (for the Limits page).
+    per_depth: HashMap<u32, u32>,
+    per_host: HashMap<String, u32>,
+    /// Speed: the earliest the next request may start.
+    next_slot: Option<Instant>,
+}
+
+impl Shared {
+    fn new(config: CrawlConfig) -> Shared {
+        Shared {
+            data: CrawlData::default(),
+            queue: VecDeque::new(),
+            seen: HashSet::new(),
+            in_flight: 0,
+            state: SpiderState::Idle,
+            stop: false,
+            start: None,
+            mode: CrawlMode::Spider,
+            config,
+            robots: HashMap::new(),
+            started: None,
+            started_at: None,
+            ended: None,
+            paused_for: Duration::ZERO,
+            paused_at: None,
+            finished: VecDeque::new(),
+            rules: Arc::new(UrlRules::default()),
+            per_depth: HashMap::new(),
+            per_host: HashMap::new(),
+            next_slot: None,
+        }
+    }
+}
+
+/// One crawl and its settings. Cheap to share between threads through its handle.
+pub struct Session {
+    shared: Arc<Mutex<Shared>>,
+    workers: Vec<JoinHandle<()>>,
+    analysis: (u64, Arc<Analysis>),
+    counts: (u64, Arc<FilterCounts>),
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Session::new(CrawlConfig::default())
+    }
+}
+
+impl Session {
+    pub fn new(config: CrawlConfig) -> Session {
+        Session {
+            shared: Arc::new(Mutex::new(Shared::new(config))),
+            workers: Vec::new(),
+            analysis: (u64::MAX, Arc::new(Analysis::default())),
+            counts: (u64::MAX, Arc::new(FilterCounts::default())),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn config(&self) -> CrawlConfig {
+        self.lock().config.clone()
+    }
+
+    pub fn set_config(&self, config: CrawlConfig) {
+        self.lock().config = config;
+    }
+
+    pub fn state(&self) -> SpiderState {
+        self.lock().state
+    }
+
+    pub fn start_url(&self) -> Option<String> {
+        self.lock().start.as_ref().map(|u| u.to_string())
+    }
+
+    /// Reads the crawl data under the lock.
+    /// When the crawl started ("YYYY-MM-DD HH:MM:SS"), if one has.
+    pub fn started_at(&self) -> Option<String> {
+        self.lock().started_at.clone()
+    }
+
+    pub fn with_data<R>(&self, f: impl FnOnce(&CrawlData) -> R) -> R {
+        f(&self.lock().data)
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.lock().data.generation
+    }
+
+    /// Cross-page analysis, recomputed only when the data changed.
+    pub fn analysis(&mut self) -> Arc<Analysis> {
+        let g = self.generation();
+        if self.analysis.0 != g {
+            let config = self.config();
+            let a = self.with_data(|d| Analysis::compute(&d.records, &d.links, &d.sitemaps)).with_custom(&config.custom_searches, &config.extractors);
+            self.analysis = (g, Arc::new(a));
+        }
+        self.analysis.1.clone()
+    }
+
+    /// How many records each tab's filters hold, recomputed only when the data changed.
+    pub fn filter_counts(&mut self) -> Arc<FilterCounts> {
+        let g = self.generation();
+        if self.counts.0 != g {
+            let a = self.analysis();
+            let th = self.config().thresholds;
+            let c = self.with_data(|d| FilterCounts::compute(&d.records, &a, &th));
+            self.counts = (g, Arc::new(c));
+        }
+        self.counts.1.clone()
+    }
+
+    pub fn progress(&self) -> Progress {
+        let mut s = self.lock();
+        let clock = s.ended.unwrap_or_else(Instant::now);
+        let now = Instant::now();
+        while s.finished.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(5)) {
+            s.finished.pop_front();
+        }
+        let paused = s.paused_for + s.paused_at.map(|p| clock.duration_since(p)).unwrap_or_default();
+        let elapsed = s.started.map(|t| clock.duration_since(t).saturating_sub(paused)).unwrap_or_default();
+        let completed = s.data.records.len();
+        let secs = elapsed.as_secs_f64();
+        let active = s.state == SpiderState::Active;
+        Progress {
+            completed,
+            total: s.seen.len().max(completed),
+            average_rate: if secs > 0.0 { completed as f64 / secs } else { 0.0 },
+            current_rate: if active { s.finished.len() as f64 / 5.0 } else { 0.0 },
+            elapsed_secs: elapsed.as_secs(),
+        }
+    }
+
+    /// The mode of the current (or last) crawl.
+    pub fn mode(&self) -> CrawlMode {
+        self.lock().mode
+    }
+
+    /// Starts crawling from `input` (what was typed in the address field).
+    pub fn start(&mut self, input: &str) -> Result<(), String> {
+        let start = urls::parse_start(input).ok_or_else(|| format!("\"{input}\" isn't a web address that can be crawled."))?;
+        self.clear();
+        {
+            let mut s = self.lock();
+            begin(&mut s, CrawlMode::Spider, &start)?;
+            let start = s.rules.rewrite(&start);
+            s.start = Some(start.clone());
+            let key = urls::key(&start);
+            s.seen.insert(key.clone());
+            s.queue.push_back(Job { url: key.clone(), role: Role::Page, depth: 0, internal: true, explore: true, hops: 0 });
+            if s.config.crawl_sitemaps && s.config.auto_discover_sitemaps {
+                s.queue.push_back(Job { url: key, role: Role::Discover, depth: 0, internal: true, explore: false, hops: 0 });
+            }
+            if s.config.crawl_sitemaps && s.config.crawl_these_sitemaps {
+                let listed: Vec<Url> = s.config.sitemap_urls.iter().filter_map(|l| Url::parse(l.trim()).ok()).collect();
+                for u in listed {
+                    let key = urls::key(&u);
+                    if s.seen.insert(key.clone()) {
+                        s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0 });
+                    }
+                }
+            }
+        }
+        self.spawn_workers()?;
+        Ok(())
+    }
+
+    /// List mode: crawls the URLs in `text` (one a line, or a CSV export) and nothing they link
+    /// to: the crawl depth is limited to 0, as the modelled program sets it for a list. Redirects
+    /// and canonicals are followed only with `always_follow_redirects`/`always_follow_canonicals`.
+    pub fn start_list(&mut self, text: &str) -> Result<ListSummary, String> {
+        let list = urls::read_url_list(text);
+        let Some(first) = list.urls.first().cloned() else {
+            return Err("No valid URLs found".into());
+        };
+        self.clear();
+        let mut summary = ListSummary { duplicates: list.duplicates, invalid: list.invalid.len(), ..Default::default() };
+        {
+            let mut s = self.lock();
+            begin(&mut s, CrawlMode::List, &first)?;
+            let max = s.config.max_urls;
+            for u in &list.urls {
+                if max > 0 && s.seen.len() >= max {
+                    summary.over_limit += 1;
+                    continue;
+                }
+                queue_listed(&mut s, u);
+                summary.queued += 1;
+            }
+        }
+        self.spawn_workers()?;
+        Ok(summary)
+    }
+
+    /// List mode from XML sitemaps: reads each sitemap in `text` (and the sitemaps an index lists),
+    /// then crawls the URLs they list, as [`Session::start_list`] does. Returns how many sitemaps
+    /// were queued.
+    pub fn start_sitemap_list(&mut self, text: &str) -> Result<usize, String> {
+        let list = urls::read_url_list(text);
+        let Some(first) = list.urls.first().cloned() else {
+            return Err("No valid URLs found".into());
+        };
+        self.clear();
+        {
+            let mut s = self.lock();
+            begin(&mut s, CrawlMode::List, &first)?;
+            for u in &list.urls {
+                let key = urls::key(u);
+                if s.seen.insert(key.clone()) {
+                    s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0 });
+                }
+            }
+        }
+        self.spawn_workers()?;
+        Ok(list.urls.len())
+    }
+
+    fn spawn_workers(&mut self) -> Result<(), String> {
+        let config = self.config();
+        // JavaScript mode needs a browser; without one the crawl doesn't start, and says why.
+        let renderer = match config.render.mode {
+            Rendering::JavaScript => match Renderer::launch(&config) {
+                Ok(r) => Some(Arc::new(r)),
+                Err(e) => {
+                    let mut s = self.lock();
+                    s.state = SpiderState::Idle;
+                    s.queue.clear();
+                    s.ended = Some(Instant::now());
+                    return Err(e);
+                }
+            },
+            Rendering::TextOnly => None,
+        };
+        let threads = config.max_threads.clamp(1, 32);
+        for _ in 0..threads {
+            let shared = self.shared.clone();
+            let renderer = renderer.clone();
+            self.workers.push(std::thread::spawn(move || worker(shared, renderer)));
+        }
+        Ok(())
+    }
+
+    pub fn pause(&self) {
+        let mut s = self.lock();
+        if s.state == SpiderState::Active {
+            s.state = SpiderState::Paused;
+            s.paused_at = Some(Instant::now());
+        }
+    }
+
+    pub fn resume(&self) {
+        let mut s = self.lock();
+        if s.state == SpiderState::Paused {
+            s.state = SpiderState::Active;
+            if let Some(p) = s.paused_at.take() {
+                s.paused_for += p.elapsed();
+            }
+        }
+    }
+
+    /// Stops the workers and waits for them.
+    pub fn stop(&mut self) {
+        self.lock().stop = true;
+        for w in self.workers.drain(..) {
+            let _ = w.join();
+        }
+        let mut s = self.lock();
+        if s.state != SpiderState::Idle && s.ended.is_none() {
+            s.ended = Some(Instant::now());
+        }
+        s.state = SpiderState::Idle;
+        s.queue.clear();
+        s.in_flight = 0;
+    }
+
+    /// Stops and forgets the crawl.
+    pub fn clear(&mut self) {
+        self.stop();
+        let config = self.lock().config.clone();
+        let generation = self.lock().data.generation + 1;
+        let mut s = self.lock();
+        *s = Shared::new(config);
+        s.data.generation = generation;
+    }
+
+    /// Blocks until the crawl finishes (for the CLI).
+    pub fn wait(&mut self, mut on_tick: impl FnMut(Progress)) {
+        while self.state() != SpiderState::Idle {
+            std::thread::sleep(Duration::from_millis(250));
+            on_tick(self.progress());
+        }
+        for w in self.workers.drain(..) {
+            let _ = w.join();
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Marks the crawl as running in `mode` from `start`.
+/// Fails, before anything changes, when an Include, Exclude or rewrite pattern is not a valid regex.
+fn begin(s: &mut Shared, mode: CrawlMode, start: &Url) -> Result<(), String> {
+    s.rules = Arc::new(UrlRules::compile(&s.config).map_err(|e| format!("Invalid regular expression: {e}"))?);
+    s.start = Some(start.clone());
+    s.mode = mode;
+    s.stop = false;
+    s.state = SpiderState::Active;
+    s.started = Some(Instant::now());
+    s.started_at = Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
+    Ok(())
+}
+
+/// Queues an uploaded (or sitemap-listed) URL in list mode, at depth 0, keeping the upload order.
+fn queue_listed(s: &mut Shared, u: &Url) {
+    let key = urls::key(u);
+    if s.seen.insert(key.clone()) {
+        s.data.list_order.push(key.clone());
+        s.queue.push_back(Job { url: key, role: Role::Page, depth: 0, internal: true, explore: true, hops: 0 });
+    }
+}
+
+fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+    shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+enum Next {
+    Job(Box<(Job, CrawlConfig, Url)>),
+    Wait,
+    Done,
+}
+
+fn next_job(shared: &Mutex<Shared>) -> Next {
+    let mut s = lock(shared);
+    if s.stop {
+        return Next::Done;
+    }
+    if s.state == SpiderState::Paused {
+        return Next::Wait;
+    }
+    let max = s.config.max_urls;
+    if max > 0 && s.data.records.len() + s.in_flight >= max {
+        s.queue.clear();
+    }
+    if s.config.limit_rate && !s.queue.is_empty() {
+        let now = Instant::now();
+        if s.next_slot.is_some_and(|t| t > now) {
+            return Next::Wait;
+        }
+        let rate = f64::from(s.config.max_urls_per_sec.max(0.1));
+        s.next_slot = Some(now + Duration::from_secs_f64(1.0 / rate));
+    }
+    if let Some(job) = s.queue.pop_front() {
+        s.in_flight += 1;
+        let (config, start) = (s.config.clone(), s.start.clone());
+        return match start {
+            Some(start) => Next::Job(Box::new((job, config, start))),
+            None => Next::Done,
+        };
+    }
+    if s.in_flight == 0 {
+        if s.ended.is_none() {
+            s.ended = Some(Instant::now());
+        }
+        s.state = SpiderState::Idle;
+        return Next::Done;
+    }
+    Next::Wait
+}
+
+fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
+    let mut agent: Option<(String, ureq::Agent)> = None;
+    loop {
+        match next_job(&shared) {
+            Next::Done => return,
+            Next::Wait => std::thread::sleep(Duration::from_millis(30)),
+            Next::Job(boxed) => {
+                let (job, config, start) = *boxed;
+                if agent.as_ref().is_none_or(|(ua, _)| ua != &config.user_agent) {
+                    agent = Some((config.user_agent.clone(), fetch::agent(&config)));
+                }
+                let Some((_, a)) = agent.as_ref() else { return };
+                if job.role == Role::Discover {
+                    discover(&shared, a, &job, &config, &start);
+                    continue;
+                }
+                let outcome = crawl_one(&shared, a, &job, &config, renderer.as_deref());
+                let mut s = lock(&shared);
+                s.in_flight = s.in_flight.saturating_sub(1);
+                if !s.stop {
+                    apply(&mut s, job, outcome, &config, &start);
+                }
+            }
+        }
+    }
+}
+
+struct Outcome {
+    record: PageRecord,
+    scanned: Option<Scanned>,
+    /// For a sitemap: what it lists.
+    sitemap: Option<sitemap::Sitemap>,
+}
+
+/// Finds the start host's sitemaps (robots.txt `Sitemap:` lines, else `/sitemap.xml`) and queues them.
+fn discover(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &CrawlConfig, start: &Url) {
+    let Ok(url) = Url::parse(&job.url) else {
+        lock(shared).in_flight -= 1;
+        return;
+    };
+    let robots = robots_for(shared, agent, &url, config);
+    let rules = lock(shared).rules.clone();
+    let mut found: Vec<Url> = robots.sitemaps.iter().filter_map(|m| Url::parse(m).ok()).filter(|u| rules.is_internal(start, u)).collect();
+    if found.is_empty()
+        && let Ok(u) = url.join("/sitemap.xml")
+    {
+        found.push(u);
+    }
+    let mut s = lock(shared);
+    s.in_flight = s.in_flight.saturating_sub(1);
+    for u in found {
+        let key = urls::key(&u);
+        if s.seen.insert(key.clone()) {
+            s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0 });
+        }
+    }
+}
+
+fn robots_for(shared: &Mutex<Shared>, agent: &ureq::Agent, url: &Url, config: &CrawlConfig) -> Arc<Robots> {
+    let origin = url.origin().ascii_serialization();
+    if let Some(r) = lock(shared).robots.get(&origin) {
+        return r.clone();
+    }
+    let body = fetch::get(agent, &format!("{origin}/robots.txt"), 512 * 1024, &config.http_headers)
+        .ok()
+        .filter(|f| f.status == 200)
+        .map(|f| String::from_utf8_lossy(&f.body).into_owned())
+        .unwrap_or_default();
+    let robots = Arc::new(Robots::parse(&body, &config.robots_user_agent));
+    lock(shared).robots.insert(origin, robots.clone());
+    robots
+}
+
+fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
+    let mut r = PageRecord::new(job.url.clone(), job.internal, job.depth);
+    r.crawl_timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let Ok(url) = Url::parse(&job.url) else {
+        r.status = "Invalid URL".into();
+        return Outcome { record: r, scanned: None, sitemap: None };
+    };
+    if job.internal && config.respect_robots {
+        let robots = robots_for(shared, agent, &url, config);
+        let pq = &url[url::Position::BeforePath..];
+        if !robots.allowed(pq) {
+            r.blocked_by_robots = true;
+            r.status = "Blocked by robots.txt".into();
+            let (i, s) = indexability_of(&r);
+            r.indexability = i;
+            r.indexability_status = s;
+            return Outcome { record: r, scanned: None, sitemap: None };
+        }
+    }
+    let fetched = request(agent, &job.url, config);
+    match fetched {
+        Err(reason) => {
+            r.status = reason;
+            let (i, s) = indexability_of(&r);
+            r.indexability = i;
+            r.indexability_status = s;
+            Outcome { record: r, scanned: None, sitemap: None }
+        }
+        Ok(f) if job.role == Role::Sitemap => sitemap_outcome(r, f, &url),
+        Ok(f) => fill(r, f, job, &url, config, renderer),
+    }
+}
+
+/// GETs a URL with the configured headers, retrying connection failures and 5xx answers as set,
+/// and answering a 401 challenge with matching credentials when standards based authentication
+/// is allowed.
+fn request(agent: &ureq::Agent, url: &str, config: &CrawlConfig) -> Result<Fetched, String> {
+    let mut headers = config.http_headers.clone();
+    let once = |headers: &[(String, String)]| {
+        let mut f = fetch::get(agent, url, config.max_body_bytes, headers);
+        for _ in 0..config.connection_retries {
+            if f.is_ok() {
+                break;
+            }
+            f = fetch::get(agent, url, config.max_body_bytes, headers);
+        }
+        f
+    };
+    let mut fetched = once(&headers);
+    if config.auth.allow
+        && fetched.as_ref().is_ok_and(|f| f.status == 401)
+        && let Some(c) = fetch::credential_for(&config.auth.credentials, url)
+    {
+        headers.push(("Authorization".into(), fetch::basic_auth(&c.username, &c.password)));
+        fetched = once(&headers);
+    }
+    for _ in 0..config.retries_5xx {
+        if !fetched.as_ref().is_ok_and(|f| f.status >= 500) {
+            break;
+        }
+        fetched = once(&headers);
+    }
+    fetched
+}
+
+/// The answer headers every record keeps.
+fn basics(r: &mut PageRecord, f: &mut Fetched) {
+    r.status_code = f.status;
+    r.status = std::mem::take(&mut f.reason);
+    r.headers = std::mem::take(&mut f.headers);
+    r.response_time_ms = f.elapsed_ms;
+    r.http_version = std::mem::take(&mut f.http_version);
+    r.size_bytes = r.header("content-length").and_then(|v| v.parse().ok()).unwrap_or(f.body.len() as u64).max(f.body.len() as u64);
+    r.content_type = r.header("content-type").unwrap_or("").to_string();
+    r.kind = ContentKind::detect(&r.content_type, &r.address);
+}
+
+fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url) -> Outcome {
+    basics(&mut r, &mut f);
+    if (300..400).contains(&r.status_code) {
+        r.redirect_url = r.header("location").and_then(|l| urls::resolve(url, l)).map(|u| u.to_string());
+    }
+    r.kind = ContentKind::Xml;
+    let parsed = (r.status_code == 200).then(|| sitemap::parse(&String::from_utf8_lossy(&f.body)));
+    r.sitemap_entries = parsed.as_ref().map(|p| p.locs.len());
+    let (i, s) = indexability_of(&r);
+    r.indexability = i;
+    r.indexability_status = s;
+    Outcome { record: r, scanned: None, sitemap: parsed }
+}
+
+fn fill(mut r: PageRecord, mut f: Fetched, job: &Job, url: &Url, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
+    basics(&mut r, &mut f);
+    r.x_robots_tag = r.header("x-robots-tag").map(str::to_string);
+    r.last_modified = r.header("last-modified").map(str::to_string);
+    if (300..400).contains(&r.status_code) {
+        r.redirect_url = r.header("location").and_then(|l| urls::resolve(url, l)).map(|u| u.to_string());
+    }
+    let mut scanned = None;
+    if r.is_html() && r.status_code < 300 && !f.body.is_empty() {
+        let raw = String::from_utf8_lossy(&f.body).into_owned();
+        // In JavaScript mode the rendered HTML is the page; the original is kept to compare.
+        let rendered = renderer.filter(|_| r.internal).map(|rn| rn.render(&r.address, config));
+        let (text, original) = match rendered {
+            Some(Ok(mut rd)) => (std::mem::take(&mut rd.html), Some((raw, rd))),
+            Some(Err(e)) => {
+                r.js = Some(Box::new(JsAudit { console: vec![ConsoleEntry { level: "error".into(), text: e }], ..JsAudit::default() }));
+                (raw, None)
+            }
+            None => (raw, None),
+        };
+        let s = html::scan(&text);
+        r.titles = s.titles.clone();
+        r.meta_descriptions = s.meta_descriptions.clone();
+        r.meta_keywords = s.meta_keywords.clone();
+        r.meta_robots = s.meta_robots.clone();
+        r.meta_refresh = s.meta_refresh.clone();
+        r.h1 = s.h1.clone();
+        r.h2 = s.h2.clone();
+        r.language = s.lang.clone();
+        r.word_count = s.word_count;
+        r.hash = s.text_hash;
+        r.structured = structured::read(&s);
+        r.empty_hrefs = s.empty_hrefs;
+        r.uncrawlable_links = s.uncrawlable_links;
+        r.hreflang_outside_head = s.hreflang_outside_head;
+        let base = s.base_href.as_deref().and_then(|b| urls::resolve(url, b)).unwrap_or_else(|| url.clone());
+        let resolve_all = |v: &[String]| v.iter().filter_map(|h| urls::resolve(&base, h)).map(|u| urls::key(&u)).collect::<Vec<_>>();
+        r.rel_next = resolve_all(&s.rel_next);
+        r.rel_prev = resolve_all(&s.rel_prev);
+        r.hreflang = s.hreflang.iter().filter_map(|(code, h)| urls::resolve(&base, h).map(|u| Hreflang { code: code.clone(), url: urls::key(&u) })).collect();
+        r.canonicals = s.canonicals.iter().filter_map(|c| urls::resolve(&base, c)).map(|u| u.to_string()).collect();
+        r.audit = audit(&s, &r, &base, &config.soft_404_phrases);
+        if r.internal {
+            tree_checks(&mut r, &text, &base, config);
+        }
+        if let Some((raw, rd)) = original {
+            js_audit(&mut r, &raw, rd, &s, &base);
+            const CAP: usize = 512 * 1024;
+            r.rendered_source = Some(if text.len() > CAP { text.chars().take(CAP).collect() } else { text.clone() });
+            r.source = Some(if raw.len() > CAP { raw.chars().take(CAP).collect() } else { raw });
+        }
+        r.insecure_form = s.form_actions.iter().filter_map(|a| urls::resolve(&base, a)).any(|u| u.scheme() == "http");
+        r.mixed_content =
+            r.https() && s.links.iter().any(|l| l.kind.kind() != LinkKind::Hyperlink && urls::resolve(&base, &l.href).is_some_and(|u| u.scheme() == "http"));
+        const SOURCE_CAP: usize = 512 * 1024;
+        if r.source.is_none() {
+            r.source = Some(if text.len() > SOURCE_CAP { text.chars().take(SOURCE_CAP).collect() } else { text });
+        }
+        if job.explore {
+            scanned = Some(s);
+        }
+    }
+    let (i, s) = indexability_of(&r);
+    r.indexability = i;
+    r.indexability_status = s;
+    Outcome { record: r, scanned, sitemap: None }
+}
+
+/// Compares the original HTML with the rendered one and keeps what the browser reported.
+fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &Scanned, base: &Url) {
+    let o = html::scan(raw);
+    let resolve = |v: &[String]| v.iter().filter_map(|h| urls::resolve(base, h)).map(|u| u.to_string()).collect::<Vec<_>>();
+    let links = |s: &Scanned| {
+        s.links
+            .iter()
+            .filter(|l| l.kind.kind() == LinkKind::Hyperlink)
+            .filter_map(|l| urls::resolve(base, &l.href))
+            .map(|u| urls::key(&u))
+            .collect::<HashSet<_>>()
+    };
+    let before = links(&o);
+    let mut js_outlinks: Vec<String> = links(rendered).into_iter().filter(|l| !before.contains(l)).collect();
+    js_outlinks.sort();
+    let p = rd.probe;
+    for (rule, n) in [("color-contrast", p.contrast_fails), ("target-size", p.small_targets)] {
+        if n > 0
+            && let Some(i) = a11y::rule_index(rule)
+        {
+            r.audit.a11y.push((i as u16, n));
+        }
+    }
+    r.js = Some(Box::new(JsAudit {
+        raw_titles: o.titles.clone(),
+        raw_h1: o.h1.clone(),
+        raw_metas: o.meta_descriptions.clone(),
+        raw_canonicals: resolve(&o.canonicals),
+        raw_meta_robots: o.meta_robots.clone(),
+        raw_word_count: o.word_count,
+        js_outlinks,
+        console: rd.console,
+        failed_resources: p.failed_resources,
+        small_targets: p.small_targets,
+        small_text_share: p.small_text_share,
+        content_wider: p.content_wider,
+        contrast_fails: p.contrast_fails,
+        screenshot: rd.screenshot.map(Arc::new),
+    }));
+}
+
+/// The checks that read the page as a tree: HTML structure, accessibility, mobile markup, and
+/// the configured custom searches and extractors.
+fn tree_checks(r: &mut PageRecord, text: &str, base: &Url, config: &CrawlConfig) {
+    let dom = Dom::parse(text);
+    r.audit.viewport = dom
+        .by_tag("meta")
+        .find(|&n| dom.attr(n, "name").is_some_and(|v| v.trim().eq_ignore_ascii_case("viewport")))
+        .map(|n| dom.attr(n, "content").unwrap_or("").to_string());
+    r.audit.structure = dom.structure.clone();
+    r.audit.a11y = a11y::check(&dom);
+    // Applets, and objects or embeds that load Flash, Silverlight or Java.
+    let plugin = |n: usize| {
+        let v = ["type", "data", "src", "classid", "codebase"].iter().filter_map(|a| dom.attr(n, a)).collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+        ["shockwave", ".swf", "silverlight", "x-java", ".jar", "flash"].iter().any(|k| v.contains(k))
+    };
+    r.audit.plugins =
+        dom.elements().filter(|&n| dom.nodes[n].tag == "applet" || (matches!(dom.nodes[n].tag.as_str(), "object" | "embed") && plugin(n))).count() as u32;
+    r.audit.mobile_alt = dom
+        .by_tag("link")
+        .find(|&n| {
+            dom.attr(n, "rel").is_some_and(|v| v.split_whitespace().any(|x| x.eq_ignore_ascii_case("alternate")))
+                && dom.attr(n, "media").is_some_and(|m| {
+                    let m = m.to_ascii_lowercase();
+                    m.contains("max-width") || m.contains("handheld")
+                })
+        })
+        .and_then(|n| dom.attr(n, "href"))
+        .and_then(|h| urls::resolve(base, h))
+        .map(|u| u.to_string());
+    r.audit.ajax_meta_fragment = dom
+        .by_tag("meta")
+        .any(|n| dom.attr(n, "name").is_some_and(|v| v.eq_ignore_ascii_case("fragment")) && dom.attr(n, "content").is_some_and(|c| c.trim() == "!"));
+    r.audit.search_hits = custom::search(text, &dom, &config.custom_searches);
+    r.audit.extracted = config.extractors.iter().map(|e| custom::extract(text, &dom, e).unwrap_or_default()).collect();
+}
+
+/// Same-site hyperlinks that point at a bookmark: (target address, fragment). Fragments that are
+/// app routes (`#!`, `#/`) and the browser's own `#top` are left out.
+fn bookmarks(s: &html::Scanned, own: &str, base: &Url) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for l in s.links.iter().filter(|l| l.kind.kind() == LinkKind::Hyperlink) {
+        let h = l.href.trim();
+        let Some((_, frag)) = h.split_once('#') else { continue };
+        if frag.is_empty() || frag.starts_with('!') || frag.starts_with('/') || frag.eq_ignore_ascii_case("top") {
+            continue;
+        }
+        let target = if h.starts_with('#') {
+            own.to_string()
+        } else {
+            match urls::resolve(base, h) {
+                Some(u) if u.host_str() == base.host_str() => urls::key(&u),
+                _ => continue,
+            }
+        };
+        let frag = urls_decode(frag);
+        if !out.iter().any(|(t, f)| *t == target && *f == frag) {
+            out.push((target, frag));
+        }
+    }
+    out
+}
+
+/// Percent-decodes a fragment (`%C3%BC` → `ü`), keeping it as written when it isn't valid UTF-8.
+fn urls_decode(s: &str) -> String {
+    url::form_urlencoded::parse(format!("x={}", s.replace('+', "%2B")).as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_else(|| s.to_string())
+}
+
+/// The page-level checks, from the scan and the record filled so far.
+fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> PageAudit {
+    let levels = &s.heading_levels;
+    let first_h1 = levels.iter().position(|&l| l == 1);
+    let lower = |t: &str| t.to_lowercase();
+    // A page that answers 200 but says it wasn't found (estimated: its title or H1 says so).
+    let not_found = |t: &String| {
+        let t = lower(t);
+        soft_404.iter().map(|p| p.trim().to_lowercase()).any(|p| !p.is_empty() && t.contains(&p))
+    };
+    PageAudit {
+        title_outside_head: s.title_outside_head,
+        meta_outside_head: s.meta_outside_head,
+        canonical_outside_head: s.canonical_outside_head,
+        canonical_invalid_attr: s.canonical_invalid_attr,
+        canonical_relative: s.canonicals.iter().any(|c| Url::parse(c.trim()).is_err()),
+        canonical_fragment: s.canonicals.iter().any(|c| c.contains('#')),
+        og: s.og.clone(),
+        og_outside_head: s.og_outside_head,
+        x_cards: s.x_cards.clone(),
+        x_cards_by_property: s.x_cards_by_property,
+        x_cards_outside_head: s.x_cards_outside_head,
+        h1_alt_text: s.h1_alt_text,
+        // An H1 that isn't the page's first heading; an H2 that isn't the next level after the H1
+        // (an H2 before any H1, or an H1 followed first by an H3 or lower).
+        h1_non_sequential: first_h1.is_some_and(|i| i > 0),
+        h2_non_sequential: levels.contains(&2)
+            && (levels.iter().position(|&l| l == 2).is_some_and(|i2| first_h1.is_none_or(|i1| i2 < i1))
+                || first_h1.and_then(|i1| levels[i1 + 1..].iter().find(|&&l| l != 1)).is_some_and(|&l| l > 2)),
+        unsafe_cross_origin: s
+            .links
+            .iter()
+            .filter(|l| {
+                l.blank_unsafe && urls::resolve(base, &l.href).is_some_and(|u| !u.host_str().unwrap_or("").eq_ignore_ascii_case(base.host_str().unwrap_or("")))
+            })
+            .count() as u32,
+        protocol_relative: s.protocol_relative,
+        // The Flesch formula is tuned for English: other languages get no score (estimated).
+        reading_ease: (s.word_count > 0 && s.lang.as_deref().is_none_or(|l| l.trim().to_ascii_lowercase().starts_with("en"))).then(|| {
+            let w = s.word_count as f32;
+            206.835 - 1.015 * (w / s.sentences as f32) - 84.6 * (s.syllables as f32 / w)
+        }),
+        lorem_ipsum: s.lorem_ipsum,
+        soft_404: r.titles.iter().chain(&r.h1).any(not_found),
+        ids: s.ids.clone(),
+        bookmarks: bookmarks(s, &r.address, base),
+        og_image_url: PageAudit::tag(&s.og, "og:image").and_then(|v| urls::resolve(base, v)).map(|u| urls::key(&u)),
+        x_image_url: PageAudit::tag(&s.x_cards, "twitter:image").and_then(|v| urls::resolve(base, v)).map(|u| urls::key(&u)),
+        amphtml: s.amphtml.as_deref().and_then(|v| urls::resolve(base, v)).map(|u| urls::key(&u)),
+        amp: s.amp.clone(),
+        minhash: s.minhash.clone(),
+        ..PageAudit::default()
+    }
+}
+
+/// Folds one fetched URL into the crawl and queues what it links to.
+fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start: &Url) {
+    let Outcome { mut record, scanned, sitemap } = outcome;
+    let rules = s.rules.clone();
+    let from = record.address.clone();
+    let mut new_links: Vec<LinkRecord> = Vec::new();
+    let mut targets: Vec<(Url, LinkKind, bool)> = Vec::new();
+    let mut redirect_target: Option<Url> = None;
+    if let Some(redirect) = record.redirect_url.clone() {
+        if let Ok(u) = Url::parse(&redirect)
+            && job.hops < config.max_redirects
+        {
+            redirect_target = Some(u);
+        }
+        new_links.push(LinkRecord {
+            from: from.clone(),
+            to: redirect,
+            anchor: String::new(),
+            alt: None,
+            kind: LinkKind::Redirect,
+            follow: true,
+            has_size_attrs: true,
+            has_title: false,
+        });
+    }
+    if let Some(sc) = scanned {
+        let page_url = Url::parse(&from).ok();
+        let base = page_url.as_ref().map(|u| sc.base_href.as_deref().and_then(|b| urls::resolve(u, b)).unwrap_or_else(|| u.clone()));
+        let page_nofollow = record.has_directive("nofollow") || record.has_directive("none");
+        if let Some(base) = base {
+            for l in sc.links.iter().take(config.max_links_per_url) {
+                let Some(u) = urls::resolve(&base, &l.href).map(|u| rules.rewrite(&u)) else { continue };
+                let kind = l.kind.kind();
+                let follow = !l.nofollow && !page_nofollow;
+                if kind == LinkKind::Hyperlink {
+                    if rules.is_internal(start, &u) {
+                        record.outlinks += 1;
+                    } else {
+                        record.external_outlinks += 1;
+                    }
+                }
+                new_links.push(LinkRecord {
+                    from: from.clone(),
+                    to: urls::key(&u),
+                    anchor: l.anchor.clone(),
+                    alt: l.alt.clone(),
+                    kind,
+                    follow,
+                    has_size_attrs: l.has_size_attrs,
+                    has_title: l.has_title,
+                });
+                targets.push((u, kind, follow));
+            }
+            // Social images are fetched like images (to check their answer and size), and AMP
+            // versions like pages; neither counts as a link of the page.
+            for img in [&record.audit.og_image_url, &record.audit.x_image_url].into_iter().flatten() {
+                if let Ok(u) = Url::parse(img) {
+                    targets.push((u, LinkKind::Image, true));
+                }
+            }
+            if config.crawl_amp
+                && let Some(Ok(u)) = record.audit.amphtml.as_deref().map(Url::parse)
+            {
+                targets.push((u, LinkKind::Canonical, true));
+            }
+            for c in &record.canonicals {
+                if let Ok(u) = Url::parse(c) {
+                    new_links.push(LinkRecord {
+                        from: from.clone(),
+                        to: c.clone(),
+                        anchor: String::new(),
+                        alt: None,
+                        kind: LinkKind::Canonical,
+                        follow: true,
+                        has_size_attrs: true,
+                        has_title: false,
+                    });
+                    targets.push((u, LinkKind::Canonical, true));
+                }
+            }
+        }
+    }
+    if let Some(sm) = sitemap {
+        read_sitemap(s, &record, sm, config, start);
+    }
+    for (list, kind) in [(&record.rel_next, LinkKind::Pagination), (&record.rel_prev, LinkKind::Pagination)] {
+        for to in list {
+            new_links.push(LinkRecord {
+                from: from.clone(),
+                to: to.clone(),
+                anchor: String::new(),
+                alt: None,
+                kind,
+                follow: true,
+                has_size_attrs: true,
+                has_title: false,
+            });
+            if let Ok(u) = Url::parse(to) {
+                targets.push((u, kind, true));
+            }
+        }
+    }
+    for h in &record.hreflang {
+        new_links.push(LinkRecord {
+            from: from.clone(),
+            to: h.url.clone(),
+            anchor: h.code.clone(),
+            alt: None,
+            kind: LinkKind::Hreflang,
+            follow: true,
+            has_size_attrs: true,
+            has_title: false,
+        });
+        if let Ok(u) = Url::parse(&h.url) {
+            targets.push((u, LinkKind::Hreflang, true));
+        }
+    }
+    if job.role == Role::Sitemap
+        && let Some(u) = redirect_target.take()
+    {
+        // A redirected sitemap is still a sitemap.
+        let key = urls::key(&u);
+        if rules.is_internal(start, &u) && s.seen.insert(key.clone()) {
+            s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: job.hops + 1 });
+        }
+    }
+    if let Some(u) = redirect_target {
+        // A redirect keeps the depth of the URL that redirected and counts one more hop.
+        enqueue(s, Found { url: &u, kind: LinkKind::Redirect, follow: true, depth: job.depth, hops: job.hops + 1 }, config, start);
+    }
+    for (u, kind, follow) in targets {
+        enqueue(s, Found { url: &u, kind, follow, depth: job.depth + 1, hops: 0 }, config, start);
+    }
+    let idx = s.data.records.len();
+    s.data.index.insert(record.address.clone(), idx);
+    s.data.records.push(record);
+    s.data.links.extend(new_links);
+    s.data.generation += 1;
+    s.finished.push_back(Instant::now());
+}
+
+/// Notes what a sitemap lists and queues it: child sitemaps of an index, or the internal URLs of a
+/// `<urlset>` (at depth 1, as if the start page linked to them).
+fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, config: &CrawlConfig, start: &Url) {
+    s.data.sitemaps.read = true;
+    s.data.sitemaps.files.insert(record.address.clone(), SitemapFile { entries: sm.locs.len(), bytes: record.size_bytes });
+    if s.mode == CrawlMode::List {
+        // Downloaded sitemaps in list mode: what they list becomes the list, whatever its host.
+        for loc in &sm.locs {
+            let Ok(u) = Url::parse(loc) else { continue };
+            if sm.index {
+                let key = urls::key(&u);
+                if s.seen.insert(key.clone()) {
+                    s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0 });
+                }
+            } else if config.max_urls == 0 || s.seen.len() < config.max_urls {
+                *s.data.sitemaps.listed.entry(urls::key(&u)).or_default() += 1;
+                queue_listed(s, &u);
+            }
+        }
+        return;
+    }
+    let rules = s.rules.clone();
+    for loc in &sm.locs {
+        let Ok(u) = Url::parse(loc) else { continue };
+        if !rules.is_internal(start, &u) {
+            continue;
+        }
+        let key = urls::key(&u);
+        if sm.index {
+            if s.seen.insert(key.clone()) {
+                s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0 });
+            }
+        } else {
+            *s.data.sitemaps.listed.entry(key).or_default() += 1;
+            enqueue(s, Found { url: &u, kind: LinkKind::Sitemap, follow: true, depth: 1, hops: 0 }, config, start);
+        }
+    }
+}
+
+/// A URL found while crawling, before it's queued.
+struct Found<'a> {
+    url: &'a Url,
+    kind: LinkKind,
+    follow: bool,
+    depth: u32,
+    hops: u32,
+}
+
+fn enqueue(s: &mut Shared, found: Found<'_>, config: &CrawlConfig, start: &Url) {
+    let Found { url: u, kind, follow, depth, hops } = found;
+    let rules = s.rules.clone();
+    let rewritten = rules.rewrite(u);
+    let u = &rewritten;
+    let key = urls::key(u);
+    if key.encode_utf16().count() > config.max_url_length {
+        return;
+    }
+    if s.seen.contains(&key) {
+        return;
+    }
+    if config.max_urls > 0 && s.seen.len() >= config.max_urls {
+        return;
+    }
+    if s.mode == CrawlMode::List {
+        // Depth is limited to 0 in list mode: only the chains the person asked for are followed.
+        let follow = match kind {
+            LinkKind::Redirect => config.always_follow_redirects,
+            LinkKind::Canonical => config.always_follow_canonicals,
+            _ => false,
+        };
+        if follow {
+            s.seen.insert(key.clone());
+            let internal = rules.is_internal(start, u);
+            s.queue.push_back(Job { url: key, role: Role::Page, depth, internal, explore: false, hops });
+        }
+        return;
+    }
+    let internal = rules.is_internal(start, u);
+    let wanted = match kind {
+        LinkKind::Hyperlink => follow || if internal { config.follow_nofollow } else { config.follow_external_nofollow },
+        LinkKind::Image => config.check_images,
+        LinkKind::Css => config.check_css,
+        LinkKind::JavaScript => config.check_javascript,
+        LinkKind::Canonical | LinkKind::Redirect | LinkKind::Sitemap => true,
+        LinkKind::Pagination => config.crawl_pagination,
+        LinkKind::Hreflang => config.crawl_hreflang,
+    };
+    if !wanted || (!internal && !config.check_external) || rules.excluded(&key).is_some() {
+        return;
+    }
+    if internal && !within_limits(s, u, &key, depth, config) {
+        return;
+    }
+    let in_scope = if config.crawl_all_subdomains && internal && !urls::is_internal(start, u) { true } else { urls::in_scope(start, u, config.scope) };
+    if internal && !in_scope && kind == LinkKind::Hyperlink && !config.check_outside_folder {
+        return;
+    }
+    let explore = internal
+        && in_scope
+        && matches!(kind, LinkKind::Hyperlink | LinkKind::Canonical | LinkKind::Redirect | LinkKind::Pagination | LinkKind::Hreflang | LinkKind::Sitemap);
+    s.seen.insert(key.clone());
+    s.queue.push_back(Job { url: key, role: Role::Page, depth, internal, explore, hops });
+}
+
+/// Include and the Limits page, for an internal URL about to be queued; counts it when it passes.
+fn within_limits(s: &mut Shared, u: &Url, key: &str, depth: u32, config: &CrawlConfig) -> bool {
+    let host = u.host_str().unwrap_or("").to_ascii_lowercase();
+    let at_depth = s.per_depth.get(&depth).copied().unwrap_or(0);
+    let on_host = s.per_host.get(&host).copied().unwrap_or(0);
+    let refused = s.rules.included(key).is_none()
+        || config.depth_limit.exceeded(depth)
+        || config.folder_depth.exceeded(rules::folder_depth(u))
+        || config.query_strings.exceeded(rules::query_count(u))
+        || config.urls_per_depth.exceeded(at_depth + 1)
+        || config.per_subdomain.exceeded(on_host + 1);
+    if !refused {
+        s.per_depth.insert(depth, at_depth + 1);
+        s.per_host.insert(host, on_host + 1);
+    }
+    !refused
+}

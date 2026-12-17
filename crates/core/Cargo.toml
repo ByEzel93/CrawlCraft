@@ -1,0 +1,16 @@
+[package]
+name = "crawlcraft-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "CrawlCraft core: URLs, the HTML scanner, page records, tabs and filters"
+
+[lints]
+workspace = true
+
+[dependencies]
+url = { workspace = true }
+serde_json = { workspace = true }
+serde = { workspace = true }
+regex = { workspace = true }

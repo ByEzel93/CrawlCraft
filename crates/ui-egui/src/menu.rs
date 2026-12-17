@@ -1,0 +1,450 @@
+//! The menus. [`model`] describes every menu once; the in-window menu bar ([`show`]) and the
+//! macOS menu bar (in the desktop app) both draw it and run the chosen [`MenuAction`] through
+//! [`apply`]. Items this version doesn't have yet are listed disabled.
+
+use egui::Ui;
+
+use crate::Shell;
+use crate::config_window::Page;
+use crate::i18n::tr;
+use crate::settings_window::SettingsPage;
+use crate::theme::Theme;
+use crawlcraft_core::{FilterId, TabId};
+use crawlcraft_engine::{Command, CrawlMode, SpiderState};
+
+/// Something a menu item does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuAction {
+    /// File > New: start over with an empty crawl.
+    New,
+    NewWindow,
+    Exit,
+    ResetColumns,
+    ResetTabs,
+    /// Spider or list mode (SERP, Compare and APIs aren't there yet).
+    Mode(CrawlMode),
+    /// Opens the configuration dialog at a page.
+    Config(Page),
+    /// Configuration > Crawl Config: the dialog at the page last shown.
+    CrawlConfig,
+    /// Opens the Settings dialog at a page.
+    Settings(SettingsPage),
+    ProfileLoad,
+    ProfileSaveAs,
+    ProfileSetDefault,
+    ProfileClearDefault,
+    BulkExport(TabId),
+    CrawlOverview,
+    IssuesOverview,
+    XmlSitemap,
+    About,
+}
+
+impl MenuAction {
+    /// Every action, for turning an id back into an action.
+    pub fn all() -> Vec<MenuAction> {
+        use MenuAction as A;
+        let mut v = vec![
+            A::New,
+            A::NewWindow,
+            A::CrawlConfig,
+            A::Exit,
+            A::ResetColumns,
+            A::ResetTabs,
+            A::ProfileLoad,
+            A::ProfileSaveAs,
+            A::ProfileSetDefault,
+            A::ProfileClearDefault,
+            A::CrawlOverview,
+            A::IssuesOverview,
+            A::XmlSitemap,
+            A::About,
+        ];
+        v.extend(Page::all().into_iter().map(A::Config));
+        v.extend(CrawlMode::ALL.map(A::Mode));
+        v.extend(SettingsPage::ALL.map(A::Settings));
+        v.extend(TabId::ALL.into_iter().filter(|t| t.supported()).map(A::BulkExport));
+        v
+    }
+
+    /// A stable id (`file.exit`, `config.page.crawl`, `export.tab.page_titles`).
+    pub fn id(self) -> String {
+        use MenuAction as A;
+        match self {
+            A::New => "file.new".into(),
+            A::NewWindow => "file.new_window".into(),
+            A::CrawlConfig => "config.window".into(),
+            A::Settings(p) => format!("settings.{}", p.id()),
+            A::Exit => "file.exit".into(),
+            A::ResetColumns => "view.reset_columns".into(),
+            A::ResetTabs => "view.reset_tabs".into(),
+            A::Mode(m) => format!("mode.{}", m.label().to_ascii_lowercase()),
+            A::Config(p) => format!("config.page.{}", p.id()),
+            A::ProfileLoad => "config.profiles.load".into(),
+            A::ProfileSaveAs => "config.profiles.save_as".into(),
+            A::ProfileSetDefault => "config.profiles.set_default".into(),
+            A::ProfileClearDefault => "config.profiles.clear_default".into(),
+            A::BulkExport(t) => format!("export.tab.{}", t.id()),
+            A::CrawlOverview => "reports.crawl_overview".into(),
+            A::IssuesOverview => "reports.issues_overview".into(),
+            A::XmlSitemap => "sitemaps.xml".into(),
+            A::About => "help.about".into(),
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<MenuAction> {
+        MenuAction::all().into_iter().find(|a| a.id() == id)
+    }
+}
+
+/// One menu entry.
+pub enum Entry {
+    /// Label, action and keyboard shortcut (as the system menu reads it, "CmdOrCtrl+O").
+    Action(String, MenuAction, Option<&'static str>),
+    /// An action shown with a tick when it's on.
+    Check(String, MenuAction),
+    /// Not available in this version yet.
+    Disabled(String, Option<&'static str>),
+    Separator,
+    Sub(String, Vec<Entry>),
+}
+
+fn act(label: &str, a: MenuAction) -> Entry {
+    Entry::Action(tr(label), a, None)
+}
+
+fn off(label: &str) -> Entry {
+    Entry::Disabled(tr(label), None)
+}
+
+fn sub(label: &str, entries: Vec<Entry>) -> Entry {
+    Entry::Sub(tr(label), entries)
+}
+
+/// A submenu whose items this version doesn't have yet.
+fn sub_off(label: &str, items: &[&str]) -> Entry {
+    sub(label, items.iter().map(|i| off(i)).collect())
+}
+
+/// A configuration page item: opens the dialog there, or is disabled when the page isn't built.
+fn page(p: Page) -> Entry {
+    if p.available() { act(p.label(), MenuAction::Config(p)) } else { off(p.label()) }
+}
+
+fn page_sub(p: Page) -> Entry {
+    sub(p.label(), p.children().iter().map(|k| page(*k)).collect())
+}
+
+/// File > Settings (and, on macOS, the application menu's Settings): the Settings dialog's pages.
+pub fn settings_menu() -> Vec<Entry> {
+    let mut v = vec![Entry::Action(tr("Settings"), MenuAction::Settings(SettingsPage::Licence), Some("CmdOrCtrl+Comma")), Entry::Separator];
+    v.extend(SettingsPage::ALL.into_iter().map(|p| act(p.label(), MenuAction::Settings(p))));
+    v
+}
+
+/// File, as the original shows it with database storage (its default). On macOS, Settings and
+/// Quit live in the application menu instead.
+fn file_menu() -> Vec<Entry> {
+    let mut v = vec![
+        Entry::Action(tr("New"), MenuAction::New, Some("CmdOrCtrl+N")),
+        Entry::Action(tr("New Window"), MenuAction::NewWindow, Some("CmdOrCtrl+Shift+N")),
+        Entry::Disabled(tr("Crawls..."), Some("CmdOrCtrl+O")),
+        sub_off("Open Recent", &[]),
+        Entry::Separator,
+        Entry::Disabled(tr("Close"), Some("CmdOrCtrl+W")),
+        off("Rename..."),
+        off("Delete"),
+        Entry::Separator,
+        off("Import..."),
+        sub_off("Import Recent", &[]),
+        off("Export..."),
+        Entry::Separator,
+        sub_off("Crawl Recent", &[]),
+        Entry::Separator,
+        Entry::Disabled(tr("Scheduling"), Some("CmdOrCtrl+T")),
+    ];
+    if !cfg!(target_os = "macos") {
+        v.extend([
+            Entry::Separator,
+            Entry::Sub(tr("Settings"), settings_menu()),
+            Entry::Separator,
+            Entry::Action(tr("Exit"), MenuAction::Exit, Some("Alt+F4")),
+        ]);
+    }
+    v
+}
+
+fn config_menu() -> Vec<Entry> {
+    use Page as P;
+    vec![
+        Entry::Action(tr("Crawl Config"), MenuAction::CrawlConfig, Some("CmdOrCtrl+Semicolon")),
+        Entry::Separator,
+        page_sub(P::Spider),
+        page_sub(P::Content),
+        page(P::Robots),
+        page(P::UrlRewriting),
+        page(P::Cdns),
+        page(P::Include),
+        page_sub(P::Exclude),
+        page(P::Speed),
+        page(P::UserAgent),
+        page(P::HttpHeader),
+        page_sub(P::Custom),
+        sub_off("API Access", &["Google Analytics 4", "Google Search Console", "PageSpeed Insights", "Majestic", "Ahrefs", "Moz", "AI", "Request API Data"]),
+        page_sub(P::Authentication),
+        page(P::Segments),
+        page(P::CrawlAnalysis),
+        Entry::Separator,
+        sub(
+            "Profiles",
+            vec![
+                act("Load...", MenuAction::ProfileLoad),
+                sub_off("Load Recent", &[]),
+                act("Save As...", MenuAction::ProfileSaveAs),
+                Entry::Separator,
+                act("Save Current Configuration as Default", MenuAction::ProfileSetDefault),
+                act("Clear Default Configuration", MenuAction::ProfileClearDefault),
+            ],
+        ),
+    ]
+}
+
+fn reports_menu() -> Vec<Entry> {
+    vec![
+        act("Crawl Overview", MenuAction::CrawlOverview),
+        sub("Issues Overview", vec![act("Found in Crawl", MenuAction::IssuesOverview), off("All Issues")]),
+        off("Segments Overview"),
+        sub_off("Redirects", &["All Redirects", "Redirect Chains", "Redirect & Canonical Chains", "Redirects to Error"]),
+        sub_off("Canonicals", &["Canonical Chains", "Non-Indexable Canonicals"]),
+        sub_off("Pagination", &["Non-200 Pagination URLs", "Unlinked Pagination URLs"]),
+        sub_off(
+            "Hreflang",
+            &[
+                "All hreflang URLs",
+                "Non-200 hreflang URLs",
+                "Unlinked hreflang URLs",
+                "Missing Return Links",
+                "Inconsistent Language & Region Return Links",
+                "Non Canonical Return Links",
+                "Noindex Return Links",
+            ],
+        ),
+        sub_off("Social", &["Non-200 OG Image URLs", "Non-200 X Card Image URLs"]),
+        off("Insecure Content"),
+        off("SERP Summary"),
+        off("Orphan Pages"),
+        sub_off(
+            "Structured Data",
+            &[
+                "Validation Errors & Warnings Summary",
+                "Validation Errors & Warnings",
+                "Parse Errors",
+                "Google Rich Results Features Summary",
+                "Google Rich Results Features",
+            ],
+        ),
+        sub_off("Javascript", &["Javascript Console Log Summary"]),
+        sub_off("PageSpeed", &["PageSpeed Opportunities Summary", "CSS Coverage Summary", "JavaScript Coverage Summary"]),
+        sub_off("Mobile", &["Target Size"]),
+        sub_off("Accessibility", &["Accessibility Violations Summary"]),
+        sub_off("HTTP Headers", &["HTTP Header Summary"]),
+        sub_off("Cookies", &["Cookie Summary"]),
+    ]
+}
+
+fn help_menu() -> Vec<Entry> {
+    vec![
+        off("User Guide"),
+        off("FAQ"),
+        off("Support"),
+        off("Feedback"),
+        Entry::Separator,
+        off("Check for Updates"),
+        off("Auto Check for Updates"),
+        off("Usage Stats"),
+        Entry::Separator,
+        off("Debug..."),
+        Entry::Separator,
+        act("About", MenuAction::About),
+    ]
+}
+
+/// The menu bar: each top-level menu with its entries, in the original's order.
+pub fn model() -> Vec<(String, Vec<Entry>)> {
+    use MenuAction as A;
+    let th = crawlcraft_core::Thresholds::default();
+    let exports = TabId::ALL
+        .into_iter()
+        .filter(|t| t.supported())
+        .map(|t| Entry::Action(format!("{} › {}", tr(t.title()), tr(&FilterId::All.label(t, &th))), A::BulkExport(t), None))
+        .collect();
+    vec![
+        (tr("File"), file_menu()),
+        (tr("View"), vec![act("Reset Columns for All Tables", A::ResetColumns), act("Reset Tabs", A::ResetTabs), off("Focus Mode")]),
+        (tr("Mode"), {
+            let mut v: Vec<Entry> = CrawlMode::ALL.into_iter().map(|m| Entry::Check(tr(m.label()), A::Mode(m))).collect();
+            v.extend([off("SERP"), off("Compare"), off("APIs")]);
+            v
+        }),
+        (tr("Configuration"), config_menu()),
+        (tr("Bulk Export"), exports),
+        (tr("Reports"), reports_menu()),
+        (tr("Sitemaps"), vec![act("XML Sitemap", A::XmlSitemap), off("Images Sitemap")]),
+        (
+            tr("Visualisations"),
+            [
+                "Crawl Tree Graph",
+                "Directory Tree Graph",
+                "Force-Directed Crawl Diagram",
+                "Force-Directed Directory Tree Diagram",
+                "3D Force-Directed Crawl Diagram",
+                "3D Force-Directed Directory Tree Diagram",
+            ]
+            .iter()
+            .map(|i| off(i))
+            .collect(),
+        ),
+        (tr("Crawl Analysis"), vec![off("Start"), off("Stop"), Entry::Separator, off("Configure")]),
+        (tr("MCP"), vec![off("Start MCP Server"), off("Stop MCP Server"), Entry::Separator, off("Configure")]),
+        (tr("Licence"), vec![off("Buy a Licence"), off("Enter Licence...")]),
+        (tr("Help"), help_menu()),
+    ]
+}
+
+/// Whether an action can run now.
+pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
+    match a {
+        // Modes can't change while a crawl runs.
+        MenuAction::Mode(_) => shell.state() == SpiderState::Idle,
+        _ => true,
+    }
+}
+
+/// Whether a ticked entry is on.
+pub fn checked(shell: &Shell, a: MenuAction) -> bool {
+    match a {
+        MenuAction::Mode(m) => shell.mode == m,
+        _ => false,
+    }
+}
+
+pub fn downloads() -> std::path::PathBuf {
+    std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_else(std::env::temp_dir)
+}
+
+/// Runs a menu action.
+pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
+    use MenuAction as A;
+    match a {
+        A::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+        A::ResetColumns => shell.tables.clear(),
+        A::ResetTabs => {
+            shell.tab = TabId::Internal;
+            shell.filters.clear();
+        }
+        A::Mode(m) => crate::list_mode::set_mode(shell, m),
+        A::New => shell.run(Command::Clear),
+        A::NewWindow => {
+            if let Err(e) = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).spawn()) {
+                shell.message = Some((format!("{} {e}", tr("A new window couldn't be opened:")), true));
+            }
+        }
+        A::Config(p) => crate::config_window::open(shell, p),
+        A::CrawlConfig => {
+            let page = shell.config_ui.page;
+            crate::config_window::open(shell, page);
+        }
+        A::Settings(p) => crate::settings_window::open(shell, p),
+        A::ProfileLoad => {
+            if let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() {
+                shell.run(Command::LoadConfig(path));
+            }
+        }
+        A::ProfileSaveAs => {
+            if let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("crawlcraft-config.json").save_file() {
+                shell.run(Command::SaveConfig(path));
+            }
+        }
+        A::ProfileSetDefault => {
+            if let Some(path) = crate::config_more::default_profile_path() {
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                shell.run(Command::SaveConfig(path));
+            }
+        }
+        A::ProfileClearDefault => {
+            if let Some(path) = crate::config_more::default_profile_path() {
+                let _ = std::fs::remove_file(path);
+            }
+            let auth = shell.session.config().auth;
+            shell.run(Command::SetConfig(Box::new(crawlcraft_core::CrawlConfig { auth, ..Default::default() })));
+            shell.message = Some((tr("The default configuration was cleared."), false));
+        }
+        A::BulkExport(tab) => shell.run(Command::ExportCsv { tab, filter: FilterId::All, path: downloads().join(format!("{}_all.csv", tab.id())) }),
+        A::CrawlOverview => shell.run(Command::ExportOverview(downloads().join("crawl_overview.csv"))),
+        A::IssuesOverview => shell.run(Command::ExportIssues(downloads().join("issues_overview.csv"))),
+        A::XmlSitemap => shell.run(Command::ExportSitemap(downloads().join("sitemap.xml"))),
+        A::About => shell.show_about = true,
+    }
+}
+
+/// The in-window menu bar (used where the system has no global menu bar).
+pub fn show(shell: &mut Shell, ui: &mut Ui) {
+    let menus = model();
+    let mut chosen = None;
+    egui::MenuBar::new().ui(ui, |ui| {
+        ui.style_mut().text_styles.insert(egui::TextStyle::Button, Theme::font(12.5));
+        for (title, entries) in &menus {
+            ui.menu_button(title.as_str(), |ui| draw(shell, ui, entries, &mut chosen));
+        }
+    });
+    if let Some(a) = chosen {
+        apply(shell, a, ui.ctx());
+    }
+}
+
+fn draw(shell: &Shell, ui: &mut Ui, entries: &[Entry], chosen: &mut Option<MenuAction>) {
+    for e in entries {
+        match e {
+            Entry::Action(label, a, key) => {
+                let b = egui::Button::new(label.as_str()).shortcut_text(key.map(shortcut_text).unwrap_or_default());
+                if ui.add_enabled(enabled(shell, *a), b).clicked() {
+                    *chosen = Some(*a);
+                }
+            }
+            Entry::Check(label, a) => {
+                if ui.selectable_label(checked(shell, *a), label.as_str()).clicked() {
+                    *chosen = Some(*a);
+                }
+            }
+            Entry::Disabled(label, key) => {
+                let b = egui::Button::new(label.as_str()).shortcut_text(key.map(shortcut_text).unwrap_or_default());
+                ui.add_enabled(false, b).on_disabled_hover_text(tr("Not available in this version yet."));
+            }
+            Entry::Separator => {
+                ui.separator();
+            }
+            Entry::Sub(label, children) => {
+                ui.menu_button(label.as_str(), |ui| draw(shell, ui, children, chosen));
+            }
+        }
+    }
+}
+
+/// "CmdOrCtrl+O" as this system writes it (⌘O on macOS).
+fn shortcut_text(key: &str) -> String {
+    let mac = cfg!(target_os = "macos");
+    let text = key.replace("CmdOrCtrl+", if mac { "⌘" } else { "Ctrl+" }).replace("Shift+", if mac { "⇧" } else { "Shift+" });
+    text.replace("Semicolon", ";").replace("Comma", ",")
+}
+
+pub fn about(shell: &mut Shell, ctx: &egui::Context) {
+    let mut open = shell.show_about;
+    egui::Window::new(tr("About CrawlCraft")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+        ui.label(egui::RichText::new("CrawlCraft").font(Theme::bold(18.0)));
+        ui.label(format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION")));
+        ui.label(tr("A website crawler and on-page audit tool, written in Rust."));
+    });
+    shell.show_about = open;
+}

@@ -1,0 +1,400 @@
+//! The record kept for every URL the crawl meets.
+
+/// What kind of file a URL turned out to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ContentKind {
+    Html,
+    JavaScript,
+    Css,
+    Image,
+    Media,
+    Font,
+    Xml,
+    Pdf,
+    Plugin,
+    Other,
+    Unknown,
+}
+
+impl ContentKind {
+    /// From the Content-Type header, falling back to the URL's extension.
+    pub fn detect(content_type: &str, url: &str) -> ContentKind {
+        let ct = content_type.to_ascii_lowercase();
+        let by_type = if ct.contains("html") {
+            Some(ContentKind::Html)
+        } else if ct.contains("javascript") || ct.contains("ecmascript") {
+            Some(ContentKind::JavaScript)
+        } else if ct.contains("text/css") {
+            Some(ContentKind::Css)
+        } else if ct.starts_with("image/") {
+            Some(ContentKind::Image)
+        } else if ct.starts_with("video/") || ct.starts_with("audio/") {
+            Some(ContentKind::Media)
+        } else if ct.starts_with("font/") || ct.contains("font-woff") || ct.contains("opentype") || ct.contains("truetype") {
+            Some(ContentKind::Font)
+        } else if ct.contains("xml") {
+            Some(ContentKind::Xml)
+        } else if ct.contains("pdf") {
+            Some(ContentKind::Pdf)
+        } else if ct.contains("shockwave") || ct.contains("java-applet") {
+            Some(ContentKind::Plugin)
+        } else if ct.is_empty() {
+            None
+        } else {
+            Some(ContentKind::Other)
+        };
+        by_type.unwrap_or_else(|| Self::from_extension(url))
+    }
+
+    /// From the URL's extension alone (for URLs not fetched yet).
+    pub fn from_extension(url: &str) -> ContentKind {
+        let path = url.split(['?', '#']).next().unwrap_or("");
+        let ext = path.rsplit('/').next().and_then(|f| f.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        match ext.as_str() {
+            "html" | "htm" | "php" | "asp" | "aspx" | "jsp" | "" => ContentKind::Html,
+            "js" | "mjs" => ContentKind::JavaScript,
+            "css" => ContentKind::Css,
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "avif" | "ico" | "bmp" => ContentKind::Image,
+            "mp4" | "webm" | "mp3" | "ogg" | "wav" | "mov" => ContentKind::Media,
+            "woff" | "woff2" | "ttf" | "otf" | "eot" => ContentKind::Font,
+            "xml" | "rss" => ContentKind::Xml,
+            "pdf" => ContentKind::Pdf,
+            "swf" => ContentKind::Plugin,
+            _ => ContentKind::Unknown,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Indexability {
+    Indexable,
+    NonIndexable,
+    Unknown,
+}
+
+impl Indexability {
+    pub fn label(self) -> &'static str {
+        match self {
+            Indexability::Indexable => "Indexable",
+            Indexability::NonIndexable => "Non-Indexable",
+            Indexability::Unknown => "",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LinkKind {
+    Hyperlink,
+    Image,
+    Css,
+    JavaScript,
+    Canonical,
+    Redirect,
+    /// `<link rel="next">` or `<link rel="prev">`.
+    Pagination,
+    /// `<link rel="alternate" hreflang>`.
+    Hreflang,
+    /// Listed in an XML sitemap (queued only; no link record is kept).
+    Sitemap,
+}
+
+impl LinkKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            LinkKind::Hyperlink => "Hyperlink",
+            LinkKind::Image => "Image",
+            LinkKind::Css => "CSS",
+            LinkKind::JavaScript => "JavaScript",
+            LinkKind::Canonical => "Canonical",
+            LinkKind::Redirect => "HTTP Redirect",
+            LinkKind::Pagination => "Pagination",
+            LinkKind::Hreflang => "Hreflang",
+            LinkKind::Sitemap => "XML Sitemap",
+        }
+    }
+}
+
+/// One link from a crawled page to another URL.
+#[derive(Clone, Debug)]
+pub struct LinkRecord {
+    pub from: String,
+    pub to: String,
+    pub anchor: String,
+    pub alt: Option<String>,
+    pub kind: LinkKind,
+    pub follow: bool,
+    pub has_size_attrs: bool,
+    /// An image tag with a `title` attribute.
+    pub has_title: bool,
+}
+
+/// One `<link rel="alternate" hreflang>` annotation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hreflang {
+    pub code: String,
+    /// Resolved URL.
+    pub url: String,
+}
+
+/// The structured data found in a page.
+#[derive(Clone, Debug, Default)]
+pub struct StructuredData {
+    pub jsonld: u32,
+    pub microdata: u32,
+    pub rdfa: u32,
+    /// JSON-LD blocks that aren't valid JSON.
+    pub parse_errors: u32,
+    /// Distinct types named (`Product`, `Organization`...), in order of appearance.
+    pub types: Vec<String>,
+}
+
+impl StructuredData {
+    pub fn any(&self) -> bool {
+        self.jsonld + self.microdata + self.rdfa > 0
+    }
+}
+
+/// Everything known about one URL.
+#[derive(Clone, Debug)]
+pub struct PageRecord {
+    pub address: String,
+    pub internal: bool,
+    pub content_type: String,
+    pub kind: ContentKind,
+    /// 0 when there was no response.
+    pub status_code: u16,
+    pub status: String,
+    pub indexability: Indexability,
+    pub indexability_status: String,
+    pub titles: Vec<String>,
+    pub meta_descriptions: Vec<String>,
+    pub meta_keywords: Vec<String>,
+    pub h1: Vec<String>,
+    pub h2: Vec<String>,
+    pub meta_robots: Vec<String>,
+    pub x_robots_tag: Option<String>,
+    pub meta_refresh: Option<String>,
+    pub canonicals: Vec<String>,
+    pub redirect_url: Option<String>,
+    pub size_bytes: u64,
+    pub word_count: usize,
+    pub response_time_ms: u64,
+    pub crawl_depth: u32,
+    pub outlinks: u32,
+    pub external_outlinks: u32,
+    pub hash: u64,
+    pub language: Option<String>,
+    pub http_version: String,
+    pub headers: Vec<(String, String)>,
+    pub last_modified: Option<String>,
+    pub blocked_by_robots: bool,
+    pub mixed_content: bool,
+    pub insecure_form: bool,
+    pub crawl_timestamp: String,
+    /// `<link rel="next">` URLs, resolved.
+    pub rel_next: Vec<String>,
+    /// `<link rel="prev">` URLs, resolved.
+    pub rel_prev: Vec<String>,
+    pub hreflang: Vec<Hreflang>,
+    /// An hreflang link sat in `<body>`.
+    pub hreflang_outside_head: bool,
+    pub structured: StructuredData,
+    /// `<a>` tags with an empty `href`.
+    pub empty_hrefs: u32,
+    /// `<a>` tags a crawler can't follow (`javascript:` links).
+    pub uncrawlable_links: u32,
+    /// For an XML sitemap: how many URLs (or sitemaps) it lists.
+    pub sitemap_entries: Option<usize>,
+    /// The page's HTML, kept for View Source (HTML pages only, capped).
+    pub source: Option<String>,
+    /// Page-level checks the scanner answers (outside-head tags, social tags, readability...).
+    pub audit: PageAudit,
+    /// JavaScript rendering: the original HTML's elements and what the browser reported. In
+    /// JavaScript mode the page's own fields hold the rendered HTML's elements.
+    pub js: Option<Box<JsAudit>>,
+    /// The rendered HTML, kept for View Source (capped like `source`).
+    pub rendered_source: Option<String>,
+}
+
+/// What one page's HTML says about the checks that need no other page.
+/// One Chrome console entry.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConsoleEntry {
+    /// `error`, `warning`, `issue`, `info` or `debug`.
+    pub level: String,
+    pub text: String,
+}
+
+/// What JavaScript rendering found on a page, next to the original HTML.
+#[derive(Clone, Debug, Default)]
+pub struct JsAudit {
+    pub raw_titles: Vec<String>,
+    pub raw_h1: Vec<String>,
+    pub raw_metas: Vec<String>,
+    pub raw_canonicals: Vec<String>,
+    pub raw_meta_robots: Vec<String>,
+    pub raw_word_count: usize,
+    /// Hyperlink targets found only in the rendered HTML.
+    pub js_outlinks: Vec<String>,
+    pub console: Vec<ConsoleEntry>,
+    /// Resources the page asked for that failed (an error status or no response).
+    pub failed_resources: u32,
+    /// Tap targets smaller than 24 by 24 CSS pixels.
+    pub small_targets: u32,
+    /// Share of the visible text (0 to 1) set smaller than 12 CSS pixels.
+    pub small_text_share: f32,
+    /// The page is wider than the window, so it scrolls sideways.
+    pub content_wider: bool,
+    /// Text elements below the contrast the WCAG AA level asks for.
+    pub contrast_fails: u32,
+    /// PNG of the rendered window.
+    pub screenshot: Option<std::sync::Arc<Vec<u8>>>,
+}
+
+impl JsAudit {
+    pub fn count(&self, level: &str) -> usize {
+        self.console.iter().filter(|c| c.level == level).count()
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PageAudit {
+    pub title_outside_head: bool,
+    pub meta_outside_head: bool,
+    pub canonical_outside_head: bool,
+    pub canonical_invalid_attr: bool,
+    /// Canonical hrefs as written were relative.
+    pub canonical_relative: bool,
+    pub canonical_fragment: bool,
+    pub og: Vec<(String, String)>,
+    pub og_outside_head: bool,
+    pub x_cards: Vec<(String, String)>,
+    pub x_cards_by_property: bool,
+    pub x_cards_outside_head: bool,
+    pub h1_alt_text: bool,
+    pub h1_non_sequential: bool,
+    pub h2_non_sequential: bool,
+    /// `target="_blank"` links to other sites without `noopener`/`noreferrer`.
+    pub unsafe_cross_origin: u32,
+    pub protocol_relative: u32,
+    /// Flesch reading-ease score of the body text (None when it has no words).
+    pub reading_ease: Option<f32>,
+    pub lorem_ipsum: bool,
+    pub soft_404: bool,
+    /// The page's bookmarks (`id`s and `<a name>`s).
+    pub ids: Vec<String>,
+    /// Same-site links with a fragment: (target address, fragment).
+    pub bookmarks: Vec<(String, String)>,
+    /// og:image and twitter:image, resolved.
+    pub og_image_url: Option<String>,
+    pub x_image_url: Option<String>,
+    /// `<link rel="amphtml">`, resolved.
+    pub amphtml: Option<String>,
+    pub amp: crate::html::AmpMarkup,
+    /// Near-duplicate signature of the body text (empty for very short pages).
+    pub minhash: Vec<u32>,
+    /// What the tree builder saw of `<html>`, `<head>` and `<body>`.
+    pub structure: crate::dom::Structure,
+    pub a11y: crate::a11y::Violations,
+    /// The `<meta name="viewport">` content.
+    pub viewport: Option<String>,
+    /// Elements that need a browser plugin (applets, Flash, Silverlight).
+    pub plugins: u32,
+    /// `<link rel="alternate" media="…">` pointing at a mobile version, resolved.
+    pub mobile_alt: Option<String>,
+    /// Matches per configured custom search.
+    pub search_hits: Vec<u32>,
+    /// Values per configured extractor.
+    pub extracted: Vec<Vec<String>>,
+    /// `<meta name="fragment" content="!">` of the old AJAX crawling scheme.
+    pub ajax_meta_fragment: bool,
+}
+
+impl PageAudit {
+    /// The first value of an Open Graph or card tag.
+    pub fn tag<'a>(tags: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        tags.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+    }
+}
+
+impl PageRecord {
+    pub fn new(address: String, internal: bool, crawl_depth: u32) -> PageRecord {
+        PageRecord {
+            kind: ContentKind::from_extension(&address),
+            address,
+            internal,
+            content_type: String::new(),
+            status_code: 0,
+            status: String::new(),
+            indexability: Indexability::Unknown,
+            indexability_status: String::new(),
+            titles: Vec::new(),
+            meta_descriptions: Vec::new(),
+            meta_keywords: Vec::new(),
+            h1: Vec::new(),
+            h2: Vec::new(),
+            meta_robots: Vec::new(),
+            x_robots_tag: None,
+            meta_refresh: None,
+            canonicals: Vec::new(),
+            redirect_url: None,
+            size_bytes: 0,
+            word_count: 0,
+            response_time_ms: 0,
+            crawl_depth,
+            outlinks: 0,
+            external_outlinks: 0,
+            hash: 0,
+            language: None,
+            http_version: String::new(),
+            headers: Vec::new(),
+            last_modified: None,
+            blocked_by_robots: false,
+            mixed_content: false,
+            insecure_form: false,
+            crawl_timestamp: String::new(),
+            rel_next: Vec::new(),
+            rel_prev: Vec::new(),
+            hreflang: Vec::new(),
+            hreflang_outside_head: false,
+            structured: StructuredData::default(),
+            empty_hrefs: 0,
+            uncrawlable_links: 0,
+            sitemap_entries: None,
+            source: None,
+            js: None,
+            rendered_source: None,
+            audit: PageAudit::default(),
+        }
+    }
+
+    pub fn is_html(&self) -> bool {
+        self.kind == ContentKind::Html
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+
+    /// The meta robots and X-Robots-Tag directives, lower-cased and split.
+    pub fn directives(&self) -> Vec<String> {
+        let mut d: Vec<String> = Vec::new();
+        for src in self.meta_robots.iter().chain(self.x_robots_tag.iter()) {
+            for part in src.split(',') {
+                let p = part.trim().to_ascii_lowercase();
+                if !p.is_empty() {
+                    d.push(p);
+                }
+            }
+        }
+        d
+    }
+
+    pub fn has_directive(&self, name: &str) -> bool {
+        self.directives().iter().any(|d| d == name || d.starts_with(&format!("{name}:")))
+    }
+
+    pub fn https(&self) -> bool {
+        self.address.starts_with("https://")
+    }
+}

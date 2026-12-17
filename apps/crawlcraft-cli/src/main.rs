@@ -1,0 +1,310 @@
+//! `crawlcraft-cli`: the same crawl as the window, headless.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, SearchMode, search_pattern};
+use crawlcraft_core::{FilterId, Scope, TabId};
+use crawlcraft_engine::{COMMANDS, Command, Session, issues};
+
+#[derive(Parser)]
+#[command(name = "crawlcraft-cli", version, about = "Crawl a website and export what CrawlCraft finds")]
+struct Cli {
+    #[command(subcommand)]
+    command: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Crawl a site and write one CSV per supported tab into a folder.
+    Crawl(Box<CrawlArgs>),
+    /// List the command ids the app registers.
+    Commands,
+}
+
+#[derive(clap::Args)]
+struct CrawlArgs {
+    /// The URL to start from (spider mode). Leave out with `--list` or `--sitemap-list`.
+    #[arg(required_unless_present_any = ["list", "sitemap_list"])]
+    url: Option<String>,
+    /// List mode: crawl only the URLs in this file (one a line, or a CSV export); also writes
+    /// `list_export.csv` in upload order.
+    #[arg(long, conflicts_with_all = ["url", "sitemap_list"])]
+    list: Option<PathBuf>,
+    /// List mode: download this XML sitemap (or index) and crawl only the URLs it lists.
+    #[arg(long, conflicts_with = "url")]
+    sitemap_list: Option<String>,
+    /// List mode: follow redirects to the final target.
+    #[arg(long)]
+    always_follow_redirects: bool,
+    /// List mode: follow canonicals to the final target.
+    #[arg(long)]
+    always_follow_canonicals: bool,
+    /// Folder for the CSV files (created if missing).
+    #[arg(long, default_value = "crawlcraft-export")]
+    output: PathBuf,
+    /// A configuration profile saved from the window (Configuration > Profiles > Save As...);
+    /// the other options change it.
+    #[arg(long)]
+    config: Option<PathBuf>,
+    /// Most URLs to crawl (0 = no limit; default 5000000).
+    #[arg(long)]
+    max_urls: Option<usize>,
+    /// Requests at once (default 5).
+    #[arg(long)]
+    threads: Option<usize>,
+    /// Only crawl internal URLs that match this regex whole (repeatable).
+    #[arg(long = "include", value_name = "REGEX")]
+    includes: Vec<String>,
+    /// Don't crawl URLs that match this regex whole (repeatable).
+    #[arg(long = "exclude", value_name = "REGEX")]
+    excludes: Vec<String>,
+    /// The user-agent to send.
+    #[arg(long)]
+    user_agent: Option<String>,
+    /// An extra request header, `NAME: VALUE` (repeatable).
+    #[arg(long = "header", value_name = "NAME: VALUE")]
+    headers: Vec<String>,
+    /// Crawl the whole host instead of the start folder only.
+    #[arg(long)]
+    whole_host: bool,
+    /// Ignore robots.txt.
+    #[arg(long)]
+    ignore_robots: bool,
+    /// Read the site's XML sitemaps and crawl the URLs they list (fills the Sitemaps tab).
+    #[arg(long)]
+    sitemaps: bool,
+    /// Also crawl the URLs in rel="next"/"prev" and hreflang links.
+    #[arg(long)]
+    follow_alternates: bool,
+    /// A custom search, `NAME=TEXT` (repeatable). Start TEXT with `re:` for a regex and with
+    /// `!` for "does not contain"; it searches the HTML.
+    #[arg(long = "search", value_name = "NAME=TEXT")]
+    searches: Vec<String>,
+    /// A custom extractor, `NAME=css:SELECTOR`, `NAME=css:SELECTOR@ATTRIBUTE`,
+    /// `NAME=xpath:EXPRESSION` or `NAME=regex:PATTERN` (repeatable); elements give their text.
+    #[arg(long = "extract", value_name = "NAME=KIND:EXPRESSION")]
+    extractors: Vec<String>,
+    /// Render pages with JavaScript in an installed Chrome or Chromium (fills the JavaScript tab).
+    #[arg(long)]
+    javascript: bool,
+}
+
+fn main() -> ExitCode {
+    match Cli::parse().command {
+        Cmd::Commands => {
+            for c in COMMANDS {
+                println!("{:<18} {}", c.id, c.description);
+            }
+            ExitCode::SUCCESS
+        }
+        Cmd::Crawl(args) => {
+            let CrawlArgs {
+                url,
+                list,
+                sitemap_list,
+                always_follow_redirects,
+                always_follow_canonicals,
+                output,
+                config,
+                max_urls,
+                threads,
+                includes,
+                excludes,
+                user_agent,
+                headers,
+                whole_host,
+                ignore_robots,
+                sitemaps,
+                follow_alternates,
+                searches,
+                extractors,
+                javascript,
+            } = *args;
+            let custom = match (searches.iter().map(|s| parse_search(s)).collect(), extractors.iter().map(|e| parse_extractor(e)).collect()) {
+                (Ok(s), Ok(e)) => (s, e),
+                (Err(e), _) | (_, Err(e)) => {
+                    eprintln!("{e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let source = match (url, list, sitemap_list) {
+                (_, Some(file), _) => match std::fs::read_to_string(&file) {
+                    Ok(text) => Source::List(text),
+                    Err(e) => {
+                        eprintln!("Couldn't read {}: {e}", file.display());
+                        return ExitCode::FAILURE;
+                    }
+                },
+                (_, None, Some(sm)) => Source::Sitemap(sm),
+                (Some(u), None, None) => Source::Url(u),
+                (None, None, None) => return ExitCode::FAILURE,
+            };
+            let base = match config.map(|p| {
+                std::fs::read_to_string(&p).map_err(|e| format!("Couldn't read {}: {e}", p.display())).and_then(|t| crawlcraft_core::CrawlConfig::from_json(&t))
+            }) {
+                Some(Ok(c)) => c,
+                Some(Err(e)) => {
+                    eprintln!("{e}");
+                    return ExitCode::FAILURE;
+                }
+                None => crawlcraft_core::CrawlConfig::default(),
+            };
+            let mut header_pairs = Vec::new();
+            for h in &headers {
+                let Some((k, v)) = h.split_once(':') else {
+                    eprintln!("A header needs a name and a value: \"{h}\"");
+                    return ExitCode::FAILURE;
+                };
+                header_pairs.push((k.trim().to_string(), v.trim().to_string()));
+            }
+            let o = Options {
+                base,
+                includes,
+                excludes,
+                user_agent,
+                headers: header_pairs,
+                max_urls,
+                threads,
+                whole_host,
+                ignore_robots,
+                sitemaps,
+                follow_alternates,
+                always_follow_redirects,
+                always_follow_canonicals,
+                searches: custom.0,
+                extractors: custom.1,
+                javascript,
+            };
+            match crawl(source, &output, o) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+    }
+}
+
+enum Source {
+    Url(String),
+    List(String),
+    Sitemap(String),
+}
+
+struct Options {
+    base: crawlcraft_core::CrawlConfig,
+    includes: Vec<String>,
+    excludes: Vec<String>,
+    user_agent: Option<String>,
+    headers: Vec<(String, String)>,
+    max_urls: Option<usize>,
+    threads: Option<usize>,
+    whole_host: bool,
+    ignore_robots: bool,
+    sitemaps: bool,
+    follow_alternates: bool,
+    always_follow_redirects: bool,
+    always_follow_canonicals: bool,
+    searches: Vec<CustomSearch>,
+    extractors: Vec<Extractor>,
+    javascript: bool,
+}
+
+fn parse_search(arg: &str) -> Result<CustomSearch, String> {
+    let (name, text) = arg.split_once('=').ok_or_else(|| format!("--search needs NAME=TEXT, got {arg}"))?;
+    let (mode, text) = match text.strip_prefix('!') {
+        Some(t) => (SearchMode::NotContains, t),
+        None => (SearchMode::Contains, text),
+    };
+    let (regex, query) = match text.strip_prefix("re:") {
+        Some(q) => (true, q),
+        None => (false, text),
+    };
+    let s = CustomSearch { name: name.into(), mode, query: query.into(), regex, ..CustomSearch::default() };
+    if search_pattern(&s).is_none() {
+        return Err(format!("--search {name}: the regular expression doesn't compile"));
+    }
+    Ok(s)
+}
+
+fn parse_extractor(arg: &str) -> Result<Extractor, String> {
+    let bad = || format!("--extract needs NAME=css:…, NAME=xpath:… or NAME=regex:…, got {arg}");
+    let (name, rest) = arg.split_once('=').ok_or_else(bad)?;
+    let (kind, expr) = rest.split_once(':').ok_or_else(bad)?;
+    let mut e = Extractor { name: name.into(), what: ExtractWhat::Text, ..Extractor::default() };
+    match kind {
+        "css" => {
+            e.by = ExtractBy::Css;
+            let (sel, attr) = expr.rsplit_once('@').filter(|(_, a)| !a.contains([' ', ']', '>'])).unwrap_or((expr, ""));
+            e.expr = sel.into();
+            e.attribute = attr.into();
+        }
+        "xpath" => {
+            e.by = ExtractBy::XPath;
+            e.expr = expr.into();
+        }
+        "regex" => {
+            e.by = ExtractBy::Regex;
+            e.expr = expr.into();
+        }
+        _ => return Err(bad()),
+    }
+    Ok(e)
+}
+
+fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), String> {
+    let mut s = Session::default();
+    let mut c = o.base;
+    if let Some(n) = o.max_urls {
+        c.max_urls = n;
+    }
+    if let Some(n) = o.threads {
+        c.max_threads = n.clamp(1, 32);
+    }
+    if o.whole_host {
+        c.scope = Scope::Subdomain;
+    }
+    c.respect_robots &= !o.ignore_robots;
+    c.crawl_sitemaps |= o.sitemaps;
+    c.crawl_pagination |= o.follow_alternates;
+    c.crawl_hreflang |= o.follow_alternates;
+    c.always_follow_redirects |= o.always_follow_redirects;
+    c.always_follow_canonicals |= o.always_follow_canonicals;
+    c.custom_searches.extend(o.searches);
+    c.extractors.extend(o.extractors);
+    c.include.extend(o.includes);
+    c.exclude.extend(o.excludes);
+    c.http_headers.extend(o.headers);
+    if let Some(ua) = o.user_agent {
+        c.user_agent = ua;
+    }
+    if o.javascript {
+        c.render.mode = crawlcraft_core::Rendering::JavaScript;
+    }
+    s.dispatch(Command::SetConfig(Box::new(c)))?;
+    let start = match source {
+        Source::Url(u) => Command::Start(u),
+        Source::List(text) => Command::StartList(text),
+        Source::Sitemap(u) => Command::StartSitemapList(u),
+    };
+    eprintln!("{}", s.dispatch(start)?);
+    s.wait(|p| eprint!("\rCompleted {} of {} ({:.0}%) {} Remaining   ", p.completed, p.total, p.percent(), p.remaining()));
+    eprintln!();
+    std::fs::create_dir_all(output).map_err(|e| format!("Couldn't create {}: {e}", output.display()))?;
+    for tab in TabId::ALL.into_iter().filter(|t| t.supported()) {
+        let path = output.join(format!("{}_all.csv", tab.id()));
+        eprintln!("{}", s.dispatch(Command::ExportCsv { tab, filter: FilterId::All, path })?);
+    }
+    if s.mode() == crawlcraft_engine::CrawlMode::List {
+        eprintln!("{}", s.dispatch(Command::ExportList(output.join("list_export.csv")))?);
+    }
+    let th = s.config().thresholds;
+    let counts = s.filter_counts();
+    for i in issues::list(&counts, &th) {
+        println!("{:<12} {:<7} {:>6}  {}", i.kind.label(), i.priority.label(), i.urls, i.name);
+    }
+    Ok(())
+}

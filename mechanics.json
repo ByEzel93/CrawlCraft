@@ -1,0 +1,740 @@
+{
+  "version": 1,
+  "note": "source names a decompiled method in the original's Java archive (obfuscated names kept) or a resource; estimated=true means we chose the value.",
+  "values": [
+    {
+      "name": "accent",
+      "group": "theme",
+      "value": "#73b72b",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "accent light",
+      "group": "theme",
+      "value": "#73b72b33",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "background",
+      "group": "theme",
+      "value": "#f2f2f2",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "base",
+      "group": "theme",
+      "value": "#ececec",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "inner",
+      "group": "theme",
+      "value": "#f9f9f9",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "border",
+      "group": "theme",
+      "value": "#d0d0d0",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "danger",
+      "group": "theme",
+      "value": "#c92d2d",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "orange",
+      "group": "theme",
+      "value": "#ffbc2b",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "info blue",
+      "group": "theme",
+      "value": "#6d7bba",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "toolbar",
+      "group": "theme",
+      "value": "#474747",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "toolbar field",
+      "group": "theme",
+      "value": "#6a6a6a",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "toolbar field focused",
+      "group": "theme",
+      "value": "#343434",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "toolbar button",
+      "group": "theme",
+      "value": "#292929",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "url font px",
+      "group": "theme",
+      "value": 16,
+      "unit": "px",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "radius px",
+      "group": "theme",
+      "value": 3,
+      "unit": "px",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "table font px",
+      "group": "theme",
+      "value": 12,
+      "unit": "px",
+      "source": "installed program style sheets"
+    },
+    {
+      "name": "row height px",
+      "group": "theme",
+      "value": 24,
+      "unit": "px",
+      "source": "installed program style sheets (2em)"
+    },
+    {
+      "name": "font",
+      "group": "theme",
+      "value": "Roboto for pixel widths; system UI font for the interface",
+      "source": "uk.co.screamingfrog.utils.av.id523839099 (/fonts/SfRoboto-*.ttf)"
+    },
+    {
+      "name": "main tabs",
+      "group": "layout",
+      "value": "Internal, External, Security, Response Codes, URL, Page Titles, Meta Description, Meta Keywords, H1, H2, Content, Images, Canonicals, Pagination, Directives, Hreflang, JavaScript, Links, Structured Data, Sitemaps, PageSpeed",
+      "source": "installed program string tables"
+    },
+    {
+      "name": "unavailable tabs",
+      "group": "layout",
+      "value": "JavaScript, PageSpeed",
+      "source": "our scope"
+    },
+    {
+      "name": "lower tabs",
+      "group": "layout",
+      "value": "URL Details, Inlinks, Outlinks, Image Details, Resources, SERP Snippet, Rendered Page, View Source, HTTP Headers",
+      "source": "installed program string tables"
+    },
+    {
+      "name": "right tabs",
+      "group": "layout",
+      "value": "Overview, Issues, Site Structure, Segments, Response Times, API, Spelling & Grammar",
+      "source": "installed program string tables"
+    },
+    {
+      "name": "status texts",
+      "group": "layout",
+      "value": "Spider Mode: {state}, Average: {avg} URL/s. Current: {cur} URL/s., Completed {n} of {m} ({p}%) {r} Remaining",
+      "source": "installed program string tables"
+    },
+    {
+      "name": "window size",
+      "group": "layout",
+      "value": "1470, 846",
+      "unit": "pt",
+      "source": "original's saved window preferences on this computer"
+    },
+    {
+      "name": "threads (1 to 32)",
+      "group": "crawl",
+      "value": 5,
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @306 mMaxThreads=5"
+    },
+    {
+      "name": "response timeout secs",
+      "group": "crawl",
+      "value": 20,
+      "unit": "s",
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @316 mResponseTimeoutInSeconds=20"
+    },
+    {
+      "name": "default scope",
+      "group": "crawl",
+      "value": "Subfolder",
+      "estimated": true
+    },
+    {
+      "name": "subdomains are external",
+      "group": "crawl",
+      "value": true,
+      "estimated": true
+    },
+    {
+      "name": "respect robots",
+      "group": "crawl",
+      "value": true,
+      "estimated": true
+    },
+    {
+      "name": "robots rule",
+      "group": "crawl",
+      "value": "longest match wins; Allow wins a tie; * and $ supported",
+      "estimated": true
+    },
+    {
+      "name": "redirects",
+      "group": "crawl",
+      "value": "target queued keeping depth; at most 10 in a chain",
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @351 mMaxRedirects=10"
+    },
+    {
+      "name": "canonicals queued",
+      "group": "crawl",
+      "value": true,
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @384 mCrawlCanonicals=true"
+    },
+    {
+      "name": "external urls",
+      "group": "crawl",
+      "value": "status checked, not explored",
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> crawl external links = true"
+    },
+    {
+      "name": "check images css js",
+      "group": "crawl",
+      "value": true,
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @205-271"
+    },
+    {
+      "name": "kept html bytes",
+      "group": "crawl",
+      "value": 524288,
+      "unit": "bytes",
+      "estimated": true
+    },
+    {
+      "name": "user agent",
+      "group": "crawl",
+      "value": "Mozilla/5.0 (compatible; CrawlCraft/<version>)",
+      "source": "our own"
+    },
+    {
+      "name": "current rate window secs",
+      "group": "crawl",
+      "value": 5,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "title over chars",
+      "group": "thresholds",
+      "value": 60,
+      "unit": "characters",
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @0020"
+    },
+    {
+      "name": "title below chars",
+      "group": "thresholds",
+      "value": 30,
+      "unit": "characters",
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @001a"
+    },
+    {
+      "name": "title over px",
+      "group": "thresholds",
+      "value": 561,
+      "unit": "px",
+      "source": "seo.spider.h.id1274404172.<clinit> @000b, profile [0][0]"
+    },
+    {
+      "name": "title below px",
+      "group": "thresholds",
+      "value": 200,
+      "unit": "px",
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @0008"
+    },
+    {
+      "name": "description over chars",
+      "group": "thresholds",
+      "value": 155,
+      "unit": "characters",
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @003e"
+    },
+    {
+      "name": "description below chars",
+      "group": "thresholds",
+      "value": 70,
+      "unit": "characters",
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @0038"
+    },
+    {
+      "name": "description over px",
+      "group": "thresholds",
+      "value": 985,
+      "unit": "px",
+      "source": "seo.spider.h.id1274404172.<clinit> @0017, profile [0][2]"
+    },
+    {
+      "name": "description below px",
+      "group": "thresholds",
+      "value": 400,
+      "unit": "px",
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @0026"
+    },
+    {
+      "name": "h1 over chars",
+      "group": "thresholds",
+      "value": 70,
+      "unit": "characters",
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @005d"
+    },
+    {
+      "name": "h2 over chars",
+      "group": "thresholds",
+      "value": 70,
+      "unit": "characters",
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @0063"
+    },
+    {
+      "name": "url over chars",
+      "group": "thresholds",
+      "value": 115,
+      "unit": "characters",
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @0057"
+    },
+    {
+      "name": "image over kb",
+      "group": "thresholds",
+      "value": 100,
+      "unit": "kB",
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @0069 (1 KB = 1024 bytes)"
+    },
+    {
+      "name": "alt over chars",
+      "group": "thresholds",
+      "value": 100,
+      "unit": "characters",
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @006f"
+    },
+    {
+      "name": "low content words",
+      "group": "thresholds",
+      "value": 200,
+      "unit": "words",
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @0075"
+    },
+    {
+      "name": "slow response secs",
+      "group": "thresholds",
+      "value": 1.0,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "title pixel font px",
+      "group": "thresholds",
+      "value": 20,
+      "unit": "px",
+      "source": "seo.spider.h.id1274404172.id1595569444() @000f"
+    },
+    {
+      "name": "description pixel font px",
+      "group": "thresholds",
+      "value": 14,
+      "unit": "px",
+      "source": "seo.spider.h.id1274404172.id1595569444() @0039"
+    },
+    {
+      "name": "kinds",
+      "group": "issues",
+      "value": "Issue, Warning, Opportunity",
+      "source": "installed program string tables"
+    },
+    {
+      "name": "priorities",
+      "group": "issues",
+      "value": "High, Medium, Low",
+      "source": "installed program string tables"
+    },
+    {
+      "name": "per filter kind and priority",
+      "group": "issues",
+      "value": "see MECHANICS.md, Issues",
+      "source": "uk.co.screamingfrog.seospider.au.a.id.<clinit>"
+    },
+    {
+      "name": "commands",
+      "group": "automation",
+      "value": "crawl.start, crawl.pause, crawl.resume, crawl.stop, crawl.clear, config.scope, config.threads, config.max_urls, config.robots, config.set, export.csv, export.sitemap, export.issues, export.overview",
+      "source": "our own"
+    },
+    {
+      "name": "right pane width",
+      "group": "layout",
+      "value": 615,
+      "unit": "pt",
+      "source": "original's saved window preferences on this computer"
+    },
+    {
+      "name": "lower pane height",
+      "group": "layout",
+      "value": 315,
+      "unit": "pt",
+      "source": "original's saved window preferences on this computer"
+    },
+    {
+      "name": "theme",
+      "group": "layout",
+      "value": "light",
+      "source": "original's saved window preferences on this computer"
+    },
+    {
+      "name": "main tabs in the original, in order",
+      "group": "layout",
+      "value": "Dashboard, Internal, External, Security, Response Codes, URL, Page Titles, Meta Description, Meta Keywords, H1, H2, Content, Images, Canonicals, Pagination, Directives, Hreflang, JavaScript, Links, AMP, Structured Data, Social, Sitemaps, PageSpeed, Mobile, Accessibility, Custom Search, Custom Extraction, Custom JavaScript, Analytics, Search Console, Validation, Link Metrics, AI",
+      "source": "original's saved window preferences on this computer"
+    },
+    {
+      "name": "lower tabs in the original, in order",
+      "group": "layout",
+      "value": "URL Details, Inlinks, Outlinks, Image Details, Resources, SERP Snippet, Rendered Page, Chrome Console Log, View Source, HTTP Headers, Cookies, Duplicate Details, Structured Data Details, Lighthouse Details, Accessibility Details, Spelling & Grammar Details, N-grams",
+      "source": "original's saved window preferences on this computer"
+    },
+    {
+      "name": "right tabs in the original, in order",
+      "group": "layout",
+      "value": "Overview, Issues, Site Structure, Segments, Response Times, API, Spelling & Grammar, Semantic Search",
+      "source": "original's saved window preferences on this computer"
+    },
+    {
+      "name": "crawl total limit",
+      "group": "crawl",
+      "value": 5000000,
+      "unit": "URLs",
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @295-302"
+    },
+    {
+      "name": "check links outside start folder",
+      "group": "crawl",
+      "value": true,
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @310"
+    },
+    {
+      "name": "connection failure retries",
+      "group": "crawl",
+      "value": 2,
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @333"
+    },
+    {
+      "name": "5xx retries",
+      "group": "crawl",
+      "value": 0,
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @327"
+    },
+    {
+      "name": "max url length",
+      "group": "crawl",
+      "value": 10000,
+      "unit": "UTF-16 units",
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @358"
+    },
+    {
+      "name": "respect noindex, canonical; always follow redirects",
+      "group": "crawl",
+      "value": false,
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @337-347"
+    },
+    {
+      "name": "follow nofollow links",
+      "group": "crawl",
+      "value": false,
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @275-281"
+    },
+    {
+      "name": "high external outlinks",
+      "group": "thresholds",
+      "value": 10,
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @0045"
+    },
+    {
+      "name": "high internal outlinks",
+      "group": "thresholds",
+      "value": 1000,
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @004b"
+    },
+    {
+      "name": "high crawl depth",
+      "group": "thresholds",
+      "value": 3,
+      "source": "seo.spider.config.SpiderFilterWatermarkConfig.<init> @0052"
+    },
+    {
+      "name": "pixel width",
+      "group": "thresholds",
+      "value": "AWT stringWidth of visible trimmed text in Roboto Regular",
+      "source": "seo.spider.h.id.id1595569444(String,int); seo.spider.h.id704034140.id(String)"
+    },
+    {
+      "name": "snippet cut-off",
+      "group": "thresholds",
+      "value": "binary search for longest fitting prefix; back to last space unless unspaced script",
+      "source": "seo.spider.h.id704034140.id1595569444(String,int,int,int)"
+    },
+    {
+      "name": "filter comparison",
+      "group": "thresholds",
+      "value": "strict; any title matches; UTF-16 length; Below skips empty",
+      "source": "uk.co.screamingfrog.seospider.as.a.id1980069457.id1595569444"
+    },
+    {
+      "name": "native launcher",
+      "group": "automation",
+      "value": "runs the Java start script via system()",
+      "source": "ScreamingFrogSEOSpiderLauncher _main 0x100001494"
+    },
+    {
+      "name": "glyph width outside U+0020..U+017F",
+      "group": "thresholds",
+      "value": 1150,
+      "unit": "font units",
+      "estimated": true
+    },
+    {
+      "name": "menu bar on macOS",
+      "group": "layout",
+      "value": "system menu bar at the top of the screen, with an application menu",
+      "source": "person's picture of the original"
+    },
+    {
+      "name": "crawl pagination",
+      "group": "crawl",
+      "value": false,
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @410 mCrawlRelNextPrev"
+    },
+    {
+      "name": "crawl hreflang",
+      "group": "crawl",
+      "value": false,
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @487 mCrawlHreflang"
+    },
+    {
+      "name": "crawl linked xml sitemaps",
+      "group": "crawl",
+      "value": false,
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @548 mCrawlSitemaps"
+    },
+    {
+      "name": "auto discover sitemaps via robots.txt",
+      "group": "crawl",
+      "value": true,
+      "source": "seo.spider.config.SpiderCrawlConfig.<init> @553 mAutoDiscoverSitemaps"
+    },
+    {
+      "name": "sitemap fallback",
+      "group": "crawl",
+      "value": "/sitemap.xml when robots.txt names none",
+      "estimated": true
+    },
+    {
+      "name": "sitemap url depth",
+      "group": "crawl",
+      "value": 1,
+      "estimated": true
+    },
+    {
+      "name": "non-descriptive anchors",
+      "group": "thresholds",
+      "value": "click here, click this, find out more, go, here, learn more, more, over here, read here, read more, right here, start, this",
+      "source": "seo.spider.config.LinksFilterConfig.<clinit>"
+    },
+    {
+      "name": "anchor comparison",
+      "group": "thresholds",
+      "value": "whole text, ignoring case, surrounding whitespace and \" ' ! .; internal outlinks only; self links skipped",
+      "source": "seo.spider.config.LinksFilterConfig"
+    },
+    {
+      "name": "sitemap over urls",
+      "group": "thresholds",
+      "value": 50000,
+      "unit": "URLs",
+      "source": "filter name tab.sitemaps.filter.over_50k_urls"
+    },
+    {
+      "name": "sitemap over bytes",
+      "group": "thresholds",
+      "value": 52428800,
+      "unit": "bytes",
+      "estimated": true
+    },
+    {
+      "name": "hreflang code format",
+      "group": "thresholds",
+      "value": "ISO 639-1 [-Script] [-ISO 3166-1 alpha-2] or x-default",
+      "estimated": true
+    },
+    {
+      "name": "new tab issue pairs",
+      "group": "issues",
+      "value": "Pagination, Hreflang, Links, Structured Data, Sitemaps: see MECHANICS.md",
+      "source": "uk.co.screamingfrog.seospider.au.a.id.<clinit>"
+    },
+    {
+      "name": "cross-page filter rules",
+      "group": "thresholds",
+      "value": "pagination, hreflang, links, structured data and sitemap rules as in MECHANICS.md",
+      "estimated": true
+    },
+    {
+      "name": "list mode crawl depth",
+      "group": "list mode",
+      "value": "0 (only the listed URLs)",
+      "source": "uk.co.screamingfrog.seospider.ak.id1595569444.id(String, SpiderConfigPersistableState, ...)"
+    },
+    {
+      "name": "list mode redirects/canonicals",
+      "group": "list mode",
+      "value": "followed only with Always Follow Redirects / Always Follow Canonicals",
+      "source": "translations bundle (behaviour only)"
+    },
+    {
+      "name": "list toolbar sizes",
+      "group": "design",
+      "value": "Upload 93 pt at x 431.5, Export 102 pt after 10.5, Start 95.5 pt after 36",
+      "source": "screenshot of the original in list mode"
+    },
+    {
+      "name": "www twin is internal",
+      "group": "crawl",
+      "value": "a host and its www. twin are one site",
+      "estimated": true
+    },
+    {
+      "name": "config tree width",
+      "group": "config dialog",
+      "value": "140-305 px",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "config dialog size",
+      "group": "config dialog",
+      "value": "960x660",
+      "estimated": true
+    },
+    {
+      "name": "render wait default",
+      "group": "rendering",
+      "value": "Network Idle",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "ajax timeout",
+      "group": "rendering",
+      "value": "5 s (1-300)",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "window resize time",
+      "group": "rendering",
+      "value": "1 s (1-300)",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "window presets",
+      "group": "rendering",
+      "value": "17 presets, Googlebot Mobile: Smartphone 411x731 default",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "javascript error reporting default",
+      "group": "rendering",
+      "value": "off",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "limit crawl total",
+      "group": "limits",
+      "value": "on, 5000000",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "urls per crawl depth",
+      "group": "limits",
+      "value": "off, 1000",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "max folder depth",
+      "group": "limits",
+      "value": "off, 5",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "query strings",
+      "group": "limits",
+      "value": "off, 5",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "crawl total per subdomain",
+      "group": "limits",
+      "value": "off, 1000",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "max redirects",
+      "group": "limits",
+      "value": "10 (1-20)",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "max links per url",
+      "group": "limits",
+      "value": "10000 (1-50000)",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "max page size",
+      "group": "limits",
+      "value": "50000 KB (KB = 1000 bytes)",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "5xx retries",
+      "group": "advanced",
+      "value": "0",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "connection failure retries",
+      "group": "advanced",
+      "value": "2 (0-20)",
+      "source": "original's configuration classes (static reading)"
+    },
+    {
+      "name": "max urls per second",
+      "group": "speed",
+      "value": "2.0",
+      "estimated": true
+    },
+    {
+      "name": "include/exclude matching",
+      "group": "url rules",
+      "value": "whole URL",
+      "estimated": true
+    },
+    {
+      "name": "user-agent presets",
+      "group": "user-agent",
+      "value": "43 names in the original's order, after CrawlCraft",
+      "source": "original's configuration classes (static reading)"
+    }
+  ]
+}

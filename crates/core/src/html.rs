@@ -1,0 +1,696 @@
+//! A small, forgiving HTML scanner. It reads the page once, left to right, and keeps the parts an
+//! on-page audit needs: titles, meta tags, headings, canonicals, links, images and body text.
+//! It isn't a full HTML parser: it never builds a tree and tolerates broken markup.
+
+use crate::page::LinkKind;
+
+/// One link or resource reference found in the page.
+#[derive(Clone, Debug, Default)]
+pub struct ScannedLink {
+    pub href: String,
+    pub anchor: String,
+    pub alt: Option<String>,
+    pub kind: LinkKindSlot,
+    pub nofollow: bool,
+    pub has_size_attrs: bool,
+    /// An `<img>` with a `title` attribute.
+    pub has_title: bool,
+    /// An `<a target="_blank">` without `rel="noopener"` or `noreferrer`.
+    pub blank_unsafe: bool,
+}
+
+/// [`LinkKind`] with a default, so [`ScannedLink`] can derive `Default`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LinkKindSlot(pub Option<LinkKind>);
+
+impl LinkKindSlot {
+    pub fn kind(self) -> LinkKind {
+        self.0.unwrap_or(LinkKind::Hyperlink)
+    }
+}
+
+/// What the scanner found.
+#[derive(Clone, Debug, Default)]
+pub struct Scanned {
+    pub titles: Vec<String>,
+    pub meta_descriptions: Vec<String>,
+    pub meta_keywords: Vec<String>,
+    pub meta_robots: Vec<String>,
+    pub meta_refresh: Option<String>,
+    pub h1: Vec<String>,
+    pub h2: Vec<String>,
+    pub canonicals: Vec<String>,
+    pub base_href: Option<String>,
+    pub lang: Option<String>,
+    pub links: Vec<ScannedLink>,
+    pub form_actions: Vec<String>,
+    pub word_count: usize,
+    pub text_hash: u64,
+    /// `<link rel="next">` hrefs, as written.
+    pub rel_next: Vec<String>,
+    /// `<link rel="prev">` (or `previous`) hrefs, as written.
+    pub rel_prev: Vec<String>,
+    /// `<link rel="alternate" hreflang>`: (code, href as written).
+    pub hreflang: Vec<(String, String)>,
+    pub hreflang_outside_head: bool,
+    /// The text of each `<script type="application/ld+json">`.
+    pub jsonld: Vec<String>,
+    /// Elements with `itemscope`.
+    pub microdata_items: u32,
+    /// Elements with `typeof` (RDFa).
+    pub rdfa_items: u32,
+    /// `itemtype` and `typeof` values, as written.
+    pub item_types: Vec<String>,
+    pub empty_hrefs: u32,
+    pub uncrawlable_links: u32,
+    /// A `<title>` found only after `<head>` ended.
+    pub title_outside_head: bool,
+    /// A meta description in `<body>`.
+    pub meta_outside_head: bool,
+    /// A canonical link in `<body>`.
+    pub canonical_outside_head: bool,
+    /// A canonical link carrying `hreflang`, `media`, `lang` or `type`, which a canonical must not.
+    pub canonical_invalid_attr: bool,
+    /// Open Graph tags (`<meta property="og:...">`): (property, content).
+    pub og: Vec<(String, String)>,
+    pub og_outside_head: bool,
+    /// X (Twitter) card tags (`twitter:...`): (name, content).
+    pub x_cards: Vec<(String, String)>,
+    /// A card tag written with `property=` instead of `name=`.
+    pub x_cards_by_property: bool,
+    pub x_cards_outside_head: bool,
+    /// Heading levels (1 to 6) in the order they appear.
+    pub heading_levels: Vec<u8>,
+    /// An `<img alt>` inside an `<h1>`.
+    pub h1_alt_text: bool,
+    /// Script, style and image references written as `//host/path`.
+    pub protocol_relative: u32,
+    /// Sentences and syllables in the body text, for the reading-ease score.
+    pub sentences: usize,
+    pub syllables: usize,
+    pub lorem_ipsum: bool,
+    /// `id` attributes and `<a name>` values: the page's bookmarks.
+    pub ids: Vec<String>,
+    /// `<link rel="amphtml">` href, as written.
+    pub amphtml: Option<String>,
+    /// What an AMP page must carry.
+    pub amp: AmpMarkup,
+    /// MinHash of the body text's five-word shingles, for near-duplicate checks.
+    pub minhash: Vec<u32>,
+}
+
+/// The markup checks for an AMP page.
+#[derive(Clone, Debug, Default)]
+pub struct AmpMarkup {
+    /// `<html amp>` or `<html ⚡>`.
+    pub html_amp: bool,
+    pub doctype_html: bool,
+    pub head_tag: bool,
+    pub body_tag: bool,
+    pub meta_charset_utf8: bool,
+    pub meta_viewport: bool,
+    pub amp_script: bool,
+    pub amp_boilerplate: bool,
+    /// Tags AMP doesn't allow (`img`, `iframe`, `video`, `frame`, `object`, `embed`, plain `script`...).
+    pub disallowed: u32,
+}
+
+/// Values in a near-duplicate signature.
+pub const MINHASH_LEN: usize = 64;
+
+fn minhash(words: &[&str]) -> Vec<u32> {
+    if words.len() < 5 {
+        return Vec::new();
+    }
+    let mut sig = vec![u32::MAX; MINHASH_LEN];
+    for w in words.windows(5) {
+        let base = fnv1a(w.join(" ").to_lowercase().as_bytes());
+        for (k, slot) in sig.iter_mut().enumerate() {
+            // One cheap hash per slot: mix the shingle hash with the slot number.
+            let h = (base ^ (k as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)).wrapping_mul(0xff51_afd7_ed55_8ccd);
+            let h = (h ^ (h >> 33)) as u32;
+            if h < *slot {
+                *slot = h;
+            }
+        }
+    }
+    sig
+}
+
+#[derive(Default)]
+struct Captures {
+    title: Option<String>,
+    h1: Option<String>,
+    h2: Option<String>,
+    anchor: Option<ScannedLink>,
+    /// Inside `<nav>` or `<footer>`: text there is left out of the content area.
+    outside_content: u32,
+    /// Body text of the content area (the body without navigation and footer).
+    content: String,
+}
+
+/// Scans `html` and returns its SEO elements.
+pub fn scan(html: &str) -> Scanned {
+    let mut out = Scanned::default();
+    let mut cap = Captures::default();
+    let mut body_text = String::new();
+    let mut in_head = true;
+    let b = html.as_bytes();
+    let mut i = 0;
+    let mut text_start = 0;
+    while i < b.len() {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        if i > text_start {
+            text(&html[text_start..i], &mut cap, &mut body_text, in_head);
+        }
+        let rest = &html[i..];
+        if rest.starts_with("<!--") {
+            i = rest.find("-->").map(|e| i + e + 3).unwrap_or(b.len());
+        } else if rest.starts_with("<!") || rest.starts_with("<?") {
+            i = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
+        } else if rest.starts_with("</") {
+            let end = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
+            let name = tag_name(&html[i + 2..end.saturating_sub(1).max(i + 2)]);
+            close(&name, &mut cap, &mut out, &mut in_head);
+            i = end;
+        } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
+            let end = tag_end(b, i + 1);
+            let inner = &html[i + 1..end.saturating_sub(1).max(i + 1)];
+            let name = tag_name(inner);
+            let attrs = attributes(inner.get(name.len()..).unwrap_or(""));
+            i = end;
+            if name == "script"
+                && !attrs.iter().any(|(n, v)| {
+                    (n == "type" && v.trim().eq_ignore_ascii_case("application/ld+json"))
+                        || n == "custom-element"
+                        || n == "custom-template"
+                        || (n == "src" && v.contains("cdn.ampproject.org"))
+                })
+            {
+                out.amp.disallowed += 1;
+            }
+            if name == "script"
+                && attr(&attrs, "src").is_some_and(|s| s.trim() == "https://cdn.ampproject.org/v0.js")
+                && attrs.iter().any(|(n, _)| n == "async")
+            {
+                out.amp.amp_script = true;
+            }
+            if name == "style" && attrs.iter().any(|(n, _)| n == "amp-boilerplate") {
+                out.amp.amp_boilerplate = true;
+            }
+            if name == "script" || name == "style" {
+                if name == "script"
+                    && let Some(src) = attr(&attrs, "src")
+                {
+                    if src.trim_start().starts_with("//") {
+                        out.protocol_relative += 1;
+                    }
+                    out.links.push(ScannedLink { href: src, kind: LinkKindSlot(Some(LinkKind::JavaScript)), ..ScannedLink::default() });
+                }
+                let close_tag = format!("</{name}");
+                let body_end = find_ci(html, i, &close_tag).unwrap_or(b.len());
+                if name == "script" && attr(&attrs, "type").is_some_and(|t| t.trim().eq_ignore_ascii_case("application/ld+json")) {
+                    out.jsonld.push(html[i..body_end].to_string());
+                }
+                i = body_end;
+            } else {
+                open(&name, &attrs, &mut cap, &mut out, &mut in_head);
+            }
+        } else {
+            i += 1;
+            continue;
+        }
+        text_start = i;
+    }
+    if text_start < b.len() {
+        text(&html[text_start..], &mut cap, &mut body_text, in_head);
+    }
+    if let Some(a) = cap.anchor.take() {
+        out.links.push(a);
+    }
+    let words: Vec<&str> = body_text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).collect();
+    // Word count, readability and near duplicates read the content area (no nav, no footer), as
+    // the modelled program does by default; the exact-duplicate hash covers the whole body.
+    let content: Vec<&str> = cap.content.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).collect();
+    out.word_count = content.len();
+    out.syllables = content.iter().map(|w| syllables(w)).sum();
+    out.sentences = sentence_count(&cap.content);
+    out.lorem_ipsum = body_text.to_lowercase().contains("lorem ipsum");
+    out.minhash = minhash(&content);
+    out.amp.doctype_html = html.trim_start().get(..15).is_some_and(|d| d.eq_ignore_ascii_case("<!doctype html>"));
+    out.text_hash = fnv1a(words.join(" ").as_bytes());
+    out
+}
+
+/// Where a start tag ends: the `>` that isn't inside a quoted attribute value.
+pub(crate) fn tag_end(b: &[u8], from: usize) -> usize {
+    let mut quote: Option<u8> = None;
+    let mut j = from;
+    while j < b.len() {
+        let c = b[j];
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == b'"' || c == b'\'' => quote = Some(c),
+            None if c == b'>' => return j + 1,
+            None => {}
+        }
+        j += 1;
+    }
+    b.len()
+}
+
+pub(crate) fn find_ci(hay: &str, from: usize, needle: &str) -> Option<usize> {
+    let h = hay.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() || h.len() < n.len() {
+        return None;
+    }
+    (from..=h.len() - n.len()).find(|&k| h[k..k + n.len()].eq_ignore_ascii_case(n))
+}
+
+pub(crate) fn tag_name(inner: &str) -> String {
+    inner.trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == ':').collect::<String>().to_ascii_lowercase()
+}
+
+/// Parses `name="value" name='value' name=value name` pairs; names are lower-cased.
+pub(crate) fn attributes(s: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let c: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < c.len() {
+        while i < c.len() && (c[i].is_whitespace() || c[i] == '/') {
+            i += 1;
+        }
+        let start = i;
+        while i < c.len() && !c[i].is_whitespace() && c[i] != '=' && c[i] != '>' && c[i] != '/' {
+            i += 1;
+        }
+        if i == start {
+            i += 1;
+            continue;
+        }
+        let name: String = c[start..i].iter().collect::<String>().to_ascii_lowercase();
+        while i < c.len() && c[i].is_whitespace() {
+            i += 1;
+        }
+        let mut value = String::new();
+        if i < c.len() && c[i] == '=' {
+            i += 1;
+            while i < c.len() && c[i].is_whitespace() {
+                i += 1;
+            }
+            if i < c.len() && (c[i] == '"' || c[i] == '\'') {
+                let q = c[i];
+                i += 1;
+                let vs = i;
+                while i < c.len() && c[i] != q {
+                    i += 1;
+                }
+                value = c[vs..i].iter().collect();
+                i += 1;
+            } else {
+                let vs = i;
+                while i < c.len() && !c[i].is_whitespace() && c[i] != '>' {
+                    i += 1;
+                }
+                value = c[vs..i].iter().collect();
+            }
+        }
+        out.push((name, decode_entities(&value)));
+    }
+    out
+}
+
+fn attr(attrs: &[(String, String)], name: &str) -> Option<String> {
+    attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone())
+}
+
+fn open(name: &str, attrs: &[(String, String)], cap: &mut Captures, out: &mut Scanned, in_head: &mut bool) {
+    if attrs.iter().any(|(n, _)| n == "itemscope") {
+        out.microdata_items += 1;
+    }
+    if let Some(t) = attr(attrs, "itemtype") {
+        out.item_types.extend(t.split_whitespace().map(str::to_string));
+    }
+    if let Some(t) = attr(attrs, "typeof") {
+        out.rdfa_items += 1;
+        out.item_types.extend(t.split_whitespace().map(str::to_string));
+    }
+    if let Some(id) = attr(attrs, "id").filter(|i| !i.is_empty()) {
+        out.ids.push(id);
+    }
+    if name == "a"
+        && let Some(n) = attr(attrs, "name").filter(|i| !i.is_empty())
+    {
+        out.ids.push(n);
+    }
+    if matches!(name, "img" | "iframe" | "video" | "audio" | "frame" | "frameset" | "object" | "param" | "applet" | "embed") {
+        out.amp.disallowed += 1;
+    }
+    if let Some(level) = name.strip_prefix('h').and_then(|n| n.parse::<u8>().ok()).filter(|l| (1..=6).contains(l)) {
+        out.heading_levels.push(level);
+    }
+    match name {
+        "html" => {
+            out.lang = attr(attrs, "lang");
+            out.amp.html_amp = attrs.iter().any(|(n, _)| n == "amp" || n == "⚡");
+        }
+        "head" => out.amp.head_tag = true,
+        "nav" | "footer" => cap.outside_content += 1,
+        "body" => {
+            out.amp.body_tag = true;
+            *in_head = false;
+        }
+        "title" if out.titles.is_empty() || *in_head => {
+            if !*in_head {
+                out.title_outside_head = true;
+            }
+            cap.title = Some(String::new());
+        }
+        "h1" => cap.h1 = Some(String::new()),
+        "h2" => cap.h2 = Some(String::new()),
+        "base" => out.base_href = attr(attrs, "href"),
+        "meta" => meta(attrs, out, *in_head),
+        "link" => link_tag(attrs, out, *in_head),
+        "a" => {
+            if let Some(prev) = cap.anchor.take() {
+                out.links.push(prev);
+            }
+            let href = attr(attrs, "href");
+            if href.as_deref().is_some_and(|h| h.trim().is_empty()) {
+                out.empty_hrefs += 1;
+            } else if href.as_deref().is_some_and(|h| h.trim_start().to_ascii_lowercase().starts_with("javascript:")) {
+                out.uncrawlable_links += 1;
+            } else if let Some(href) = href {
+                let rel = attr(attrs, "rel").unwrap_or_default().to_ascii_lowercase();
+                let nofollow = rel.contains("nofollow");
+                let blank_unsafe =
+                    attr(attrs, "target").is_some_and(|t| t.trim().eq_ignore_ascii_case("_blank")) && !rel.contains("noopener") && !rel.contains("noreferrer");
+                cap.anchor = Some(ScannedLink { href, nofollow, blank_unsafe, kind: LinkKindSlot(Some(LinkKind::Hyperlink)), ..ScannedLink::default() });
+            }
+        }
+        "img" => {
+            let src = attr(attrs, "src").or_else(|| attr(attrs, "data-src"));
+            if let Some(src) = src {
+                let alt = attr(attrs, "alt");
+                if let (Some(a), Some(alt)) = (cap.anchor.as_mut(), alt.as_ref()) {
+                    a.alt = Some(alt.clone());
+                }
+                if let (Some(h), Some(alt)) = (cap.h1.as_mut(), alt.as_ref())
+                    && !alt.trim().is_empty()
+                {
+                    out.h1_alt_text = true;
+                    h.push(' ');
+                    h.push_str(alt);
+                }
+                if src.trim_start().starts_with("//") {
+                    out.protocol_relative += 1;
+                }
+                let has_size_attrs = attr(attrs, "width").is_some() && attr(attrs, "height").is_some();
+                let has_title = attr(attrs, "title").is_some_and(|t| !t.trim().is_empty());
+                out.links.push(ScannedLink { href: src, alt, has_size_attrs, has_title, kind: LinkKindSlot(Some(LinkKind::Image)), ..ScannedLink::default() });
+            }
+        }
+        "form" => {
+            if let Some(a) = attr(attrs, "action") {
+                out.form_actions.push(a);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn meta(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
+    let content = attr(attrs, "content").unwrap_or_default();
+    if attr(attrs, "charset").is_some_and(|c| c.trim().eq_ignore_ascii_case("utf-8")) {
+        out.amp.meta_charset_utf8 = true;
+    }
+    if attr(attrs, "name").is_some_and(|n| n.trim().eq_ignore_ascii_case("viewport")) && content.replace(' ', "").contains("width=device-width") {
+        out.amp.meta_viewport = true;
+    }
+    if let Some(p) = attr(attrs, "property").map(|p| p.trim().to_ascii_lowercase()) {
+        if p.starts_with("og:") {
+            out.og.push((p, collapse(&content)));
+            out.og_outside_head |= !in_head;
+        } else if p.starts_with("twitter:") {
+            out.x_cards.push((p, collapse(&content)));
+            out.x_cards_by_property = true;
+            out.x_cards_outside_head |= !in_head;
+        }
+    }
+    if let Some(n) = attr(attrs, "name") {
+        let n = n.trim().to_ascii_lowercase();
+        if n.starts_with("twitter:") {
+            out.x_cards.push((n.clone(), collapse(&content)));
+            out.x_cards_outside_head |= !in_head;
+        }
+        match n.as_str() {
+            "description" => {
+                out.meta_outside_head |= !in_head;
+                out.meta_descriptions.push(collapse(&content));
+            }
+            "keywords" => out.meta_keywords.push(collapse(&content)),
+            "robots" => out.meta_robots.push(collapse(&content)),
+            _ => {}
+        }
+    }
+    if attr(attrs, "http-equiv").is_some_and(|h| h.eq_ignore_ascii_case("refresh")) {
+        out.meta_refresh = Some(content);
+    }
+}
+
+fn link_tag(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
+    let rel = attr(attrs, "rel").unwrap_or_default().to_ascii_lowercase();
+    let Some(href) = attr(attrs, "href") else { return };
+    let has = |name: &str| rel.split_whitespace().any(|r| r == name);
+    if has("next") {
+        out.rel_next.push(href.clone());
+    }
+    if has("prev") || has("previous") {
+        out.rel_prev.push(href.clone());
+    }
+    if has("alternate")
+        && let Some(code) = attr(attrs, "hreflang")
+    {
+        out.hreflang.push((code.trim().to_string(), href.clone()));
+        if !in_head {
+            out.hreflang_outside_head = true;
+        }
+    }
+    if has("amphtml") {
+        out.amphtml = Some(href.clone());
+    }
+    if has("canonical") {
+        out.canonical_outside_head |= !in_head;
+        out.canonical_invalid_attr |= ["hreflang", "media", "lang", "type"].iter().any(|a| attr(attrs, a).is_some());
+        out.canonicals.push(href);
+    } else if rel.split_whitespace().any(|r| r == "stylesheet") {
+        if href.trim_start().starts_with("//") {
+            out.protocol_relative += 1;
+        }
+        out.links.push(ScannedLink { href, kind: LinkKindSlot(Some(LinkKind::Css)), ..ScannedLink::default() });
+    }
+}
+
+fn close(name: &str, cap: &mut Captures, out: &mut Scanned, in_head: &mut bool) {
+    match name {
+        "head" => *in_head = false,
+        "nav" | "footer" => cap.outside_content = cap.outside_content.saturating_sub(1),
+        "title" => {
+            if let Some(t) = cap.title.take() {
+                out.titles.push(collapse(&t));
+            }
+        }
+        "h1" => {
+            if let Some(t) = cap.h1.take() {
+                out.h1.push(collapse(&t));
+            }
+        }
+        "h2" => {
+            if let Some(t) = cap.h2.take() {
+                out.h2.push(collapse(&t));
+            }
+        }
+        "a" => {
+            if let Some(mut a) = cap.anchor.take() {
+                a.anchor = collapse(&a.anchor);
+                out.links.push(a);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn text(raw: &str, cap: &mut Captures, body: &mut String, in_head: bool) {
+    let t = decode_entities(raw);
+    for buf in [&mut cap.title, &mut cap.h1, &mut cap.h2].into_iter().flatten() {
+        buf.push_str(&t);
+    }
+    if let Some(a) = cap.anchor.as_mut() {
+        a.anchor.push_str(&t);
+    }
+    if !in_head && cap.title.is_none() {
+        body.push(' ');
+        body.push_str(&t);
+        if cap.outside_content == 0 {
+            cap.content.push(' ');
+            cap.content.push_str(&t);
+        }
+    }
+}
+
+/// Syllables in one word, counted as runs of vowels (an estimate that works for English and
+/// Turkish alike); every word has at least one.
+fn syllables(word: &str) -> usize {
+    let mut n = 0;
+    let mut prev = false;
+    for c in word.chars().flat_map(char::to_lowercase) {
+        let v = "aeiouyıöüâîûéèêàáíóú".contains(c);
+        if v && !prev {
+            n += 1;
+        }
+        prev = v;
+    }
+    n.max(1)
+}
+
+/// Sentences in the body text: runs of `.`, `!` or `?` that end a word, at least one.
+fn sentence_count(text: &str) -> usize {
+    let mut n = 0;
+    let mut prev_end = false;
+    for c in text.chars() {
+        let end = matches!(c, '.' | '!' | '?');
+        if end && !prev_end {
+            n += 1;
+        }
+        prev_end = end;
+    }
+    n.max(1)
+}
+
+/// Collapses runs of whitespace into single spaces and trims the ends.
+pub fn collapse(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Decodes the common named entities and numeric character references.
+pub fn decode_entities(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(p) = rest.find('&') {
+        out.push_str(&rest[..p]);
+        let after = &rest[p + 1..];
+        let semi = after.find(';').filter(|&k| k <= 10);
+        let decoded = semi.and_then(|k| entity(&after[..k]).map(|c| (c, k)));
+        match decoded {
+            Some((c, k)) => {
+                out.push(c);
+                rest = &after[k + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn entity(name: &str) -> Option<char> {
+    if let Some(num) = name.strip_prefix('#') {
+        let v = if let Some(hex) = num.strip_prefix('x').or_else(|| num.strip_prefix('X')) { u32::from_str_radix(hex, 16).ok()? } else { num.parse().ok()? };
+        return char::from_u32(v);
+    }
+    Some(match name {
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "nbsp" => ' ',
+        "ndash" => '–',
+        "mdash" => '—',
+        "hellip" => '…',
+        "copy" => '©',
+        "reg" => '®',
+        "rsquo" => '’',
+        "lsquo" => '‘',
+        "ldquo" => '“',
+        "rdquo" => '”',
+        _ => return None,
+    })
+}
+
+/// 64-bit FNV-1a, used to spot exact duplicate content.
+pub fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::page::PageAudit;
+
+    #[test]
+    fn finds_the_seo_elements_of_a_page() {
+        let s = scan(
+            r#"<html lang="en"><head><title> Hello &amp; welcome </title>
+            <meta name="description" content="A page"><link rel="canonical" href="/x"></head>
+            <body><h1>Big <b>title</b></h1><script>var a = "<a href='/no'>";</script>
+            <a href="/one" rel="nofollow">One <img src="i.png" alt="pic"></a><p>some words here</p></body></html>"#,
+        );
+        assert_eq!(s.titles, vec!["Hello & welcome"]);
+        assert_eq!(s.h1, vec!["Big title"]);
+        assert_eq!(s.canonicals, vec!["/x"]);
+        let hrefs: Vec<_> = s.links.iter().map(|l| l.href.as_str()).collect();
+        assert!(hrefs.contains(&"/one") && hrefs.contains(&"i.png") && !hrefs.contains(&"/no"));
+        assert!(s.links.iter().any(|l| l.href == "/one" && l.nofollow));
+        assert!(s.word_count >= 5);
+    }
+
+    #[test]
+    fn finds_social_tags_heading_order_and_tags_outside_head() {
+        let s = scan(
+            r#"<html><head><meta property="og:title" content="T"><meta property="twitter:card" content="summary"></head>
+            <body><h2>first</h2><h1><img src="a.png" alt="Logo"></h1><title>late</title>
+            <link rel="canonical" href="/c"><a href="https://other.test/" target="_blank">x</a>
+            <script src="//cdn.test/a.js"></script></body></html>"#,
+        );
+        assert_eq!(PageAudit::tag(&s.og, "og:title"), Some("T"));
+        assert!(s.x_cards_by_property);
+        assert_eq!(s.heading_levels.first(), Some(&2));
+        assert!(s.h1_alt_text && s.title_outside_head && s.canonical_outside_head);
+        assert!(s.links.iter().any(|l| l.blank_unsafe));
+        assert!(s.protocol_relative > 0);
+    }
+
+    #[test]
+    fn finds_pagination_hreflang_and_structured_data() {
+        let s = scan(
+            r#"<html><head><link rel="next" href="/p/3"><link rel="prev" href="/p/1">
+            <link rel="alternate" hreflang="en-GB" href="/en/"><script type="application/ld+json">{"@type":"Product"}</script>
+            </head><body><div itemscope itemtype="https://schema.org/Offer"></div><a href="">x</a><a href="javascript:go()">y</a>
+            <link rel="alternate" hreflang="de" href="/de/"></body></html>"#,
+        );
+        assert_eq!(s.rel_next, vec!["/p/3"]);
+        assert_eq!(s.rel_prev, vec!["/p/1"]);
+        assert_eq!(s.hreflang.len(), 2);
+        assert!(s.hreflang_outside_head);
+        assert!(s.jsonld[0].contains("Product"));
+        assert_eq!(s.microdata_items, 1);
+        assert_eq!((s.empty_hrefs, s.uncrawlable_links), (1, 1));
+    }
+}

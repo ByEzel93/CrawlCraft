@@ -1,0 +1,91 @@
+//! One HTTP request: redirects are not followed (they're recorded and queued), error statuses are
+//! answers, not failures.
+
+use std::time::{Duration, Instant};
+
+use crawlcraft_core::CrawlConfig;
+use crawlcraft_core::config::Credential;
+
+pub struct Fetched {
+    pub status: u16,
+    pub reason: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+    pub elapsed_ms: u64,
+    pub http_version: String,
+}
+
+pub fn agent(config: &CrawlConfig) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .user_agent(config.user_agent.as_str())
+        .timeout_global(Some(Duration::from_secs(config.response_timeout_secs)))
+        .build()
+        .into()
+}
+
+/// GETs `url`. `Err` carries the reason there was no response (shown as the Status).
+pub fn get(agent: &ureq::Agent, url: &str, limit: u64, headers: &[(String, String)]) -> Result<Fetched, String> {
+    let started = Instant::now();
+    let mut req = agent.get(url);
+    for (k, v) in headers.iter().filter(|(k, _)| !k.trim().is_empty()) {
+        req = req.header(k.trim(), v.as_str());
+    }
+    let mut resp = req.call().map_err(describe)?;
+    let status = resp.status();
+    let reason = status.canonical_reason().unwrap_or("").to_string();
+    let headers = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
+    let http_version = format!("{:?}", resp.version()).replace("HTTP/", "");
+    let body = resp.body_mut().with_config().limit(limit).read_to_vec().unwrap_or_default();
+    Ok(Fetched { status: status.as_u16(), reason, headers, body, elapsed_ms: started.elapsed().as_millis() as u64, http_version })
+}
+
+fn describe(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Timeout(_) => "Connection Timeout".into(),
+        ureq::Error::HostNotFound => "DNS lookup failed".into(),
+        ureq::Error::ConnectionFailed => "Connection Refused".into(),
+        ureq::Error::Io(io) => format!("Connection Error ({})", io.kind()),
+        other => format!("Connection Error ({other})"),
+    }
+}
+
+/// The credentials whose URL prefix or host matches `url`.
+pub fn credential_for<'a>(list: &'a [Credential], url: &str) -> Option<&'a Credential> {
+    let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
+    list.iter().find(|c| {
+        let t = c.target.trim().to_ascii_lowercase();
+        !t.is_empty() && if t.contains("://") { url.to_ascii_lowercase().starts_with(&t) } else { host == t }
+    })
+}
+
+/// An `Authorization: Basic` value.
+pub fn basic_auth(user: &str, password: &str) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let data = format!("{user}:{password}").into_bytes();
+    let mut out = String::from("Basic ");
+    for chunk in data.chunks(3) {
+        let b = [chunk[0], chunk.get(1).copied().unwrap_or(0), chunk.get(2).copied().unwrap_or(0)];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ABC[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn basic_auth_encodes_user_and_password_with_padding() {
+        assert_eq!(basic_auth("Aladdin", "open sesame"), "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+        assert_eq!(basic_auth("a", "b"), "Basic YTpi");
+    }
+}

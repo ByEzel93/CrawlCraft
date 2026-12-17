@@ -1,0 +1,31 @@
+[package]
+name = "crawlcraft"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+default-run = "crawlcraft"
+description = "CrawlCraft: an open-source, native website crawler and on-page audit tool"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "crawlcraft"
+path = "src/main.rs"
+
+[dependencies]
+crawlcraft-ui-egui = { workspace = true }
+crawlcraft-engine = { workspace = true }
+crawlcraft-core = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+image = { workspace = true }
+clap = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = { workspace = true }
+muda = { workspace = true }
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true }
+objc2-foundation = { workspace = true }

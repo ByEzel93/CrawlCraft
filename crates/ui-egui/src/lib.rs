@@ -1,0 +1,387 @@
+//! CrawlCraft's egui shell. [`Shell`] owns the session and the view state; each panel module
+//! draws one part of the window and asks for changes through [`Shell::run`], which dispatches
+//! engine commands.
+
+pub mod config_more;
+pub mod config_pages;
+pub mod config_window;
+pub mod custom_window;
+pub mod dashboard;
+pub mod dashboard_model;
+pub mod dashboard_widgets;
+pub mod details;
+pub mod i18n;
+pub mod list_mode;
+pub mod main_table;
+pub mod menu;
+pub mod overview;
+pub mod settings_window;
+pub mod status_bar;
+pub mod theme;
+pub mod toolbar;
+pub mod widgets;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use crawlcraft_core::tabs::matches;
+use crawlcraft_core::{Analysis, Column, CrawlConfig, FilterId, Scope, TabId};
+use crawlcraft_engine::{Command, CrawlMode, FilterCounts, Session, SpiderState};
+
+pub use theme::Theme;
+use widgets::TableState;
+
+/// Lower window tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DetailTab {
+    UrlDetails,
+    Inlinks,
+    Outlinks,
+    ImageDetails,
+    Resources,
+    SerpSnippet,
+    RenderedPage,
+    ChromeConsoleLog,
+    ViewSource,
+    HttpHeaders,
+    Cookies,
+    DuplicateDetails,
+    StructuredDataDetails,
+    AccessibilityDetails,
+}
+
+impl DetailTab {
+    pub const ALL: [DetailTab; 14] = [
+        DetailTab::UrlDetails,
+        DetailTab::Inlinks,
+        DetailTab::Outlinks,
+        DetailTab::ImageDetails,
+        DetailTab::Resources,
+        DetailTab::SerpSnippet,
+        DetailTab::RenderedPage,
+        DetailTab::ChromeConsoleLog,
+        DetailTab::ViewSource,
+        DetailTab::HttpHeaders,
+        DetailTab::Cookies,
+        DetailTab::DuplicateDetails,
+        DetailTab::StructuredDataDetails,
+        DetailTab::AccessibilityDetails,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            DetailTab::UrlDetails => "URL Details",
+            DetailTab::Inlinks => "Inlinks",
+            DetailTab::Outlinks => "Outlinks",
+            DetailTab::ImageDetails => "Image Details",
+            DetailTab::Resources => "Resources",
+            DetailTab::SerpSnippet => "SERP Snippet",
+            DetailTab::RenderedPage => "Rendered Page",
+            DetailTab::ChromeConsoleLog => "Chrome Console Log",
+            DetailTab::ViewSource => "View Source",
+            DetailTab::HttpHeaders => "HTTP Headers",
+            DetailTab::Cookies => "Cookies",
+            DetailTab::DuplicateDetails => "Duplicate Details",
+            DetailTab::StructuredDataDetails => "Structured Data Details",
+            DetailTab::AccessibilityDetails => "Accessibility Details",
+        }
+    }
+}
+
+/// Right-hand panel tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverviewTab {
+    Overview,
+    Issues,
+    SiteStructure,
+    Segments,
+    ResponseTimes,
+    Api,
+    Spelling,
+    SemanticSearch,
+}
+
+impl OverviewTab {
+    pub const ALL: [OverviewTab; 8] = [
+        OverviewTab::Overview,
+        OverviewTab::Issues,
+        OverviewTab::SiteStructure,
+        OverviewTab::Segments,
+        OverviewTab::ResponseTimes,
+        OverviewTab::Api,
+        OverviewTab::Spelling,
+        OverviewTab::SemanticSearch,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            OverviewTab::Overview => "Overview",
+            OverviewTab::Issues => "Issues",
+            OverviewTab::SiteStructure => "Site Structure",
+            OverviewTab::Segments => "Segments",
+            OverviewTab::ResponseTimes => "Response Times",
+            OverviewTab::Api => "API",
+            OverviewTab::Spelling => "Spelling & Grammar",
+            OverviewTab::SemanticSearch => "Semantic Search",
+        }
+    }
+}
+
+/// What the visible rows depend on: data generation, tab, filter, search text and sort.
+type RowKey = (u64, TabId, FilterId, String, Option<(usize, bool)>);
+
+/// The rows of the current tab and filter, sorted, cached by data generation.
+#[derive(Default)]
+struct RowCache {
+    key: Option<RowKey>,
+    rows: Arc<Vec<usize>>,
+}
+
+/// The whole window's state.
+pub struct Shell {
+    pub session: Session,
+    pub url_input: String,
+    pub tab: TabId,
+    /// Tabs unticked in the strip's tab list: left out of the strip.
+    pub hidden_tabs: HashSet<TabId>,
+    pub filters: HashMap<TabId, FilterId>,
+    pub search: String,
+    /// Text in the lower pane's and the right pane's search fields.
+    pub detail_search: String,
+    pub overview_search: String,
+    pub tables: HashMap<TabId, TableState>,
+    pub selected_url: Option<String>,
+    pub detail_tab: DetailTab,
+    pub detail_table: TableState,
+    pub overview_tab: OverviewTab,
+    pub overview_selected: Option<(TabId, FilterId)>,
+    pub issue_table: TableState,
+    pub message: Option<(String, bool)>,
+    pub show_config: bool,
+    /// The rendered-page screenshot on screen: (address, texture).
+    pub screenshot: Option<(String, egui::TextureHandle)>,
+    pub config_draft: CrawlConfig,
+    pub config_ui: config_window::State,
+    pub settings: settings_window::SettingsState,
+    pub dashboard: dashboard::Board,
+    pub show_about: bool,
+    /// Spider (follow links from a URL) or list (crawl an uploaded list).
+    pub mode: CrawlMode,
+    /// The last list uploaded in list mode, crawled again by Start.
+    pub list_source: Option<list_mode::ListSource>,
+    pub list_dialog: Option<list_mode::ListDialog>,
+    pub lower_height: f32,
+    /// The menus live in the system menu bar (macOS), so the window draws none.
+    pub native_menu: bool,
+    rows: RowCache,
+    /// The spider state last frame, to notice a crawl ending.
+    last_state: SpiderState,
+    /// The window title last sent, so it is sent again only when it changes.
+    title: String,
+}
+
+impl Default for Shell {
+    fn default() -> Self {
+        let session = Session::default();
+        // The default profile (Configuration > Profiles), if one was saved.
+        if let Some(c) = config_more::default_profile_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| CrawlConfig::from_json(&t).ok()) {
+            session.set_config(c);
+        }
+        let config_draft = session.config();
+        Shell {
+            session,
+            url_input: String::new(),
+            tab: TabId::Internal,
+            hidden_tabs: HashSet::new(),
+            filters: HashMap::new(),
+            search: String::new(),
+            detail_search: String::new(),
+            overview_search: String::new(),
+            tables: HashMap::new(),
+            selected_url: None,
+            detail_tab: DetailTab::UrlDetails,
+            detail_table: TableState::default(),
+            overview_tab: OverviewTab::Overview,
+            overview_selected: None,
+            issue_table: TableState::default(),
+            message: None,
+            show_config: false,
+            screenshot: None,
+            config_draft,
+            config_ui: config_window::State::default(),
+            settings: settings_window::SettingsState::default(),
+            dashboard: dashboard::Board::load(),
+            show_about: false,
+            mode: CrawlMode::Spider,
+            list_source: None,
+            list_dialog: None,
+            lower_height: Theme::LOWER_PANE,
+            native_menu: false,
+            rows: RowCache::default(),
+            last_state: SpiderState::Idle,
+            title: String::new(),
+        }
+    }
+}
+
+impl Shell {
+    /// Dispatches an engine command and keeps its message for the status bar.
+    pub fn run(&mut self, cmd: Command) {
+        let is_clear = matches!(cmd, Command::Clear | Command::Start(_) | Command::StartList(_) | Command::StartSitemapList(_));
+        match self.session.dispatch(cmd) {
+            Ok(m) => self.message = Some((m, false)),
+            Err(e) => self.message = Some((e, true)),
+        }
+        if is_clear {
+            self.selected_url = None;
+        }
+    }
+
+    /// Start: crawls from the address field, or in list mode the last upload.
+    pub fn start(&mut self) {
+        match self.mode {
+            CrawlMode::Spider => {
+                let url = self.url_input.clone();
+                self.run(Command::Start(url));
+            }
+            CrawlMode::List => list_mode::restart(self),
+        }
+    }
+
+    pub fn filter(&self) -> FilterId {
+        self.filters.get(&self.tab).copied().unwrap_or(FilterId::All)
+    }
+
+    pub fn select(&mut self, tab: TabId, filter: FilterId) {
+        self.tab = tab;
+        self.filters.insert(tab, filter);
+    }
+
+    pub fn state(&self) -> SpiderState {
+        self.session.state()
+    }
+
+    pub fn scope(&self) -> Scope {
+        self.session.config().scope
+    }
+
+    pub fn analysis(&mut self) -> Arc<Analysis> {
+        self.session.analysis()
+    }
+
+    pub fn counts(&mut self) -> Arc<FilterCounts> {
+        self.session.filter_counts()
+    }
+
+    /// Record indexes shown in the main table now.
+    pub fn visible_rows(&mut self) -> Arc<Vec<usize>> {
+        let tab = self.tab;
+        let filter = self.filter();
+        let sort = self.tables.get(&tab).and_then(|t| t.sort);
+        let key = (self.session.generation(), tab, filter, self.search.clone(), sort);
+        if self.rows.key.as_ref() == Some(&key) {
+            return self.rows.rows.clone();
+        }
+        let a = self.analysis();
+        let th = self.session.config().thresholds;
+        let needle = self.search.to_lowercase();
+        let cols = tab.columns_in(&a);
+        let rows = self.session.with_data(|d| {
+            let mut v: Vec<usize> = d
+                .records
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| matches(tab, filter, r, &a, &th))
+                .filter(|(_, r)| needle.is_empty() || r.address.to_lowercase().contains(&needle))
+                .map(|(i, _)| i)
+                .collect();
+            if let Some((c, asc)) = sort
+                && let Some(col) = cols.get(c).copied()
+            {
+                sort_rows(&mut v, col, asc, &d.records, &a);
+            }
+            v
+        });
+        self.rows = RowCache { key: Some(key), rows: Arc::new(rows) };
+        self.rows.rows.clone()
+    }
+
+    /// Draws the whole window.
+    pub fn ui(&mut self, ui: &mut egui::Ui) {
+        let state = self.state();
+        // A crawl that ends clears the last command's message: the progress box says it all,
+        // as in the original.
+        if state == SpiderState::Idle && self.last_state != SpiderState::Idle && !self.message.as_ref().is_some_and(|m| m.1) {
+            self.message = None;
+        }
+        self.last_state = state;
+        let title = window_title(self.session.start_url().as_deref());
+        if title != self.title {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+        if state == SpiderState::Active {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        if !self.native_menu {
+            egui::Panel::top("menu")
+                .exact_size(Theme::MENU_HEIGHT)
+                .frame(egui::Frame::new().fill(Theme::INNER).inner_margin(egui::Margin::symmetric(4, 0)))
+                .show(ui, |ui| menu::show(self, ui));
+        }
+        egui::Panel::top("toolbar").exact_size(Theme::TOOLBAR_HEIGHT).frame(egui::Frame::new().fill(Theme::TOOLBAR)).show(ui, |ui| toolbar::show(self, ui));
+        egui::Panel::bottom("status")
+            .exact_size(Theme::STATUS_HEIGHT)
+            .frame(egui::Frame::new().fill(Theme::STATUS_BAR))
+            .show(ui, |ui| status_bar::show(self, ui));
+        // The 7 pt gap left of the right pane is the splitter (DESIGN.md).
+        egui::Panel::right("overview")
+            .default_size(Theme::RIGHT_PANE + Theme::SPLITTER)
+            .size_range(260.0..=900.0)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(Theme::BACKGROUND).inner_margin(egui::Margin { left: Theme::SPLITTER as i8, ..Default::default() }))
+            .show(ui, |ui| overview::show(self, ui));
+        egui::Panel::bottom("details")
+            .default_size(self.lower_height)
+            .show_separator_line(false)
+            .size_range(120.0..=600.0)
+            .frame(egui::Frame::new().fill(Theme::BACKGROUND))
+            .show(ui, |ui| details::show(self, ui));
+        egui::CentralPanel::no_frame().show(ui, |ui| main_table::show(self, ui));
+        config_window::show(self, ui.ctx());
+        settings_window::show(self, ui.ctx());
+        menu::about(self, ui.ctx());
+        list_mode::dialog(self, ui.ctx());
+    }
+}
+
+fn sort_rows(v: &mut [usize], col: Column, asc: bool, records: &[crawlcraft_core::PageRecord], a: &Analysis) {
+    if col.numeric() {
+        v.sort_by(|&x, &y| {
+            let fx: f64 = col.value(&records[x], a).parse().unwrap_or(0.0);
+            let fy: f64 = col.value(&records[y], a).parse().unwrap_or(0.0);
+            fx.partial_cmp(&fy).unwrap_or(std::cmp::Ordering::Equal)
+        });
+    } else {
+        v.sort_by_cached_key(|&x| col.value(&records[x], a).to_lowercase());
+    }
+    if !asc {
+        v.reverse();
+    }
+}
+
+/// "<crawl name> - CrawlCraft <version>", the crawl named after its start address with every
+/// run of characters other than letters and digits made one "-" ("https-example-com-").
+pub fn window_title(start: Option<&str>) -> String {
+    let app = format!("CrawlCraft {}", env!("CARGO_PKG_VERSION"));
+    let Some(url) = start.filter(|u| !u.is_empty()) else { return app };
+    let mut name = String::with_capacity(url.len());
+    for c in url.chars() {
+        if c.is_alphanumeric() {
+            name.push(c);
+        } else if !name.ends_with('-') {
+            name.push('-');
+        }
+    }
+    format!("{name} - {app}")
+}

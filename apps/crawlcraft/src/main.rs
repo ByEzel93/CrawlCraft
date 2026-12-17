@@ -1,0 +1,249 @@
+//! CrawlCraft desktop app.
+//!
+//! `--screenshot <file.png>` opens the window without taking focus, draws about 120 frames,
+//! saves the window as a PNG and exits. `--url <address>` fills the address field.
+
+#[cfg(target_os = "macos")]
+mod mac_window;
+#[cfg(target_os = "macos")]
+mod native_menu;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use clap::Parser;
+use crawlcraft_ui_egui::config_window::Page;
+use crawlcraft_ui_egui::{Shell, Theme};
+
+#[derive(Parser)]
+#[command(name = "crawlcraft", version, about = "CrawlCraft: crawl a website and audit its pages")]
+struct Args {
+    /// Save a picture of the window to this PNG after about 120 frames, then exit.
+    #[arg(long)]
+    screenshot: Option<PathBuf>,
+    /// Put this address in the URL field.
+    #[arg(long)]
+    url: Option<String>,
+    /// Start crawling the `--url` address as soon as the window opens.
+    #[arg(long, requires = "url")]
+    crawl: bool,
+    /// Open in list mode and crawl the URLs in this file (one a line, or a CSV export).
+    #[arg(long, conflicts_with = "crawl")]
+    list: Option<PathBuf>,
+    /// Interface language for this run (`en`, `tr`), without changing the saved choice.
+    #[arg(long)]
+    lang: Option<String>,
+    /// Open on this tab, by its command id (`dashboard`, `response_codes`, `social`...).
+    #[arg(long)]
+    tab: Option<String>,
+    /// Open the configuration dialog at this page (`crawl`, `rendering`, `include`, `useragent`...).
+    #[arg(long)]
+    config_page: Option<String>,
+    /// Open the Settings dialog at this page (`language`, `licence`...).
+    #[arg(long)]
+    settings_page: Option<String>,
+}
+
+const SCREENSHOT_FRAME: u32 = 120;
+/// With `--crawl`, wait for the crawl to settle before the picture (frames at about 60 a second).
+const CRAWL_SCREENSHOT_FRAME: u32 = 900;
+
+struct App {
+    shell: Shell,
+    screenshot: Option<PathBuf>,
+    frame: u32,
+    captured: Arc<Mutex<Option<Arc<egui::ColorImage>>>>,
+    requested: bool,
+    crawling: bool,
+    #[cfg(target_os = "macos")]
+    native: Option<native_menu::NativeMenu>,
+    /// The language generation the native menu was built in.
+    #[cfg(target_os = "macos")]
+    menu_generation: u64,
+    /// Whether the window's title bar has been styled (it's done once the window exists).
+    #[cfg(target_os = "macos")]
+    title_bar_styled: bool,
+}
+
+impl App {
+    fn save_and_close(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.screenshot.clone() else { return };
+        let image = self.captured.lock().ok().and_then(|mut g| g.take());
+        let Some(image) = image else { return };
+        let [w, h] = image.size;
+        let bytes: Vec<u8> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        match image::RgbaImage::from_raw(w as u32, h as u32, bytes) {
+            Some(img) => {
+                if let Err(e) = img.save(&path) {
+                    eprintln!("Couldn't save {}: {e}", path.display());
+                }
+            }
+            None => eprintln!("The screenshot had an unexpected size."),
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "macos")]
+        {
+            // A language change rebuilds the menu bar in the new language.
+            let generation = crawlcraft_ui_egui::i18n::generation();
+            if self.native.is_some() && generation != self.menu_generation {
+                self.native = native_menu::NativeMenu::install(ui.ctx());
+                self.menu_generation = generation;
+                self.shell.native_menu = self.native.is_some();
+            }
+            if let Some(n) = self.native.as_mut() {
+                n.update(&mut self.shell, ui.ctx());
+            }
+            if !self.title_bar_styled {
+                self.title_bar_styled = mac_window::style_title_bar();
+            }
+        }
+        self.shell.ui(ui);
+        if self.screenshot.is_some() {
+            self.frame += 1;
+            let ctx = ui.ctx().clone();
+            let due = if self.crawling { CRAWL_SCREENSHOT_FRAME } else { SCREENSHOT_FRAME };
+            if self.frame >= due && !self.requested {
+                self.requested = true;
+                let slot = self.captured.clone();
+                let waker = ctx.clone();
+                ctx.request_screenshot(move |img| {
+                    if let Ok(mut g) = slot.lock() {
+                        *g = Some(img);
+                    }
+                    waker.request_repaint();
+                });
+            }
+            self.save_and_close(&ctx);
+            ctx.request_repaint();
+        }
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    let args = Args::parse();
+    let quiet = args.screenshot.is_some();
+    let mut viewport = egui::ViewportBuilder::default().with_title("CrawlCraft").with_inner_size([1470.0, 846.0]).with_min_inner_size([960.0, 600.0]);
+    if let Some(icon) = app_icon() {
+        viewport = viewport.with_icon(icon);
+    }
+    if quiet {
+        viewport = viewport.with_active(false);
+        #[cfg(target_os = "windows")]
+        {
+            viewport = viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom);
+        }
+    }
+    let mut options = eframe::NativeOptions { viewport, ..Default::default() };
+    if quiet {
+        options.run_and_return = true;
+        #[cfg(target_os = "macos")]
+        {
+            options.event_loop_builder = Some(Box::new(|b| {
+                use winit::platform::macos::EventLoopBuilderExtMacOS;
+                b.with_activate_ignoring_other_apps(false);
+            }));
+        }
+    }
+    crawlcraft_ui_egui::i18n::set_language(crawlcraft_ui_egui::i18n::initial_language());
+    let lang = args.lang.clone();
+    let url = args.url.clone();
+    let list = args.list.clone();
+    let tab = match args.tab.as_deref().map(|t| (t, crawlcraft_core::TabId::from_id(t))) {
+        Some((t, None)) => {
+            eprintln!("Unknown tab {t}; opening on the default tab.");
+            None
+        }
+        Some((_, found)) => found,
+        None => None,
+    };
+    let crawl = args.crawl || list.is_some();
+    let screenshot = args.screenshot.clone();
+    let settings_page = args.settings_page.as_deref().and_then(|id| crawlcraft_ui_egui::settings_window::SettingsPage::ALL.into_iter().find(|p| p.id() == id));
+    let config_page = match args.config_page.as_deref().map(|id| (id, Page::all().into_iter().find(|p| p.id() == id))) {
+        Some((id, None)) => {
+            eprintln!("Unknown configuration page {id}; the pages are: {}", Page::all().iter().map(|p| p.id()).collect::<Vec<_>>().join(", "));
+            None
+        }
+        Some((_, found)) => found,
+        None => None,
+    };
+    eframe::run_native(
+        "CrawlCraft",
+        options,
+        Box::new(move |cc| {
+            Theme::apply(&cc.egui_ctx);
+            if let Some(code) = lang {
+                match crawlcraft_ui_egui::i18n::Lang::from_code(&code) {
+                    Some(l) => crawlcraft_ui_egui::i18n::set_language(l),
+                    None => eprintln!("Unknown language {code}; using the saved or system language."),
+                }
+            }
+            cc.egui_ctx.set_theme(egui::Theme::Light);
+            let mut shell = Shell::default();
+            if let Some(t) = tab {
+                shell.tab = t;
+            }
+            if let Some(p) = settings_page {
+                crawlcraft_ui_egui::settings_window::open(&mut shell, p);
+            }
+            if let Some(p) = config_page {
+                crawlcraft_ui_egui::config_window::open(&mut shell, p);
+            }
+            if let Some(u) = url {
+                shell.url_input = u.clone();
+                if crawl && list.is_none() {
+                    shell.run(crawlcraft_engine::Command::Start(u));
+                }
+            }
+            if let Some(file) = list {
+                crawlcraft_ui_egui::list_mode::set_mode(&mut shell, crawlcraft_engine::CrawlMode::List);
+                match std::fs::read_to_string(&file) {
+                    Ok(text) => crawlcraft_ui_egui::list_mode::crawl_text(&mut shell, text),
+                    Err(e) => shell.message = Some((format!("Couldn't read {}: {e}", file.display()), true)),
+                }
+            }
+            // On macOS the menus go in the system menu bar at the top of the screen.
+            #[cfg(target_os = "macos")]
+            let native = native_menu::NativeMenu::install(&cc.egui_ctx);
+            #[cfg(target_os = "macos")]
+            {
+                shell.native_menu = native.is_some();
+            }
+            Ok(Box::new(App {
+                shell,
+                screenshot,
+                frame: 0,
+                captured: Arc::new(Mutex::new(None)),
+                requested: false,
+                crawling: crawl,
+                #[cfg(target_os = "macos")]
+                native,
+                #[cfg(target_os = "macos")]
+                menu_generation: crawlcraft_ui_egui::i18n::generation(),
+                #[cfg(target_os = "macos")]
+                title_bar_styled: false,
+            }))
+        }),
+    )
+}
+
+/// The app icon (window, Dock and taskbar). macOS gets the render padded onto Apple's icon grid
+/// (the tile is 824/1024 of the canvas), so it sits the same size as other Dock icons; elsewhere
+/// the tile fills the icon.
+fn app_icon() -> Option<egui::IconData> {
+    #[cfg(target_os = "macos")]
+    let bytes = include_bytes!("../../../assets/app-icon/macos/crawlcraft-mac-512.png");
+    #[cfg(not(target_os = "macos"))]
+    let bytes = include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/crawlcraft.png");
+    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?.into_rgba8();
+    let (width, height) = img.dimensions();
+    Some(egui::IconData { rgba: img.into_raw(), width, height })
+}

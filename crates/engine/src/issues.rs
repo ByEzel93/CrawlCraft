@@ -1,0 +1,294 @@
+//! The Issues list: filters that point at something to fix, with a kind and a priority.
+
+use crawlcraft_core::a11y::Level;
+use crawlcraft_core::tabs::{Resp, Side};
+use crawlcraft_core::{FilterId, TabId, Thresholds};
+
+use crate::overview::FilterCounts;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum IssueKind {
+    Issue,
+    Warning,
+    Opportunity,
+}
+
+impl IssueKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            IssueKind::Issue => "Issue",
+            IssueKind::Warning => "Warning",
+            IssueKind::Opportunity => "Opportunity",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Priority {
+    High,
+    Medium,
+    Low,
+}
+
+impl Priority {
+    pub fn label(self) -> &'static str {
+        match self {
+            Priority::High => "High",
+            Priority::Medium => "Medium",
+            Priority::Low => "Low",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Issue {
+    pub name: String,
+    pub kind: IssueKind,
+    pub priority: Priority,
+    pub urls: usize,
+    pub percent: f32,
+    pub tab: TabId,
+    pub filter: FilterId,
+}
+
+const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
+    use FilterId as F;
+    use IssueKind as K;
+    use Priority as P;
+    use TabId as T;
+    // Kinds and priorities as the modelled program assigns them (see MECHANICS.md, "Issues").
+    &[
+        (T::ResponseCodes, F::NoResponse, K::Issue, P::High),
+        (T::ResponseCodes, F::ClientError, K::Issue, P::High),
+        (T::ResponseCodes, F::ServerError, K::Issue, P::High),
+        (T::Security, F::HttpUrls, K::Issue, P::High),
+        (T::Security, F::MixedContent, K::Issue, P::High),
+        (T::Security, F::FormUrlInsecure, K::Issue, P::High),
+        (T::Security, F::FormOnHttpUrl, K::Issue, P::High),
+        (T::PageTitles, F::Missing, K::Issue, P::High),
+        (T::PageTitles, F::Multiple, K::Issue, P::High),
+        (T::Content, F::ExactDuplicates, K::Issue, P::High),
+        (T::MetaDescription, F::Multiple, K::Issue, P::Medium),
+        (T::H1, F::Missing, K::Issue, P::Medium),
+        (T::Url, F::MultipleSlashes, K::Issue, P::Low),
+        (T::Images, F::MissingAltText, K::Issue, P::Low),
+        (T::Images, F::MissingAltAttribute, K::Issue, P::Low),
+        (T::ResponseCodes, F::BlockedByRobots, K::Warning, P::High),
+        (T::Directives, F::Noindex, K::Warning, P::High),
+        (T::Directives, F::Nofollow, K::Warning, P::High),
+        (T::Directives, F::NoneDirective, K::Warning, P::High),
+        (T::Canonicals, F::Canonicalised, K::Warning, P::High),
+        (T::H1, F::Multiple, K::Warning, P::Medium),
+        (T::Canonicals, F::Missing, K::Warning, P::Medium),
+        (T::ResponseCodes, F::Redirection, K::Warning, P::Low),
+        (T::Directives, F::NoSnippet, K::Warning, P::Low),
+        (T::Canonicals, F::Multiple, K::Warning, P::Low),
+        (T::H2, F::Missing, K::Warning, P::Low),
+        (T::H2, F::Multiple, K::Warning, P::Low),
+        (T::Security, F::MissingHsts, K::Warning, P::Low),
+        (T::Security, F::MissingCsp, K::Warning, P::Low),
+        (T::Security, F::MissingContentTypeOptions, K::Warning, P::Low),
+        (T::Security, F::MissingFrameOptions, K::Warning, P::Low),
+        (T::Security, F::MissingReferrerPolicy, K::Warning, P::Low),
+        (T::Url, F::NonAscii, K::Warning, P::Low),
+        (T::Url, F::Uppercase, K::Warning, P::Low),
+        (T::Url, F::Parameters, K::Warning, P::Low),
+        (T::PageTitles, F::Duplicate, K::Opportunity, P::Medium),
+        (T::PageTitles, F::OverChars, K::Opportunity, P::Medium),
+        (T::PageTitles, F::BelowChars, K::Opportunity, P::Medium),
+        (T::PageTitles, F::OverPixels, K::Opportunity, P::Medium),
+        (T::PageTitles, F::BelowPixels, K::Opportunity, P::Medium),
+        (T::Content, F::LowContentPages, K::Opportunity, P::Medium),
+        (T::Images, F::ImageOverKb, K::Opportunity, P::Medium),
+        (T::PageTitles, F::SameAsH1, K::Opportunity, P::Low),
+        (T::MetaDescription, F::Missing, K::Opportunity, P::Low),
+        (T::MetaDescription, F::Duplicate, K::Opportunity, P::Low),
+        (T::MetaDescription, F::OverChars, K::Opportunity, P::Low),
+        (T::MetaDescription, F::BelowChars, K::Opportunity, P::Low),
+        (T::MetaDescription, F::OverPixels, K::Opportunity, P::Low),
+        (T::MetaDescription, F::BelowPixels, K::Opportunity, P::Low),
+        (T::H1, F::Duplicate, K::Opportunity, P::Low),
+        (T::H1, F::OverChars, K::Opportunity, P::Low),
+        (T::H2, F::Duplicate, K::Opportunity, P::Low),
+        (T::H2, F::OverChars, K::Opportunity, P::Low),
+        (T::Images, F::AltOverChars, K::Opportunity, P::Low),
+        (T::Images, F::MissingSizeAttributes, K::Opportunity, P::Low),
+        (T::Url, F::Underscores, K::Opportunity, P::Low),
+        (T::Url, F::UrlOverChars, K::Opportunity, P::Low),
+        (T::Pagination, F::PaginationNotInAnchor, K::Issue, P::High),
+        (T::Pagination, F::NonOkPagination, K::Issue, P::High),
+        (T::Pagination, F::UnlinkedPagination, K::Issue, P::Medium),
+        (T::Pagination, F::NonIndexable, K::Warning, P::High),
+        (T::Pagination, F::MultiplePagination, K::Issue, P::Low),
+        (T::Pagination, F::PaginationLoop, K::Issue, P::Low),
+        (T::Pagination, F::SequenceError, K::Issue, P::Low),
+        (T::Hreflang, F::NonOkHreflang, K::Issue, P::High),
+        (T::Hreflang, F::UnlinkedHreflang, K::Issue, P::Medium),
+        (T::Hreflang, F::MissingReturnLinks, K::Issue, P::High),
+        (T::Hreflang, F::InconsistentReturnLinks, K::Issue, P::High),
+        (T::Hreflang, F::NonCanonicalReturnLinks, K::Issue, P::High),
+        (T::Hreflang, F::NoindexReturnLinks, K::Issue, P::High),
+        (T::Hreflang, F::IncorrectCodes, K::Issue, P::High),
+        (T::Hreflang, F::MultipleEntries, K::Issue, P::High),
+        (T::Hreflang, F::MissingSelfReference, K::Warning, P::Low),
+        (T::Hreflang, F::SelfReferenceOnly, K::Issue, P::High),
+        (T::Hreflang, F::HtmlLangMismatch, K::Warning, P::Medium),
+        (T::Hreflang, F::NotUsingCanonical, K::Issue, P::High),
+        (T::Hreflang, F::MissingXDefault, K::Warning, P::Low),
+        (T::Hreflang, F::HreflangOutsideHead, K::Issue, P::High),
+        (T::StructuredData, F::Missing, K::Opportunity, P::Low),
+        (T::StructuredData, F::ParseErrors, K::Issue, P::High),
+        (T::Sitemaps, F::NotInSitemap, K::Issue, P::Medium),
+        (T::Sitemaps, F::OrphanUrls, K::Issue, P::Medium),
+        (T::Sitemaps, F::NonIndexableInSitemap, K::Issue, P::Medium),
+        (T::Sitemaps, F::InMultipleSitemaps, K::Warning, P::Low),
+        (T::Sitemaps, F::SitemapOver50k, K::Issue, P::High),
+        (T::Sitemaps, F::SitemapOver50Mb, K::Issue, P::High),
+        (T::Links, F::HighCrawlDepth, K::Opportunity, P::Medium),
+        (T::Links, F::NoInternalOutlinks, K::Warning, P::High),
+        (T::Links, F::InternalNofollowOutlinks, K::Warning, P::Low),
+        (T::Links, F::NoAnchorTextOutlinks, K::Opportunity, P::Low),
+        (T::Links, F::NonDescriptiveAnchors, K::Opportunity, P::Low),
+        (T::Links, F::EmptyAnchorTags, K::Issue, P::High),
+        (T::Links, F::HighExternalOutlinks, K::Warning, P::Low),
+        (T::Links, F::HighInternalOutlinks, K::Warning, P::Low),
+        (T::Links, F::FollowNofollowInlinks, K::Warning, P::Low),
+        (T::Links, F::NofollowInlinksOnly, K::Warning, P::Low),
+        (T::Links, F::LocalhostOutlinks, K::Issue, P::High),
+        (T::Links, F::NonIndexableInlinksOnly, K::Warning, P::High),
+        (T::Links, F::UncrawlableOutlinks, K::Warning, P::High),
+        // The filters below were added from the modelled program's list; their kinds and
+        // priorities are estimated.
+        (T::ResponseCodes, F::Response(Some(Side::Internal), Resp::RedirectLoop), K::Issue, P::High),
+        (T::ResponseCodes, F::Response(Some(Side::Internal), Resp::RedirectChain), K::Warning, P::Medium),
+        (T::ResponseCodes, F::Response(None, Resp::BlockedResource), K::Warning, P::Medium),
+        (T::ResponseCodes, F::Response(None, Resp::MetaRefresh), K::Warning, P::Low),
+        (T::ResponseCodes, F::Response(None, Resp::HttpRefresh), K::Warning, P::Low),
+        (T::Security, F::UnsafeCrossOrigin, K::Warning, P::Low),
+        (T::Security, F::ProtocolRelative, K::Warning, P::Low),
+        (T::Security, F::BadContentType, K::Warning, P::Low),
+        (T::Url, F::RepetitivePath, K::Opportunity, P::Low),
+        (T::Url, F::ContainsSpace, K::Warning, P::Low),
+        (T::Url, F::InternalSearch, K::Warning, P::Low),
+        (T::Url, F::GaTracking, K::Warning, P::Low),
+        (T::Url, F::BrokenBookmark, K::Warning, P::Low),
+        (T::PageTitles, F::OutsideHead, K::Issue, P::High),
+        (T::MetaDescription, F::OutsideHead, K::Issue, P::High),
+        (T::H1, F::AltTextInH1, K::Warning, P::Low),
+        (T::H1, F::NonSequential, K::Warning, P::Low),
+        (T::H2, F::NonSequential, K::Warning, P::Low),
+        (T::Images, F::MissingImageTitle, K::Opportunity, P::Low),
+        (T::Canonicals, F::NonIndexableCanonical, K::Issue, P::High),
+        (T::Canonicals, F::MultipleConflicting, K::Issue, P::High),
+        (T::Canonicals, F::CanonicalRelative, K::Opportunity, P::Low),
+        (T::Canonicals, F::UnlinkedCanonical, K::Opportunity, P::Low),
+        (T::Canonicals, F::InvalidAttribute, K::Issue, P::High),
+        (T::Canonicals, F::ContainsFragment, K::Issue, P::High),
+        (T::Canonicals, F::OutsideHead, K::Issue, P::High),
+        (T::Content, F::NearDuplicates, K::Opportunity, P::Low),
+        (T::Content, F::ReadabilityDifficult, K::Opportunity, P::Low),
+        (T::Content, F::ReadabilityVeryDifficult, K::Opportunity, P::Low),
+        (T::Content, F::LoremIpsum, K::Issue, P::Medium),
+        (T::Content, F::Soft404, K::Warning, P::Medium),
+        (T::Social, F::MissingOg, K::Opportunity, P::Low),
+        (T::Social, F::IncompleteOg, K::Warning, P::Low),
+        (T::Social, F::DuplicateOgTitle, K::Opportunity, P::Low),
+        (T::Social, F::DuplicateOgDescription, K::Opportunity, P::Low),
+        (T::Social, F::MultipleOg, K::Warning, P::Low),
+        (T::Social, F::NonCanonicalOgUrl, K::Warning, P::Low),
+        (T::Social, F::NonOkOgImage, K::Issue, P::Medium),
+        (T::Social, F::RelativeOgImage, K::Warning, P::Low),
+        (T::Social, F::OgImageOver5Mb, K::Warning, P::Low),
+        (T::Social, F::OgOutsideHead, K::Issue, P::Medium),
+        (T::Social, F::MissingX, K::Opportunity, P::Low),
+        (T::Social, F::IncompleteX, K::Warning, P::Low),
+        (T::Social, F::DuplicateXTitle, K::Opportunity, P::Low),
+        (T::Social, F::DuplicateXDescription, K::Opportunity, P::Low),
+        (T::Social, F::MultipleX, K::Warning, P::Low),
+        (T::Social, F::XUsingProperty, K::Warning, P::Low),
+        (T::Social, F::NonOkXImage, K::Issue, P::Medium),
+        (T::Social, F::RelativeXImage, K::Warning, P::Low),
+        (T::Social, F::XImageOver5Mb, K::Warning, P::Low),
+        (T::Social, F::XOutsideHead, K::Issue, P::Medium),
+        (T::Amp, F::AmpNonOk, K::Issue, P::High),
+        (T::Amp, F::AmpMissingReturn, K::Issue, P::High),
+        (T::Amp, F::AmpMissingCanonicalToNonAmp, K::Issue, P::High),
+        (T::Amp, F::AmpNonIndexableCanonical, K::Issue, P::High),
+        (T::Amp, F::AmpMissingHtmlTag, K::Issue, P::High),
+        (T::Amp, F::AmpDoctype, K::Issue, P::High),
+        (T::Amp, F::MissingHeadTag, K::Issue, P::High),
+        (T::Amp, F::MissingBodyTag, K::Issue, P::High),
+        (T::Amp, F::AmpMissingCanonical, K::Issue, P::High),
+        (T::Amp, F::AmpCharset, K::Issue, P::High),
+        (T::Amp, F::AmpViewport, K::Issue, P::High),
+        (T::Amp, F::AmpScript, K::Issue, P::High),
+        (T::Amp, F::AmpBoilerplate, K::Issue, P::High),
+        (T::Amp, F::AmpDisallowed, K::Issue, P::High),
+        (T::Validation, F::InvalidInHead, K::Issue, P::High),
+        (T::Validation, F::HeadNotFirst, K::Issue, P::High),
+        (T::Validation, F::MissingHeadTag, K::Issue, P::High),
+        (T::Validation, F::MultipleHeads, K::Issue, P::High),
+        (T::Validation, F::MissingBodyTag, K::Issue, P::High),
+        (T::Validation, F::MultipleBodies, K::Issue, P::High),
+        (T::Validation, F::DocumentOver15Mb, K::Issue, P::High),
+        (T::Validation, F::ResourceOver15Mb, K::Issue, P::High),
+        (T::Validation, F::BodyBeforeHtml, K::Issue, P::High),
+        (T::Validation, F::HighCarbon, K::Opportunity, P::Low),
+        (T::Mobile, F::ViewportNotSet, K::Issue, P::High),
+        (T::Mobile, F::UnsupportedPlugins, K::Issue, P::High),
+        (T::Mobile, F::MobileAltLink, K::Warning, P::Low),
+        (T::Mobile, F::TargetSize, K::Warning, P::Medium),
+        (T::Mobile, F::ContentNotSized, K::Issue, P::Medium),
+        (T::Mobile, F::IllegibleFont, K::Warning, P::Medium),
+        (T::JavaScript, F::OldAjaxUrls, K::Warning, P::High),
+        (T::JavaScript, F::OldAjaxMeta, K::Warning, P::High),
+        (T::JavaScript, F::TitleJsOnly, K::Warning, P::Medium),
+        (T::JavaScript, F::TitleJsUpdated, K::Warning, P::Medium),
+        (T::JavaScript, F::H1JsOnly, K::Warning, P::Medium),
+        (T::JavaScript, F::H1JsUpdated, K::Warning, P::Medium),
+        (T::JavaScript, F::MetaJsOnly, K::Warning, P::Medium),
+        (T::JavaScript, F::MetaJsUpdated, K::Warning, P::Medium),
+        (T::JavaScript, F::CanonicalJsOnly, K::Warning, P::High),
+        (T::JavaScript, F::CanonicalMismatch, K::Issue, P::High),
+        (T::JavaScript, F::NoindexOnlyHtml, K::Issue, P::High),
+        (T::JavaScript, F::NofollowOnlyHtml, K::Issue, P::High),
+        (T::JavaScript, F::ContainsJsLinks, K::Warning, P::Low),
+        (T::JavaScript, F::ContainsJsContent, K::Warning, P::Low),
+        (T::JavaScript, F::BlockedResources, K::Warning, P::High),
+        (T::JavaScript, F::JsErrors, K::Issue, P::Medium),
+        (T::JavaScript, F::JsWarnings, K::Warning, P::Low),
+        (T::JavaScript, F::ChromeIssues, K::Warning, P::Low),
+        (T::Accessibility, F::A11yLevel(Level::Wcag2A), K::Issue, P::High),
+        (T::Accessibility, F::A11yLevel(Level::Wcag2AA), K::Issue, P::Medium),
+        (T::Accessibility, F::A11yLevel(Level::Wcag2AAA), K::Warning, P::Low),
+        (T::Accessibility, F::A11yLevel(Level::Wcag21A), K::Issue, P::High),
+        (T::Accessibility, F::A11yLevel(Level::Wcag21AA), K::Issue, P::Medium),
+        (T::Accessibility, F::A11yLevel(Level::Wcag22AA), K::Issue, P::Medium),
+        (T::Accessibility, F::A11yLevel(Level::BestPractice), K::Warning, P::Low),
+    ]
+};
+
+/// The issues found so far, issues first, then by priority and size.
+pub fn list(counts: &FilterCounts, th: &Thresholds) -> Vec<Issue> {
+    let mut out: Vec<Issue> = RULES
+        .iter()
+        .filter_map(|&(tab, filter, kind, priority)| {
+            let urls = counts.get(tab, filter);
+            if urls == 0 {
+                return None;
+            }
+            let all = counts.get(tab, FilterId::All).max(1);
+            Some(Issue {
+                name: format!("{}: {}", tab.title(), filter.label(tab, th)),
+                kind,
+                priority,
+                urls,
+                percent: urls as f32 * 100.0 / all as f32,
+                tab,
+                filter,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.kind.cmp(&b.kind).then(a.priority.cmp(&b.priority)).then(b.urls.cmp(&a.urls)));
+    out
+}

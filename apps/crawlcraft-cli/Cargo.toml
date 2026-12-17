@@ -1,0 +1,19 @@
+[package]
+name = "crawlcraft-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "CrawlCraft without a window: crawl a site and export its tabs as CSV"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "crawlcraft-cli"
+path = "src/main.rs"
+
+[dependencies]
+crawlcraft-core = { workspace = true }
+crawlcraft-engine = { workspace = true }
+clap = { workspace = true }

@@ -1,0 +1,575 @@
+//! Crawl settings and the thresholds the filters use. Values and where they came from are listed
+//! in MECHANICS.md. A configuration saves and loads as JSON (profiles); passwords are never saved.
+
+use serde::{Deserialize, Serialize};
+
+/// How far the crawl may go from the start URL.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Scope {
+    /// Only URLs in the start URL's folder and below.
+    Subfolder,
+    /// Every URL on the start URL's host.
+    Subdomain,
+}
+
+impl Scope {
+    pub const ALL: [Scope; 2] = [Scope::Subfolder, Scope::Subdomain];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Scope::Subfolder => "Subfolder",
+            Scope::Subdomain => "Subdomain",
+        }
+    }
+}
+
+/// How pages are read: as sent, or after running their JavaScript in a browser.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Rendering {
+    #[default]
+    TextOnly,
+    JavaScript,
+}
+
+impl Rendering {
+    pub const ALL: [Rendering; 2] = [Rendering::TextOnly, Rendering::JavaScript];
+    pub fn label(self) -> &'static str {
+        match self {
+            Rendering::TextOnly => "Text Only",
+            Rendering::JavaScript => "JavaScript",
+        }
+    }
+}
+
+/// When the rendered page is captured after its load event.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RenderWait {
+    PageLoad,
+    FixedTimeout,
+    #[default]
+    NetworkIdle,
+}
+
+impl RenderWait {
+    pub const ALL: [RenderWait; 3] = [RenderWait::PageLoad, RenderWait::FixedTimeout, RenderWait::NetworkIdle];
+    pub fn label(self) -> &'static str {
+        match self {
+            RenderWait::PageLoad => "Page Load",
+            RenderWait::FixedTimeout => "Fixed Timeout",
+            RenderWait::NetworkIdle => "Network Idle",
+        }
+    }
+}
+
+/// A rendering window preset: name, width, height, scaling factor, mobile, touch, resize to content.
+pub struct WindowPreset {
+    pub name: &'static str,
+    pub width: u32,
+    pub height: u32,
+    pub scale: f32,
+    pub mobile: bool,
+    pub touch: bool,
+    pub resize: bool,
+}
+
+const fn preset(name: &'static str, width: u32, height: u32, scale: f32, mobile: bool, resize: bool) -> WindowPreset {
+    WindowPreset { name, width, height, scale, mobile, touch: mobile, resize }
+}
+
+/// The rendering window presets, in the modelled program's order; the last one is "Custom".
+pub const WINDOW_PRESETS: [WindowPreset; 17] = [
+    preset("Googlebot Mobile: Smartphone", 411, 731, 1.0, true, true),
+    preset("Googlebot Desktop", 1024, 768, 1.0, false, true),
+    preset("iPhone 6/7/8", 375, 667, 2.0, true, false),
+    preset("iPhone 6/7/8 Plus", 414, 736, 2.0, true, false),
+    preset("iPhone X", 375, 812, 3.0, true, false),
+    preset("iPhone 11", 414, 896, 2.0, true, false),
+    preset("Galaxy S4/5/6", 360, 640, 2.0, true, false),
+    preset("Galaxy S8/9", 360, 740, 2.0, true, false),
+    preset("iPad", 1024, 768, 2.0, true, false),
+    preset("iPad Pro", 1366, 1024, 2.0, true, false),
+    preset("Tablet", 1366, 768, 1.0, true, false),
+    preset("Netbook", 1280, 800, 1.0, false, false),
+    preset("Ultrabook", 1366, 768, 1.0, false, false),
+    preset("Large Ultrabook", 1400, 900, 1.0, false, false),
+    preset("Desktop", 1600, 900, 1.0, false, false),
+    preset("Large Desktop", 1920, 1080, 1.0, false, false),
+    preset("Custom", 1920, 1080, 1.0, false, true),
+];
+
+/// JavaScript rendering settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RenderConfig {
+    pub mode: Rendering,
+    pub wait: RenderWait,
+    /// Seconds after the load event (Fixed Timeout waits this long; Network Idle at most this).
+    pub ajax_timeout_secs: f32,
+    /// Index into [`WINDOW_PRESETS`].
+    pub preset: usize,
+    pub width: u32,
+    pub height: u32,
+    pub scale: f32,
+    pub mobile: bool,
+    pub touch: bool,
+    /// Grow the window to the page's full height before the screenshot.
+    pub resize_to_content: bool,
+    /// Seconds to wait after that resize.
+    pub resize_secs: u32,
+    /// Swap width and height.
+    pub rotate: bool,
+    pub screenshots: bool,
+    pub console_log: bool,
+}
+
+impl RenderConfig {
+    /// Copies a preset's window into the settings.
+    pub fn apply_preset(&mut self, i: usize) {
+        if let Some(p) = WINDOW_PRESETS.get(i) {
+            self.preset = i;
+            (self.width, self.height, self.scale, self.mobile, self.touch, self.resize_to_content) = (p.width, p.height, p.scale, p.mobile, p.touch, p.resize);
+        }
+    }
+
+    /// The window size the page is drawn at, after rotation.
+    pub fn window(&self) -> (u32, u32) {
+        if self.rotate { (self.height, self.width) } else { (self.width, self.height) }
+    }
+}
+
+impl Default for RenderConfig {
+    fn default() -> Self {
+        let mut r = RenderConfig {
+            mode: Rendering::TextOnly,
+            wait: RenderWait::NetworkIdle,
+            ajax_timeout_secs: 5.0,
+            preset: 0,
+            width: 0,
+            height: 0,
+            scale: 1.0,
+            mobile: false,
+            touch: false,
+            resize_to_content: false,
+            resize_secs: 1,
+            rotate: false,
+            screenshots: true,
+            console_log: false,
+        };
+        r.apply_preset(0);
+        r
+    }
+}
+
+/// A limit that can be switched off without forgetting its value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limit {
+    pub on: bool,
+    pub value: u32,
+}
+
+impl Limit {
+    pub const fn off(value: u32) -> Limit {
+        Limit { on: false, value }
+    }
+
+    /// Whether `n` goes over the limit.
+    pub fn exceeded(&self, n: u32) -> bool {
+        self.on && n > self.value
+    }
+}
+
+/// What URL Rewriting does to `www.` or a trailing slash.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Normalise {
+    #[default]
+    None,
+    Add,
+    Remove,
+}
+
+impl Normalise {
+    pub const ALL: [Normalise; 3] = [Normalise::None, Normalise::Add, Normalise::Remove];
+    pub fn label(self) -> &'static str {
+        match self {
+            Normalise::None => "None",
+            Normalise::Add => "Add",
+            Normalise::Remove => "Remove",
+        }
+    }
+}
+
+/// Configuration > URL Rewriting: changes made to every discovered URL before it's queued.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UrlRewrite {
+    pub www: Normalise,
+    pub trailing_slash: Normalise,
+    pub https: bool,
+    pub lowercase: bool,
+    /// Query parameter names to drop.
+    pub remove_params: Vec<String>,
+    /// Regex and replacement pairs, applied in order.
+    pub replace: Vec<(String, String)>,
+    pub case_insensitive: bool,
+}
+
+/// One set of credentials for standards based (HTTP) authentication.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Credential {
+    /// A URL prefix or a host name.
+    pub target: String,
+    pub username: String,
+    pub password: String,
+}
+
+/// Configuration > Authentication > Standards Based. Never saved with a profile.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StandardsAuth {
+    pub allow: bool,
+    pub credentials: Vec<Credential>,
+}
+
+/// A user-agent preset: name, the user-agent string sent, and the token robots.txt is read for.
+pub struct AgentPreset {
+    pub name: &'static str,
+    pub agent: &'static str,
+    pub robots: &'static str,
+}
+
+const fn agent(name: &'static str, agent: &'static str, robots: &'static str) -> AgentPreset {
+    AgentPreset { name, agent, robots }
+}
+
+const CHROME: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const ANDROID_CHROME: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+
+/// The user-agent presets, in the modelled program's order, after our own.
+pub const AGENT_PRESETS: [AgentPreset; 44] = [
+    agent("CrawlCraft", "Mozilla/5.0 (compatible; CrawlCraft/0.1)", "CrawlCraft"),
+    agent("Googlebot (Desktop)", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "Googlebot"),
+    agent(
+        "Googlebot (Desktop with Chrome Version)",
+        "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Googlebot/2.1; +http://www.google.com/bot.html) Chrome/131.0.0.0 Safari/537.36",
+        "Googlebot",
+    ),
+    agent(
+        "Googlebot (Smartphone)",
+        "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+        "Googlebot",
+    ),
+    agent("Googlebot Image", "Googlebot-Image/1.0", "Googlebot-Image"),
+    agent("Googlebot News", "Googlebot-News", "Googlebot-News"),
+    agent("Googlebot Video", "Googlebot-Video/1.0", "Googlebot-Video"),
+    agent(
+        "Google Favicon",
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/49.0.2623.75 Safari/537.36 Google Favicon",
+        "Googlebot",
+    ),
+    agent(
+        "Google StoreBot",
+        "Mozilla/5.0 (X11; Linux x86_64; Storebot-Google/1.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Storebot-Google",
+    ),
+    agent("Google-InspectionTool", "Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)", "Googlebot"),
+    agent("GoogleOther", "GoogleOther", "GoogleOther"),
+    agent("GoogleOther-Image", "GoogleOther-Image/1.0", "GoogleOther-Image"),
+    agent("GoogleOther-Video", "GoogleOther-Video/1.0", "GoogleOther-Video"),
+    agent("Google-CloudVertexBot", "Google-CloudVertexBot", "Google-CloudVertexBot"),
+    agent("GPTBot", "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)", "GPTBot"),
+    agent("ChatGPT-User", "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot", "ChatGPT-User"),
+    agent("ClaudeBot", "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)", "ClaudeBot"),
+    agent("ClaudeBot-User", "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)", "Claude-User"),
+    agent(
+        "PerplexityBot",
+        "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
+        "PerplexityBot",
+    ),
+    agent(
+        "Perplexity-User",
+        "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)",
+        "Perplexity-User",
+    ),
+    agent("CCBot", "CCBot/2.0 (https://commoncrawl.org/faq/)", "CCBot"),
+    agent("OAI-SearchBot", "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot", "OAI-SearchBot"),
+    agent("Bingbot (Desktop)", "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)", "Bingbot"),
+    agent(
+        "Bingbot (Smartphone)",
+        "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+        "Bingbot",
+    ),
+    agent("Yahoo-Slurp", "Mozilla/5.0 (compatible; Yahoo! Slurp; http://help.yahoo.com/help/us/ysearch/slurp)", "Slurp"),
+    agent("DuckDuckBot", "DuckDuckBot/1.1; (+http://duckduckgo.com/duckduckbot.html)", "DuckDuckBot"),
+    agent("Baiduspider", "Mozilla/5.0 (compatible; Baiduspider/2.0; +http://www.baidu.com/search/spider.html)", "Baiduspider"),
+    agent("YandexBot", "Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)", "YandexBot"),
+    agent(
+        "AppleBot",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15 (Applebot/0.1; +http://www.apple.com/go/applebot)",
+        "Applebot",
+    ),
+    agent("MJ12bot", "Mozilla/5.0 (compatible; MJ12bot/v1.4.8; http://mj12bot.com/)", "MJ12bot"),
+    agent("SeznamBot", "Mozilla/5.0 (compatible; SeznamBot/4.0; +https://o-seznam.cz/napoveda/vyhledavani/en/seznambot-crawler/)", "SeznamBot"),
+    agent("Android Mobile", ANDROID_CHROME, ""),
+    agent("Android Tablet", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", ""),
+    agent("Chrome", CHROME, ""),
+    agent("Chrome for Android", ANDROID_CHROME, ""),
+    agent("Chrome for Android (Tablet)", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", ""),
+    agent(
+        "Chrome for iOS",
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1",
+        "",
+    ),
+    agent("Firefox", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0", ""),
+    agent("IE11", "Mozilla/5.0 (Windows NT 10.0; WOW64; Trident/7.0; rv:11.0) like Gecko", ""),
+    agent(
+        "Microsoft Edge",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+        "",
+    ),
+    agent(
+        "Samsung Browser",
+        "Mozilla/5.0 (Linux; Android 14; SAMSUNG SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/27.0 Chrome/125.0.0.0 Mobile Safari/537.36",
+        "",
+    ),
+    agent(
+        "Safari iPhone",
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.7 Mobile/15E148 Safari/604.1",
+        "",
+    ),
+    agent("Safari iPad", "Mozilla/5.0 (iPad; CPU OS 17_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.7 Mobile/15E148 Safari/604.1", ""),
+    agent("Safari macOS", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.7 Safari/605.1.15", ""),
+];
+
+/// Settings for one crawl.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CrawlConfig {
+    /// Concurrent requests.
+    pub max_threads: usize,
+    /// Speed: cap requests per second.
+    pub limit_rate: bool,
+    pub max_urls_per_sec: f32,
+    /// Most URLs fetched (0 = no limit).
+    pub max_urls: usize,
+    /// Deepest crawl depth followed.
+    pub depth_limit: Limit,
+    /// Most URLs queued at each crawl depth.
+    pub urls_per_depth: Limit,
+    /// Most folders in an internal URL's path.
+    pub folder_depth: Limit,
+    /// Most query string parameters in an internal URL.
+    pub query_strings: Limit,
+    /// Most URLs crawled on each subdomain.
+    pub per_subdomain: Limit,
+    /// Check (but don't explore) internal links outside the start folder in Subfolder scope.
+    pub check_outside_folder: bool,
+    /// Treat every subdomain of the start host as internal.
+    pub crawl_all_subdomains: bool,
+    /// Extra tries after a connection failure (not after a 5xx answer).
+    pub connection_retries: u32,
+    /// Extra tries after a 5xx answer.
+    pub retries_5xx: u32,
+    /// Most redirects followed in one chain.
+    pub max_redirects: u32,
+    /// Longer URLs (in UTF-16 units, as the original counts) are not queued.
+    pub max_url_length: usize,
+    /// Most links read from one page.
+    pub max_links_per_url: usize,
+    /// Seconds before a request is given up (shown as "Connection Timeout").
+    pub response_timeout_secs: u64,
+    pub respect_robots: bool,
+    /// Follow internal links marked nofollow.
+    pub follow_nofollow: bool,
+    pub follow_external_nofollow: bool,
+    pub check_images: bool,
+    pub check_css: bool,
+    pub check_javascript: bool,
+    pub check_external: bool,
+    /// Queue the URLs in `<link rel="next|prev">` (they're always read and checked).
+    pub crawl_pagination: bool,
+    /// Queue the URLs in `<link rel="alternate" hreflang>` (they're always read and checked).
+    pub crawl_hreflang: bool,
+    /// Queue the page's `<link rel="amphtml">` version.
+    pub crawl_amp: bool,
+    /// Read internal XML sitemaps and crawl the URLs they list (the Sitemaps tab needs it).
+    pub crawl_sitemaps: bool,
+    /// With `crawl_sitemaps`, find sitemaps through robots.txt (or `/sitemap.xml`).
+    pub auto_discover_sitemaps: bool,
+    /// With `crawl_sitemaps`, also read `sitemap_urls`.
+    pub crawl_these_sitemaps: bool,
+    pub sitemap_urls: Vec<String>,
+    /// List mode: follow redirects to the final target, whatever the depth limit.
+    pub always_follow_redirects: bool,
+    /// List mode: follow canonicals to the final target, whatever the depth limit.
+    pub always_follow_canonicals: bool,
+    pub scope: Scope,
+    pub user_agent: String,
+    /// The user-agent token robots.txt groups are matched against.
+    pub robots_user_agent: String,
+    /// Extra request headers.
+    pub http_headers: Vec<(String, String)>,
+    /// Regexes a whole internal URL must match to be crawled (empty = everything).
+    pub include: Vec<String>,
+    /// Regexes; a URL that matches one whole is not crawled.
+    pub exclude: Vec<String>,
+    pub rewrite: UrlRewrite,
+    /// Hosts (or URL prefixes) treated as internal, such as a site's CDN.
+    pub cdns: Vec<String>,
+    #[serde(skip)]
+    pub auth: StandardsAuth,
+    /// Largest body read, in bytes.
+    pub max_body_bytes: u64,
+    /// Words in a page title or h1 that mark a 200 page as a soft 404.
+    pub soft_404_phrases: Vec<String>,
+    pub thresholds: Thresholds,
+    pub custom_searches: Vec<crate::custom::CustomSearch>,
+    pub extractors: Vec<crate::custom::Extractor>,
+    pub render: RenderConfig,
+}
+
+impl Default for CrawlConfig {
+    fn default() -> Self {
+        CrawlConfig {
+            max_threads: 5,
+            limit_rate: false,
+            max_urls_per_sec: 2.0,
+            max_urls: 5_000_000,
+            depth_limit: Limit::off(0),
+            urls_per_depth: Limit::off(1000),
+            folder_depth: Limit::off(5),
+            query_strings: Limit::off(5),
+            per_subdomain: Limit::off(1000),
+            check_outside_folder: true,
+            crawl_all_subdomains: false,
+            connection_retries: 2,
+            retries_5xx: 0,
+            max_redirects: 10,
+            max_url_length: 10_000,
+            max_links_per_url: 10_000,
+            response_timeout_secs: 20,
+            respect_robots: true,
+            follow_nofollow: false,
+            follow_external_nofollow: false,
+            check_images: true,
+            check_css: true,
+            check_javascript: true,
+            check_external: true,
+            crawl_pagination: false,
+            crawl_hreflang: false,
+            crawl_amp: false,
+            crawl_sitemaps: false,
+            auto_discover_sitemaps: true,
+            crawl_these_sitemaps: false,
+            sitemap_urls: Vec::new(),
+            always_follow_redirects: false,
+            always_follow_canonicals: false,
+            scope: Scope::Subfolder,
+            user_agent: default_agent(),
+            robots_user_agent: "CrawlCraft".into(),
+            http_headers: Vec::new(),
+            include: Vec::new(),
+            exclude: Vec::new(),
+            rewrite: UrlRewrite::default(),
+            cdns: Vec::new(),
+            auth: StandardsAuth::default(),
+            max_body_bytes: 50_000_000,
+            soft_404_phrases: ["404", "not found", "page cannot be found", "sayfa bulunamadı"].map(String::from).to_vec(),
+            thresholds: Thresholds::default(),
+            custom_searches: Vec::new(),
+            extractors: Vec::new(),
+            render: RenderConfig::default(),
+        }
+    }
+}
+
+/// Our own user-agent, with this build's version.
+pub fn default_agent() -> String {
+    format!("Mozilla/5.0 (compatible; CrawlCraft/{})", env!("CARGO_PKG_VERSION"))
+}
+
+impl CrawlConfig {
+    /// The configuration as JSON (without passwords).
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default()
+    }
+
+    /// Reads a configuration saved by [`CrawlConfig::to_json`]; missing settings take their defaults.
+    pub fn from_json(text: &str) -> Result<CrawlConfig, String> {
+        serde_json::from_str(text).map_err(|e| e.to_string())
+    }
+
+    /// The user-agent preset whose strings these are, if any.
+    pub fn agent_preset(&self) -> Option<usize> {
+        AGENT_PRESETS.iter().position(|p| {
+            let ours = p.name == "CrawlCraft" && self.user_agent == default_agent();
+            (ours || p.agent == self.user_agent) && (p.robots.is_empty() || p.robots == self.robots_user_agent)
+        })
+    }
+}
+
+/// The numbers in filter names such as "Over 60 Characters".
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Thresholds {
+    pub title_over_chars: usize,
+    pub title_below_chars: usize,
+    pub title_over_px: u32,
+    pub title_below_px: u32,
+    pub meta_over_chars: usize,
+    pub meta_below_chars: usize,
+    pub meta_over_px: u32,
+    pub meta_below_px: u32,
+    pub h1_over_chars: usize,
+    pub h2_over_chars: usize,
+    pub url_over_chars: usize,
+    pub image_over_kb: u64,
+    pub alt_over_chars: usize,
+    pub low_content_words: usize,
+    pub slow_response_secs: f32,
+    pub high_external_outlinks: u32,
+    pub high_internal_outlinks: u32,
+    pub high_crawl_depth: u32,
+}
+
+impl Default for Thresholds {
+    fn default() -> Self {
+        Thresholds {
+            title_over_chars: 60,
+            title_below_chars: 30,
+            title_over_px: 561,
+            title_below_px: 200,
+            meta_over_chars: 155,
+            meta_below_chars: 70,
+            meta_over_px: 985,
+            meta_below_px: 400,
+            h1_over_chars: 70,
+            h2_over_chars: 70,
+            url_over_chars: 115,
+            image_over_kb: 100,
+            alt_over_chars: 100,
+            low_content_words: 200,
+            slow_response_secs: 1.0,
+            high_external_outlinks: 10,
+            high_internal_outlinks: 1000,
+            high_crawl_depth: 3,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_profile_keeps_its_settings_but_never_a_password() {
+        let mut c = CrawlConfig::default();
+        c.exclude.push(".*\\?sort=.*".into());
+        c.depth_limit = Limit { on: true, value: 3 };
+        c.auth.credentials.push(Credential { target: "a.test".into(), username: "u".into(), password: "secret".into() });
+        let json = c.to_json();
+        assert!(!json.contains("secret"));
+        let back = CrawlConfig::from_json(&json).expect("reads back");
+        assert_eq!(back.exclude, c.exclude);
+        assert_eq!(back.depth_limit, c.depth_limit);
+        assert!(back.auth.credentials.is_empty());
+    }
+}

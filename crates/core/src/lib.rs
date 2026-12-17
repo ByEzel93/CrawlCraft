@@ -1,0 +1,33 @@
+//! CrawlCraft's L0 crate: everything about a crawl that needs no I/O.
+//!
+//! - [`urls`]: normalising, resolving and scoping URLs.
+//! - [`a11y`]: accessibility rules read from the HTML.
+//! - [`custom`]: user-set custom searches and extractors.
+//! - [`dom`]: a forgiving HTML tree with CSS selector and XPath subsets.
+//! - [`html`]: a small, forgiving HTML scanner that pulls out the SEO elements of a page.
+//! - [`page`]: the record kept for every URL the crawl meets.
+//! - [`config`]: crawl settings and filter thresholds.
+//! - [`rules`]: URL Rewriting, Include, Exclude, CDNs and subdomains, applied before queueing.
+//! - [`sitemap`], [`structured`], [`codes`]: XML sitemaps, structured data and hreflang codes.
+//! - [`crosspage`]: checks that compare pages with each other (pagination, hreflang, links, sitemaps).
+//! - [`tabs`]: the tabs, their filters and columns, and which records each filter keeps.
+
+pub mod a11y;
+pub mod codes;
+pub mod config;
+pub mod crosspage;
+pub mod custom;
+pub mod dom;
+pub mod html;
+pub mod page;
+pub mod pixels;
+pub mod rules;
+pub mod sitemap;
+pub mod structured;
+pub mod tabs;
+pub mod urls;
+
+pub use config::{CrawlConfig, Limit, RenderConfig, RenderWait, Rendering, Scope, Thresholds};
+pub use crosspage::{PageFlags, SitemapInfo};
+pub use page::{ConsoleEntry, ContentKind, Hreflang, Indexability, JsAudit, LinkKind, LinkRecord, PageAudit, PageRecord, StructuredData};
+pub use tabs::{Analysis, Column, FilterId, TabId};

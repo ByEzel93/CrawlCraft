@@ -1,0 +1,21 @@
+[package]
+name = "crawlcraft-ui-egui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "CrawlCraft's egui shell: theme tokens, translations and panels"
+
+[lints]
+workspace = true
+
+[dependencies]
+crawlcraft-core = { workspace = true }
+crawlcraft-engine = { workspace = true }
+egui = { workspace = true }
+sys-locale = "0.3"
+rfd = { workspace = true }
+arboard = { workspace = true }
+image = { workspace = true }
+serde_json = { workspace = true }
+url = { workspace = true }

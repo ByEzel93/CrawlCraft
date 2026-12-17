@@ -1,0 +1,525 @@
+//! What each Dashboard widget draws, its title, and its settings form.
+
+use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
+
+use crate::Shell;
+use crate::dashboard_model::{AuditItem, IssueCount, Kind, ProgressItem, REASONS, Reach, Stats, Summary, Widget};
+use crate::i18n::{decimal, tr};
+use crate::overview::{depth_buckets, donut, donut_with, response_buckets};
+use crate::theme::Theme;
+use crawlcraft_core::{Analysis, FilterId, Indexability, TabId, Thresholds};
+use crawlcraft_engine::issues::{self, IssueKind, Priority};
+
+/// Where the open button of a widget leads.
+pub enum Open {
+    Tab(TabId, FilterId),
+    Issues,
+}
+
+pub fn can_open(k: &Kind) -> Option<Open> {
+    match k {
+        Kind::Chart { tab, .. } => Some(Open::Tab(*tab, FilterId::All)),
+        Kind::Counter { tab, filter } | Kind::Percentage { tab, filter, .. } => Some(Open::Tab(*tab, *filter)),
+        Kind::IssueList { .. } | Kind::IssueCount(_) => Some(Open::Issues),
+        _ => None,
+    }
+}
+
+/// The title made from a widget's settings (translated).
+pub fn title(k: &Kind, th: &Thresholds) -> String {
+    let filter = |tab: TabId, f: FilterId| if f == FilterId::All { tr(tab.title()) } else { format!("{}: {}", tr(tab.title()), tr(&f.label(tab, th))) };
+    match k {
+        Kind::Chart { tab, .. } => tr(tab.title()),
+        Kind::Counter { tab, filter: f } | Kind::Percentage { tab, filter: f, .. } => filter(*tab, *f),
+        Kind::Overview { stats, .. } => tr(stats.label()),
+        Kind::CrawlTotal(s) => tr(s.label()),
+        Kind::Progress(p) => tr(p.label()),
+        Kind::IssueCount(c) => tr(c.label()),
+        Kind::IssueList { .. } => tr("Issues"),
+        Kind::Audit(_) => tr("Crawl Audit"),
+        Kind::Segments => tr("Segments Chart"),
+        Kind::NonIndexable { .. } => tr("Non-Indexable Status"),
+    }
+}
+
+fn clock(secs: u64) -> String {
+    format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
+}
+
+/// Draws the widget's content in `body`.
+pub fn body(shell: &mut Shell, ui: &mut Ui, body: Rect, w: &Widget) {
+    match &w.kind {
+        Kind::CrawlTotal(s) => number(ui, body, &summary_value(shell, *s).to_string()),
+        Kind::Progress(p) => number(ui, body, &progress_value(shell, *p)),
+        Kind::IssueCount(c) => number(ui, body, &issue_count(shell, *c).to_string()),
+        Kind::Counter { tab, filter } => number(ui, body, &shell.counts().get(*tab, *filter).to_string()),
+        Kind::Percentage { tab, filter, of_tab, of } => {
+            let c = shell.counts();
+            let (n, d) = (c.get(*tab, *filter), c.get(*of_tab, *of));
+            let text = if d == 0 { "-".to_string() } else { format!("{}%", decimal(n as f64 * 100.0 / d as f64, 1)) };
+            number(ui, body, &text);
+        }
+        Kind::Chart { tab, reach } => chart(shell, ui, body, *tab, *reach),
+        Kind::Overview { stats, table } => overview(shell, ui, body, *stats, *table),
+        Kind::IssueList { kinds, priorities, top } => issue_list(shell, ui, body, *kinds, *priorities, *top),
+        Kind::Audit(items) => audit(shell, ui, body, items),
+        Kind::Segments => note(ui, body, &tr("Not available in this version yet.")),
+        Kind::NonIndexable { reasons, bar } => non_indexable(shell, ui, body, *reasons, *bar),
+    }
+}
+
+/// A big number centred in the widget, sized to fit it.
+fn number(ui: &Ui, body: Rect, text: &str) {
+    let chars = text.chars().count().max(1) as f32;
+    let size = (body.height() * 0.5).min(body.width() * 0.9 / (chars * 0.6)).clamp(12.0, 56.0);
+    ui.painter().text(body.center(), Align2::CENTER_CENTER, text, Theme::font(size), Theme::TEXT);
+}
+
+/// A centred italic line (a widget that can't show anything).
+fn note(ui: &Ui, body: Rect, text: &str) {
+    let job = egui::text::LayoutJob::simple(text.to_string(), Theme::font(Theme::FONT), Theme::PLACEHOLDER_TEXT, body.width() - 16.0);
+    let mut job = job;
+    for s in &mut job.sections {
+        s.format.italics = true;
+    }
+    job.halign = egui::Align::Center;
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(pos2(body.center().x, body.center().y - galley.size().y / 2.0), galley, Theme::PLACEHOLDER_TEXT);
+}
+
+fn summary_value(shell: &mut Shell, s: Summary) -> usize {
+    let c = shell.counts();
+    match s {
+        Summary::Encountered => shell.session.progress().total,
+        Summary::Crawled => c.total,
+        Summary::Internal => c.internal,
+        Summary::External => c.external,
+        Summary::Indexable => c.internal_indexable,
+        Summary::NonIndexable => c.internal_non_indexable,
+        Summary::BlockedInternal => c.blocked_internal,
+        Summary::BlockedExternal => c.blocked_external,
+    }
+}
+
+fn progress_value(shell: &Shell, p: ProgressItem) -> String {
+    let g = shell.session.progress();
+    match p {
+        ProgressItem::Discovered => g.total.to_string(),
+        ProgressItem::Completed => g.completed.to_string(),
+        ProgressItem::Remaining => g.remaining().to_string(),
+        ProgressItem::Percent => format!("{}%", decimal(f64::from(g.percent()), 1)),
+        ProgressItem::Elapsed => clock(g.elapsed_secs),
+        ProgressItem::EstRemaining if g.average_rate > 0.0 && g.remaining() > 0 => clock((g.remaining() as f64 / g.average_rate).round() as u64),
+        ProgressItem::EstRemaining => "-".into(),
+    }
+}
+
+fn issue_count(shell: &mut Shell, c: IssueCount) -> usize {
+    let counts = shell.counts();
+    let list = issues::list(&counts, &shell.session.config().thresholds);
+    let n = |k: IssueKind| list.iter().filter(|i| i.kind == k).count();
+    match c {
+        IssueCount::Issues => n(IssueKind::Issue),
+        IssueCount::Warnings => n(IssueKind::Warning),
+        IssueCount::Opportunities => n(IssueKind::Opportunity),
+        IssueCount::Total => list.len(),
+    }
+}
+
+fn empty(ui: &Ui, body: Rect) {
+    ui.painter().text(body.center(), Align2::CENTER_CENTER, tr("No data for graph."), Theme::font(Theme::FONT), Theme::PLACEHOLDER_TEXT);
+}
+
+/// A doughnut of a tab's filters; Response Codes counts each class from the records, so it can
+/// keep to internal or external URLs.
+fn chart(shell: &mut Shell, ui: &mut Ui, body: Rect, tab: TabId, reach: Reach) {
+    let th = shell.session.config().thresholds;
+    let parts: Vec<(String, usize)> = if tab == TabId::ResponseCodes {
+        let classes = [FilterId::BlockedByRobots, FilterId::NoResponse, FilterId::Success, FilterId::Redirection, FilterId::ClientError, FilterId::ServerError];
+        let a = shell.analysis();
+        shell.session.with_data(|d| {
+            classes
+                .iter()
+                .map(|f| {
+                    let n = d
+                        .records
+                        .iter()
+                        .filter(|r| match reach {
+                            Reach::Both => true,
+                            Reach::Internal => r.internal,
+                            Reach::External => !r.internal,
+                        })
+                        .filter(|r| crawlcraft_core::tabs::matches(tab, *f, r, &a, &th))
+                        .count();
+                    (format!("{} ({n})", tr(&f.label(tab, &th))), n)
+                })
+                .collect()
+        })
+    } else {
+        let c = shell.counts();
+        let a = shell.analysis();
+        tab.filters_in(&a)
+            .into_iter()
+            .filter(|f| *f != FilterId::All)
+            .map(|f| (format!("{} ({})", tr(&f.label_in(tab, &th, &a)), c.get(tab, f)), c.get(tab, f)))
+            .collect()
+    };
+    if parts.iter().all(|p| p.1 == 0) {
+        empty(ui, body);
+        return;
+    }
+    donut(ui, body, &parts);
+}
+
+fn overview(shell: &mut Shell, ui: &mut Ui, body: Rect, stats: Stats, table: bool) {
+    let rows = match stats {
+        Stats::Summary => Summary::ALL.iter().map(|s| (tr(s.label()), summary_value(shell, *s))).collect(),
+        Stats::CrawlDepth => depth_buckets(shell),
+        Stats::ResponseTimes => response_buckets(shell),
+    };
+    // The summary is a table only.
+    if table || stats == Stats::Summary {
+        let total = if stats == Stats::Summary { summary_value(shell, Summary::Encountered) } else { rows.iter().map(|r| r.1).sum() };
+        value_table(ui, body, &[tr("URLs"), tr("% of Total")], &rows, total);
+    } else if rows.iter().all(|r| r.1 == 0) {
+        empty(ui, body);
+    } else {
+        columns(ui, body, &rows);
+    }
+}
+
+/// Upright bars with the count over each and the label under it.
+fn columns(ui: &Ui, body: Rect, rows: &[(String, usize)]) {
+    let p = ui.painter().with_clip_rect(body);
+    let max = rows.iter().map(|r| r.1).max().unwrap_or(1).max(1) as f32;
+    let label_h = 20.0;
+    let plot = Rect::from_min_max(pos2(body.left() + 4.0, body.top() + 18.0), pos2(body.right() - 4.0, body.bottom() - label_h));
+    p.line_segment([plot.left_bottom(), plot.right_bottom()], Stroke::new(1.0, Theme::DASH_BORDER));
+    let slot = plot.width() / rows.len().max(1) as f32;
+    for (i, (label, n)) in rows.iter().enumerate() {
+        let x = plot.left() + slot * (i as f32 + 0.5);
+        let h = plot.height() * *n as f32 / max;
+        let bar = Rect::from_min_max(pos2(x - slot * 0.35, plot.bottom() - h), pos2(x + slot * 0.35, plot.bottom()));
+        p.rect_filled(bar, 0.0, Theme::DASH_ACCENT);
+        p.text(pos2(x, bar.top() - 2.0), Align2::CENTER_BOTTOM, n.to_string(), Theme::font(11.0), Theme::TEXT);
+        let short = crate::widgets::elide(&p, label.clone(), slot - 2.0);
+        p.text(pos2(x, plot.bottom() + 4.0), Align2::CENTER_TOP, short, Theme::font(11.0), Theme::TEXT);
+    }
+}
+
+/// Name, count and share of the total, one row each, striped.
+fn value_table(ui: &Ui, body: Rect, heads: &[String; 2], rows: &[(String, usize)], total: usize) {
+    let p = ui.painter().with_clip_rect(body);
+    let row_h = 22.0;
+    let (c1, c2) = (body.right() - 90.0, body.right() - 4.0);
+    p.text(pos2(c1, body.top() + row_h / 2.0), Align2::RIGHT_CENTER, &heads[0], Theme::bold(Theme::FONT), Theme::TEXT);
+    p.text(pos2(c2, body.top() + row_h / 2.0), Align2::RIGHT_CENTER, &heads[1], Theme::bold(Theme::FONT), Theme::TEXT);
+    for (i, (label, n)) in rows.iter().enumerate() {
+        let r = Rect::from_min_size(pos2(body.left(), body.top() + row_h * (i as f32 + 1.0)), vec2(body.width(), row_h));
+        if i % 2 == 1 {
+            p.rect_filled(r, 0.0, Theme::TABLE_ROW_ALT);
+        }
+        let pc = if total == 0 { 0.0 } else { *n as f64 * 100.0 / total as f64 };
+        p.text(
+            pos2(r.left() + 4.0, r.center().y),
+            Align2::LEFT_CENTER,
+            crate::widgets::elide(&p, label.clone(), c1 - r.left() - 70.0),
+            Theme::font(Theme::FONT),
+            Theme::TEXT,
+        );
+        p.text(pos2(c1, r.center().y), Align2::RIGHT_CENTER, n.to_string(), Theme::font(Theme::FONT), Theme::TEXT);
+        p.text(pos2(c2, r.center().y), Align2::RIGHT_CENTER, format!("{}%", decimal(pc, 2)), Theme::font(Theme::FONT), Theme::TEXT);
+    }
+}
+
+/// The issue type's mark: a red circle with "!", an amber triangle, a blue circle with "i".
+fn kind_mark(p: &egui::Painter, c: egui::Pos2, k: IssueKind) {
+    match k {
+        IssueKind::Issue => {
+            p.circle_filled(c, 6.0, Theme::DANGER);
+            p.text(c, Align2::CENTER_CENTER, "!", Theme::bold(10.0), Color32::WHITE);
+        }
+        IssueKind::Warning => {
+            let pts = vec![c + vec2(0.0, -6.0), c + vec2(6.5, 5.0), c + vec2(-6.5, 5.0)];
+            p.add(egui::Shape::convex_polygon(pts, Theme::ORANGE, Stroke::NONE));
+            p.text(c + vec2(0.0, 1.0), Align2::CENTER_CENTER, "!", Theme::bold(9.0), Color32::WHITE);
+        }
+        IssueKind::Opportunity => {
+            p.circle_filled(c, 6.0, Theme::INFO_BLUE);
+            p.text(c, Align2::CENTER_CENTER, "i", Theme::bold(10.0), Color32::WHITE);
+        }
+    }
+}
+
+fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], priorities: [bool; 3], top: usize) {
+    let counts = shell.counts();
+    let th = shell.session.config().thresholds;
+    let kind_on = |k: IssueKind| kinds[k as usize];
+    let prio_on = |p: Priority| priorities[p as usize];
+    let list: Vec<_> = issues::list(&counts, &th).into_iter().filter(|i| kind_on(i.kind) && prio_on(i.priority)).take(top).collect();
+    if list.is_empty() {
+        note(ui, body, &tr("No issues found"));
+        return;
+    }
+    let row_h = 22.0;
+    let cols = [body.width() - 300.0, 90.0, 80.0, 55.0, 75.0];
+    let heads = ["Issue Name", "Issue Type", "Issue Priority", "URLs", "% of Total"];
+    let x = |i: usize| body.left() + cols[..i].iter().sum::<f32>();
+    let p = ui.painter().with_clip_rect(body);
+    for (i, h) in heads.iter().enumerate() {
+        let (pos, align) = if i >= 3 {
+            (pos2(x(i + 1) - 4.0, body.top() + row_h / 2.0), Align2::RIGHT_CENTER)
+        } else {
+            (pos2(x(i) + 4.0, body.top() + row_h / 2.0), Align2::LEFT_CENTER)
+        };
+        p.text(pos, align, tr(h), Theme::bold(Theme::FONT), Theme::TEXT);
+    }
+    let rows = Rect::from_min_max(pos2(body.left(), body.top() + row_h), body.max);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rows));
+    egui::ScrollArea::vertical().id_salt(("dash_issues", body.min.x as i32, body.min.y as i32)).auto_shrink([false, false]).show(&mut child, |ui| {
+        for (k, i) in list.iter().enumerate() {
+            let (r, resp) = ui.allocate_exact_size(vec2(rows.width(), row_h), Sense::click());
+            let p = ui.painter();
+            if k % 2 == 1 {
+                p.rect_filled(r, 0.0, Theme::TABLE_ROW_ALT);
+            }
+            if resp.hovered() {
+                p.rect_filled(r, 0.0, Theme::ACCENT_ALPHA);
+            }
+            let name = format!("{}: {}", tr(i.tab.title()), tr(&i.filter.label(i.tab, &th)));
+            kind_mark(p, pos2(r.left() + 10.0, r.center().y), i.kind);
+            p.text(
+                pos2(r.left() + 22.0, r.center().y),
+                Align2::LEFT_CENTER,
+                crate::widgets::elide(p, name.clone(), cols[0] - 26.0),
+                Theme::font(Theme::FONT),
+                Theme::TEXT,
+            );
+            let at = |c: usize| r.left() + cols[..c].iter().sum::<f32>();
+            p.text(pos2(at(1) + 4.0, r.center().y), Align2::LEFT_CENTER, tr(i.kind.label()), Theme::font(Theme::FONT), Theme::TEXT);
+            p.text(pos2(at(2) + 4.0, r.center().y), Align2::LEFT_CENTER, tr(i.priority.label()), Theme::font(Theme::FONT), Theme::TEXT);
+            p.text(pos2(at(4) - 4.0, r.center().y), Align2::RIGHT_CENTER, i.urls.to_string(), Theme::font(Theme::FONT), Theme::TEXT);
+            p.text(
+                pos2(at(5) - 4.0, r.center().y),
+                Align2::RIGHT_CENTER,
+                format!("{}%", decimal(f64::from(i.percent), 2)),
+                Theme::font(Theme::FONT),
+                Theme::TEXT,
+            );
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, format!("{name}, {}", i.urls)));
+            if resp.clicked() {
+                shell.overview_selected = Some((i.tab, i.filter));
+                shell.select(i.tab, i.filter);
+            }
+        }
+    });
+}
+
+fn audit(shell: &Shell, ui: &Ui, body: Rect, items: &[AuditItem]) {
+    let config = shell.session.config();
+    let started = shell.session.started_at();
+    let (date, time) = started.as_deref().and_then(|s| s.split_once(' ')).map_or(("-".to_string(), "-".to_string()), |(d, t)| (d.to_string(), t.to_string()));
+    let value = |i: AuditItem| -> String {
+        match i {
+            AuditItem::CrawlName | AuditItem::Apis => "-".into(),
+            AuditItem::StartUrl => shell.session.start_url().unwrap_or_else(|| "-".into()),
+            AuditItem::StartDate => date.clone(),
+            AuditItem::StartTime => time.clone(),
+            AuditItem::Elapsed if started.is_some() => clock(shell.session.progress().elapsed_secs),
+            AuditItem::Elapsed => "-".into(),
+            AuditItem::Rendering => tr(config.render.mode.label()),
+            AuditItem::UserAgent => config.user_agent.clone(),
+        }
+    };
+    let p = ui.painter().with_clip_rect(body);
+    let row_h = 22.0;
+    let name_w = (body.width() * 0.38).min(130.0);
+    for (k, i) in items.iter().enumerate() {
+        let y = body.top() + row_h * (k as f32 + 0.5);
+        p.text(pos2(body.left() + 4.0, y), Align2::LEFT_CENTER, tr(i.label()), Theme::font(Theme::FONT), Theme::TEXT_MUTED);
+        let v = crate::widgets::elide(&p, value(*i), body.width() - name_w - 8.0);
+        p.text(pos2(body.left() + name_w, y), Align2::LEFT_CENTER, v, Theme::font(Theme::FONT), Theme::TEXT);
+    }
+}
+
+/// The colour of each reason, as the modelled program draws them.
+fn reason_colour(i: usize) -> Color32 {
+    let palette = [1, 0, 13, 9, 8, 10, 11];
+    Theme::DASH_PALETTE[palette[i % palette.len()]]
+}
+
+fn non_indexable(shell: &Shell, ui: &mut Ui, body: Rect, reasons: [bool; 7], bar: bool) {
+    let counts: Vec<usize> = shell.session.with_data(|d| {
+        REASONS
+            .iter()
+            .map(|reason| d.records.iter().filter(|r| r.internal && r.indexability == Indexability::NonIndexable && r.indexability_status == *reason).count())
+            .collect()
+    });
+    let parts: Vec<(String, usize)> =
+        REASONS.iter().zip(&counts).zip(reasons).map(|((r, n), on)| (format!("{} ({n})", tr(r)), if on { *n } else { 0 })).collect();
+    let note_h = 30.0;
+    let area = Rect::from_min_max(body.min, pos2(body.right(), body.bottom() - note_h));
+    if parts.iter().all(|p| p.1 == 0) {
+        empty(ui, area);
+    } else if bar {
+        bars(ui, area, &parts);
+    } else {
+        donut_with(ui, area, &parts, &reason_colour);
+    }
+    let mut job = egui::text::LayoutJob::simple(
+        tr("Indexability reasons can overlap; counts are not a total of unique URLs."),
+        Theme::font(11.0),
+        Theme::TEXT_MUTED,
+        body.width(),
+    );
+    if let Some(s) = job.sections.first_mut() {
+        s.format.italics = true;
+    }
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(pos2(body.left(), body.bottom() - galley.size().y), galley, Theme::TEXT_MUTED);
+}
+
+/// Level bars, one per non-empty part, in the part's colour.
+fn bars(ui: &Ui, body: Rect, parts: &[(String, usize)]) {
+    let p = ui.painter().with_clip_rect(body);
+    let shown: Vec<(usize, &(String, usize))> = parts.iter().enumerate().filter(|(_, x)| x.1 > 0).collect();
+    let max = shown.iter().map(|(_, x)| x.1).max().unwrap_or(1).max(1) as f32;
+    let row_h = (body.height() / shown.len().max(1) as f32).min(26.0);
+    let label_w = body.width() * 0.4;
+    for (k, (i, (label, n))) in shown.iter().enumerate() {
+        let y = body.top() + row_h * (k as f32 + 0.5);
+        p.text(pos2(body.left() + 4.0, y), Align2::LEFT_CENTER, crate::widgets::elide(&p, label.clone(), label_w - 8.0), Theme::font(Theme::FONT), Theme::TEXT);
+        let w = (body.width() - label_w - 8.0) * *n as f32 / max;
+        p.rect_filled(Rect::from_min_size(pos2(body.left() + label_w, y - row_h * 0.3), vec2(w.max(1.0), row_h * 0.6)), 0.0, reason_colour(*i));
+    }
+}
+
+fn combo<T: Copy + PartialEq>(ui: &mut Ui, id: &str, value: &mut T, options: &[(T, String)]) -> bool {
+    let current = options.iter().find(|o| o.0 == *value).map(|o| o.1.clone()).unwrap_or_default();
+    let mut changed = false;
+    egui::ComboBox::from_id_salt(id).selected_text(current).width(220.0).show_ui(ui, |ui| {
+        for (v, label) in options {
+            changed |= ui.selectable_value(value, *v, label).changed();
+        }
+    });
+    changed
+}
+
+fn tabs() -> Vec<(TabId, String)> {
+    TabId::ALL.into_iter().filter(|t| t.supported() && *t != TabId::Dashboard).map(|t| (t, tr(t.title()))).collect()
+}
+
+fn filters(tab: TabId, th: &Thresholds, a: &Analysis) -> Vec<(FilterId, String)> {
+    tab.filters_in(a).into_iter().map(|f| (f, tr(&f.label_in(tab, th, a)))).collect()
+}
+
+/// A tab and one of its filters; picking another tab goes back to its first filter.
+fn tab_filter(ui: &mut Ui, id: &str, label: &str, tab: &mut TabId, filter: &mut FilterId, th: &Thresholds, a: &Analysis) {
+    ui.label(tr("Tab"));
+    if combo(ui, &format!("{id}_tab"), tab, &tabs()) {
+        *filter = FilterId::All;
+    }
+    ui.end_row();
+    ui.label(tr(label));
+    combo(ui, &format!("{id}_filter"), filter, &filters(*tab, th, a));
+    ui.end_row();
+}
+
+fn ticks<const N: usize>(ui: &mut Ui, label: &str, on: &mut [bool; N], names: [&str; N]) {
+    ui.label(tr(label));
+    ui.vertical(|ui| {
+        for (v, n) in on.iter_mut().zip(names) {
+            ui.checkbox(v, tr(n));
+        }
+    });
+    ui.end_row();
+}
+
+/// The widget's settings: its title, then what the kind needs.
+pub fn settings(ui: &mut Ui, w: &mut Widget, th: &Thresholds, a: &Analysis) {
+    egui::Grid::new(("dash_settings", w.id)).num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+        ui.label(tr("Title"));
+        ui.add(egui::TextEdit::singleline(&mut w.title).hint_text(title(&w.kind, th)).desired_width(220.0));
+        ui.end_row();
+        kind_settings(ui, &mut w.kind, th, a);
+    });
+}
+
+fn named<T: Copy>(all: &[T], label: impl Fn(T) -> &'static str) -> Vec<(T, String)> {
+    all.iter().map(|v| (*v, tr(label(*v)))).collect()
+}
+
+fn kind_settings(ui: &mut Ui, kind: &mut Kind, th: &Thresholds, a: &Analysis) {
+    match kind {
+        Kind::Chart { tab, reach } => {
+            ui.label(tr("Tab"));
+            combo(ui, "dash_chart_tab", tab, &tabs());
+            ui.end_row();
+            if *tab == TabId::ResponseCodes {
+                ui.label(tr("Show"));
+                combo(ui, "dash_reach", reach, &named(Reach::ALL, Reach::label));
+                ui.end_row();
+            }
+        }
+        Kind::Counter { tab, filter } => tab_filter(ui, "dash_counter", "Filter", tab, filter, th, a),
+        Kind::Percentage { tab, filter, of_tab, of } => {
+            tab_filter(ui, "dash_pc", "Filter", tab, filter, th, a);
+            tab_filter(ui, "dash_pc_of", "As a Percentage Of", of_tab, of, th, a);
+        }
+        Kind::Overview { stats, table } => {
+            ui.label(tr("Overview"));
+            combo(ui, "dash_stats", stats, &named(Stats::ALL, Stats::label));
+            ui.end_row();
+            ui.label(tr("View"));
+            if *stats == Stats::Summary {
+                ui.label(tr("The crawl summary is not drawn as a chart"));
+            } else {
+                combo(ui, "dash_view", table, &[(false, tr("Chart")), (true, tr("Table"))]);
+            }
+            ui.end_row();
+        }
+        Kind::CrawlTotal(s) => {
+            ui.label(tr("Summary Item"));
+            combo(ui, "dash_summary", s, &named(Summary::ALL, Summary::label));
+            ui.end_row();
+        }
+        Kind::Progress(p) => {
+            ui.label(tr("Progress Item"));
+            combo(ui, "dash_progress", p, &named(ProgressItem::ALL, ProgressItem::label));
+            ui.end_row();
+        }
+        Kind::IssueCount(c) => {
+            ui.label(tr("Issue Count"));
+            combo(ui, "dash_issue_count", c, &named(IssueCount::ALL, IssueCount::label));
+            ui.end_row();
+        }
+        Kind::IssueList { kinds, priorities, top } => {
+            ticks(ui, "Issue Type", kinds, ["Issue", "Warning", "Opportunity"]);
+            ticks(ui, "Issue Priority", priorities, ["High", "Medium", "Low"]);
+            ui.label(tr("Show Top"));
+            ui.add(egui::DragValue::new(top).range(1..=500));
+            ui.end_row();
+        }
+        Kind::Audit(items) => {
+            ui.label(tr("Details"));
+            ui.vertical(|ui| {
+                for i in AuditItem::ALL {
+                    let mut on = items.contains(i);
+                    if ui.checkbox(&mut on, tr(i.label())).changed() {
+                        // Keep the fixed order whatever order they are ticked in.
+                        let mut next: Vec<AuditItem> = AuditItem::ALL.iter().copied().filter(|x| if x == i { on } else { items.contains(x) }).collect();
+                        std::mem::swap(items, &mut next);
+                    }
+                }
+            });
+            ui.end_row();
+        }
+        Kind::Segments => {}
+        Kind::NonIndexable { reasons, bar } => {
+            ticks(ui, "Reasons", reasons, REASONS);
+            ui.label(tr("Graph Type"));
+            combo(ui, "dash_shape", bar, &[(false, tr("Doughnut")), (true, tr("Bar"))]);
+            ui.end_row();
+        }
+    }
+}

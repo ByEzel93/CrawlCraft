@@ -1,0 +1,182 @@
+//! The command registry. Every action the window offers is a command here, so the CLI and any
+//! automation can do what a panel does.
+
+use std::path::PathBuf;
+
+use crawlcraft_core::{FilterId, Scope, TabId};
+
+use crate::export;
+use crate::session::Session;
+
+/// A registered command id with its description.
+pub struct CommandInfo {
+    pub id: &'static str,
+    pub description: &'static str,
+}
+
+pub const COMMANDS: &[CommandInfo] = &[
+    CommandInfo { id: "crawl.start", description: "Start crawling from a URL" },
+    CommandInfo { id: "crawl.list", description: "List mode: crawl only the given URLs (one a line, or a CSV export)" },
+    CommandInfo { id: "crawl.sitemap_list", description: "List mode: download XML sitemaps and crawl only the URLs they list" },
+    CommandInfo { id: "crawl.pause", description: "Pause the crawl" },
+    CommandInfo { id: "crawl.resume", description: "Resume a paused crawl" },
+    CommandInfo { id: "crawl.stop", description: "Stop the crawl and keep what was found" },
+    CommandInfo { id: "crawl.clear", description: "Stop and forget the crawl" },
+    CommandInfo { id: "config.scope", description: "Crawl the start folder only (subfolder) or the whole host (subdomain)" },
+    CommandInfo { id: "config.threads", description: "Set how many requests run at once" },
+    CommandInfo { id: "config.max_urls", description: "Set the most URLs to crawl (0 = no limit)" },
+    CommandInfo { id: "config.robots", description: "Respect or ignore robots.txt" },
+    CommandInfo { id: "config.set", description: "Replace every crawl setting at once (the Configuration window)" },
+    CommandInfo { id: "config.load", description: "Load a configuration profile (JSON) from a file" },
+    CommandInfo { id: "config.save", description: "Save the configuration as a profile (JSON, without passwords) to a file" },
+    CommandInfo { id: "export.csv", description: "Export a tab and filter to a CSV file" },
+    CommandInfo { id: "export.sitemap", description: "Write an XML sitemap of the indexable internal pages" },
+    CommandInfo { id: "export.list", description: "List mode: export the uploaded URLs in upload order" },
+    CommandInfo { id: "export.issues", description: "Write the Issues list to a CSV file" },
+    CommandInfo { id: "export.overview", description: "Write every tab and filter count (the crawl overview) to a CSV file" },
+];
+
+pub enum Command {
+    Start(String),
+    StartList(String),
+    StartSitemapList(String),
+    Pause,
+    Resume,
+    Stop,
+    Clear,
+    SetScope(Scope),
+    SetThreads(usize),
+    SetMaxUrls(usize),
+    SetRespectRobots(bool),
+    SetConfig(Box<crawlcraft_core::CrawlConfig>),
+    LoadConfig(PathBuf),
+    SaveConfig(PathBuf),
+    ExportCsv { tab: TabId, filter: FilterId, path: PathBuf },
+    ExportSitemap(PathBuf),
+    ExportList(PathBuf),
+    ExportIssues(PathBuf),
+    ExportOverview(PathBuf),
+}
+
+impl Command {
+    pub fn id(&self) -> &'static str {
+        match self {
+            Command::Start(_) => "crawl.start",
+            Command::StartList(_) => "crawl.list",
+            Command::StartSitemapList(_) => "crawl.sitemap_list",
+            Command::Pause => "crawl.pause",
+            Command::Resume => "crawl.resume",
+            Command::Stop => "crawl.stop",
+            Command::Clear => "crawl.clear",
+            Command::SetScope(_) => "config.scope",
+            Command::SetThreads(_) => "config.threads",
+            Command::SetMaxUrls(_) => "config.max_urls",
+            Command::SetRespectRobots(_) => "config.robots",
+            Command::SetConfig(_) => "config.set",
+            Command::LoadConfig(_) => "config.load",
+            Command::SaveConfig(_) => "config.save",
+            Command::ExportCsv { .. } => "export.csv",
+            Command::ExportSitemap(_) => "export.sitemap",
+            Command::ExportList(_) => "export.list",
+            Command::ExportIssues(_) => "export.issues",
+            Command::ExportOverview(_) => "export.overview",
+        }
+    }
+}
+
+impl Session {
+    /// Runs one command. `Ok` carries a short message for the person.
+    pub fn dispatch(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
+            Command::Start(url) => self.start(&url).map(|()| format!("Crawling {url}")),
+            Command::StartList(text) => self.start_list(&text).map(|l| {
+                let mut msg = format!("URLs to crawl: {}", l.queued);
+                if l.duplicates > 0 {
+                    msg.push_str(&format!(", repeats dropped: {}", l.duplicates));
+                }
+                if l.invalid > 0 {
+                    msg.push_str(&format!(", lines without a URL: {}", l.invalid));
+                }
+                if l.over_limit > 0 {
+                    msg.push_str(&format!(", over the crawl limit: {}", l.over_limit));
+                }
+                msg
+            }),
+            Command::StartSitemapList(text) => self.start_sitemap_list(&text).map(|n| format!("Reading sitemaps: {n}")),
+            Command::Pause => {
+                self.pause();
+                Ok("Paused".into())
+            }
+            Command::Resume => {
+                self.resume();
+                Ok("Resumed".into())
+            }
+            Command::Stop => {
+                self.stop();
+                Ok("Stopped".into())
+            }
+            Command::Clear => {
+                self.clear();
+                Ok("Cleared".into())
+            }
+            Command::SetScope(scope) => self.update(|c| c.scope = scope, format!("Scope: {}", scope.label())),
+            Command::SetThreads(n) => self.update(|c| c.max_threads = n.clamp(1, 32), format!("Max threads: {}", n.clamp(1, 32))),
+            Command::SetMaxUrls(n) => self.update(|c| c.max_urls = n, format!("Crawl limit: {n}")),
+            Command::SetRespectRobots(b) => self.update(|c| c.respect_robots = b, format!("Respect robots.txt: {b}")),
+            Command::SetConfig(c) => {
+                self.set_config(*c);
+                Ok("Configuration saved".into())
+            }
+            Command::LoadConfig(path) => {
+                let text = std::fs::read_to_string(&path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
+                let mut c = crawlcraft_core::CrawlConfig::from_json(&text).map_err(|e| format!("{} isn't a configuration profile: {e}", path.display()))?;
+                // Passwords never travel in a profile; keep the ones already entered.
+                c.auth = self.config().auth;
+                self.set_config(c);
+                Ok(format!("Loaded the configuration from {}", path.display()))
+            }
+            Command::SaveConfig(path) => {
+                std::fs::write(&path, self.config().to_json()).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("Saved the configuration to {}", path.display()))
+            }
+            Command::ExportCsv { tab, filter, path } => {
+                let a = self.analysis();
+                let th = self.config().thresholds;
+                let n = self.with_data(|d| export::csv(d, &a, &th, tab, filter, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("Exported {n} rows to {}", path.display()))
+            }
+            Command::ExportSitemap(path) => {
+                let n = self.with_data(|d| export::xml_sitemap(d, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("Wrote an XML sitemap of {n} URLs to {}", path.display()))
+            }
+            Command::ExportList(path) => {
+                if self.mode() != crate::session::CrawlMode::List {
+                    return Err("Export in upload order needs a list-mode crawl".into());
+                }
+                let a = self.analysis();
+                let n = self.with_data(|d| export::list_csv(d, &a, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("Exported {n} rows to {}", path.display()))
+            }
+            Command::ExportIssues(path) => {
+                let th = self.config().thresholds;
+                let counts = self.filter_counts();
+                let list = crate::issues::list(&counts, &th);
+                let n = export::issues_csv(&list, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("Exported {n} issues to {}", path.display()))
+            }
+            Command::ExportOverview(path) => {
+                let th = self.config().thresholds;
+                let counts = self.filter_counts();
+                let n = export::overview_csv(&counts, &self.analysis(), &th, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("Exported {n} rows to {}", path.display()))
+            }
+        }
+    }
+
+    fn update(&mut self, f: impl FnOnce(&mut crawlcraft_core::CrawlConfig), msg: String) -> Result<String, String> {
+        let mut c = self.config();
+        f(&mut c);
+        self.set_config(c);
+        Ok(msg)
+    }
+}

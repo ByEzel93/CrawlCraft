@@ -1,0 +1,248 @@
+//! Interface text goes through [`tr`] with English as the key. Each other language has a catalog in
+//! `assets/i18n/<code>.tsv` (one `English<TAB>translation` pair a line, `#` for comments).
+//!
+//! Keys with numbers in them ("Over 60 Characters") are looked up a second time with every run of
+//! digits replaced by `{}` ("Over {} Characters"), and the numbers are put back in order, so a
+//! threshold change needs no new catalog line. A missing translation shows in English.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+
+/// An interface language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    English,
+    Turkish,
+}
+
+impl Lang {
+    pub const ALL: [Lang; 2] = [Lang::English, Lang::Turkish];
+
+    /// The language's name in that language (shown as is in every language).
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Lang::English => "English",
+            Lang::Turkish => "Türkçe",
+        }
+    }
+
+    /// The BCP 47 code: `en`, `tr`.
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::English => "en",
+            Lang::Turkish => "tr",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Lang> {
+        let primary = code.split(['-', '_', '.']).next().unwrap_or("").to_ascii_lowercase();
+        Lang::ALL.into_iter().find(|l| l.code() == primary)
+    }
+
+    fn index(self) -> u8 {
+        match self {
+            Lang::English => 0,
+            Lang::Turkish => 1,
+        }
+    }
+
+    fn from_index(i: u8) -> Lang {
+        if i == 1 { Lang::Turkish } else { Lang::English }
+    }
+}
+
+static LANG: AtomicU8 = AtomicU8::new(0);
+/// Goes up on every language change, so menus built from text know to rebuild.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+pub fn language() -> Lang {
+    Lang::from_index(LANG.load(Ordering::Relaxed))
+}
+
+pub fn set_language(lang: Lang) {
+    if language() != lang {
+        LANG.store(lang.index(), Ordering::Relaxed);
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Relaxed)
+}
+
+/// The language to start in: the saved choice, else the system's if we have it, else English.
+pub fn initial_language() -> Lang {
+    if let Some(l) = settings_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| Lang::from_code(s.trim())) {
+        return l;
+    }
+    sys_locale::get_locales().find_map(|l| Lang::from_code(&l)).unwrap_or(Lang::English)
+}
+
+/// Switches the language and remembers the choice for the next start.
+pub fn choose_language(lang: Lang) -> Result<(), String> {
+    set_language(lang);
+    let path = settings_path().ok_or_else(|| "No home folder to save the language in.".to_string())?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, lang.code()).map_err(|e| e.to_string())
+}
+
+fn settings_path() -> Option<PathBuf> {
+    settings_file("language")
+}
+
+/// A file in the app's settings folder.
+pub fn settings_file(name: &str) -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let dir = if cfg!(target_os = "macos") {
+        home.join("Library").join("Application Support").join("CrawlCraft")
+    } else if let Some(x) = std::env::var_os("XDG_CONFIG_HOME") {
+        PathBuf::from(x).join("crawlcraft")
+    } else {
+        home.join(".config").join("crawlcraft")
+    };
+    Some(dir.join(name))
+}
+
+type Catalog = HashMap<&'static str, &'static str>;
+
+fn parse(text: &'static str) -> Catalog {
+    text.lines().filter(|l| !l.trim_start().starts_with('#')).filter_map(|l| l.split_once('\t')).filter(|(k, v)| !k.is_empty() && !v.is_empty()).collect()
+}
+
+fn catalog(lang: Lang) -> Option<&'static Catalog> {
+    static TR: OnceLock<Catalog> = OnceLock::new();
+    match lang {
+        Lang::English => None,
+        Lang::Turkish => Some(TR.get_or_init(|| parse(include_str!("../assets/i18n/tr.tsv")))),
+    }
+}
+
+/// Splits `s` into a template (digit runs replaced by `{}`) and the numbers taken out.
+fn template(s: &str) -> (String, Vec<String>) {
+    let mut t = String::with_capacity(s.len());
+    let mut nums = Vec::new();
+    let mut cur = String::new();
+    for c in s.chars() {
+        if c.is_ascii_digit() {
+            cur.push(c);
+        } else {
+            if !cur.is_empty() {
+                nums.push(std::mem::take(&mut cur));
+                t.push_str("{}");
+            }
+            t.push(c);
+        }
+    }
+    if !cur.is_empty() {
+        nums.push(cur);
+        t.push_str("{}");
+    }
+    (t, nums)
+}
+
+fn fill(t: &str, nums: &[String]) -> String {
+    // "{}" takes the next number in order; "{N}" takes number N, for languages that put
+    // the numbers in another order. Every placeholder moves the "next" count on.
+    let mut out = String::with_capacity(t.len() + 8);
+    let mut rest = t;
+    let mut next = 0;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        let inner = &after[..close];
+        let index = if inner.is_empty() { Some(next) } else { inner.parse::<usize>().ok() };
+        match index.and_then(|i| nums.get(i)) {
+            Some(n) => out.push_str(n),
+            None => out.push_str(&rest[open..open + close + 2]),
+        }
+        next += 1;
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The text for `english` in `lang`.
+pub fn tr_in(lang: Lang, english: &str) -> String {
+    let Some(cat) = catalog(lang) else { return english.to_string() };
+    if let Some(t) = cat.get(english) {
+        return (*t).to_string();
+    }
+    let (t, nums) = template(english);
+    if !nums.is_empty()
+        && let Some(found) = cat.get(t.as_str())
+    {
+        return fill(found, &nums);
+    }
+    english.to_string()
+}
+
+/// A table cell in the interface language: columns whose values are fixed words (indexability,
+/// status) are translated; addresses, titles and other page text are shown as they are.
+pub fn cell(col: crawlcraft_core::Column, value: String) -> String {
+    use crawlcraft_core::Column as C;
+    match col {
+        C::Indexability | C::IndexabilityStatus | C::Status | C::Readability if !value.is_empty() => tr(&value),
+        _ => value,
+    }
+}
+
+/// The text for `english` in the interface language.
+pub fn tr(english: &str) -> String {
+    tr_in(language(), english)
+}
+
+/// A status message from the engine: the words before the first address or path are translated
+/// (numbers kept), the address or path is shown as it is.
+pub fn message(msg: &str) -> String {
+    let cut = msg.find(" http").or_else(|| msg.find(" /")).or_else(|| msg.find(" ~"));
+    match cut {
+        Some(i) => format!("{} {}", tr(&msg[..i]), &msg[i + 1..]),
+        None => tr(msg),
+    }
+}
+
+/// A number with `places` decimals, written with the interface language's decimal mark
+/// ("99.43" in English, "99,43" in Turkish).
+pub fn decimal(v: f64, places: usize) -> String {
+    let s = format!("{v:.places$}");
+    match language() {
+        Lang::Turkish => s.replace('.', ","),
+        Lang::English => s,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_translation_can_reorder_the_numbers() {
+        // Turkish names the total before the completed count.
+        let out = tr_in(Lang::Turkish, "Completed 120 of 500 (24%) 380 Remaining");
+        let (total, done) = (out.find("500"), out.find("120"));
+        assert!(total.is_some() && done.is_some() && total < done, "{out}");
+        assert!(out.contains("380"), "{out}");
+    }
+
+    #[test]
+    fn numbers_move_into_the_translated_template() {
+        // A threshold the catalog has no line for still translates, with its number kept.
+        let out = tr_in(Lang::Turkish, "Over 61 Characters");
+        assert_ne!(out, "Over 61 Characters");
+        assert!(out.contains("61"));
+    }
+
+    #[test]
+    fn unknown_text_stays_english() {
+        assert_eq!(tr_in(Lang::Turkish, "zz no such key zz"), "zz no such key zz");
+    }
+}

@@ -1,0 +1,243 @@
+//! Custom searches and custom extractors: user-set rules run on every internal HTML page.
+
+use regex::{Regex, RegexBuilder};
+use serde::{Deserialize, Serialize};
+
+use crate::dom::{Dom, XValue, xpath};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SearchMode {
+    #[default]
+    Contains,
+    NotContains,
+}
+
+impl SearchMode {
+    pub const ALL: [SearchMode; 2] = [SearchMode::Contains, SearchMode::NotContains];
+    pub fn label(self) -> &'static str {
+        match self {
+            SearchMode::Contains => "Contains",
+            SearchMode::NotContains => "Does Not Contain",
+        }
+    }
+}
+
+/// The part of the page a search reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SearchIn {
+    #[default]
+    Html,
+    PageText,
+    PageTextNoAnchors,
+    Head,
+    Body,
+}
+
+impl SearchIn {
+    pub const ALL: [SearchIn; 5] = [SearchIn::Html, SearchIn::PageText, SearchIn::PageTextNoAnchors, SearchIn::Head, SearchIn::Body];
+    pub fn label(self) -> &'static str {
+        match self {
+            SearchIn::Html => "HTML",
+            SearchIn::PageText => "Page Text",
+            SearchIn::PageTextNoAnchors => "Page Text No Anchors",
+            SearchIn::Head => "HTML Head",
+            SearchIn::Body => "HTML Body",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CustomSearch {
+    pub name: String,
+    pub mode: SearchMode,
+    pub query: String,
+    pub regex: bool,
+    pub case_sensitive: bool,
+    pub search_in: SearchIn,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExtractBy {
+    #[default]
+    XPath,
+    Css,
+    Regex,
+}
+
+impl ExtractBy {
+    pub const ALL: [ExtractBy; 3] = [ExtractBy::XPath, ExtractBy::Css, ExtractBy::Regex];
+    pub fn label(self) -> &'static str {
+        match self {
+            ExtractBy::XPath => "XPath",
+            ExtractBy::Css => "CSSPath",
+            ExtractBy::Regex => "Regex",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExtractWhat {
+    #[default]
+    Element,
+    InnerHtml,
+    Text,
+    FunctionValue,
+}
+
+impl ExtractWhat {
+    pub const ALL: [ExtractWhat; 4] = [ExtractWhat::Element, ExtractWhat::InnerHtml, ExtractWhat::Text, ExtractWhat::FunctionValue];
+    pub fn label(self) -> &'static str {
+        match self {
+            ExtractWhat::Element => "Extract HTML Element",
+            ExtractWhat::InnerHtml => "Extract Inner HTML",
+            ExtractWhat::Text => "Extract Text",
+            ExtractWhat::FunctionValue => "Function Value",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Extractor {
+    pub name: String,
+    pub by: ExtractBy,
+    pub expr: String,
+    /// CSS only: read this attribute instead of the element.
+    pub attribute: String,
+    pub what: ExtractWhat,
+}
+
+/// Most values kept per extractor on one page.
+pub const MAX_VALUES: usize = 10;
+
+/// The pattern a search looks for, or `None` when its regex doesn't compile.
+pub fn search_pattern(s: &CustomSearch) -> Option<Regex> {
+    let src = if s.regex { s.query.clone() } else { regex::escape(&s.query) };
+    RegexBuilder::new(&src).case_insensitive(!s.case_sensitive && !s.regex).build().ok()
+}
+
+/// How many times each search's pattern occurs in the page; for "Does Not Contain", 1 when it
+/// doesn't occur and 0 when it does.
+pub fn search(html: &str, dom: &Dom, searches: &[CustomSearch]) -> Vec<u32> {
+    searches
+        .iter()
+        .map(|s| {
+            let Some(re) = search_pattern(s).filter(|_| !s.query.is_empty()) else { return 0 };
+            let hay = haystack(html, dom, s.search_in);
+            let n = re.find_iter(&hay).count() as u32;
+            match s.mode {
+                SearchMode::Contains => n,
+                SearchMode::NotContains => u32::from(n == 0),
+            }
+        })
+        .collect()
+}
+
+fn haystack(html: &str, dom: &Dom, at: SearchIn) -> String {
+    let section = |tag: &str| dom.by_tag(tag).map(|n| dom.outer_html(n)).collect::<Vec<_>>().join("\n");
+    match at {
+        SearchIn::Html => html.to_string(),
+        SearchIn::Head => section("head"),
+        SearchIn::Body => section("body"),
+        SearchIn::PageText => dom.by_tag("body").next().map(|b| dom.text_of(b)).unwrap_or_default(),
+        SearchIn::PageTextNoAnchors => {
+            let Some(body) = dom.by_tag("body").next() else { return String::new() };
+            let mut s = String::new();
+            for d in dom.descendants(body) {
+                let n = &dom.nodes[d];
+                let skipped = dom.ancestors(d).any(|a| matches!(dom.nodes[a].tag.as_str(), "a" | "script" | "style"));
+                if n.tag.is_empty() && !skipped {
+                    s.push(' ');
+                    s.push_str(&n.text);
+                }
+            }
+            crate::html::collapse(&s)
+        }
+    }
+}
+
+/// The values one extractor finds on a page (at most [`MAX_VALUES`]); `Err` names a setup the
+/// extractor can't run.
+pub fn extract(html: &str, dom: &Dom, e: &Extractor) -> Result<Vec<String>, &'static str> {
+    let node_value = |n: usize| match e.what {
+        ExtractWhat::Element => dom.outer_html(n),
+        ExtractWhat::InnerHtml => dom.inner_html(n),
+        ExtractWhat::Text | ExtractWhat::FunctionValue => dom.text_of(n),
+    };
+    let mut out: Vec<String> = match e.by {
+        ExtractBy::Css => {
+            if e.expr.trim().is_empty() {
+                return Err("CSS Path cannot be empty");
+            }
+            let found = dom.select(&e.expr).ok_or("Parsing error")?;
+            found
+                .into_iter()
+                .filter_map(|n| if e.attribute.trim().is_empty() { Some(node_value(n)) } else { dom.attr(n, e.attribute.trim()).map(str::to_string) })
+                .collect()
+        }
+        ExtractBy::XPath => {
+            let found = dom.xpath(&e.expr).ok_or("Parsing error")?;
+            found
+                .into_iter()
+                .map(|v| match v {
+                    XValue::Node(n) => node_value(n),
+                    s @ XValue::Str(_) => xpath::string_value(dom, &s),
+                })
+                .collect()
+        }
+        ExtractBy::Regex => {
+            let re = Regex::new(&e.expr).map_err(|_| "Parsing error")?;
+            re.captures_iter(html).filter_map(|c| c.get(1).or_else(|| c.get(0)).map(|m| m.as_str().to_string())).collect()
+        }
+    };
+    out.retain(|v| !v.trim().is_empty());
+    out.truncate(MAX_VALUES);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_search_counts_matches_and_does_not_contain_flips() {
+        let html = "<html><head><title>Cart</title></head><body><a href=/x>Buy now</a><p>buy now today, BUY NOW</p></body></html>";
+        let dom = Dom::parse(html);
+        let s = |mode, regex, case_sensitive, search_in, query: &str| CustomSearch {
+            name: "x".into(),
+            mode,
+            query: query.into(),
+            regex,
+            case_sensitive,
+            search_in,
+        };
+        let all = search(
+            html,
+            &dom,
+            &[
+                s(SearchMode::Contains, false, false, SearchIn::Html, "buy now"),
+                s(SearchMode::Contains, false, true, SearchIn::Html, "buy now"),
+                s(SearchMode::Contains, false, false, SearchIn::PageTextNoAnchors, "buy now"),
+                s(SearchMode::NotContains, false, false, SearchIn::Head, "buy"),
+                s(SearchMode::Contains, true, false, SearchIn::Html, "[0-9"),
+            ],
+        );
+        assert!(all[0] > all[1] && all[1] > 0);
+        assert!(all[2] < all[0]);
+        assert_eq!(all[3], 1);
+        assert_eq!(all[4], 0);
+    }
+
+    #[test]
+    fn extractors_read_by_css_xpath_and_regex() {
+        let html = r#"<html><body><span class="price">9.99</span><span class="price">5</span><a href="/x">x</a></body></html>"#;
+        let dom = Dom::parse(html);
+        let ex = |by, expr: &str, attribute: &str, what| Extractor { name: "p".into(), by, expr: expr.into(), attribute: attribute.into(), what };
+        assert_eq!(extract(html, &dom, &ex(ExtractBy::Css, ".price", "", ExtractWhat::Text)).unwrap(), vec!["9.99", "5"]);
+        assert_eq!(extract(html, &dom, &ex(ExtractBy::Css, "a", "href", ExtractWhat::Text)).unwrap(), vec!["/x"]);
+        assert_eq!(extract(html, &dom, &ex(ExtractBy::XPath, "//span[1]", "", ExtractWhat::Element)).unwrap().len(), 1);
+        assert_eq!(extract(html, &dom, &ex(ExtractBy::Regex, r#"price">([^<]+)<"#, "", ExtractWhat::Text)).unwrap(), vec!["9.99", "5"]);
+        assert!(extract(html, &dom, &ex(ExtractBy::XPath, "//span[", "", ExtractWhat::Text)).is_err());
+    }
+}

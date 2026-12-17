@@ -7,7 +7,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>CrawlCraft</string>
 	<key>CFBundleIdentifier</key>
-	<string>org.storytold.crawlcraft</string>
+	<string>io.github.byezel93.crawlcraft</string>
 	<key>CFBundleExecutable</key>
 	<string>crawlcraft</string>
 	<key>CFBundlePackageType</key>

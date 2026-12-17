@@ -54,10 +54,9 @@ jobs:
               "target/aarch64-apple-darwin/release/$b" "target/x86_64-apple-darwin/release/$b"
           done
           app=$(scripts/macos-bundle.sh release dist/universal/crawlcraft "$v")
-          mkdir -p dist/dmg
-          cp -R "$app" dist/dmg/
-          ln -s /Applications dist/dmg/Applications
-          hdiutil create -volname "CrawlCraft $v" -srcfolder dist/dmg -ov -format UDZO "dist/CrawlCraft-$v-macos-universal.dmg"
+          # The disk image's window: background, icon positions (packaging/macos/dmg).
+          python3 -m venv /tmp/dmgbuild && /tmp/dmgbuild/bin/pip install --quiet "dmgbuild==2.0.0"
+          /tmp/dmgbuild/bin/dmgbuild -s packaging/macos/dmg/settings.py -D app="$app" "CrawlCraft $v" "dist/CrawlCraft-$v-macos-universal.dmg"
           codesign --force --sign - dist/universal/crawlcraft-cli
           mkdir -p "dist/cli/crawlcraft-cli-$v-macos-universal"
           cp dist/universal/crawlcraft-cli README.md LICENSE-MIT LICENSE-APACHE "dist/cli/crawlcraft-cli-$v-macos-universal/"

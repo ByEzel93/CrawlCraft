@@ -282,7 +282,9 @@ pub fn choice(ui: &mut Ui, selected: bool, label: &str, help: &str) -> egui::Res
     if !help.is_empty() {
         ui.horizontal(|ui| {
             ui.add_space(Theme::CFG_INDENT);
-            ui.label(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::c().text_muted));
+            // Wrapped at the card's width: a label in a row would otherwise stay on one line and
+            // widen the card and the dialog around it.
+            ui.add(egui::Label::new(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::c().text_muted)).wrap());
         });
     }
     resp

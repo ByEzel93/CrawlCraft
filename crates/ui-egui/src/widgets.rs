@@ -115,6 +115,55 @@ pub fn overflow_button(ui: &mut Ui, rest: Rect, top: bool, id: &str) -> Response
     resp
 }
 
+/// A list that drops down under `button`, at least as wide as it. Fill it with
+/// [`dropdown_item`]s; returns what `add` returns while the list is open.
+pub fn dropdown<R>(button: &Response, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    egui::Popup::menu(button)
+        .width(button.rect.width())
+        .show(|ui| {
+            ui.set_min_width(button.rect.width() - 12.0);
+            ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
+            add(ui)
+        })
+        .map(|r| r.inner)
+}
+
+/// One line of a drop-down list, as wide as the list: the chosen line is tinted and ticked,
+/// the line under the pointer is shaded, and `right` (a count) sits at the right edge, muted.
+pub fn dropdown_item(ui: &mut Ui, selected: bool, label: &str, right: Option<&str>) -> Response {
+    let font = Theme::font(Theme::FONT_MENU);
+    let p = ui.painter();
+    let label_w = p.layout_no_wrap(label.to_string(), font.clone(), Theme::c().text).size().x;
+    let right_w = right.map_or(0.0, |r| p.layout_no_wrap(r.to_string(), font.clone(), Theme::c().text_muted).size().x + 24.0);
+    let w = ui.available_width().max(label_w + right_w + Theme::DROPDOWN_TEXT_X + 12.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(w, Theme::CHECK_MENU_ROW), Sense::click());
+    let p = ui.painter();
+    let base = ui.visuals().window_fill;
+    if selected {
+        p.rect_filled(r, Theme::radius(), Theme::selection_on(base));
+    } else if resp.hovered() {
+        p.rect_filled(r, Theme::radius(), Theme::row_hover(base));
+    }
+    if selected {
+        // A tick: the chosen line doesn't rely on its tint alone.
+        let c = pos2(r.left() + 13.0, r.center().y);
+        let stroke = Stroke::new(1.8, Theme::c().text);
+        p.line_segment([c + vec2(-4.5, 0.0), c + vec2(-1.5, 3.5)], stroke);
+        p.line_segment([c + vec2(-1.5, 3.5), c + vec2(4.5, -3.5)], stroke);
+    }
+    let text_font = if selected { Theme::bold(Theme::FONT_MENU) } else { font.clone() };
+    p.text(pos2(r.left() + Theme::DROPDOWN_TEXT_X, r.center().y), Align2::LEFT_CENTER, label, text_font, Theme::c().text);
+    if let Some(right) = right {
+        p.text(pos2(r.right() - 10.0, r.center().y), Align2::RIGHT_CENTER, right, font, Theme::c().text_muted);
+    }
+    let name = match right {
+        Some(n) => format!("{label} {n}"),
+        None => label.to_string(),
+    };
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, selected, &name));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// A list under `button` with a tick box before every item (the strip's tab list). It stays
 /// open while items are toggled; returns the item clicked this frame.
 pub fn check_menu(button: &Response, items: &[(String, bool)]) -> Option<usize> {

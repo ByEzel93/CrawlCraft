@@ -375,7 +375,7 @@ fn language_page(shell: &mut Shell, ui: &mut Ui) {
         setting(ui, &tr("Language"), &tr("System follows your computer's language."), |ui| {
             egui::ComboBox::from_id_salt("settings_language").selected_text(name(current)).width(180.0).show_ui(ui, |ui| {
                 for c in std::iter::once(LangChoice::System).chain(Lang::ALL.into_iter().map(LangChoice::Fixed)) {
-                    if ui.selectable_label(current == c, name(c)).clicked() {
+                    if crate::widgets::dropdown_item(ui, current == c, &name(c), None).clicked() {
                         shell.settings.language = Some(c);
                     }
                 }
@@ -433,7 +433,7 @@ fn export_name(shell: &mut Shell, ui: &mut Ui) {
         setting(ui, &tr("Add token"), "", |ui| {
             egui::ComboBox::from_id_salt("export_token").selected_text(tr("Add token")).width(160.0).show_ui(ui, |ui| {
                 for (token, label) in TOKENS {
-                    if ui.selectable_label(false, tr(label)).clicked() {
+                    if crate::widgets::dropdown_item(ui, false, &tr(label), None).clicked() {
                         d.export_name.push_str(token);
                     }
                 }

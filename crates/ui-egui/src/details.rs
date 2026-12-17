@@ -47,9 +47,9 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         shell.detail_tab = DetailTab::ALL[i];
     }
     let more = overflow_button(&mut child, rest, false, "more_detail_tabs");
-    egui::Popup::menu(&more).show(|ui| {
+    crate::widgets::dropdown(&more, |ui| {
         for t in DetailTab::ALL {
-            if ui.selectable_label(t == shell.detail_tab, tr(t.title())).clicked() {
+            if crate::widgets::dropdown_item(ui, t == shell.detail_tab, &tr(t.title()), None).clicked() {
                 shell.detail_tab = t;
             }
         }

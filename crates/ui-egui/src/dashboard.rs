@@ -205,7 +205,7 @@ fn toolbar(shell: &mut Shell, b: &mut Board, ui: &mut Ui) {
         .selected_text(&names[b.current])
         .show_ui(ui, |ui| {
             for (i, n) in names.iter().enumerate() {
-                if ui.selectable_label(i == b.current, n).clicked() {
+                if crate::widgets::dropdown_item(ui, i == b.current, &n, None).clicked() {
                     pick = Some(i);
                 }
             }

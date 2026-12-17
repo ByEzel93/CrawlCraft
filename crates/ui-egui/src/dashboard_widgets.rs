@@ -419,7 +419,10 @@ fn combo<T: Copy + PartialEq>(ui: &mut Ui, id: &str, value: &mut T, options: &[(
     let mut changed = false;
     egui::ComboBox::from_id_salt(id).selected_text(current).width(220.0).show_ui(ui, |ui| {
         for (v, label) in options {
-            changed |= ui.selectable_value(value, *v, label).changed();
+            if crate::widgets::dropdown_item(ui, *value == *v, label, None).clicked() && *value != *v {
+                *value = *v;
+                changed = true;
+            }
         }
     });
     changed

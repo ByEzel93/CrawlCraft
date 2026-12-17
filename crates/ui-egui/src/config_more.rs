@@ -47,8 +47,12 @@ fn robots_choice(ui: &mut Ui, c: &mut CrawlConfig) {
     field(ui, &tr("robots.txt Settings"), &tr("Whether the crawl keeps out of what a site's robots.txt disallows."), |ui| {
         let label = if c.respect_robots { "Respect robots.txt" } else { "Ignore robots.txt" };
         egui::ComboBox::from_id_salt("cfg_robots").selected_text(tr(label)).width(240.0).show_ui(ui, |ui| {
-            ui.selectable_value(&mut c.respect_robots, true, tr("Respect robots.txt"));
-            ui.selectable_value(&mut c.respect_robots, false, tr("Ignore robots.txt"));
+            if crate::widgets::dropdown_item(ui, c.respect_robots, &tr("Respect robots.txt"), None).clicked() {
+                c.respect_robots = true;
+            }
+            if crate::widgets::dropdown_item(ui, !c.respect_robots, &tr("Ignore robots.txt"), None).clicked() {
+                c.respect_robots = false;
+            }
             crate::widgets::not_yet(ui, egui::Button::selectable(false, tr("Ignore robots.txt but report status")));
         });
     });
@@ -58,7 +62,9 @@ fn normalise(ui: &mut Ui, id: &str, label: &str, v: &mut Normalise) {
     field(ui, &tr(label), "", |ui| {
         egui::ComboBox::from_id_salt(id).selected_text(tr(v.label())).width(180.0).show_ui(ui, |ui| {
             for n in Normalise::ALL {
-                ui.selectable_value(v, n, tr(n.label()));
+                if crate::widgets::dropdown_item(ui, *v == n, &tr(n.label()), None).clicked() {
+                    *v = n;
+                }
             }
         });
     });
@@ -238,7 +244,7 @@ fn user_agent(ui: &mut Ui, c: &mut CrawlConfig) {
             let current = c.agent_preset().and_then(|i| AGENT_PRESETS.get(i)).map_or_else(|| tr("Custom"), |p| p.name.to_string());
             egui::ComboBox::from_id_salt("cfg_ua_presets").selected_text(current).width(Theme::URL_FIELD).height(400.0).show_ui(ui, |ui| {
                 for p in &AGENT_PRESETS {
-                    if ui.selectable_label(false, p.name).clicked() {
+                    if crate::widgets::dropdown_item(ui, false, &p.name, None).clicked() {
                         c.user_agent = if p.name == "CrawlCraft" { default_agent() } else { p.agent.to_string() };
                         c.robots_user_agent = if p.robots.is_empty() { "*".into() } else { p.robots.to_string() };
                     }

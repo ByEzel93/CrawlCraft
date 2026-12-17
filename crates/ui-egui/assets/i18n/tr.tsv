@@ -1311,3 +1311,7 @@ No matching issues	Eşleşen sorun yok
 Export the issues found to a CSV file in Downloads	Bulunan sorunları İndirilenler'de bir CSV dosyasına aktar
 Copy the selected issue's line	Seçili sorunun satırını kopyala
 Reset the search, the type shown and the disabled issues	Aramayı, gösterilen türü ve devre dışı sorunları sıfırla
+Also read the images an image or picture source lists in srcset, not only its src.	Bir görselin ya da picture kaynağının yalnızca src'sini değil, srcset'te listelediği görselleri de oku.
+Keep the part after # in links, so page#a and page#b are crawled as URLs of their own.	Bağlantılarda # sonrasını koru; böylece sayfa#a ve sayfa#b ayrı URL'ler olarak taranır.
+Check each page's HTML structure for the Validation tab: head and body, elements outside them, sizes.	Doğrulama sekmesi için her sayfanın HTML yapısını denetle: head ve body, bunların dışındaki öğeler, boyutlar.
+Read an answer with no Content-Type as an HTML page, whatever its URL ends in.	Content-Type'ı olmayan bir yanıtı, URL'si neyle bitiyor olursa olsun HTML sayfası olarak oku.

@@ -17,6 +17,30 @@ pub struct ScannedLink {
     pub has_title: bool,
     /// An `<a target="_blank">` without `rel="noopener"` or `noreferrer`.
     pub blank_unsafe: bool,
+    /// An image listed in a `srcset` (read only when the crawl asks for them).
+    pub srcset: bool,
+}
+
+/// The image URLs a `srcset` lists: each candidate's URL, before its width or density. As HTML
+/// reads it, a URL runs to the next space (so it may hold commas, as a data: URL does) and its
+/// descriptors run to the next comma; data: URLs are left out.
+pub fn srcset_urls(v: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = v;
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+        if rest.is_empty() {
+            return out;
+        }
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let (url, after) = rest.split_at(end);
+        let url = url.trim_end_matches(',');
+        // A URL that ended in a comma has no descriptors; otherwise skip them to the comma.
+        rest = if rest[..end].ends_with(',') { after } else { after.split_once(',').map_or("", |(_, r)| r) };
+        if !url.is_empty() && !url.to_ascii_lowercase().starts_with("data:") {
+            out.push(url.to_string());
+        }
+    }
 }
 
 /// [`LinkKind`] with a default, so [`ScannedLink`] can derive `Default`.
@@ -414,13 +438,23 @@ fn open(name: &str, attrs: &[(String, String)], cap: &mut Captures, out: &mut Sc
                 let has_title = attr(attrs, "title").is_some_and(|t| !t.trim().is_empty());
                 out.links.push(ScannedLink { href: src, alt, has_size_attrs, has_title, kind: LinkKindSlot(Some(LinkKind::Image)), ..ScannedLink::default() });
             }
+            srcset(attrs, out);
         }
+        "source" => srcset(attrs, out),
         "form" => {
             if let Some(a) = attr(attrs, "action") {
                 out.form_actions.push(a);
             }
         }
         _ => {}
+    }
+}
+
+/// The images an `<img>` or `<source>` lists in `srcset`.
+fn srcset(attrs: &[(String, String)], out: &mut Scanned) {
+    if let Some(v) = attr(attrs, "srcset") {
+        let image = LinkKindSlot(Some(LinkKind::Image));
+        out.links.extend(srcset_urls(&v).into_iter().map(|href| ScannedLink { href, kind: image, srcset: true, ..ScannedLink::default() }));
     }
 }
 
@@ -643,6 +677,14 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
 mod tests {
     use super::*;
     use crate::page::PageAudit;
+
+    #[test]
+    fn srcset_images_are_read_and_marked() {
+        let s = scan(r#"<img src="a.png" srcset="a-1x.png 1x, a-2x.png 2x, data:image/png;base64,AA 3x"><picture><source srcset="b.webp 600w"></picture>"#);
+        let marked: Vec<&str> = s.links.iter().filter(|l| l.srcset).map(|l| l.href.as_str()).collect();
+        assert_eq!(marked, ["a-1x.png", "a-2x.png", "b.webp"], "every candidate but data: URLs");
+        assert!(s.links.iter().any(|l| l.href == "a.png" && !l.srcset), "src stays an ordinary image");
+    }
 
     #[test]
     fn finds_the_seo_elements_of_a_page() {

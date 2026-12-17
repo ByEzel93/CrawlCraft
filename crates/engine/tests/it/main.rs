@@ -182,3 +182,53 @@ fn a_site_signed_by_a_private_authority_is_crawled_once_its_certificate_is_trust
     let page = fetch::get(&fetch::agent(&config), &url, 1 << 20, &[]).expect("trusted now");
     assert!(String::from_utf8_lossy(&page.body).contains("private"));
 }
+
+/// Serves a home page with a srcset image and two links to parts of one page.
+fn serve_parts() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let body = match path.as_str() {
+                "/" => r#"<html><body><img src="/a.png" srcset="/a-2x.png 2x"><a href="/doc#one">1</a><a href="/doc#two">2</a></body></html>"#,
+                _ => "<html><body>page</body></html>",
+            };
+            let status = if path == "/robots.txt" { "404 Not Found" } else { "200 OK" };
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+fn crawled_with(base: &str, set: impl FnOnce(&mut crawlcraft_core::CrawlConfig)) -> Vec<String> {
+    let mut s = Session::default();
+    let mut c = s.config();
+    set(&mut c);
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect())
+}
+
+#[test]
+fn srcset_images_and_fragments_are_crawled_only_when_switched_on() {
+    let base = serve_parts();
+    let plain = crawled_with(&base, |_| {});
+    assert!(!plain.iter().any(|u| u.ends_with("a-2x.png")), "srcset images are left out by default: {plain:?}");
+    assert_eq!(plain.iter().filter(|u| u.contains("/doc")).count(), 1, "doc#one and doc#two are one URL by default: {plain:?}");
+    let all = crawled_with(&base, |c| {
+        c.extract_srcset = true;
+        c.crawl_fragments = true;
+    });
+    assert!(all.iter().any(|u| u.ends_with("a-2x.png")), "srcset images are read when asked: {all:?}");
+    assert!(all.iter().filter(|u| u.contains("/doc#")).count() >= 2, "each part is a URL of its own when asked: {all:?}");
+}

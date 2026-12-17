@@ -69,8 +69,14 @@ pub fn read_url_list(text: &str) -> UrlList {
 
 /// Resolves `href` against `base`, dropping the fragment. Only http(s) results are kept.
 pub fn resolve(base: &Url, href: &str) -> Option<Url> {
+    resolve_link(base, href, false)
+}
+
+/// [`resolve`], keeping the `#fragment` when `fragments` is on (a link to `#part` of its own page
+/// is then a URL of its own).
+pub fn resolve_link(base: &Url, href: &str, fragments: bool) -> Option<Url> {
     let h = href.trim();
-    if h.is_empty() || h.starts_with('#') {
+    if h.is_empty() || h == "#" || (h.starts_with('#') && !fragments) {
         return None;
     }
     let lower = h.to_ascii_lowercase();
@@ -81,7 +87,9 @@ pub fn resolve(base: &Url, href: &str) -> Option<Url> {
     if !matches!(u.scheme(), "http" | "https") {
         return None;
     }
-    u.set_fragment(None);
+    if !fragments || u.fragment().is_some_and(str::is_empty) {
+        u.set_fragment(None);
+    }
     Some(u)
 }
 
@@ -213,6 +221,16 @@ mod tests {
         assert!(has_ga_tracking("https://a.test/?utm_source=x") && !has_ga_tracking("https://a.test/?page=2"));
         assert!(has_repetitive_path("https://a.test/blog/a/blog/") && !has_repetitive_path("https://a.test/blog/a/"));
         assert!(has_space("https://a.test/a%20b") && !has_space("https://a.test/a-b"));
+    }
+
+    #[test]
+    fn fragments_are_kept_only_when_asked_for() {
+        let page = parse_start("example.com/a").unwrap();
+        assert_eq!(resolve_link(&page, "/b#part", false).map(|u| u.to_string()), Some("https://example.com/b".into()));
+        assert!(resolve_link(&page, "#part", false).is_none(), "a link to a part of the same page is no URL of its own");
+        let kept = resolve_link(&page, "#part", true).expect("kept");
+        assert_ne!(key(&kept), key(&page), "with fragments on, page#part is a URL of its own");
+        assert!(resolve_link(&page, "#", true).is_none(), "a bare # goes nowhere");
     }
 
     #[test]

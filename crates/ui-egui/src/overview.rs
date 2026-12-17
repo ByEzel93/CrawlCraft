@@ -7,7 +7,10 @@ use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::i18n::tr;
 use crate::theme::Theme;
-use crate::widgets::{DataTable, TabSpec, bold_text, overflow_button, placeholder, search_field, tab_strip, triangle_down, triangle_right};
+use crate::widgets::{
+    DataTable, TabSpec, bold_text, header_background, header_cell, overflow_button, placeholder, row_rule, search_field, tab_strip, triangle_down,
+    triangle_right,
+};
 use crate::{OverviewTab, Shell};
 use crawlcraft_core::{FilterId, Side, TabId};
 use crawlcraft_engine::issues;
@@ -150,15 +153,15 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
 /// The search field and back/forward buttons above the right pane's views.
 fn search_row(shell: &mut Shell, ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), Theme::FILTER_BAR_HEIGHT), Sense::hover());
-    let row = Rect::from_min_size(pos2(rect.left() + 6.5, rect.top() + 6.0), vec2(rect.width() - 6.5, Theme::CONTROL_HEIGHT));
+    let row = Rect::from_min_size(pos2(rect.left() + 6.5, rect.top() + Theme::BAR_INSET), vec2(rect.width() - 6.5, Theme::CONTROL_HEIGHT));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
     let ui = &mut child;
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-    search_field(ui, &mut shell.overview_search, 277.0, "overview_search", &tr("Search..."), false, false);
+    search_field(ui, &mut shell.overview_search, 277.0, "overview_search", &tr("Search..."), false);
     ui.add_space(4.0);
     // Back and forward through the selected elements: not available yet, so drawn disabled.
     for (k, label) in [(-1.0_f32, "Back"), (1.0, "Forward")] {
-        let (r, resp) = ui.allocate_exact_size(vec2(15.5, 19.0), Sense::hover());
+        let (r, resp) = ui.allocate_exact_size(vec2(22.0, Theme::CONTROL_HEIGHT), Sense::hover());
         ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::c().border_faint), egui::StrokeKind::Inside);
         let c = r.center();
         let col = Theme::c().border_strong;
@@ -207,23 +210,18 @@ fn follow_main_tab(shell: &mut Shell, ui: &Ui, collapsed: &mut HashSet<String>) 
 
 fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<String>, toggle: &mut Option<String>, scroll_to: bool) {
     let rect = ui.available_rect_before_wrap();
-    let line = Stroke::new(1.0, Theme::c().border);
     ui.painter().rect_filled(rect, 0.0, Theme::c().tree_row);
-    let rh = 24.0;
+    let rh = Theme::ROW_HEIGHT;
     let scroll_w = 15.0;
-    let col_w = 105.5;
+    let col_w = 120.0;
     // Header.
     let header = Rect::from_min_size(rect.min, vec2(rect.width(), Theme::HEADER_HEIGHT));
-    ui.painter().rect_filled(header, 0.0, Theme::c().header);
-    ui.painter().line_segment([pos2(header.left(), header.bottom() - 0.5), pos2(header.right(), header.bottom() - 0.5)], line);
     let pct_r = header.right() - scroll_w;
     let url_r = pct_r - col_w;
     let label_r = url_r - col_w;
-    for x in [label_r, url_r, pct_r] {
-        ui.painter().line_segment([pos2(x - 0.5, header.top()), pos2(x - 0.5, header.bottom())], line);
-    }
-    ui.painter().text(pos2(label_r + 2.5, header.center().y), Align2::LEFT_CENTER, tr("URLs"), Theme::font(Theme::FONT), Theme::c().text);
-    ui.painter().text(pos2(url_r + 2.5, header.center().y), Align2::LEFT_CENTER, tr("% of Total"), Theme::font(Theme::FONT), Theme::c().text);
+    header_background(ui.painter(), header);
+    header_cell(ui.painter(), Rect::from_x_y_ranges(label_r..=url_r, header.y_range()), &tr("URLs"), true, false);
+    header_cell(ui.painter(), Rect::from_x_y_ranges(url_r..=pct_r, header.y_range()), &tr("% of Total"), true, false);
     let body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
     child.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -237,12 +235,16 @@ fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<St
                 resp.scroll_to_me(Some(egui::Align::Center));
             }
             let p = ui.painter();
-            p.rect_filled(r, 0.0, if selected { Theme::accent() } else { Theme::c().tree_row });
-            p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, Theme::c().tree_line));
-            for x in [label_r, url_r] {
-                p.line_segment([pos2(x - 0.5, r.top()), pos2(x - 0.5, r.bottom())], Stroke::new(1.0, Theme::c().tree_line));
-            }
-            let color = if selected { Theme::c().text_on_accent } else { Theme::c().text };
+            let fill = if selected {
+                Theme::selection_on(Theme::c().tree_row)
+            } else if resp.hovered() {
+                Theme::row_hover(Theme::c().tree_row)
+            } else {
+                Theme::c().tree_row
+            };
+            p.rect_filled(r, 0.0, fill);
+            row_rule(p, r);
+            let color = Theme::c().text;
             let d = row.depth as f32;
             let label_x = r.left() + 23.0 + 12.0 * d;
             if let Some(g) = &row.group {
@@ -258,10 +260,10 @@ fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<St
             }
             p.with_clip_rect(r.with_max_x(label_r - 4.0)).text(pos2(label_x, r.center().y), Align2::LEFT_CENTER, &row.label, Theme::font(Theme::FONT), color);
             if let Some(n) = row.urls {
-                p.text(pos2(url_r - 3.0, r.center().y), Align2::RIGHT_CENTER, n.to_string(), Theme::font(Theme::FONT), color);
+                p.text(pos2(url_r - Theme::CELL_PAD, r.center().y), Align2::RIGHT_CENTER, n.to_string(), Theme::font(Theme::FONT), color);
             }
             if let Some(pc) = row.percent {
-                p.text(pos2(pct_r - 3.0, r.center().y), Align2::RIGHT_CENTER, percent(pc), Theme::font(Theme::FONT), color);
+                p.text(pos2(pct_r - Theme::CELL_PAD, r.center().y), Align2::RIGHT_CENTER, percent(pc), Theme::font(Theme::FONT), color);
             }
             if row.group.is_some() && resp.double_clicked() {
                 if let Some(g) = &row.group {
@@ -275,7 +277,7 @@ fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<St
             }
         }
     });
-    ui.painter().rect_stroke(rect, 0.0, line, egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Theme::c().border_faint), egui::StrokeKind::Inside);
 }
 
 /// Draws the graph of the selected element; returns its title (drawn by the caller above it).

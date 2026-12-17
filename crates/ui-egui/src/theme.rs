@@ -94,6 +94,8 @@ impl Theme {
     pub const DIALOG_CLOSE: f32 = 26.0;
     /// Space around a dialog's contents, under its title bar.
     pub const DIALOG_PAD: i8 = 18;
+    /// The accent line under the selected tab.
+    pub const TAB_LINE: f32 = 2.5;
     /// The width of a URL or user-agent field in a settings row.
     pub const URL_FIELD: f32 = 340.0;
     pub const FONT_PAGE_TITLE: f32 = 20.0;
@@ -121,26 +123,30 @@ impl Theme {
     // The dark top bar (not affected by theme in the original either).
 
     // Sizes (points; DESIGN.md).
-    pub const RADIUS: u8 = 3;
+    pub const RADIUS: u8 = 5;
     pub const FONT: f32 = 13.0;
     pub const FONT_TAB: f32 = 13.0;
     pub const FONT_TOOLBAR: f32 = 15.0;
     pub const FONT_URL: f32 = 15.0;
     pub const FONT_EMPTY: f32 = 20.0;
-    /// A data-table row (20 pt on the original, its 1 pt rule included).
-    pub const ROW_HEIGHT: f32 = 20.0;
-    pub const HEADER_HEIGHT: f32 = 20.0;
-    pub const TAB_HEIGHT: f32 = 20.5;
-    pub const TAB_PAD: f32 = 6.5;
-    pub const TAB_GAP: f32 = 2.5;
-    pub const TOOLBAR_HEIGHT: f32 = 42.0;
-    pub const TOOLBAR_CONTROL_HEIGHT: f32 = 32.0;
+    /// A data-table row, its rule included (roomier than the original's 20 pt).
+    pub const ROW_HEIGHT: f32 = 25.0;
+    pub const HEADER_HEIGHT: f32 = 28.0;
+    pub const TAB_HEIGHT: f32 = 28.0;
+    pub const TAB_PAD: f32 = 10.0;
+    pub const TAB_GAP: f32 = 2.0;
+    pub const TOOLBAR_HEIGHT: f32 = 50.0;
+    pub const TOOLBAR_CONTROL_HEIGHT: f32 = 34.0;
     pub const MENU_HEIGHT: f32 = 22.0;
-    pub const STATUS_HEIGHT: f32 = 24.0;
-    pub const FILTER_BAR_HEIGHT: f32 = 35.5;
-    pub const CONTROL_HEIGHT: f32 = 22.0;
-    pub const TABLE_STATUS_HEIGHT: f32 = 17.0;
-    pub const ROW_NUMBER_WIDTH: f32 = 30.0;
+    pub const STATUS_HEIGHT: f32 = 28.0;
+    pub const FILTER_BAR_HEIGHT: f32 = 44.0;
+    pub const CONTROL_HEIGHT: f32 = 28.0;
+    pub const TABLE_STATUS_HEIGHT: f32 = 24.0;
+    pub const ROW_NUMBER_WIDTH: f32 = 40.0;
+    /// How far a bar's controls sit from its top: centred in the filter bar.
+    pub const BAR_INSET: f32 = (Self::FILTER_BAR_HEIGHT - Self::CONTROL_HEIGHT) / 2.0;
+    /// Space between a table cell's edge and its text.
+    pub const CELL_PAD: f32 = 10.0;
     pub const SPLITTER: f32 = 7.0;
     pub const RIGHT_PANE: f32 = 612.0;
     pub const LOWER_PANE: f32 = 318.0;
@@ -184,7 +190,27 @@ impl Theme {
         Self::accent().gamma_multiply(0.2)
     }
 
-    /// The rule under a selected table row: the accent lightened.
+    /// A chosen row (table, tree, page list): a soft tint of the accent over `base`, so its text
+    /// keeps its own colour and stays readable whatever accent is picked.
+    pub fn selection_on(base: Color32) -> Color32 {
+        Self::selection_mix(base, Self::accent(), Self::is_dark())
+    }
+
+    fn selection_mix(base: Color32, accent: Color32, dark: bool) -> Color32 {
+        base.lerp_to_gamma(accent, if dark { 0.32 } else { 0.26 })
+    }
+
+    /// A row under the pointer: the faintest step from `base` toward the text colour.
+    pub fn row_hover(base: Color32) -> Color32 {
+        base.lerp_to_gamma(Self::c().text, if Self::is_dark() { 0.06 } else { 0.04 })
+    }
+
+    /// A chosen row over the table's background.
+    pub fn selection() -> Color32 {
+        Self::selection_on(Self::c().table_row)
+    }
+
+    /// The accent lightened (a button under the pointer).
     pub fn accent_light() -> Color32 {
         Self::accent().lerp_to_gamma(Color32::WHITE, 0.25)
     }
@@ -341,7 +367,6 @@ pub struct Palette {
     pub control_border: Color32,
     pub control_disabled: Color32,
     pub cell_border: Color32,
-    pub tab_idle: Color32,
     pub tab_hover: Color32,
     pub header: Color32,
     pub surface: Color32,
@@ -414,7 +439,6 @@ impl Palette {
         control_border: Color32::from_rgb(0xc5, 0xc5, 0xc5),
         control_disabled: Color32::from_rgb(0xea, 0xea, 0xea),
         cell_border: Color32::from_rgb(0xdc, 0xdc, 0xdc),
-        tab_idle: Color32::from_rgb(0xd4, 0xd4, 0xd4),
         tab_hover: Color32::from_rgb(0xc8, 0xc8, 0xc8),
         header: Color32::from_rgb(0xec, 0xec, 0xec),
         surface: Color32::WHITE,
@@ -486,7 +510,6 @@ impl Palette {
         control_border: Color32::from_rgb(0x4c, 0x4c, 0x50),
         control_disabled: Color32::from_rgb(0x2b, 0x2b, 0x2e),
         cell_border: Color32::from_rgb(0x33, 0x33, 0x36),
-        tab_idle: Color32::from_rgb(0x2f, 0x2f, 0x32),
         tab_hover: Color32::from_rgb(0x3b, 0x3b, 0x3e),
         header: Color32::from_rgb(0x2a, 0x2a, 0x2d),
         surface: Color32::from_rgb(0x1c, 0x1c, 0x1e),
@@ -543,6 +566,12 @@ mod tests {
                 assert!(contrast(p.text_muted, bg) >= 4.5, "{name}: muted text on {what}");
             }
             assert!(contrast(Color32::WHITE, p.toolbar) >= 4.5, "{name}: toolbar text");
+            for hue in [0.0, 60.0, 120.0, 200.0, 280.0] {
+                for (what, bg) in [("table", p.table_row), ("tree", p.tree_row), ("page list", p.dialog_sidebar)] {
+                    let chosen = Theme::selection_mix(bg, Theme::accent_at(hue), name == "dark");
+                    assert!(contrast(p.text, chosen) >= 4.5, "{name}: text on a chosen {what} row, hue {hue}");
+                }
+            }
         }
     }
 }

@@ -228,9 +228,13 @@ fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
     section(ui, "", None, |ui| {
         field(ui, &tr("Rendering"), &tr("See your site as a crawler that reads only the HTML sees it, or as one that runs JavaScript does."), |ui| {
             egui::ComboBox::from_id_salt("cfg_render_mode").selected_text(tr(r.mode.label())).width(220.0).show_ui(ui, |ui| {
-                ui.selectable_value(&mut r.mode, Rendering::TextOnly, tr(Rendering::TextOnly.label()));
+                if crate::widgets::dropdown_item(ui, r.mode == Rendering::TextOnly, &tr(Rendering::TextOnly.label()), None).clicked() {
+                    r.mode = Rendering::TextOnly;
+                }
                 crate::widgets::not_yet(ui, egui::Button::selectable(false, tr("Old AJAX Crawling Scheme")));
-                ui.selectable_value(&mut r.mode, Rendering::JavaScript, tr(Rendering::JavaScript.label()));
+                if crate::widgets::dropdown_item(ui, r.mode == Rendering::JavaScript, &tr(Rendering::JavaScript.label()), None).clicked() {
+                    r.mode = Rendering::JavaScript;
+                }
             });
         });
     });
@@ -249,7 +253,9 @@ fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
         field(ui, &tr("Render Wait"), "", |ui| {
             egui::ComboBox::from_id_salt("cfg_render_wait").selected_text(tr(r.wait.label())).width(220.0).show_ui(ui, |ui| {
                 for w in RenderWait::ALL {
-                    ui.selectable_value(&mut r.wait, w, tr(w.label()));
+                    if crate::widgets::dropdown_item(ui, r.wait == w, &tr(w.label()), None).clicked() {
+                        r.wait = w;
+                    }
                 }
             });
         });
@@ -267,7 +273,7 @@ fn window_size(ui: &mut Ui, r: &mut crawlcraft_core::RenderConfig) {
         let name = |i: usize| WINDOW_PRESETS.get(i).map_or(String::new(), |p| format!("{} ({}×{})", tr(p.name), p.width, p.height));
         egui::ComboBox::from_id_salt("cfg_presets").selected_text(name(r.preset)).width(260.0).show_ui(ui, |ui| {
             for i in 0..WINDOW_PRESETS.len() {
-                if ui.selectable_label(r.preset == i, name(i)).clicked() {
+                if crate::widgets::dropdown_item(ui, r.preset == i, &name(i), None).clicked() {
                     r.apply_preset(i);
                 }
             }

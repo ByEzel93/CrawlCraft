@@ -25,9 +25,9 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         shell.overview_tab = OverviewTab::ALL[i];
     }
     let more_resp = overflow_button(ui, rest, true, "more_overview");
-    egui::Popup::menu(&more_resp).show(|ui| {
+    crate::widgets::dropdown(&more_resp, |ui| {
         for t in OverviewTab::ALL {
-            if ui.selectable_label(t == shell.overview_tab, tr(t.title())).clicked() {
+            if crate::widgets::dropdown_item(ui, t == shell.overview_tab, &tr(t.title()), None).clicked() {
                 shell.overview_tab = t;
             }
         }

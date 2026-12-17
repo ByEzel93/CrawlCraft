@@ -13,7 +13,9 @@ fn combo<T: Copy + PartialEq>(
 ) {
     egui::ComboBox::from_id_salt(id).width(width).selected_text(tr(label(*value))).show_ui(ui, |ui| {
         for &v in all {
-            ui.selectable_value(value, v, tr(label(v)));
+            if crate::widgets::dropdown_item(ui, *value == v, &tr(label(v)), None).clicked() {
+                *value = v;
+            }
         }
     });
 }

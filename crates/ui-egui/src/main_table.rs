@@ -88,12 +88,12 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     // On Response Codes the list holds one side's filters; the scope list next to it picks the side.
     let side = current.response_parts().map(|p| p.0);
     let listed = |f: &FilterId| tab != TabId::ResponseCodes || f.response_parts().map(|p| p.0) == side;
-    egui::Popup::menu(&resp).show(|ui| {
+    crate::widgets::dropdown(&resp, |ui| {
         for f in tab.filters_in(&a).into_iter().filter(listed) {
-            let label = name(f);
-            let text = if tab.supported() { format!("{label}  ({})", counts.get(tab, f)) } else { label };
-            if ui.selectable_label(f == current, text).clicked() {
+            let count = tab.supported().then(|| counts.get(tab, f).to_string());
+            if crate::widgets::dropdown_item(ui, f == current, &name(f), count.as_deref()).clicked() {
                 shell.select(tab, f);
+                ui.close();
             }
         }
     });
@@ -148,9 +148,9 @@ fn scope_list(shell: &mut Shell, ui: &mut Ui, current: FilterId, a: &crawlcraft_
     triangle_down(ui.painter(), pos2(r.right() - 12.0, r.center().y), 4.5, Theme::c().icon);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{} {shown}", tr("Scope:"))));
     let filters = TabId::ResponseCodes.filters_in(a);
-    egui::Popup::menu(&resp).show(|ui| {
+    crate::widgets::dropdown(&resp, |ui| {
         for s in [None, Some(Side::Internal), Some(Side::External)] {
-            if ui.selectable_label(s == side, label(s)).clicked() {
+            if crate::widgets::dropdown_item(ui, s == side, &label(s), None).clicked() {
                 // A check the side doesn't have (redirect chains outside the site) falls back to All.
                 let want = FilterId::response(s, kind);
                 let f = if filters.contains(&want) { want } else { FilterId::response(s, crawlcraft_core::Resp::All) };

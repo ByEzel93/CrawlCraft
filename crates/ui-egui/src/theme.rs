@@ -114,6 +114,8 @@ impl Theme {
     pub const FONT_CFG_TITLE: f32 = 18.0;
     pub const CHECK_MENU_ROW: f32 = 26.5;
     pub const FONT_MENU: f32 = 14.0;
+    /// Where a drop-down line's text starts, after the room for its tick.
+    pub const DROPDOWN_TEXT_X: f32 = 28.0;
     pub const FONT_LEGEND: f32 = 14.0;
     /// Width of a data table's scroll bars.
     pub const TABLE_SCROLL_BAR: f32 = 12.0;

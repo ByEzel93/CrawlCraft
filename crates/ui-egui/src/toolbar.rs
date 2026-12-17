@@ -129,9 +129,9 @@ fn scope_dropdown(shell: &mut Shell, ui: &mut Ui) {
     p.text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, &label, Theme::font(Theme::FONT_TOOLBAR), Color32::WHITE);
     triangle_down(p, pos2(rect.right() - 16.0, rect.center().y), 6.0, Color32::WHITE);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &label));
-    egui::Popup::menu(&resp).show(|ui| {
+    crate::widgets::dropdown(&resp, |ui| {
         for s in Scope::ALL {
-            if ui.selectable_label(s == scope, tr(s.label())).clicked() {
+            if crate::widgets::dropdown_item(ui, s == scope, &tr(s.label()), None).clicked() {
                 shell.run(Command::SetScope(s));
             }
         }

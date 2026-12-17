@@ -754,8 +754,8 @@ fn take_picture(shell: &mut Shell, b: &mut Board, ctx: &egui::Context) {
     b.shot = None;
     let region = img.region(&b.view, Some(ctx.pixels_per_point()));
     let path = crate::menu::downloads().join("dashboard.png");
-    let raw: Vec<u8> = region.pixels.iter().flat_map(|c| c.to_array()).collect();
-    let saved = image::RgbaImage::from_raw(region.size[0] as u32, region.size[1] as u32, raw)
+    let raw: Vec<u8> = region.pixels().iter().flat_map(|c| c.to_array()).collect();
+    let saved = image::RgbaImage::from_raw(region.resolution()[0] as u32, region.resolution()[1] as u32, raw)
         .ok_or_else(|| "bad image".to_string())
         .and_then(|i| i.save(&path).map_err(|e| e.to_string()));
     shell.message = Some(match saved {

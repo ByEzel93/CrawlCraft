@@ -14,6 +14,7 @@ pub mod details;
 pub mod i18n;
 pub mod list_mode;
 pub mod main_table;
+pub mod markdown;
 pub mod menu;
 pub mod overview;
 pub mod pages_dialog;

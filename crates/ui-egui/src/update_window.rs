@@ -123,7 +123,7 @@ fn available(ui: &mut Ui, r: &Release, crawling: bool) -> Choice {
         egui::Frame::new().stroke(egui::Stroke::new(1.0, Theme::BORDER)).inner_margin(8).show(ui, |ui| {
             egui::ScrollArea::vertical().max_height(Theme::UPDATE_NOTES_HEIGHT).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(r.notes.trim());
+                crate::markdown::show(ui, release_notes(&r.notes));
             });
         });
     }
@@ -161,4 +161,10 @@ fn downloading(ui: &mut Ui, got: u64, total: u64) -> Choice {
         }
     });
     c
+}
+
+/// The release notes without their install steps: this dialog installs the update itself.
+fn release_notes(notes: &str) -> &str {
+    let notes = notes.trim();
+    notes.find("\n## Install").map_or(notes, |at| notes[..at].trim_end())
 }

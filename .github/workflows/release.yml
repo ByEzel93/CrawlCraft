@@ -1,5 +1,6 @@
-# Builds CrawlCraft for macOS (one universal app for Apple silicon and Intel) and Windows (x64),
-# and puts the files in a draft GitHub release for the tag. A maintainer reads the draft and
+# Builds CrawlCraft for macOS (one universal app for Apple silicon and Intel), Windows (x64) and
+# Linux (x86_64 and aarch64: AppImage, .deb, .rpm and tar.gz), and puts the files in a draft
+# GitHub release for the tag. A maintainer reads the draft and
 # publishes it by hand.
 #
 # Start it by pushing a tag (`git tag v0.1.0 && git push origin v0.1.0`), or from the Actions tab
@@ -36,13 +37,7 @@ jobs:
       - name: Version
         id: version
         shell: bash
-        run: |
-          cargo_v="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="$cargo_v"; fi
-          # The app compares its own version (Cargo.toml) with the release's; if they differed,
-          # an installed update would keep offering itself.
-          if [[ "$v" != "$cargo_v" ]]; then echo "::error::Tag v$v doesn't match Cargo.toml version $cargo_v"; exit 1; fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(scripts/release-version.sh)" >> "$GITHUB_OUTPUT"
       - name: Build
         run: |
           for t in aarch64-apple-darwin x86_64-apple-darwin; do
@@ -88,13 +83,7 @@ jobs:
       - name: Version
         id: version
         shell: bash
-        run: |
-          cargo_v="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="$cargo_v"; fi
-          # The app compares its own version (Cargo.toml) with the release's; if they differed,
-          # an installed update would keep offering itself.
-          if [[ "$v" != "$cargo_v" ]]; then echo "::error::Tag v$v doesn't match Cargo.toml version $cargo_v"; exit 1; fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(scripts/release-version.sh)" >> "$GITHUB_OUTPUT"
       - name: Build
         run: cargo build --release --locked -p crawlcraft -p crawlcraft-cli
       - name: Make the zip
@@ -111,10 +100,59 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
+  linux:
+    name: Linux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04, tool_sha256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0, runtime_sha256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d }
+          - { arch: aarch64, runner: ubuntu-24.04-arm, tool_sha256: f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158, runtime_sha256: 00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 }
+    runs-on: ${{ matrix.runner }}
+    # Built on Debian 11 (glibc 2.31), so the binaries run on 2020 and later distributions.
+    container: debian:bullseye
+    steps:
+      - name: Build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config perl cmake dpkg-dev rpm file
+      - uses: actions/checkout@v7
+      - name: Install Rust (rust-toolchain.toml)
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Version
+        id: version
+        shell: bash
+        run: echo "version=$(scripts/release-version.sh)" >> "$GITHUB_OUTPUT"
+      - name: Build
+        run: cargo build --release --locked -p crawlcraft -p crawlcraft-cli
+      # appimagetool and the AppImage runtime (the start-up part of every AppImage, which
+      # appimagetool would otherwise fetch as "latest"), both pinned to a release and checksum.
+      - name: appimagetool and runtime (pinned)
+        run: |
+          curl -sSfL -o /usr/local/bin/appimagetool "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-${{ matrix.arch }}.AppImage"
+          curl -sSfL -o /usr/local/share/appimage-runtime "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-${{ matrix.arch }}"
+          echo "${{ matrix.tool_sha256 }}  /usr/local/bin/appimagetool" | sha256sum -c -
+          echo "${{ matrix.runtime_sha256 }}  /usr/local/share/appimage-runtime" | sha256sum -c -
+          chmod +x /usr/local/bin/appimagetool
+      - name: Make the AppImage, .deb, .rpm and tar.gz
+        env:
+          APPIMAGETOOL: /usr/local/bin/appimagetool
+          APPIMAGE_RUNTIME: /usr/local/share/appimage-runtime
+        run: scripts/linux-package.sh target/release "${{ steps.version.outputs.version }}" "${{ matrix.arch }}" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [macos, windows]
+    needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write

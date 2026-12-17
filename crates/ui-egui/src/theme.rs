@@ -81,6 +81,21 @@ impl Theme {
     pub const ROW_RADIUS: u8 = 6;
     pub const CARD_RADIUS: u8 = 8;
     pub const CARD_PAD: i8 = 14;
+    /// The widest a card on a settings page grows, so its rows stay easy to follow.
+    pub const CARD_MAX_WIDTH: f32 = 760.0;
+    /// Space above and below each row of settings in a card.
+    pub const ROW_PAD: f32 = 4.0;
+    /// The width of one column of a small table of switches (Crawl, Store).
+    pub const TABLE_CELL: f32 = 72.0;
+    /// The width of a number field in a settings row.
+    pub const NUMBER_FIELD: f32 = 90.0;
+    /// A dialog's title bar and its close button.
+    pub const DIALOG_TITLE_HEIGHT: f32 = 38.0;
+    pub const DIALOG_CLOSE: f32 = 26.0;
+    /// Space around a dialog's contents, under its title bar.
+    pub const DIALOG_PAD: i8 = 18;
+    /// The width of a URL or user-agent field in a settings row.
+    pub const URL_FIELD: f32 = 340.0;
     pub const FONT_PAGE_TITLE: f32 = 20.0;
     /// Help lines under a setting.
     pub const FONT_SMALL: f32 = 11.5;
@@ -248,7 +263,8 @@ impl Theme {
         v.widgets.hovered.bg_stroke = Stroke::new(1.0, Self::accent());
         v.widgets.active.weak_bg_fill = Self::accent();
         v.widgets.active.bg_fill = Self::accent();
-        v.widgets.open.weak_bg_fill = Self::accent();
+        // Also the title bar of the window in front: a quiet grey, not the accent.
+        v.widgets.open.weak_bg_fill = Self::c().dialog_sidebar;
         style.visuals = v;
         style.text_styles = [
             (TextStyle::Small, Self::font(10.0)),

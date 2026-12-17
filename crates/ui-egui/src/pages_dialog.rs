@@ -9,12 +9,8 @@ use crate::theme::Theme;
 use crate::widgets::{triangle_down, triangle_right};
 
 /// A page dialog's window: centred, with no margin of its own (the panes draw their own).
-pub fn window<'a>(title: impl Into<egui::WidgetText>, ctx: &egui::Context) -> egui::Window<'a> {
-    let style = ctx.global_style();
-    // Keep the margin's height, which sizes the title bar, but none at the sides or bottom.
-    let m = style.spacing.window_margin;
-    let margin = Margin { left: 0, right: 0, top: m.top, bottom: 0 };
-    crate::widgets::dialog(title, ctx).frame(egui::Frame::window(&style).inner_margin(margin)).resizable(true)
+pub fn window<'a>(title: impl Into<String>, ctx: &egui::Context) -> crate::widgets::Dialog<'a> {
+    crate::widgets::dialog(title, ctx).content_margin(Margin::ZERO).resizable(true)
 }
 
 /// The dialog's body: the footer strip, the page list on the left and the page on the right.
@@ -129,7 +125,10 @@ pub fn header(ui: &mut Ui, group: Option<&str>, title: &str, description: &str) 
     }
     ui.label(RichText::new(title).font(Theme::bold(Theme::FONT_PAGE_TITLE)).color(Theme::c().text));
     ui.add_space(4.0);
-    ui.label(RichText::new(description).color(Theme::c().text_muted));
+    ui.scope(|ui| {
+        ui.set_max_width(ui.available_width().min(Theme::CARD_MAX_WIDTH));
+        ui.add(egui::Label::new(RichText::new(description).color(Theme::c().text_muted)).wrap());
+    });
     ui.add_space(16.0);
 }
 
@@ -149,10 +148,12 @@ pub fn card<R>(ui: &mut Ui, title: &str, width: Option<f32>, add: impl FnOnce(&m
                     .corner_radius(Theme::CARD_RADIUS)
                     .inner_margin(Margin::same(Theme::CARD_PAD))
                     .show(ui, |ui| {
-                        if let Some(w) = width {
-                            ui.set_min_width(w);
-                            ui.set_max_width(w);
-                        }
+                        // Every card on a page is as wide as the page, up to a width that keeps
+                        // its rows easy to follow; `width` asks for a narrower one.
+                        let full = ui.available_width().min(Theme::CARD_MAX_WIDTH);
+                        let w = width.map_or(full, |w| w.min(full));
+                        ui.set_min_width(w);
+                        ui.set_max_width(w);
                         // Controls stack top to bottom, whatever layout the card sits in.
                         ui.with_layout(egui::Layout::top_down(egui::Align::Min), add).inner
                     })
@@ -169,6 +170,11 @@ pub fn setting(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut U
         let text_width = (ui.available_width() * 0.55).max(180.0);
         ui.vertical(|ui| {
             ui.set_max_width(text_width);
+            if help.is_empty() {
+                // A one-line name sits level with the middle of its control.
+                let text = ui.text_style_height(&egui::TextStyle::Body);
+                ui.add_space(((Theme::CONTROL_HEIGHT - text) / 2.0).max(0.0));
+            }
             ui.label(RichText::new(label).color(Theme::c().text));
             if !help.is_empty() {
                 ui.label(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::c().text_muted));
@@ -176,6 +182,104 @@ pub fn setting(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut U
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control);
     });
+}
+
+/// A setting that is on or off: its name (and a line of help) on the left, a switch on the right.
+pub fn switch(ui: &mut Ui, on: &mut bool, label: &str, help: &str) -> egui::Response {
+    let mut resp = None;
+    row(ui, |ui| {
+        setting(ui, label, help, |ui| resp = Some(crate::widgets::toggle(ui, on, label)));
+    });
+    resp.unwrap_or_else(|| ui.label(""))
+}
+
+/// A setting this version can't change, drawn as a switch that is off limits, saying why on hover.
+pub fn switch_fixed(ui: &mut Ui, on: bool, label: &str) {
+    let why = tr(if on { "Always on in this version." } else { crate::widgets::NOT_YET });
+    row(ui, |ui| {
+        setting(ui, label, "", |ui| {
+            let mut v = on;
+            ui.add_enabled_ui(false, |ui| crate::widgets::toggle(ui, &mut v, label)).response.on_disabled_hover_text(&why);
+        });
+    });
+}
+
+/// A row of a card: the same height and padding whatever it holds.
+pub fn row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.add_space(Theme::ROW_PAD);
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+        ui.set_min_height(Theme::TOGGLE[1]);
+        add(ui);
+    });
+    ui.add_space(Theme::ROW_PAD);
+}
+
+/// One cell of a [`table_row`]: a setting to change, or a fixed state with the reason on hover.
+pub enum Cell<'a> {
+    Edit(&'a mut bool),
+    Always,
+    Never,
+}
+
+/// The column names over a set of [`table_row`]s, right-aligned over their cells.
+pub fn table_header(ui: &mut Ui, columns: &[&str]) {
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            for c in columns.iter().rev() {
+                ui.add_sized([Theme::TABLE_CELL, 18.0], egui::Label::new(RichText::new(tr(c)).size(Theme::FONT_SMALL).color(Theme::c().text_muted)));
+            }
+        });
+    });
+    divider(ui);
+}
+
+/// A row of a small table of switches: its name on the left and a cell under each column (one
+/// cell alone says whether a fixed feature is on).
+pub fn table_row(ui: &mut Ui, label: &str, cells: Vec<Cell<'_>>) {
+    row(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(tr(label)).color(Theme::c().text));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                for cell in cells.into_iter().rev() {
+                    ui.allocate_ui_with_layout(
+                        vec2(Theme::TABLE_CELL, Theme::TOGGLE[1]),
+                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                        |ui| match cell {
+                            Cell::Edit(v) => {
+                                ui.vertical_centered(|ui| crate::widgets::toggle(ui, v, &tr(label)));
+                            }
+                            Cell::Always => {
+                                ui.label(RichText::new(tr("Always")).size(Theme::FONT_SMALL).color(Theme::c().text_muted))
+                                    .on_hover_text(tr("Always on in this version."));
+                            }
+                            Cell::Never => {
+                                ui.label(RichText::new("—").color(Theme::c().text_disabled)).on_hover_text(tr(crate::widgets::NOT_YET));
+                            }
+                        },
+                    );
+                }
+            });
+        });
+    });
+}
+
+/// A setting with a number: its name on the left, the field on the right; the field's tooltip
+/// gives the range.
+pub fn number<T: egui::emath::Numeric>(ui: &mut Ui, label: &str, v: &mut T, range: std::ops::RangeInclusive<T>) -> egui::Response {
+    let mut resp = None;
+    row(ui, |ui| setting(ui, label, "", |ui| resp = Some(spin(ui, v, range))));
+    resp.unwrap_or_else(|| ui.label(""))
+}
+
+/// A number field whose tooltip gives its range.
+pub fn spin<T: egui::emath::Numeric>(ui: &mut Ui, v: &mut T, range: std::ops::RangeInclusive<T>) -> egui::Response {
+    let tip = tr("Range: {0} to {1}").replace("{0}", &range.start().to_f64().to_string()).replace("{1}", &range.end().to_f64().to_string());
+    ui.add_sized([Theme::NUMBER_FIELD, 22.0], egui::DragValue::new(v).range(range)).on_hover_text(tip)
+}
+
+/// A setting whose control is a drop-down or anything else: name on the left, `control` right.
+pub fn field(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut Ui)) {
+    row(ui, |ui| setting(ui, label, help, control));
 }
 
 /// One of a group of choices in a card: a radio button with a line of help under it.

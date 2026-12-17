@@ -54,13 +54,14 @@ pub fn read(bytes: &[u8]) -> Result<Vec<CertInfo>, String> {
     }
 }
 
-/// The roots a crawl trusts: the usual web roots (Mozilla's list), plus `extra`. `None` when
-/// there are no extras, so the usual setup is kept.
-pub fn roots(extra: &[Vec<u8>]) -> Option<RootCerts> {
+/// The roots a crawl trusts. Without extras: the operating system's own check, as a browser does
+/// (its trusted roots, and on macOS and Windows it fetches a missing intermediate certificate a
+/// site didn't send). With `extra`: the usual web roots (Mozilla's list) plus them.
+pub fn roots(extra: &[Vec<u8>]) -> RootCerts {
     if extra.is_empty() {
-        return None;
+        return RootCerts::PlatformVerifier;
     }
     let usual = webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter().map(|c| Certificate::from_der(c.as_ref()).to_owned());
     let mine = extra.iter().map(|d| Certificate::from_der(d).to_owned());
-    Some(RootCerts::Specific(Arc::new(usual.chain(mine).collect())))
+    RootCerts::Specific(Arc::new(usual.chain(mine).collect()))
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A saved crawl (File > Save), so file managers open it with CrawlCraft. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-crawlcraft-crawl">
+    <comment>CrawlCraft crawl</comment>
+    <glob pattern="*.crawlcraft"/>
+    <icon name="io.github.byezel93.crawlcraft"/>
+  </mime-type>
+</mime-info>

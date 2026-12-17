@@ -121,14 +121,54 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
 }
 
 /// The ending of this platform's file in a release, if releases have one for it.
-fn platform_suffix() -> Option<&'static str> {
+fn platform_suffix() -> Option<String> {
     if cfg!(target_os = "macos") {
-        Some("-macos-universal.dmg")
+        Some("-macos-universal.dmg".into())
     } else if cfg!(all(windows, target_arch = "x86_64")) {
-        Some("-windows-x64.zip")
+        Some("-windows-x64.zip".into())
+    } else if cfg!(target_os = "linux") {
+        linux_install().map(|kind| linux_suffix(std::env::consts::ARCH, kind))
     } else {
         None
     }
+}
+
+/// How this copy was installed on Linux, which decides the file an update downloads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LinuxInstall {
+    /// Run from an AppImage (`$APPIMAGE` names it): replaced in place.
+    AppImage,
+    /// Installed under /usr by a Debian package or an rpm: the same kind of package, installed by hand.
+    Deb,
+    Rpm,
+    /// Unpacked from the tar.gz (or built from source).
+    Tar,
+}
+
+fn linux_install() -> Option<LinuxInstall> {
+    if std::env::var_os("APPIMAGE").is_some() {
+        return Some(LinuxInstall::AppImage);
+    }
+    let exe = std::env::current_exe().ok()?;
+    let packaged = exe.starts_with("/usr/bin");
+    Some(if packaged && Path::new("/usr/bin/dpkg").exists() {
+        LinuxInstall::Deb
+    } else if packaged && Path::new("/usr/bin/rpm").exists() {
+        LinuxInstall::Rpm
+    } else {
+        LinuxInstall::Tar
+    })
+}
+
+/// The ending of the Linux release file for `arch` (`x86_64`, `aarch64`) and an install kind.
+fn linux_suffix(arch: &str, kind: LinuxInstall) -> String {
+    let ext = match kind {
+        LinuxInstall::AppImage => "AppImage",
+        LinuxInstall::Deb => "deb",
+        LinuxInstall::Rpm => "rpm",
+        LinuxInstall::Tar => "tar.gz",
+    };
+    format!("-linux-{arch}.{ext}")
 }
 
 /// This platform's file in `release`.
@@ -312,9 +352,27 @@ fn place(file: &Path, dir: &Path, _release: &Release) -> Result<Status, String> 
     Ok(Status::Restart)
 }
 
+/// Linux: an AppImage is swapped for the new one and started again; packages and the tar.gz are
+/// shown in the file manager for installing by hand.
 #[cfg(not(any(target_os = "macos", windows)))]
 fn place(file: &Path, _dir: &Path, _release: &Release) -> Result<Status, String> {
-    reveal(file)
+    use std::os::unix::fs::PermissionsExt;
+    let Some(current) = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).filter(|_| file.extension().is_some_and(|e| e == "AppImage")) else {
+        return reveal(file);
+    };
+    let folder = current.parent().ok_or("The AppImage has no folder.")?;
+    if !writable(folder) {
+        return reveal(file);
+    }
+    let staged = folder.join(".CrawlCraft-update.AppImage");
+    std::fs::copy(file, &staged).map_err(|e| e.to_string())?;
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(&staged, &current) {
+        let _ = std::fs::remove_file(&staged);
+        return Err(e.to_string());
+    }
+    std::process::Command::new(&current).spawn().map_err(|e| e.to_string())?;
+    Ok(Status::Restart)
 }
 
 /// Removes the files a Windows update renamed out of the way (`*.old` beside the program).
@@ -521,6 +579,25 @@ mod tests {
         let assets =
             names.iter().map(|n| Asset { name: (*n).to_string(), url: format!("https://github.com/{REPO}/releases/download/{tag}/{n}"), size: 1 }).collect();
         Release { version: tag.trim_start_matches('v').to_string(), tag: tag.to_string(), notes: String::new(), page: String::new(), assets }
+    }
+
+    #[test]
+    fn a_linux_update_downloads_the_same_kind_of_file_it_was_installed_from() {
+        let names = [
+            "CrawlCraft-0.2.0-linux-x86_64.AppImage",
+            "CrawlCraft-0.2.0-linux-x86_64.deb",
+            "CrawlCraft-0.2.0-linux-aarch64.rpm",
+            "CrawlCraft-0.2.0-linux-x86_64.tar.gz",
+        ];
+        for (arch, kind, want) in [
+            ("x86_64", LinuxInstall::AppImage, names[0]),
+            ("x86_64", LinuxInstall::Deb, names[1]),
+            ("aarch64", LinuxInstall::Rpm, names[2]),
+            ("x86_64", LinuxInstall::Tar, names[3]),
+        ] {
+            let picked: Vec<_> = names.iter().filter(|n| n.ends_with(&linux_suffix(arch, kind))).collect();
+            assert_eq!(picked, [&want], "{arch} {kind:?}");
+        }
     }
 
     #[test]

@@ -143,7 +143,13 @@ impl eframe::App for App {
 fn main() -> eframe::Result<()> {
     let args = Args::parse();
     let quiet = args.screenshot.is_some();
-    let mut viewport = egui::ViewportBuilder::default().with_title("CrawlCraft").with_inner_size([1470.0, 846.0]).with_min_inner_size([960.0, 600.0]);
+    // The app id names the window to Linux desktops (Wayland app id, X11 class), so it matches
+    // packaging/linux/io.github.byezel93.crawlcraft.desktop and shows its icon.
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("CrawlCraft")
+        .with_app_id("io.github.byezel93.crawlcraft")
+        .with_inner_size([1470.0, 846.0])
+        .with_min_inner_size([960.0, 600.0]);
     if let Some(icon) = app_icon() {
         viewport = viewport.with_icon(icon);
     }

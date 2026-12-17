@@ -48,4 +48,6 @@ jobs:
       - uses: actions/checkout@v5
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
-          command: check --all-features
+          # The action passes --all-features itself; its container needs the pinned Rust.
+          command: check
+          rust-version: "1.100.0"

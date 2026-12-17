@@ -45,16 +45,7 @@ exceptions = [
     { allow = ["OFL-1.1", "Ubuntu-font-1.0"], crate = "epaint_default_fonts" },
     # The web's root certificates (Mozilla's list), under the permissive data licence.
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
-    # TO BE REMOVED: a build-time code generator of headless_chrome under GPL-3.0, which the
-    # licence policy doesn't allow. headless_chrome is being replaced by our own Chrome DevTools
-    # client; this exception goes with it.
-    { allow = ["GPL-3.0-only"], crate = "auto_generate_cdp" },
 ]
-
-[[licenses.clarify]]
-crate = "auto_generate_cdp"
-expression = "GPL-3.0-only"
-license-files = []
 
 [bans]
 multiple-versions = "warn"

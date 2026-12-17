@@ -4,13 +4,13 @@
 //! A small script we wrote ([`PROBE`]) measures what only a laid-out page can tell: tap target
 //! sizes, font sizes, sideways scrolling and text contrast.
 
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use crawlcraft_core::{ConsoleEntry, CrawlConfig, RenderWait};
-use headless_chrome::protocol::cdp::types::Event;
-use headless_chrome::protocol::cdp::{Audits, Emulation, Log, Page, Runtime};
-use headless_chrome::{Browser, LaunchOptions};
+use serde_json::{Value, json};
+
+use crate::cdp::{self, Browser, Page};
 
 /// What the browser gave back for one page.
 #[derive(Debug, Default)]
@@ -32,129 +32,99 @@ pub struct Probe {
 }
 
 /// A browser shared by the crawl's workers; each page gets its own tab.
+#[derive(Debug)]
 pub struct Renderer {
     browser: Browser,
-}
-
-impl std::fmt::Debug for Renderer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Renderer")
-    }
 }
 
 impl Renderer {
     /// Starts the browser, or says why it can't.
     pub fn launch(config: &CrawlConfig) -> Result<Renderer, String> {
-        let path = headless_chrome::browser::default_executable()
-            .map_err(|_| "JavaScript rendering needs Google Chrome or Chromium, and neither was found on this computer.".to_string())?;
-        let options = LaunchOptions {
-            headless: true,
-            path: Some(path),
-            window_size: Some(config.render.window()),
-            idle_browser_timeout: Duration::from_secs(600),
-            ..LaunchOptions::default()
-        };
-        let browser = Browser::new(options).map_err(|e| format!("Chrome couldn't be started: {e}"))?;
-        Ok(Renderer { browser })
+        let path =
+            cdp::find_browser().ok_or_else(|| "JavaScript rendering needs Google Chrome or Chromium, and neither was found on this computer.".to_string())?;
+        let (width, height) = config.render.window();
+        Ok(Renderer { browser: Browser::launch(&path, width, height)? })
     }
 
     /// Opens `url`, waits as configured, and reads the rendered page.
     pub fn render(&self, url: &str, config: &CrawlConfig) -> Result<Rendered, String> {
-        let err = |e: anyhow_like::E| e.0;
-        let tab = self.browser.new_tab().map_err(|e| format!("Chrome couldn't open a tab: {e}"))?;
-        let console: Arc<Mutex<Vec<ConsoleEntry>>> = Arc::new(Mutex::new(Vec::new()));
-        let result = (|| {
-            let r = &config.render;
-            tab.set_default_timeout(Duration::from_secs(config.response_timeout_secs.max(5) + r.ajax_timeout_secs.ceil() as u64));
-            tab.set_user_agent(&config.user_agent, None, None).map_err(anyhow_like::wrap)?;
-            let headers: std::collections::HashMap<&str, &str> =
-                config.http_headers.iter().filter(|(k, _)| !k.trim().is_empty()).map(|(k, v)| (k.trim(), v.as_str())).collect();
+        let r = &config.render;
+        let timeout = Duration::from_secs(config.response_timeout_secs.max(5) + r.ajax_timeout_secs.ceil() as u64);
+        let mut tab = self.browser.new_page(timeout)?;
+        let fail = |e: String| format!("JavaScript rendering failed: {e}");
+        let mut out = (|| {
+            tab.call("Network.enable", json!({}))?;
+            tab.call("Network.setUserAgentOverride", json!({ "userAgent": config.user_agent }))?;
+            let headers: serde_json::Map<String, Value> =
+                config.http_headers.iter().filter(|(k, _)| !k.trim().is_empty()).map(|(k, v)| (k.trim().to_string(), Value::from(v.as_str()))).collect();
             if !headers.is_empty() {
-                tab.set_extra_http_headers(headers).map_err(anyhow_like::wrap)?;
+                tab.call("Network.setExtraHTTPHeaders", json!({ "headers": headers }))?;
             }
             let (width, height) = r.window();
-            metrics(&tab, r, width, height)?;
+            metrics(&mut tab, r, width, height)?;
             if r.touch {
-                tab.call_method(Emulation::SetTouchEmulationEnabled { enabled: true, max_touch_points: Some(5) }).map_err(anyhow_like::wrap)?;
+                tab.call("Emulation.setTouchEmulationEnabled", json!({ "enabled": true, "maxTouchPoints": 5 }))?;
             }
             if r.console_log {
-                tab.enable_runtime().map_err(anyhow_like::wrap)?;
-                tab.enable_log().map_err(anyhow_like::wrap)?;
-                let _ = tab.call_method(Audits::Enable(None));
-                let sink = console.clone();
-                tab.add_event_listener(Arc::new(move |e: &Event| {
-                    if let Some(entry) = console_entry(e)
-                        && let Ok(mut v) = sink.lock()
-                    {
-                        v.push(entry);
-                    }
-                }))
-                .map_err(anyhow_like::wrap)?;
+                tab.call("Runtime.enable", json!({}))?;
+                tab.call("Log.enable", json!({}))?;
+                let _ = tab.call("Audits.enable", json!({}));
             }
-            tab.navigate_to(url).map_err(anyhow_like::wrap)?;
-            tab.wait_until_navigated().map_err(anyhow_like::wrap)?;
-            wait(&tab, r.wait, r.ajax_timeout_secs);
-            let html = string(&tab, "document.documentElement ? document.documentElement.outerHTML : ''")?;
-            let probe = string(&tab, PROBE).map(|j| parse_probe(&j)).unwrap_or_default();
+            tab.call("Page.enable", json!({}))?;
+            tab.forget("Page.loadEventFired");
+            let nav = tab.call("Page.navigate", json!({ "url": url }))?;
+            if let Some(e) = nav["errorText"].as_str().filter(|e| !e.is_empty()) {
+                return Err(e.to_string());
+            }
+            if !tab.wait_for("Page.loadEventFired", timeout)? {
+                return Err("the page didn't finish loading in time".into());
+            }
+            wait(&mut tab, r.wait, r.ajax_timeout_secs);
+            let html = string(&mut tab, "document.documentElement ? document.documentElement.outerHTML : ''")?;
+            let probe = string(&mut tab, PROBE).map(|j| parse_probe(&j)).unwrap_or_default();
             if r.screenshots && r.resize_to_content {
                 // Grow the window to the page's height, give the page time to lay out again, then shoot.
                 let full = tab
-                    .evaluate("Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)", false)
+                    .evaluate("Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)")
                     .ok()
-                    .and_then(|v| v.value)
                     .and_then(|v| v.as_u64())
                     .unwrap_or(0) as u32;
                 if full > height {
-                    metrics(&tab, r, width, full.min(16_000))?;
+                    metrics(&mut tab, r, width, full.min(16_000))?;
                     std::thread::sleep(Duration::from_secs(u64::from(r.resize_secs.clamp(1, 300))));
                 }
             }
-            let screenshot = if r.screenshots { tab.capture_screenshot(Page::CaptureScreenshotFormatOption::Png, None, None, true).ok() } else { None };
-            Ok::<_, anyhow_like::E>(Rendered { html, console: Vec::new(), probe, screenshot })
-        })();
-        let _ = tab.close(false);
-        let mut out = result.map_err(err)?;
-        out.console = console.lock().map(|v| v.clone()).unwrap_or_default();
+            let screenshot = if r.screenshots {
+                tab.call("Page.captureScreenshot", json!({ "format": "png", "fromSurface": true }))
+                    .ok()
+                    .and_then(|v| v["data"].as_str().and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok()))
+            } else {
+                None
+            };
+            Ok::<_, String>(Rendered { html, console: Vec::new(), probe, screenshot })
+        })()
+        .map_err(fail)?;
+        if r.console_log {
+            out.console = tab.take_events(Duration::from_millis(50)).iter().filter_map(console_entry).collect();
+        }
         Ok(out)
     }
 }
 
 /// Sets the emulated window: size, scaling factor and whether it's a mobile device.
-fn metrics(tab: &headless_chrome::Tab, r: &crawlcraft_core::RenderConfig, width: u32, height: u32) -> Result<(), anyhow_like::E> {
-    tab.call_method(Emulation::SetDeviceMetricsOverride {
-        width,
-        height,
-        device_scale_factor: f64::from(r.scale.clamp(0.1, 10.0)),
-        mobile: r.mobile,
-        scale: None,
-        screen_width: None,
-        screen_height: None,
-        position_x: None,
-        position_y: None,
-        dont_set_visible_size: None,
-        screen_orientation: None,
-        viewport: None,
-        display_feature: None,
-        device_posture: None,
-    })
+fn metrics(tab: &mut Page, r: &crawlcraft_core::RenderConfig, width: u32, height: u32) -> Result<(), String> {
+    tab.call(
+        "Emulation.setDeviceMetricsOverride",
+        json!({ "width": width, "height": height, "deviceScaleFactor": f64::from(r.scale.clamp(0.1, 10.0)), "mobile": r.mobile }),
+    )
     .map(|_| ())
-    .map_err(anyhow_like::wrap)
 }
 
-/// Error plumbing: the browser library's errors become our message strings.
-mod anyhow_like {
-    pub struct E(pub String);
-    pub fn wrap(e: impl std::fmt::Display) -> E {
-        E(format!("JavaScript rendering failed: {e}"))
-    }
+fn string(tab: &mut Page, js: &str) -> Result<String, String> {
+    Ok(tab.evaluate(js)?.as_str().map(str::to_string).unwrap_or_default())
 }
 
-fn string(tab: &headless_chrome::Tab, js: &str) -> Result<String, anyhow_like::E> {
-    let v = tab.evaluate(js, false).map_err(anyhow_like::wrap)?;
-    Ok(v.value.and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
-}
-
-fn wait(tab: &headless_chrome::Tab, how: RenderWait, timeout_secs: f32) {
+fn wait(tab: &mut Page, how: RenderWait, timeout_secs: f32) {
     let limit = Duration::from_secs_f32(timeout_secs.clamp(0.0, 300.0));
     match how {
         RenderWait::PageLoad => {}
@@ -164,8 +134,7 @@ fn wait(tab: &headless_chrome::Tab, how: RenderWait, timeout_secs: f32) {
             let start = Instant::now();
             let mut last = (usize::MAX, Instant::now());
             while start.elapsed() < limit {
-                let n = tab.evaluate("performance.getEntriesByType('resource').length", false).ok().and_then(|v| v.value).and_then(|v| v.as_u64()).unwrap_or(0)
-                    as usize;
+                let n = tab.evaluate("performance.getEntriesByType('resource').length").ok().and_then(|v| v.as_u64()).unwrap_or(0) as usize;
                 if n != last.0 {
                     last = (n, Instant::now());
                 } else if last.1.elapsed() >= Duration::from_millis(500) {
@@ -177,48 +146,46 @@ fn wait(tab: &headless_chrome::Tab, how: RenderWait, timeout_secs: f32) {
     }
 }
 
-fn console_entry(e: &Event) -> Option<ConsoleEntry> {
-    match e {
-        Event::RuntimeConsoleAPICalled(c) => {
-            use Runtime::ConsoleAPICalledEventTypeOption as T;
-            let level = match c.params.Type {
-                T::Error | T::Assert => "error",
-                T::Warning => "warning",
-                T::Debug => "debug",
+/// A console message, script error, log entry or reported issue, from the browser's event.
+fn console_entry(e: &Value) -> Option<ConsoleEntry> {
+    let p = &e["params"];
+    let (level, text) = match e["method"].as_str()? {
+        "Runtime.consoleAPICalled" => {
+            let level = match p["type"].as_str().unwrap_or_default() {
+                "error" | "assert" => "error",
+                "warning" => "warning",
+                "debug" => "debug",
                 _ => "info",
             };
-            let text = c
-                .params
-                .args
+            let args = p["args"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let text = args
                 .iter()
-                .map(|a| {
-                    a.value
-                        .as_ref()
-                        .map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))
-                        .or_else(|| a.description.clone())
-                        .unwrap_or_default()
+                .map(|a| match &a["value"] {
+                    Value::Null => a["description"].as_str().unwrap_or_default().to_string(),
+                    Value::String(s) => s.clone(),
+                    v => v.to_string(),
                 })
                 .collect::<Vec<_>>()
                 .join(" ");
-            Some(ConsoleEntry { level: level.into(), text })
+            (level, text)
         }
-        Event::RuntimeExceptionThrown(x) => {
-            let d = &x.params.exception_details;
-            let text = d.exception.as_ref().and_then(|o| o.description.clone()).unwrap_or_else(|| d.text.clone());
-            Some(ConsoleEntry { level: "error".into(), text })
+        "Runtime.exceptionThrown" => {
+            let d = &p["exceptionDetails"];
+            ("error", d["exception"]["description"].as_str().or_else(|| d["text"].as_str()).unwrap_or_default().to_string())
         }
-        Event::LogEntryAdded(l) => {
-            let level = match l.params.entry.level {
-                Log::LogEntryLevel::Error => "error",
-                Log::LogEntryLevel::Warning => "warning",
-                Log::LogEntryLevel::Info => "info",
-                Log::LogEntryLevel::Verbose => "debug",
+        "Log.entryAdded" => {
+            let level = match p["entry"]["level"].as_str().unwrap_or_default() {
+                "error" => "error",
+                "warning" => "warning",
+                "verbose" => "debug",
+                _ => "info",
             };
-            Some(ConsoleEntry { level: level.into(), text: l.params.entry.text.clone() })
+            (level, p["entry"]["text"].as_str().unwrap_or_default().to_string())
         }
-        Event::AuditsIssueAdded(i) => Some(ConsoleEntry { level: "issue".into(), text: format!("{:?}", i.params.issue.code) }),
-        _ => None,
-    }
+        "Audits.issueAdded" => ("issue", p["issue"]["code"].as_str().unwrap_or_default().to_string()),
+        _ => return None,
+    };
+    Some(ConsoleEntry { level: level.into(), text })
 }
 
 fn parse_probe(json: &str) -> Probe {
@@ -293,5 +260,21 @@ mod tests {
         assert!(p.small_targets > 0 && p.contrast_fails > 0 && p.failed_resources > 0 && p.content_wider);
         assert!(p.small_text_share > 0.0 && p.small_text_share < 1.0);
         assert_eq!(parse_probe("not json"), Probe::default());
+    }
+
+    #[test]
+    fn browser_events_become_console_entries_and_other_events_dont() {
+        let ev = |m: &str, p: Value| json!({ "method": m, "params": p });
+        let call = console_entry(&ev("Runtime.consoleAPICalled", json!({ "type": "warning", "args": [{ "value": "low" }, { "value": 3 }] }))).unwrap();
+        assert_eq!((call.level.as_str(), call.text.as_str()), ("warning", "low 3"));
+        let thrown = console_entry(&ev(
+            "Runtime.exceptionThrown",
+            json!({ "exceptionDetails": { "text": "Uncaught", "exception": { "description": "TypeError: x" } } }),
+        ))
+        .unwrap();
+        assert!(thrown.level == "error" && thrown.text.contains("TypeError"));
+        let issue = console_entry(&ev("Audits.issueAdded", json!({ "issue": { "code": "MixedContentIssue" } }))).unwrap();
+        assert!(issue.level == "issue" && !issue.text.is_empty());
+        assert!(console_entry(&ev("Page.loadEventFired", json!({}))).is_none());
     }
 }

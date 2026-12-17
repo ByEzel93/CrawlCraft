@@ -1,6 +1,7 @@
 //! CrawlCraft's engine: one crawl [`Session`] and the [`commands`] that drive it. The desktop app,
 //! the CLI and any automation all go through [`Session::dispatch`].
 
+mod cdp;
 pub mod commands;
 pub mod export;
 pub mod fetch;

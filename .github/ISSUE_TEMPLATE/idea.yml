@@ -1,0 +1,19 @@
+name: Suggest a feature
+description: Something CrawlCraft should check, show or export.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the feature in your own words: what you'd do with it and what it should find. Please don't paste text, screenshots or files from other crawlers; CrawlCraft is built clean-room (AGENTS.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like CrawlCraft to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What is it for?
+      description: The site or audit you'd use it on, and what you do today instead.

@@ -80,6 +80,8 @@ mkdir -p "$rpmtop/SPECS" "$rpmtop/staged"
 tree "$rpmtop/staged/usr"
 cat > "$rpmtop/SPECS/crawlcraft.spec" <<EOF
 %define debug_package %{nil}
+# No /usr/lib/.build-id links: they would clash with any other package holding the same build.
+%define _build_id_links none
 %define __strip /bin/true
 Name: crawlcraft
 Version: $(echo "$version" | tr '-' '~')

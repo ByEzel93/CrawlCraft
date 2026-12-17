@@ -301,6 +301,9 @@ impl Shell {
             Ok(m) => {
                 self.message = Some((m, false));
                 if let Some((list, item)) = remember {
+                    // A start URL is remembered as crawled (`kozba.org` as `https://kozba.org/`),
+                    // so the same site isn't listed twice.
+                    let item = if list == recent::List::StartUrls { self.session.start_url().unwrap_or(item) } else { item };
                     recent::add(list, &item);
                 }
                 if opened {

@@ -64,7 +64,9 @@ fn describe(e: ureq::Error) -> String {
         ureq::Error::Timeout(_) => "Connection Timeout".into(),
         ureq::Error::HostNotFound => "DNS lookup failed".into(),
         ureq::Error::ConnectionFailed => "Connection Refused".into(),
-        ureq::Error::Io(io) => format!("Connection Error ({})", io.kind()),
+        // The I/O error's own text says why (a TLS certificate refused, a reset...); its kind
+        // alone ("invalid data") doesn't.
+        ureq::Error::Io(io) => format!("Connection Error ({})", io.get_ref().map_or_else(|| io.kind().to_string(), ToString::to_string)),
         other => format!("Connection Error ({other})"),
     }
 }

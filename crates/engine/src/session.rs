@@ -681,7 +681,9 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &Cr
         r.status = "Invalid URL".into();
         return Outcome { record: r, scanned: None, sitemap: None };
     };
-    if job.internal && config.respect_robots {
+    // Every host's robots.txt is honoured, external ones too, so a blocked external link is
+    // reported as blocked rather than fetched.
+    if config.respect_robots && job.role != Role::Sitemap {
         let robots = robots_for(shared, agent, &url, config);
         let pq = &url[url::Position::BeforePath..];
         if !robots.allowed(pq) {

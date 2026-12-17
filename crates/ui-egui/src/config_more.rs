@@ -244,7 +244,7 @@ fn user_agent(ui: &mut Ui, c: &mut CrawlConfig) {
             let current = c.agent_preset().and_then(|i| AGENT_PRESETS.get(i)).map_or_else(|| tr("Custom"), |p| p.name.to_string());
             egui::ComboBox::from_id_salt("cfg_ua_presets").selected_text(current).width(Theme::URL_FIELD).height(400.0).show_ui(ui, |ui| {
                 for p in &AGENT_PRESETS {
-                    if crate::widgets::dropdown_item(ui, false, &p.name, None).clicked() {
+                    if crate::widgets::dropdown_item(ui, false, p.name, None).clicked() {
                         c.user_agent = if p.name == "CrawlCraft" { default_agent() } else { p.agent.to_string() };
                         c.robots_user_agent = if p.robots.is_empty() { "*".into() } else { p.robots.to_string() };
                     }

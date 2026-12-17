@@ -1097,3 +1097,23 @@ Crawls...	Taramalar...
 Settings...	Ayarlar...
 A new window couldn't be opened:	Yeni pencere açılamadı:
 The language of the menus, tabs and messages.	Menülerin, sekmelerin ve mesajların dili.
+Checking for updates...	Güncellemeler denetleniyor...
+You're up to date	Güncelsiniz
+CrawlCraft {0} is the newest version.	CrawlCraft {0} en yeni sürüm.
+Installing the update...	Güncelleme yükleniyor...
+Downloaded	İndirildi
+The update couldn't be installed here, so its file was opened in {0}. Install it from there.	Güncelleme burada yüklenemedi, bu yüzden dosyası {0} konumunda açıldı. Oradan yükleyin.
+The update didn't work	Güncelleme yapılamadı
+Open the Releases Page	Sürümler Sayfasını Aç
+A new version of CrawlCraft is available	CrawlCraft'ın yeni bir sürümü var
+CrawlCraft {0} is out; you have {1}.	CrawlCraft {0} çıktı; sizdeki sürüm {1}.
+What's new	Yenilikler
+Installing restarts CrawlCraft, and the crawl that's running now is lost.	Yükleme CrawlCraft'ı yeniden başlatır; şu an süren tarama kaybolur.
+Install and Restart	Yükle ve Yeniden Başlat
+Remind Me Later	Daha Sonra Hatırlat
+Skip This Version	Bu Sürümü Atla
+Downloading the update...	Güncelleme indiriliyor...
+{0} MB of {1} MB	{0} MB / {1} MB
+{0} MB	{0} MB
+Software Update	Yazılım Güncellemesi
+Download	İndir

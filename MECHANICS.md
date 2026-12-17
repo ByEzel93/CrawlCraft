@@ -500,3 +500,20 @@ and writes one CSV per supported tab, then prints the issues.
   - `scripts/macos-bundle.sh` wraps the binary in `CrawlCraft.app`, so the Dock and the app
     switcher say "CrawlCraft" (a bare binary shows its lowercase file name). Run the app from
     `target/debug/CrawlCraft.app/Contents/MacOS/crawlcraft`.
+
+## Updates
+
+- Help › Check for Updates and Help › Auto Check for Updates (on by default) are enabled.
+  - The automatic check runs once at each start of a release build.
+  - Debug builds check only when asked, or with `--check-updates`.
+- **The check:** it reads GitHub's latest published release of `ByEzel93/CrawlCraft` and compares
+  the versions as numbers.
+  - A version the person skipped doesn't prompt at start.
+  - The preferences are kept in `updates.json` in the settings folder.
+- **The install:**
+  - The file must be the release's own download.
+  - Its SHA-256 must match the release's `SHA256SUMS.txt`.
+  - On macOS, the app copied from the disk image must carry our bundle id and the release's
+    version before it replaces the running `CrawlCraft.app`.
+  - On Windows, old files are renamed to `.old` and removed at the next start.
+- The dialog's layout and wording are our own (estimated, not taken from the original).

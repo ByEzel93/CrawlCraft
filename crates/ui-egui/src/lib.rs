@@ -19,6 +19,8 @@ pub mod settings_window;
 pub mod status_bar;
 pub mod theme;
 pub mod toolbar;
+pub mod update_window;
+pub mod updates;
 pub mod widgets;
 
 use std::collections::{HashMap, HashSet};
@@ -163,6 +165,7 @@ pub struct Shell {
     pub config_draft: CrawlConfig,
     pub config_ui: config_window::State,
     pub settings: settings_window::SettingsState,
+    pub updates: updates::Updates,
     pub dashboard: dashboard::Board,
     pub show_about: bool,
     /// Spider (follow links from a URL) or list (crawl an uploaded list).
@@ -210,6 +213,7 @@ impl Default for Shell {
             config_draft,
             config_ui: config_window::State::default(),
             settings: settings_window::SettingsState::default(),
+            updates: updates::Updates::default(),
             dashboard: dashboard::Board::load(),
             show_about: false,
             mode: CrawlMode::Spider,
@@ -350,6 +354,7 @@ impl Shell {
         egui::CentralPanel::no_frame().show(ui, |ui| main_table::show(self, ui));
         config_window::show(self, ui.ctx());
         settings_window::show(self, ui.ctx());
+        update_window::show(self, ui.ctx());
         menu::about(self, ui.ctx());
         list_mode::dialog(self, ui.ctx());
     }

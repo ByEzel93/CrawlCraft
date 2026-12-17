@@ -97,6 +97,12 @@ The builds are not signed yet, so macOS and Windows ask before running them the 
   Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/CrawlCraft.app`.
 - **Windows:** on the "Windows protected your PC" screen, choose **More info**, then **Run anyway**.
 
+**Updates:** CrawlCraft checks for a new release when it starts (Help › Auto Check for Updates turns that off), and Help › Check for Updates checks at once.
+- When there is one, it shows what's new and offers **Install and Restart**.
+- That downloads the release's file for your system from this repository only, and checks it against the release's `SHA256SUMS.txt`.
+- Then it puts the new version in place of the old one and starts it.
+- Where CrawlCraft can't replace itself (for example, its folder isn't writable), it opens the downloaded file for you to install by hand.
+
 JavaScript rendering uses an installed Chrome or Chromium; everything else works without it.
 
 macOS is where CrawlCraft is developed and tested. The Windows build comes from the same code and is built on every release, but it has had less testing; please report what you find. Linux builds from source.

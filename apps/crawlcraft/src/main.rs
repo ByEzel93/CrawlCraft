@@ -45,6 +45,9 @@ struct Args {
     /// Open the Settings dialog at this page (`language`, `licence`...).
     #[arg(long)]
     settings_page: Option<String>,
+    /// Check for updates at once and show the result (also in debug builds).
+    #[arg(long)]
+    check_updates: bool,
 }
 
 const SCREENSHOT_FRAME: u32 = 120;
@@ -169,6 +172,7 @@ fn main() -> eframe::Result<()> {
     };
     let crawl = args.crawl || list.is_some();
     let screenshot = args.screenshot.clone();
+    let check_updates = args.check_updates;
     let settings_page = args.settings_page.as_deref().and_then(|id| crawlcraft_ui_egui::settings_window::SettingsPage::ALL.into_iter().find(|p| p.id() == id));
     let config_page = match args.config_page.as_deref().map(|id| (id, Page::all().into_iter().find(|p| p.id() == id))) {
         Some((id, None)) => {
@@ -193,6 +197,9 @@ fn main() -> eframe::Result<()> {
             let mut shell = Shell::default();
             if let Some(t) = tab {
                 shell.tab = t;
+            }
+            if check_updates {
+                shell.updates.check(true, &cc.egui_ctx);
             }
             if let Some(p) = settings_page {
                 crawlcraft_ui_egui::settings_window::open(&mut shell, p);

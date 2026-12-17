@@ -83,6 +83,9 @@ impl Theme {
     pub const CFG_TREE_MIN: f32 = 140.0;
     pub const CFG_TREE_MAX: f32 = 305.0;
     pub const CFG_TREE_DEFAULT: f32 = 230.0;
+    /// The Software Update dialog's width and the most height its release notes take.
+    pub const UPDATE_WIDTH: f32 = 440.0;
+    pub const UPDATE_NOTES_HEIGHT: f32 = 180.0;
     /// The app icon beside the product name in the top bar.
     pub const LOGO_SIZE: f32 = 26.0;
     /// The Settings dialog's list width (the modelled program's default for settings windows).

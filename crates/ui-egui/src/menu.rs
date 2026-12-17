@@ -38,6 +38,10 @@ pub enum MenuAction {
     IssuesOverview,
     XmlSitemap,
     About,
+    /// Help > Check for Updates.
+    CheckUpdates,
+    /// Help > Auto Check for Updates (ticked when on).
+    AutoUpdates,
 }
 
 impl MenuAction {
@@ -59,6 +63,8 @@ impl MenuAction {
             A::IssuesOverview,
             A::XmlSitemap,
             A::About,
+            A::CheckUpdates,
+            A::AutoUpdates,
         ];
         v.extend(Page::all().into_iter().map(A::Config));
         v.extend(CrawlMode::ALL.map(A::Mode));
@@ -89,6 +95,8 @@ impl MenuAction {
             A::IssuesOverview => "reports.issues_overview".into(),
             A::XmlSitemap => "sitemaps.xml".into(),
             A::About => "help.about".into(),
+            A::CheckUpdates => "help.check_updates".into(),
+            A::AutoUpdates => "help.auto_check_updates".into(),
         }
     }
 
@@ -259,8 +267,8 @@ fn help_menu() -> Vec<Entry> {
         off("Support"),
         off("Feedback"),
         Entry::Separator,
-        off("Check for Updates"),
-        off("Auto Check for Updates"),
+        act("Check for Updates", MenuAction::CheckUpdates),
+        Entry::Check(tr("Auto Check for Updates"), MenuAction::AutoUpdates),
         off("Usage Stats"),
         Entry::Separator,
         off("Debug..."),
@@ -324,6 +332,7 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
 pub fn checked(shell: &Shell, a: MenuAction) -> bool {
     match a {
         MenuAction::Mode(m) => shell.mode == m,
+        MenuAction::AutoUpdates => shell.updates.prefs.auto,
         _ => false,
     }
 }
@@ -386,6 +395,11 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::IssuesOverview => shell.run(Command::ExportIssues(downloads().join("issues_overview.csv"))),
         A::XmlSitemap => shell.run(Command::ExportSitemap(downloads().join("sitemap.xml"))),
         A::About => shell.show_about = true,
+        A::CheckUpdates => shell.updates.check(true, ctx),
+        A::AutoUpdates => {
+            let on = !shell.updates.prefs.auto;
+            shell.updates.set_auto(on);
+        }
     }
 }
 

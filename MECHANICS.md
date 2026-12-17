@@ -733,3 +733,11 @@ and writes one CSV per supported tab, then prints the issues.
 - Ignore Paginated URLs for Duplicate Filters (off): pages with a `rel="prev"` (page 2 on) are
   left out of the duplicate filters and counts.
 - Changing either Ignore switch works the analysis out again at once.
+## Certificate checks
+
+- Our choice: a crawl checks a site's certificate with the operating system's own check, as a
+  browser on it does: its trusted roots, and on macOS and Windows a missing intermediate
+  certificate the site didn't send is fetched. Some sites only work that way (an incomplete
+  chain failed as "invalid peer certificate: UnknownIssuer" with the bundled list alone).
+  Expired, self-signed and wrong-host certificates are still refused. With certificates added
+  under Settings › Trusted Certificates, the bundled web roots plus those are used instead.

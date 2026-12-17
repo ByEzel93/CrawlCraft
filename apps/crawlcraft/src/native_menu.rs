@@ -56,10 +56,10 @@ impl NativeMenu {
         menu.init_for_nsapp();
         let (tx, rx) = mpsc::channel();
         let waker = ctx.clone();
-        MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
             let _ = tx.send(e);
             waker.request_repaint();
-        }));
+        })));
         let shown = vec![None; items.len()];
         Some(NativeMenu { _menu: menu, items, shown, events: rx })
     }

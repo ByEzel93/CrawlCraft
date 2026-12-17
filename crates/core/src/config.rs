@@ -430,6 +430,8 @@ pub struct CrawlConfig {
     /// Seconds before a request is given up (shown as "Connection Timeout").
     pub response_timeout_secs: u64,
     pub respect_robots: bool,
+    /// With robots.txt ignored, still read it and mark the URLs it disallows (they are crawled).
+    pub report_robots: bool,
     /// Read the images an `<img>` or `<source>` lists in `srcset` too.
     pub extract_srcset: bool,
     /// Keep a link's `#fragment`, so `page#a` and `page#b` are crawled as their own URLs.
@@ -523,6 +525,7 @@ impl Default for CrawlConfig {
             max_links_per_url: 10_000,
             response_timeout_secs: 20,
             respect_robots: true,
+            report_robots: false,
             extract_srcset: false,
             crawl_fragments: false,
             assume_html: false,

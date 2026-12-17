@@ -176,6 +176,53 @@ fn a_url_path_limit_caps_the_urls_its_pattern_matches() {
     assert!(urls.iter().any(|u| u.ends_with("/about")), "other URLs aren't limited: {urls:?}");
 }
 
+/// Serves a robots.txt disallowing `/private`, and a home page linking there.
+fn serve_robots() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let (kind, body) = match path.as_str() {
+                "/robots.txt" => ("text/plain", "User-agent: *\nDisallow: /private\n"),
+                "/" => ("text/html", r#"<html><body><a href="/private">p</a></body></html>"#),
+                _ => ("text/html", "<html><body>private</body></html>"),
+            };
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn ignoring_robots_but_reporting_crawls_a_disallowed_url_and_marks_it() {
+    let base = serve_robots();
+    let private = |respect: bool, report: bool| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.respect_robots = respect;
+        c.report_robots = report;
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.with_data(|d| d.records.iter().find(|r| r.address.ends_with("/private")).map(|r| (r.status_code, r.blocked_by_robots)))
+    };
+    let (code, blocked) = private(true, false).expect("listed when respected");
+    assert!(blocked && code == 0, "respected: marked and not fetched");
+    let (code, blocked) = private(false, true).expect("listed when reported");
+    assert!(blocked && code == 200, "reported: marked, and fetched all the same");
+    let (code, blocked) = private(false, false).expect("listed when ignored");
+    assert!(!blocked && code == 200, "ignored: fetched and not marked");
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

@@ -496,6 +496,13 @@ and writes one CSV per supported tab, then prints the issues.
       (info, warning, success, error); a footer with "Valid configuration" or the error count on
       the left and Cancel and a green OK on the right (OK is off while there are errors). Escape is Cancel.
     - Every dialog opens centred on the window (`widgets::dialog`), as the original's do.
+    - Our own look (not the original's): the dialog in front has a quiet grey title bar, not the
+      accent. Configuration and Settings pages are cards one under another, as wide as the page up
+      to 760 points. A row has its name (and a line of help) on the left and its control on the
+      right: a switch for on/off, a field, or a drop-down. Settings this version can't change are
+      greyed-out switches that say why on hover. Crawl/Store tables are rows of switches under
+      right-aligned column names, with "Always" or "—" where a cell is fixed. Group pages list
+      their pages in a card, each with what it is for. All of it comes from `pages_dialog`.
     - Settings pages that work: User Interface (theme: Light, Dark, or System, which follows the
       computer and switches with it while the app runs, each chosen from a small picture of the
       window in its colours; accent colour from eight ready-made colours or a hue slider, with

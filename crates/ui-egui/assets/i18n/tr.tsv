@@ -1245,3 +1245,23 @@ crawlcraft-cli wasn't found next to CrawlCraft. Download it from the Releases pa
 Open the Releases page	Releases sayfasını aç
 An agent folder doesn't exist.	Asistan klasörlerinden biri yok.
 Choose...	Seç...
+Always	Her zaman
+Fetch links that leave the start folder to see their status, without crawling on from them.	Başlangıç klasörünün dışına çıkan bağlantıları durumlarını görmek için getirir, onlardan taramaya devam etmez.
+Crawl the whole host, not only the start folder.	Yalnızca başlangıç klasörünü değil, tüm sunucuyu tarar.
+Treat other subdomains of the site as internal.	Sitenin diğer alt alan adlarını dahili sayar.
+Read the site's XML sitemaps and crawl the URLs they list.	Sitenin XML site haritalarını okur ve listelenen URL'leri tarar.
+Crawl Limits	Tarama Sınırları
+Per URL	URL Başına
+Following	İzleme
+Analysis	Analiz
+Follow redirects to the end, also in list mode.	Yönlendirmeleri sonuna kadar izler, liste modunda da.
+Crawl canonical targets, also in list mode.	Kanonik hedefleri tarar, liste modunda da.
+Hosts	Sunucular
+One host or URL prefix a line; links to them count as internal.	Her satıra bir sunucu ya da URL öneki; bunlara giden bağlantılar dahili sayılır.
+Whether the crawl keeps out of what a site's robots.txt disallows.	Taramanın, sitenin robots.txt dosyasının yasakladığı yerlerden uzak durup durmayacağı.
+Patterns	Desenler
+One regular expression a line; it must match the whole URL.	Her satıra bir düzenli ifade; URL'nin tamamıyla eşleşmelidir.
+Keep the crawl from asking a site for too much at once.	Taramanın bir siteden aynı anda çok fazla istekte bulunmasını önler.
+The name robots.txt rules are matched against.	robots.txt kurallarının eşleştirildiği ad.
+Answer Basic and Digest login requests with the data below.	Basic ve Digest giriş isteklerini aşağıdaki bilgilerle yanıtlar.
+Load a configuration saved as JSON.	JSON olarak kaydedilmiş bir yapılandırmayı yükler.

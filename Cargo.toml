@@ -31,7 +31,7 @@ serde = { version = "1", features = ["derive"] }
 # Custom search and regex extraction (MIT OR Apache-2.0).
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 # Drives an installed Chrome for JavaScript rendering (MIT).
-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 base64 = "0.22"
 # Native macOS menu bar (MIT OR Apache-2.0).
 muda = { version = "0.22", default-features = false }

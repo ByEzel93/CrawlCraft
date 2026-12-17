@@ -39,7 +39,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSEnumerator", "NSGeometry", "NSString"] }
 clap = { version = "4", features = ["derive"] }
 # Open/save dialogs for list uploads (MIT).
-rfd = "0.17"
+rfd = "0.18"
 # Clipboard for "Paste" in list mode; already in the tree through eframe (MIT OR Apache-2.0).
 arboard = { version = "3.7", default-features = false }
 # The macOS hook that keeps a `--screenshot` run from taking focus; same version eframe uses.

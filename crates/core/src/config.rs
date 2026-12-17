@@ -406,6 +406,14 @@ pub struct CrawlConfig {
     /// Seconds before a request is given up (shown as "Connection Timeout").
     pub response_timeout_secs: u64,
     pub respect_robots: bool,
+    /// Read the images an `<img>` or `<source>` lists in `srcset` too.
+    pub extract_srcset: bool,
+    /// Keep a link's `#fragment`, so `page#a` and `page#b` are crawled as their own URLs.
+    pub crawl_fragments: bool,
+    /// A response without a Content-Type is read as HTML, whatever its URL's extension.
+    pub assume_html: bool,
+    /// Check each page's HTML structure (the Validation tab).
+    pub html_validation: bool,
     /// Follow internal links marked nofollow.
     pub follow_nofollow: bool,
     pub follow_external_nofollow: bool,
@@ -478,6 +486,10 @@ impl Default for CrawlConfig {
             max_links_per_url: 10_000,
             response_timeout_secs: 20,
             respect_robots: true,
+            extract_srcset: false,
+            crawl_fragments: false,
+            assume_html: false,
+            html_validation: true,
             follow_nofollow: false,
             follow_external_nofollow: false,
             check_images: true,

@@ -692,3 +692,15 @@ and writes one CSV per supported tab, then prints the issues.
   selected issue's line on the clipboard.
 - Our choices: the reset button clears the search, the type shown and the disabled issues;
   disabled issues are kept for the session only.
+
+## Advanced switches: srcset, fragments, HTML validation, assume HTML
+
+- Extract Images from srcset Attribute (off by default): the images an `<img>` or `<source>`
+  lists in `srcset` are read as images of the page too. A candidate's URL runs to the next
+  space and its descriptors to the next comma, as HTML reads them; data: URLs are left out.
+- Crawl Fragment Identifiers (off): links keep their `#fragment`, so `page#a` and `page#b` are
+  URLs of their own (a bare `#` still goes nowhere).
+- Perform HTML Validation (on): when off, page structure isn't checked, so the Validation tab's
+  filters stay empty.
+- Assume Pages are HTML (off): an answer without a Content-Type is read as HTML whatever its URL
+  ends in (without it, the URL's extension decides).

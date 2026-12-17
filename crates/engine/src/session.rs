@@ -769,6 +769,9 @@ fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url) -> Outcome {
 
 fn fill(mut r: PageRecord, mut f: Fetched, job: &Job, url: &Url, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
     basics(&mut r, &mut f);
+    if config.assume_html && r.content_type.trim().is_empty() {
+        r.kind = ContentKind::Html;
+    }
     r.x_robots_tag = r.header("x-robots-tag").map(str::to_string);
     r.last_modified = r.header("last-modified").map(str::to_string);
     if (300..400).contains(&r.status_code) {
@@ -884,7 +887,9 @@ fn tree_checks(r: &mut PageRecord, text: &str, base: &Url, config: &CrawlConfig)
         .by_tag("meta")
         .find(|&n| dom.attr(n, "name").is_some_and(|v| v.trim().eq_ignore_ascii_case("viewport")))
         .map(|n| dom.attr(n, "content").unwrap_or("").to_string());
-    r.audit.structure = dom.structure.clone();
+    if config.html_validation {
+        r.audit.structure = dom.structure.clone();
+    }
     r.audit.a11y = a11y::check(&dom);
     // Applets, and objects or embeds that load Flash, Silverlight or Java.
     let plugin = |n: usize| {
@@ -1028,8 +1033,8 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         let base = page_url.as_ref().map(|u| sc.base_href.as_deref().and_then(|b| urls::resolve(u, b)).unwrap_or_else(|| u.clone()));
         let page_nofollow = record.has_directive("nofollow") || record.has_directive("none");
         if let Some(base) = base {
-            for l in sc.links.iter().take(config.max_links_per_url) {
-                let Some(u) = urls::resolve(&base, &l.href).map(|u| rules.rewrite(&u)) else { continue };
+            for l in sc.links.iter().filter(|l| config.extract_srcset || !l.srcset).take(config.max_links_per_url) {
+                let Some(u) = urls::resolve_link(&base, &l.href, config.crawl_fragments).map(|u| rules.rewrite(&u)) else { continue };
                 let kind = l.kind.kind();
                 let follow = !l.nofollow && !page_nofollow;
                 if kind == LinkKind::Hyperlink {

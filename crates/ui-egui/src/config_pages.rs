@@ -336,11 +336,26 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig) {
         });
         switch_fixed(ui, false, &tr("Ignore Non-Indexable URLs for Issues"));
         switch_fixed(ui, false, &tr("Ignore Paginated URLs for Duplicate Filters"));
-        switch_fixed(ui, false, &tr("Extract Images from srcset Attribute"));
-        switch_fixed(ui, false, &tr("Crawl Fragment Identifiers"));
-        switch_fixed(ui, true, &tr("Perform HTML Validation"));
+        switch(
+            ui,
+            &mut c.extract_srcset,
+            &tr("Extract Images from srcset Attribute"),
+            &tr("Also read the images an image or picture source lists in srcset, not only its src."),
+        );
+        switch(
+            ui,
+            &mut c.crawl_fragments,
+            &tr("Crawl Fragment Identifiers"),
+            &tr("Keep the part after # in links, so page#a and page#b are crawled as URLs of their own."),
+        );
+        switch(
+            ui,
+            &mut c.html_validation,
+            &tr("Perform HTML Validation"),
+            &tr("Check each page's HTML structure for the Validation tab: head and body, elements outside them, sizes."),
+        );
         switch_fixed(ui, false, &tr("Green Hosting Carbon Calculation"));
-        switch_fixed(ui, false, &tr("Assume Pages are HTML"));
+        switch(ui, &mut c.assume_html, &tr("Assume Pages are HTML"), &tr("Read an answer with no Content-Type as an HTML page, whatever its URL ends in."));
     });
     section(ui, "Connection", None, |ui| {
         number(ui, &tr("Response Timeout (secs)"), &mut c.response_timeout_secs, 1..=u64::from(u32::MAX));

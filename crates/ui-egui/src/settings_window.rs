@@ -4,7 +4,7 @@
 
 use crate::Shell;
 use crate::app_settings::{AppSettings, DEFAULT_EXPORT_NAME, NameParts, TOKENS, export_file_name};
-use crate::i18n::{Lang, choose_language, choose_system_language, follows_system, language, tr};
+use crate::i18n::{Lang, choose_language, choose_system_language, follows_system, language, tr, tr_args};
 use crate::pages_dialog::{self, Note, card, choice, divider, note, setting};
 use crate::theme::Theme;
 use egui::{Color32, Rect, Sense, Ui, pos2, vec2};
@@ -81,7 +81,7 @@ impl SettingsPage {
             SettingsPage::StorageMode => &["Database", "Memory"],
             SettingsPage::CrawlRetention => &["Delete"],
             SettingsPage::EmbeddedBrowser => &["Chrome", "JavaScript"],
-            SettingsPage::TrustedCertificates => &["Certificate"],
+            SettingsPage::TrustedCertificates => &["Certificate", "HTTPS", "Intranet"],
             SettingsPage::Notifications => &["E-mail"],
             SettingsPage::McpServer => &["MCP", "AI"],
         }
@@ -93,7 +93,7 @@ impl SettingsPage {
 
     /// Pages that do something in this version (the rest say they don't yet).
     pub fn available(self) -> bool {
-        !matches!(self, SettingsPage::CrawlRetention | SettingsPage::TrustedCertificates | SettingsPage::Notifications | SettingsPage::McpServer)
+        !matches!(self, SettingsPage::CrawlRetention | SettingsPage::Notifications | SettingsPage::McpServer)
     }
 }
 
@@ -112,13 +112,15 @@ pub struct SettingsState {
     pub search: String,
     pub language: Option<LangChoice>,
     pub draft: AppSettings,
+    /// What happened to the last certificate file added (shown on its page).
+    pub cert_note: Option<(Note, String)>,
 }
 
 /// Opens the dialog at `page`, or at the page shown last.
 pub fn open(shell: &mut Shell, page: Option<SettingsPage>) {
     let language = Some(if follows_system() { LangChoice::System } else { LangChoice::Fixed(language()) });
     let page = page.unwrap_or(shell.settings.page);
-    shell.settings = SettingsState { open: true, page, search: String::new(), language, draft: shell.app.clone() };
+    shell.settings = SettingsState { open: true, page, search: String::new(), language, draft: shell.app.clone(), cert_note: None };
 }
 
 pub fn show(shell: &mut Shell, ctx: &egui::Context) {
@@ -225,7 +227,8 @@ fn page(shell: &mut Shell, ui: &mut Ui) {
         SettingsPage::ExportFilename => export_name(shell, ui),
         SettingsPage::StorageMode => storage(ui),
         SettingsPage::EmbeddedBrowser => browser(shell, ui),
-        SettingsPage::CrawlRetention | SettingsPage::TrustedCertificates | SettingsPage::Notifications | SettingsPage::McpServer => pages_dialog::not_yet(ui),
+        SettingsPage::TrustedCertificates => trusted_certificates(shell, ui),
+        SettingsPage::CrawlRetention | SettingsPage::Notifications | SettingsPage::McpServer => pages_dialog::not_yet(ui),
     }
 }
 
@@ -432,4 +435,77 @@ fn browser(shell: &mut Shell, ui: &mut Ui) {
         }
     });
     note(ui, Note::Info, &tr("The browser is used when Configuration › Spider › Rendering is set to JavaScript."), |_| {});
+}
+
+fn trusted_certificates(shell: &mut Shell, ui: &mut Ui) {
+    let s = &mut shell.settings;
+    if let Some((kind, text)) = &s.cert_note {
+        note(ui, *kind, text, |_| {});
+    }
+    let now = chrono::Utc::now();
+    let mut remove = None;
+    card(ui, "", None, |ui| {
+        let certs = s.draft.described_certificates();
+        if certs.is_empty() {
+            ui.add_space(12.0);
+            ui.vertical_centered(|ui| ui.label(egui::RichText::new(tr("No trusted certificates added yet.")).color(Theme::TEXT_MUTED)));
+            ui.add_space(12.0);
+        }
+        for (i, c) in certs.iter().enumerate() {
+            if i > 0 {
+                divider(ui);
+            }
+            let (name, help) = match c {
+                Ok(c) => {
+                    let date = c.expires.map(|e| e.format("%Y-%m-%d").to_string()).unwrap_or_default();
+                    let when = if c.expired(now) { tr_args("Expired on {0}", &[&date]) } else { tr_args("Expires on {0}", &[&date]) };
+                    (c.subject.clone(), format!("{} · {when}", tr_args("Issued by {0}", &[&c.issuer])))
+                }
+                Err(e) => (tr("Unreadable certificate"), e.clone()),
+            };
+            setting(ui, &name, &help, |ui| {
+                if ui.button(tr("Remove")).clicked() {
+                    remove = Some(i);
+                }
+            });
+        }
+    });
+    if let Some(i) = remove {
+        s.draft.trusted_certificates.remove(i);
+        s.cert_note = None;
+    }
+    ui.horizontal(|ui| {
+        if crate::widgets::primary_button(ui, &tr("Add Certificate..."), true).clicked()
+            && let Some(path) = rfd::FileDialog::new().add_filter(tr("Certificates"), &["pem", "crt", "cer", "der"]).pick_file()
+        {
+            s.cert_note = Some(add_certificates(&mut s.draft, &path));
+        }
+        let any = !s.draft.trusted_certificates.is_empty();
+        if ui.add_enabled(any, egui::Button::new(tr("Remove All"))).clicked() {
+            s.draft.trusted_certificates.clear();
+            s.cert_note = None;
+        }
+        crate::widgets::not_yet(ui, egui::Button::new(tr("Discover...")));
+    });
+    ui.add_space(14.0);
+    note(
+        ui,
+        Note::Info,
+        &tr(
+            "Crawls trust these certificates as well as the usual ones, so sites signed by a private authority (an intranet, say) can be crawled over HTTPS. JavaScript rendering uses the browser's own trusted certificates.",
+        ),
+        |_| {},
+    );
+}
+
+/// Reads a certificate file into the draft; says what happened.
+fn add_certificates(draft: &mut AppSettings, path: &std::path::Path) -> (Note, String) {
+    let read = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| crawlcraft_engine::certs::read(&b));
+    match read {
+        Err(e) => (Note::Error, format!("{} {e}", tr("The certificate couldn't be added:"))),
+        Ok(certs) => match draft.trust(certs.into_iter().map(|c| c.der)) {
+            0 => (Note::Info, tr("These certificates are already trusted.")),
+            n => (Note::Success, tr_args("{0} certificate(s) added. Press OK to keep them.", &[&n.to_string()])),
+        },
+    }
 }

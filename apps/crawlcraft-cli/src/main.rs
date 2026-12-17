@@ -66,6 +66,10 @@ struct CrawlArgs {
     /// An extra request header, `NAME: VALUE` (repeatable).
     #[arg(long = "header", value_name = "NAME: VALUE")]
     headers: Vec<String>,
+    /// Trust the certificates in this PEM or DER file too, for sites signed by a private
+    /// authority (repeatable).
+    #[arg(long = "trust-cert", value_name = "FILE")]
+    trust_certs: Vec<PathBuf>,
     /// Crawl the whole host instead of the start folder only.
     #[arg(long)]
     whole_host: bool,
@@ -118,6 +122,7 @@ fn main() -> ExitCode {
                 excludes,
                 user_agent,
                 headers,
+                trust_certs,
                 whole_host,
                 ignore_robots,
                 sitemaps,
@@ -170,6 +175,7 @@ fn main() -> ExitCode {
                 excludes,
                 user_agent,
                 headers: header_pairs,
+                trust_certs,
                 max_urls,
                 threads,
                 whole_host,
@@ -206,6 +212,7 @@ struct Options {
     excludes: Vec<String>,
     user_agent: Option<String>,
     headers: Vec<(String, String)>,
+    trust_certs: Vec<PathBuf>,
     max_urls: Option<usize>,
     threads: Option<usize>,
     whole_host: bool,
@@ -288,6 +295,11 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     c.http_headers.extend(o.headers);
     if let Some(ua) = o.user_agent {
         c.user_agent = ua;
+    }
+    for path in &o.trust_certs {
+        let certs = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| crawlcraft_engine::certs::read(&b));
+        let certs = certs.map_err(|e| format!("Couldn't read the certificate {}: {e}", path.display()))?;
+        c.system.trusted_certs.extend(certs.into_iter().map(|c| c.der));
     }
     if o.javascript {
         c.render.mode = crawlcraft_core::Rendering::JavaScript;

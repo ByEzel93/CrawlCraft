@@ -1204,3 +1204,17 @@ Connect over IPv4 even when a site also has an IPv6 address.	Site bir IPv6 adres
 Tokens in braces are filled in when you export.	Süslü parantez içindeki etiketler dışa aktarırken doldurulur.
 Crawls are kept in memory while CrawlCraft is open.	Taramalar CrawlCraft açıkken bellekte tutulur.
 Saving crawls to a database on disk isn't available in this version yet.	Taramaları diskteki bir veritabanına kaydetmek bu sürümde henüz yok.
+Remove All	Tümünü Kaldır
+Discover...	Keşfet...
+Certificates	Sertifikalar
+Intranet	İntranet
+No trusted certificates added yet.	Henüz güvenilir sertifika eklenmedi.
+Expired on {0}	{0} tarihinde süresi doldu
+Expires on {0}	{0} tarihinde süresi doluyor
+Issued by {0}	Veren: {0}
+Unreadable certificate	Okunamayan sertifika
+Add Certificate...	Sertifika Ekle...
+Crawls trust these certificates as well as the usual ones, so sites signed by a private authority (an intranet, say) can be crawled over HTTPS. JavaScript rendering uses the browser's own trusted certificates.	Taramalar her zamanki sertifikaların yanında bunlara da güvenir; böylece özel bir sertifika yetkilisinin imzaladığı siteler (örneğin bir intranet) HTTPS üzerinden taranabilir. JavaScript ile oluşturma, tarayıcının kendi güvenilir sertifikalarını kullanır.
+The certificate couldn't be added:	Sertifika eklenemedi:
+These certificates are already trusted.	Bu sertifikalara zaten güveniliyor.
+{0} certificate(s) added. Press OK to keep them.	{0} sertifika eklendi. Saklamak için Tamam'a basın.

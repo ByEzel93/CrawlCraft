@@ -489,8 +489,13 @@ and writes one CSV per supported tab, then prints the issues.
       user name and password; Use IPv4 only, on by default), Export Filename (a pattern with the
       tokens Date, Date and Time, Domain, Crawl Name and Report Name, an example line and Reset),
       Storage Mode (memory only; database storage is disabled) and Embedded Browser (find Chrome or
-      Chromium, or use a chosen file; used for JavaScript rendering). Crawl Retention, Trusted
-      Certificates, Notifications and MCP Server say they're not in this version yet.
+      Chromium, or use a chosen file; used for JavaScript rendering) and Trusted Certificates
+      (add PEM or DER files, one or more certificates each; each is listed with who it was issued
+      to, its issuer and its expiry, and can be removed; crawls trust them on top of Mozilla's
+      root list, so intranet sites signed by a private authority crawl over HTTPS; JavaScript
+      rendering keeps the browser's own trust; Discover is disabled). Crawl Retention,
+      Notifications and MCP Server say they're not in this version yet. The CLI takes
+      `--trust-cert FILE` for the same.
     - The settings are kept in `settings.json` in the settings folder; the proxy password is kept
       only until the app quits. The language keeps its own file; choosing System deletes it.
   - Saved crawls (Crawls…, Close, Rename, Delete, Import, Export) and Scheduling are disabled.

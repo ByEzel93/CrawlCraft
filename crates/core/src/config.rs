@@ -238,11 +238,14 @@ pub struct SystemSettings {
     pub ipv4_only: bool,
     /// The Chrome or Chromium to render with; `None` looks for an installed one.
     pub browser: Option<String>,
+    /// Certificates (DER) trusted on top of the usual ones, for sites signed by a private
+    /// authority (an intranet, say).
+    pub trusted_certs: Vec<Vec<u8>>,
 }
 
 impl Default for SystemSettings {
     fn default() -> Self {
-        SystemSettings { proxy: None, ipv4_only: true, browser: None }
+        SystemSettings { proxy: None, ipv4_only: true, browser: None, trusted_certs: Vec::new() }
     }
 }
 

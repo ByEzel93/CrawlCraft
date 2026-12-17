@@ -2,6 +2,7 @@
 //! the CLI and any automation all go through [`Session::dispatch`].
 
 mod cdp;
+pub mod certs;
 pub mod commands;
 pub mod export;
 pub mod fetch;

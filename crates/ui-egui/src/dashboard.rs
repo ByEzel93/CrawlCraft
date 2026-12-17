@@ -62,6 +62,9 @@ pub struct Board {
     open: Option<u64>,
     next_id: u64,
     columns: i32,
+    /// How wide a grid cell is drawn: the columns in use are stretched or squeezed to the board's
+    /// width, so it never scrolls sideways (cells are always `CELL` tall).
+    cell_w: f32,
     /// The board's visible part, for Save Image.
     view: Rect,
     /// The window's picture once it arrives, after Save Image.
@@ -82,6 +85,7 @@ impl Default for Board {
             open: None,
             next_id: 1000,
             columns: 36,
+            cell_w: CELL,
             view: Rect::NOTHING,
             shot: None,
         }
@@ -293,13 +297,17 @@ fn import(shell: &mut Shell, b: &mut Board) {
 
 /// The scrolling board: lattice, widgets, and the drag preview.
 fn canvas(shell: &mut Shell, b: &mut Board, ui: &mut Ui, view: Rect) {
-    b.columns = MIN_COLUMNS.max((view.width() / CELL).floor() as i32);
+    // Room left of the vertical scroll bar.
+    let width = view.width() - ui.spacing().scroll.allocated_width();
     let last_row = b.widgets().iter().map(|w| w.row + w.rows).max().unwrap_or(0);
-    let used_cols = b.widgets().iter().map(|w| w.col + w.cols).max().unwrap_or(0).max(b.columns);
-    let size = vec2(used_cols as f32 * CELL, (MAX_ROWS.min(last_row + 6) as f32 * CELL).max(view.height()));
+    let used_cols = b.widgets().iter().map(|w| w.col + w.cols).max().unwrap_or(0).max(MIN_COLUMNS.max((width / CELL).floor() as i32));
+    b.columns = used_cols;
+    // Only a very narrow window (cells under half their size) still scrolls sideways.
+    b.cell_w = (width / used_cols as f32).max(CELL / 2.0);
+    let size = vec2(used_cols as f32 * b.cell_w, (MAX_ROWS.min(last_row + 6) as f32 * CELL).max(view.height()));
     egui::ScrollArea::both().id_salt("dash_board").auto_shrink([false, false]).show(ui, |ui| {
         let (board, _) = ui.allocate_exact_size(size, Sense::hover());
-        lattice(ui, board);
+        lattice(ui, board, b.cell_w);
         let widgets = b.widgets().to_vec();
         for w in &widgets {
             widget(shell, b, ui, board.min, w);
@@ -311,34 +319,34 @@ fn canvas(shell: &mut Shell, b: &mut Board, ui: &mut Ui, view: Rect) {
 }
 
 /// Dots every half cell, as the original's board background.
-fn lattice(ui: &Ui, board: Rect) {
+fn lattice(ui: &Ui, board: Rect, cell_w: f32) {
     let clip = ui.clip_rect().intersect(board);
-    let step = CELL / 2.0;
-    let first = |from: f32, origin: f32| origin + step / 2.0 + ((from - origin) / step).floor().max(0.0) * step;
+    let (step_x, step_y) = (cell_w / 2.0, CELL / 2.0);
+    let first = |from: f32, origin: f32, step: f32| origin + step / 2.0 + ((from - origin) / step).floor().max(0.0) * step;
     let p = ui.painter();
-    let mut y = first(clip.top(), board.top());
+    let mut y = first(clip.top(), board.top(), step_y);
     while y < clip.bottom() {
-        let mut x = first(clip.left(), board.left());
+        let mut x = first(clip.left(), board.left(), step_x);
         while x < clip.right() {
             p.circle_filled(pos2(x, y), 1.5, Theme::c().dash_lattice);
-            x += step;
+            x += step_x;
         }
-        y += step;
+        y += step_y;
     }
 }
 
-fn cell_rect(origin: Pos2, (col, row, cols, rows): (i32, i32, i32, i32)) -> Rect {
-    Rect::from_min_size(origin + vec2(col as f32 * CELL, row as f32 * CELL), vec2(cols as f32 * CELL, rows as f32 * CELL))
+fn cell_rect(origin: Pos2, cell_w: f32, (col, row, cols, rows): (i32, i32, i32, i32)) -> Rect {
+    Rect::from_min_size(origin + vec2(col as f32 * cell_w, row as f32 * CELL), vec2(cols as f32 * cell_w, rows as f32 * CELL))
 }
 
 /// Where a drag would put the widget: moved, or resized from the dragged edges, in whole cells.
-fn dragged_to(d: &Drag, delta: egui::Vec2) -> (i32, i32, i32, i32) {
-    let (dc, dr) = ((delta.x / CELL).round() as i32, (delta.y / CELL).round() as i32);
+fn dragged_to(d: &Drag, delta: egui::Vec2, cell_w: f32) -> (i32, i32, i32, i32) {
+    let (dc, dr) = ((delta.x / cell_w).round() as i32, (delta.y / CELL).round() as i32);
     let (col, row, cols, rows) = d.start;
     if d.edges == Edges::default() {
         return (col + dc, row + dr, cols, rows);
     }
-    let min_c = (Theme::DASH_MIN_W / CELL).ceil() as i32;
+    let min_c = (Theme::DASH_MIN_W / cell_w).ceil() as i32;
     let min_r = (Theme::DASH_MIN_H / CELL).ceil() as i32;
     let (mut l, mut t, mut r, mut btm) = (col, row, col + cols, row + rows);
     if d.edges.left {
@@ -359,8 +367,8 @@ fn dragged_to(d: &Drag, delta: egui::Vec2) -> (i32, i32, i32, i32) {
 fn widget(shell: &mut Shell, b: &mut Board, ui: &mut Ui, origin: Pos2, w: &Widget) {
     let dragging = b.drag.filter(|d| d.id == w.id);
     let delta = ui.ctx().input(|i| i.pointer.interact_pos().zip(i.pointer.press_origin()).map(|(a, o)| a - o)).unwrap_or_default();
-    let target = dragging.map(|d| dragged_to(&d, delta));
-    let rect = cell_rect(origin, target.unwrap_or((w.col, w.row, w.cols, w.rows)));
+    let target = dragging.map(|d| dragged_to(&d, delta, b.cell_w));
+    let rect = cell_rect(origin, b.cell_w, target.unwrap_or((w.col, w.row, w.cols, w.rows)));
     let hovered = ui.rect_contains_pointer(rect);
     frame(ui, rect, hovered || dragging.is_some(), b.selected == Some(w.id));
     let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER));

@@ -19,6 +19,7 @@ pub mod menu;
 pub mod notify;
 pub mod overview;
 pub mod pages_dialog;
+pub mod recent;
 pub mod settings_window;
 pub mod status_bar;
 pub mod theme;
@@ -266,9 +267,28 @@ impl Default for Shell {
 impl Shell {
     /// Dispatches an engine command and keeps its message for the status bar.
     pub fn run(&mut self, cmd: Command) {
-        let is_clear = matches!(cmd, Command::Clear | Command::Start(_) | Command::StartList(_) | Command::StartSitemapList(_));
+        let is_clear = matches!(cmd, Command::Clear | Command::Start(_) | Command::StartList(_) | Command::StartSitemapList(_) | Command::OpenCrawl(_));
+        let opened = matches!(cmd, Command::OpenCrawl(_));
+        // What goes on a recently used list when the command works.
+        let remember = match &cmd {
+            Command::Start(url) => Some((recent::List::StartUrls, url.clone())),
+            Command::SaveCrawl(p) | Command::OpenCrawl(p) => Some((recent::List::SavedCrawls, p.display().to_string())),
+            Command::LoadConfig(p) | Command::SaveConfig(p) => Some((recent::List::Profiles, p.display().to_string())),
+            _ => None,
+        };
         match self.session.dispatch(cmd) {
-            Ok(m) => self.message = Some((m, false)),
+            Ok(m) => {
+                self.message = Some((m, false));
+                if let Some((list, item)) = remember {
+                    recent::add(list, &item);
+                }
+                if opened {
+                    // The window shows the opened crawl as it was: its mode, start URL and settings.
+                    self.mode = self.session.mode();
+                    self.url_input = self.session.start_url().unwrap_or_default();
+                    self.config_draft = self.session.config();
+                }
+            }
             Err(e) => self.message = Some((e, true)),
         }
         if is_clear {

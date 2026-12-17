@@ -58,6 +58,7 @@ CrawlCraft follows the architecture and conventions of the [Crafting Apps](https
 - **Look:** the familiar layout of the program it models: the dark top bar, the tab strips, the overview pane and the detail pane below, all drawn from theme tokens. The app has its own icon, an engraved toad.
   - It comes in English and Turkish (Settings › Language: in the CrawlCraft menu on macOS, in File elsewhere), or follows the computer's language.
 - **Settings:** light and dark themes (or follow the computer), a desktop notification when a crawl finishes, an accent colour, a proxy server (with optional user name and password, never saved), IPv4-only connections, trusted certificates for intranet sites (`--trust-cert` on the command line), the export file name pattern (date, domain, crawl and report name tokens) and the browser used for JavaScript rendering.
+- **Saved crawls:** File › Export... saves a crawl to a `.crawlcraft` file and File › Import... opens it again, with recent files and recently crawled URLs in the File menu.
 - **Command line:** `crawlcraft-cli crawl` crawls without a window and writes one CSV per tab, then prints the issues. With `--links` it also writes every URL's inlinks, outlinks, images and resources.
 - **AI assistants (MCP):** `crawlcraft-cli mcp` lets an assistant that speaks the Model Context Protocol start crawls, read the overview, issues and rows, and export files, only inside the folders you allow. Settings › MCP Server gives the configuration to paste.
 

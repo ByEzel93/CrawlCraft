@@ -472,6 +472,19 @@ and writes one CSV per supported tab, then prints the issues.
       separator. There is no JSON Config item.
   - What works here:
     - New clears the crawl.
+    - Export… saves the whole crawl (every URL with all its data, the links, sitemap facts, the
+      list-mode order, the start URL, mode, configuration without passwords, when it started and
+      how long it took) to one `.crawlcraft` file: gzip-compressed JSON with a format name and a
+      version, written next to the target and moved over it. It needs a paused or stopped crawl.
+      Import… opens one in place of the current crawl when none is running; the window shows its
+      mode, start URL and settings, the clock shows its own duration, and crawling URLs again
+      works in it, fetching nothing already found. Another file, or one from a newer version, is
+      refused and the current crawl stays. Import Recent ▸, Crawl Recent ▸ (start URLs, crawled
+      again in spider mode) and Configuration › Profiles › Load Recent ▸ list the last ten, newest
+      first, kept in `recent.json`; the system menu bar is rebuilt when they change. Crawls… and
+      Open Recent (database storage) stay disabled. `crawlcraft --open FILE` (or the file as the
+      only argument), `crawlcraft-cli crawl --save FILE` and the MCP tools `crawl_save` and
+      `crawl_open` do the same.
     - New Window starts a second copy of the app.
     - Settings ⌘, opens our Settings dialog at the page shown last; the items under it open it at
       their page. The dialog and Crawl Config share one layout (`pages_dialog.rs`), restyled to be

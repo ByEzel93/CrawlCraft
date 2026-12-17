@@ -1,7 +1,7 @@
 //! The record kept for every URL the crawl meets.
 
 /// What kind of file a URL turned out to be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ContentKind {
     Html,
     JavaScript,
@@ -65,7 +65,7 @@ impl ContentKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Indexability {
     Indexable,
     NonIndexable,
@@ -82,7 +82,7 @@ impl Indexability {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum LinkKind {
     Hyperlink,
     Image,
@@ -115,7 +115,7 @@ impl LinkKind {
 }
 
 /// One link from a crawled page to another URL.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LinkRecord {
     pub from: String,
     pub to: String,
@@ -129,7 +129,7 @@ pub struct LinkRecord {
 }
 
 /// One `<link rel="alternate" hreflang>` annotation.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Hreflang {
     pub code: String,
     /// Resolved URL.
@@ -137,7 +137,7 @@ pub struct Hreflang {
 }
 
 /// The structured data found in a page.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct StructuredData {
     pub jsonld: u32,
     pub microdata: u32,
@@ -155,7 +155,7 @@ impl StructuredData {
 }
 
 /// Everything known about one URL.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PageRecord {
     pub address: String,
     pub internal: bool,
@@ -218,7 +218,7 @@ pub struct PageRecord {
 
 /// What one page's HTML says about the checks that need no other page.
 /// One Chrome console entry.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ConsoleEntry {
     /// `error`, `warning`, `issue`, `info` or `debug`.
     pub level: String,
@@ -226,7 +226,7 @@ pub struct ConsoleEntry {
 }
 
 /// What JavaScript rendering found on a page, next to the original HTML.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct JsAudit {
     pub raw_titles: Vec<String>,
     pub raw_h1: Vec<String>,
@@ -257,7 +257,7 @@ impl JsAudit {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct PageAudit {
     pub title_outside_head: bool,
     pub meta_outside_head: bool,

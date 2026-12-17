@@ -23,7 +23,7 @@ use crate::overview::FilterCounts;
 use crate::robots::Robots;
 
 /// How URLs get into the crawl: by following links from a start URL, or from an uploaded list.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CrawlMode {
     #[default]
     Spider,
@@ -129,27 +129,27 @@ struct Job {
     hops: u32,
 }
 
-struct Shared {
-    data: CrawlData,
+pub(crate) struct Shared {
+    pub(crate) data: CrawlData,
     queue: VecDeque<Job>,
-    seen: HashSet<String>,
+    pub(crate) seen: HashSet<String>,
     in_flight: usize,
-    state: SpiderState,
+    pub(crate) state: SpiderState,
     stop: bool,
-    start: Option<Url>,
-    mode: CrawlMode,
-    config: CrawlConfig,
+    pub(crate) start: Option<Url>,
+    pub(crate) mode: CrawlMode,
+    pub(crate) config: CrawlConfig,
     robots: HashMap<String, Arc<Robots>>,
-    started: Option<Instant>,
+    pub(crate) started: Option<Instant>,
     /// Wall-clock start of the crawl, "YYYY-MM-DD HH:MM:SS".
-    started_at: Option<String>,
+    pub(crate) started_at: Option<String>,
     /// When the crawl stopped or ran out of URLs; the clock stops there.
-    ended: Option<Instant>,
+    pub(crate) ended: Option<Instant>,
     paused_for: Duration,
     paused_at: Option<Instant>,
     finished: VecDeque<Instant>,
     /// URL Rewriting, Include, Exclude, CDNs and subdomains, compiled when the crawl starts.
-    rules: Arc<UrlRules>,
+    pub(crate) rules: Arc<UrlRules>,
     /// URLs queued at each crawl depth and on each host (for the Limits page).
     per_depth: HashMap<u32, u32>,
     per_host: HashMap<String, u32>,
@@ -215,7 +215,7 @@ impl Session {
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, Shared> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Shared> {
         self.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 

@@ -1,0 +1,128 @@
+//! Saved crawls (File › Save and Open): everything a crawl found, its start URL, mode and
+//! configuration, in one gzip-compressed JSON file. Passwords and the app's own settings are never
+//! written (the configuration skips them).
+
+use std::collections::{HashMap, HashSet};
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use crawlcraft_core::crosspage::SitemapInfo;
+use crawlcraft_core::{CrawlConfig, LinkRecord, PageRecord};
+use serde::{Deserialize, Serialize};
+
+use crate::session::{CrawlData, CrawlMode, Session, SpiderState};
+
+/// The file extension of a saved crawl.
+pub const EXTENSION: &str = "crawlcraft";
+/// What the file says it is, so another JSON file isn't taken for a crawl.
+const FORMAT: &str = "crawlcraft-crawl";
+/// The newest file layout this build writes and reads.
+const VERSION: u32 = 1;
+
+#[derive(Serialize, Deserialize)]
+struct SavedCrawl {
+    format: String,
+    version: u32,
+    /// The CrawlCraft version that wrote it.
+    app_version: String,
+    /// When it was saved, local time "YYYY-MM-DD HH:MM:SS".
+    saved_at: String,
+    started_at: Option<String>,
+    elapsed_secs: u64,
+    mode: CrawlMode,
+    start: Option<String>,
+    config: CrawlConfig,
+    records: Vec<PageRecord>,
+    links: Vec<LinkRecord>,
+    sitemaps: SitemapInfo,
+    list_order: Vec<String>,
+}
+
+impl Session {
+    /// Writes the crawl to `path`; returns how many URLs it holds. A running crawl must be paused
+    /// or stopped first, so the file is one moment of it.
+    pub fn save_crawl(&mut self, path: &Path) -> Result<usize, String> {
+        if self.state() == SpiderState::Active {
+            return Err("Pause or stop the crawl before saving it".into());
+        }
+        let elapsed_secs = self.progress().elapsed_secs;
+        let saved = {
+            let s = self.lock();
+            if s.data.records.is_empty() {
+                return Err("There is no crawl to save".into());
+            }
+            SavedCrawl {
+                format: FORMAT.into(),
+                version: VERSION,
+                app_version: env!("CARGO_PKG_VERSION").into(),
+                saved_at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+                started_at: s.started_at.clone(),
+                elapsed_secs,
+                mode: s.mode,
+                start: s.start.as_ref().map(ToString::to_string),
+                config: s.config.clone(),
+                records: s.data.records.clone(),
+                links: s.data.links.clone(),
+                sitemaps: s.data.sitemaps.clone(),
+                list_order: s.data.list_order.clone(),
+            }
+        };
+        let n = saved.records.len();
+        // Written next to the target and moved over it, so a failed save leaves the old file whole.
+        let tmp = path.with_extension(format!("{EXTENSION}.part"));
+        let written = (|| -> std::io::Result<()> {
+            let file = std::fs::File::create(&tmp)?;
+            let mut gz = flate2::write::GzEncoder::new(BufWriter::new(file), flate2::Compression::default());
+            serde_json::to_writer(&mut gz, &saved).map_err(std::io::Error::other)?;
+            gz.finish()?.flush()?;
+            std::fs::rename(&tmp, path)
+        })();
+        written.map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            format!("Couldn't write {}: {e}", path.display())
+        })?;
+        Ok(n)
+    }
+
+    /// Replaces the current crawl with the one saved in `path`; returns how many URLs it holds.
+    /// Its configuration comes back too, keeping the current passwords and app settings.
+    pub fn open_crawl(&mut self, path: &Path) -> Result<usize, String> {
+        let file = std::fs::File::open(path).map_err(|e| format!("Couldn't open {}: {e}", path.display()))?;
+        let mut text = Vec::new();
+        flate2::read::GzDecoder::new(BufReader::new(file)).read_to_end(&mut text).map_err(|_| format!("{} isn't a saved crawl", path.display()))?;
+        let head: serde_json::Value = serde_json::from_slice(&text).map_err(|_| format!("{} isn't a saved crawl", path.display()))?;
+        if head.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
+            return Err(format!("{} isn't a saved crawl", path.display()));
+        }
+        if head.get("version").and_then(serde_json::Value::as_u64).is_none_or(|v| v > u64::from(VERSION)) {
+            return Err(format!("{} was saved by a newer CrawlCraft; update to open it", path.display()));
+        }
+        let saved: SavedCrawl = serde_json::from_value(head).map_err(|e| format!("{} is damaged: {e}", path.display()))?;
+        let current = self.config();
+        self.clear();
+        let mut s = self.lock();
+        let mut config = saved.config;
+        config.auth = current.auth;
+        config.system = current.system;
+        s.rules = Arc::new(crawlcraft_core::rules::UrlRules::compile(&config).unwrap_or_default());
+        s.config = config;
+        s.mode = saved.mode;
+        s.start = saved.start.as_deref().and_then(|u| url::Url::parse(u).ok());
+        s.started_at = saved.started_at;
+        // The clock shows the crawl's own duration, stopped.
+        let now = Instant::now();
+        s.started = now.checked_sub(Duration::from_secs(saved.elapsed_secs)).or(Some(now));
+        s.ended = Some(now);
+        // Everything found counts as seen, so crawling URLs again doesn't fetch the rest anew.
+        let mut seen: HashSet<String> = saved.records.iter().map(|r| r.address.clone()).collect();
+        seen.extend(saved.links.iter().map(|l| l.to.clone()));
+        s.seen = seen;
+        let generation = s.data.generation + 1;
+        let index: HashMap<String, usize> = saved.records.iter().enumerate().map(|(i, r)| (r.address.clone(), i)).collect();
+        let n = saved.records.len();
+        s.data = CrawlData { records: saved.records, index, links: saved.links, sitemaps: saved.sitemaps, list_order: saved.list_order, generation };
+        Ok(n)
+    }
+}

@@ -73,6 +73,36 @@ fn crawling_a_url_again_replaces_its_row() {
 }
 
 #[test]
+fn a_saved_crawl_opens_with_the_same_results_and_can_be_crawled_on() {
+    let base = serve();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let dir = std::env::temp_dir().join(format!("crawlcraft-saved-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("site.crawlcraft");
+    s.dispatch(Command::SaveCrawl(file.clone())).expect("save");
+    let urls = |s: &Session| s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect::<Vec<_>>());
+    let counts = |s: &mut Session| (s.filter_counts().total, s.filter_counts().internal);
+
+    let mut opened = Session::default();
+    opened.dispatch(Command::OpenCrawl(file.clone())).expect("open");
+    assert_eq!(urls(&opened), urls(&s), "the same URLs in the same order");
+    assert_eq!(counts(&mut opened), counts(&mut s), "the same tab counts");
+    assert_eq!(opened.start_url(), s.start_url());
+
+    let linked = format!("{base}/linked");
+    opened.dispatch(Command::Respider(vec![linked.clone()])).expect("an opened crawl can be crawled again");
+    opened.wait(|_| {});
+    assert_eq!(urls(&opened).len(), urls(&s).len(), "crawling a URL again replaces it and fetches nothing already found");
+
+    std::fs::write(dir.join("other.crawlcraft"), b"not a crawl").expect("write");
+    assert!(opened.dispatch(Command::OpenCrawl(dir.join("other.crawlcraft"))).is_err(), "another file is refused");
+    assert_eq!(urls(&opened).len(), urls(&s).len(), "and the open crawl stays");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn removed_urls_leave_the_results_with_their_links() {
     let base = serve();
     let mut s = Session::default();

@@ -11,6 +11,7 @@ pub mod links;
 pub mod overview;
 pub mod render;
 pub mod robots;
+pub mod saved;
 pub mod session;
 
 pub use commands::{COMMANDS, Command, CommandInfo};

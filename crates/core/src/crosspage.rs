@@ -11,14 +11,14 @@ pub const NON_DESCRIPTIVE_ANCHORS: [&str; 13] =
     ["click here", "click this", "find out more", "go", "here", "learn more", "more", "over here", "read here", "read more", "right here", "start", "this"];
 
 /// A sitemap file the crawl read.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct SitemapFile {
     pub entries: usize,
     pub bytes: u64,
 }
 
 /// What the XML sitemaps list.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct SitemapInfo {
     /// At least one sitemap was read.
     pub read: bool,

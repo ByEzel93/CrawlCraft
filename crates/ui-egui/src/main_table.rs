@@ -252,6 +252,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
                 chooser: true,
                 empty: Some(&empty),
                 tree: tree.is_some().then_some(&tree_cell as &dyn Fn(usize) -> TreeCell),
+                marks: None,
             }
             .show(&mut child, &mut state, |row, col| value(d, row, col))
         })

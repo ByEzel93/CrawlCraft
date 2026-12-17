@@ -49,6 +49,9 @@ struct Args {
     /// Show the main table as a tree of sites and folders.
     #[arg(long)]
     tree: bool,
+    /// Open the right-hand panel on this tab, by its English title (`Issues`, `Site Structure`...).
+    #[arg(long)]
+    right_tab: Option<String>,
     /// Open the configuration dialog at this page (`crawl`, `rendering`, `include`, `useragent`...).
     #[arg(long)]
     config_page: Option<String>,
@@ -194,6 +197,7 @@ fn main() -> eframe::Result<()> {
     let open = args.open.clone().or_else(|| args.file.clone());
     let screenshot = args.screenshot.clone();
     let check_updates = args.check_updates;
+    let right_tab = args.right_tab.as_deref().and_then(|t| crawlcraft_ui_egui::OverviewTab::ALL.into_iter().find(|o| o.title().eq_ignore_ascii_case(t)));
     let menu_action = match args.menu.as_deref() {
         Some(id) => match crawlcraft_ui_egui::menu::MenuAction::from_id(id) {
             Some(a) => Some(a),
@@ -231,6 +235,9 @@ fn main() -> eframe::Result<()> {
                 shell.tab = t;
             }
             shell.tree_view = tree;
+            if let Some(t) = right_tab {
+                shell.overview_tab = t;
+            }
             if check_updates {
                 shell.updates.check(true, &cc.egui_ctx);
             }

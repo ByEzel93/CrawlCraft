@@ -46,6 +46,11 @@ impl Theme {
         Color32::from_rgb(0xd9, 0x53, 0x2a),
         Color32::from_rgb(0xb0, 0x46, 0x7a),
     ];
+    /// Issue marks besides the theme's danger red: warnings and medium priority (amber),
+    /// opportunities (blue), low priority (green). Each is at least 3:1 on a table row.
+    pub const MARK_AMBER: Color32 = Color32::from_rgb(0xc4, 0x7f, 0x0a);
+    pub const MARK_BLUE: Color32 = Color32::from_rgb(0x3f, 0x7c, 0xc4);
+    pub const MARK_GREEN: Color32 = Color32::from_rgb(0x5e, 0x9e, 0x2f);
     pub const FONT_CHART_TITLE: f32 = 17.0;
     /// Dashboard (values read from the original's stylesheet and layout code):
     /// - the grid cell, the board, its dot lattice (every half cell), a widget and its border;
@@ -578,6 +583,9 @@ mod tests {
                 assert!(contrast(p.text_muted, bg) >= 4.5, "{name}: muted text on {what}");
             }
             assert!(contrast(Color32::WHITE, p.toolbar) >= 4.5, "{name}: toolbar text");
+            for (what, mark) in [("danger", p.danger), ("amber", Theme::MARK_AMBER), ("blue", Theme::MARK_BLUE), ("green", Theme::MARK_GREEN)] {
+                assert!(contrast(mark, p.table_row) >= 3.0, "{name}: {what} issue mark on a table row");
+            }
             for hue in [0.0, 60.0, 120.0, 200.0, 280.0] {
                 for (what, bg) in [("table", p.table_row), ("tree", p.tree_row), ("page list", p.dialog_sidebar)] {
                     let chosen = Theme::selection_mix(bg, Theme::accent_at(hue), name == "dark");

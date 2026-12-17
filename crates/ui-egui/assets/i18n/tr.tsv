@@ -1299,3 +1299,15 @@ Never	Asla
 Whether crawls are saved to the crawl library, to open again later.	Taramaların sonra yeniden açılmak üzere tarama kütüphanesine kaydedilip kaydedilmeyeceği.
 List view	Liste görünümü
 Tree view	Ağaç görünümü
+Search issues	Sorunlarda ara
+Issues:	Sorunlar:
+Warnings:	Uyarılar:
+Opportunities:	Fırsatlar:
+Disabled:	Devre Dışı:
+Shown:	Gösterilen:
+Enable Issue	Sorunu Etkinleştir
+Disable Issue	Sorunu Devre Dışı Bırak
+No matching issues	Eşleşen sorun yok
+Export the issues found to a CSV file in Downloads	Bulunan sorunları İndirilenler'de bir CSV dosyasına aktar
+Copy the selected issue's line	Seçili sorunun satırını kopyala
+Reset the search, the type shown and the disabled issues	Aramayı, gösterilen türü ve devre dışı sorunları sıfırla

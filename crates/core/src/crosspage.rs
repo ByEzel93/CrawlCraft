@@ -166,10 +166,17 @@ pub fn hreflang_checks<'a>(
 }
 
 /// Works out every page's [`PageFlags`].
-/// `anchors` is the non-descriptive anchor list (see [`is_non_descriptive`]).
-pub fn compute(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo, anchors: &[String]) -> HashMap<String, PageFlags> {
+/// `anchors` is the non-descriptive anchor list (see [`is_non_descriptive`]). `left_out` are pages
+/// crawled but kept out of the results: their links count, though they get no flags of their own.
+pub fn compute(
+    records: &[PageRecord],
+    left_out: &[PageRecord],
+    links: &[LinkRecord],
+    sitemaps: &SitemapInfo,
+    anchors: &[String],
+) -> HashMap<String, PageFlags> {
     let anchors = anchor_phrases(anchors);
-    let by_addr: HashMap<&str, &PageRecord> = records.iter().map(|r| (r.address.as_str(), r)).collect();
+    let by_addr: HashMap<&str, &PageRecord> = records.iter().chain(left_out).map(|r| (r.address.as_str(), r)).collect();
     let mut flags: HashMap<String, PageFlags> = HashMap::new();
     let mut anchors_from: HashMap<&str, HashSet<&str>> = HashMap::new();
     let mut hyperlinked: HashSet<&str> = HashSet::new();
@@ -341,7 +348,7 @@ mod tests {
         let mut en = page("https://a.test/en");
         let de = page("https://a.test/de");
         en.hreflang = vec![Hreflang { code: "de".into(), url: de.address.clone() }];
-        let f = compute(&[en, de], &[], &SitemapInfo::default(), &default_non_descriptive_anchors());
+        let f = compute(&[en, de], &[], &[], &SitemapInfo::default(), &default_non_descriptive_anchors());
         assert!(f["https://a.test/en"].hreflang_missing_return);
     }
 
@@ -354,11 +361,11 @@ mod tests {
             r
         };
         let recs = vec![hop("https://a.test/1", "https://a.test/2"), hop("https://a.test/2", "https://a.test/3"), page("https://a.test/3")];
-        let f = compute(&recs, &[], &SitemapInfo::default(), &default_non_descriptive_anchors());
+        let f = compute(&recs, &[], &[], &SitemapInfo::default(), &default_non_descriptive_anchors());
         assert!(f["https://a.test/1"].redirect_chain && !f["https://a.test/1"].redirect_loop);
         assert!(!f["https://a.test/2"].redirect_chain);
         let looped = vec![hop("https://a.test/x", "https://a.test/y"), hop("https://a.test/y", "https://a.test/x")];
-        let f = compute(&looped, &[], &SitemapInfo::default(), &default_non_descriptive_anchors());
+        let f = compute(&looped, &[], &[], &SitemapInfo::default(), &default_non_descriptive_anchors());
         assert!(f["https://a.test/x"].redirect_loop);
     }
 

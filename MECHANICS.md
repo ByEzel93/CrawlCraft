@@ -761,3 +761,14 @@ and writes one CSV per supported tab, then prints the issues.
   it.
 - Persistent: the same, but kept from crawl to crawl (Clear included) while the program runs. Our
   choice: they are not written to disk.
+## Respect noindex, Canonicals, Next/Prev
+
+- Each is off by default. When on, an internal or external HTML page answering 2xx that has a
+  noindex (or none) directive, is canonicalised to another URL, or has a `rel="prev"` is still
+  crawled, but it is left out of the results: no row in any tab. Its links are handled by the
+  usual scope, following and limit rules (an external page's links aren't followed, as without
+  the switch), and the links it holds count toward their targets' inlinks.
+- The page is kept apart from the results (`CrawlData.left_out`): the progress counts it as
+  crawled, it counts toward the crawl total limit, it is saved with the crawl and comes back
+  when the crawl is opened, it can be crawled again by its address, and the list-mode export
+  still writes its row so the file lines up with the uploaded list.

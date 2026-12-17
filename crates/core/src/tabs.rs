@@ -1267,12 +1267,14 @@ pub struct ImageInfo {
 
 impl Analysis {
     pub fn compute(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo) -> Analysis {
-        Self::compute_with(records, links, sitemaps, AnalysisOptions::default())
+        Self::compute_with(records, &[], links, sitemaps, AnalysisOptions::default())
     }
 
     /// [`Analysis::compute`], leaving out what `options` asks.
-    pub fn compute_with(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo, options: AnalysisOptions) -> Analysis {
-        let flags = crosspage::compute(records, links, sitemaps, &options.non_descriptive_anchors);
+    /// `left_out` are pages crawled but kept out of the results (the Respect switches): only their
+    /// links count.
+    pub fn compute_with(records: &[PageRecord], left_out: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo, options: AnalysisOptions) -> Analysis {
+        let flags = crosspage::compute(records, left_out, links, sitemaps, &options.non_descriptive_anchors);
         let mut a = Analysis { flags, sitemaps_read: sitemaps.read, options: options.clone(), ..Analysis::default() };
         for r in records.iter().filter(|r| r.internal && r.is_html() && r.status_code >= 200 && r.status_code < 300 && !options.skips_duplicate(r)) {
             if let Some(t) = r.titles.first() {
@@ -2478,7 +2480,7 @@ mod tests {
         assert!(dup(&plain, &first) && dup(&plain, &second), "a series' pages share a title");
         assert!(matches(TabId::PageTitles, FilterId::OverChars, &hidden, &plain, &t));
         let opts = AnalysisOptions { ignore_non_indexable: true, ignore_paginated: true, ..AnalysisOptions::default() };
-        let asked = Analysis::compute_with(&recs, &[], &SitemapInfo::default(), opts);
+        let asked = Analysis::compute_with(&recs, &[], &[], &SitemapInfo::default(), opts);
         assert!(!dup(&asked, &first) && !dup(&asked, &second), "page 2 no longer makes page 1 a duplicate");
         assert!(!matches(TabId::PageTitles, FilterId::OverChars, &hidden, &asked, &t), "a non-indexable page isn't flagged");
         assert!(matches(TabId::PageTitles, FilterId::All, &hidden, &asked, &t), "but it's still listed");
@@ -2527,7 +2529,7 @@ mod tests {
         from.audit.bookmarks = vec![("https://a.test/to".into(), "here".into()), ("https://a.test/ok".into(), "there".into())];
         let to = with_body("https://a.test/to", "<p id='elsewhere'>y</p>");
         let ok = with_body("https://a.test/ok", "<p id='there'>z</p>");
-        let flags = crosspage::compute(&[from, to, ok], &[], &SitemapInfo::default(), &crosspage::default_non_descriptive_anchors());
+        let flags = crosspage::compute(&[from, to, ok], &[], &[], &SitemapInfo::default(), &crosspage::default_non_descriptive_anchors());
         assert!(flags["https://a.test/from"].broken_bookmark);
     }
 

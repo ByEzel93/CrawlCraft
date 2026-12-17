@@ -75,6 +75,9 @@ pub struct CrawlData {
     pub records: Vec<PageRecord>,
     pub index: HashMap<String, usize>,
     pub links: Vec<LinkRecord>,
+    /// Pages crawled but left out of the results by the Respect switches. They're saved with the
+    /// crawl, count as crawled, can be crawled again, and their links count toward inlinks.
+    pub left_out: Vec<PageRecord>,
     /// What the XML sitemaps list (read when `crawl_sitemaps` is on).
     pub sitemaps: SitemapInfo,
     /// List mode: the uploaded URLs in upload order (for the order-keeping export).
@@ -86,6 +89,11 @@ pub struct CrawlData {
 impl CrawlData {
     pub fn get(&self, url: &str) -> Option<&PageRecord> {
         self.index.get(url).and_then(|&i| self.records.get(i))
+    }
+
+    /// [`CrawlData::get`], or a page the Respect switches left out of the results.
+    pub fn crawled(&self, url: &str) -> Option<&PageRecord> {
+        self.get(url).or_else(|| self.left_out.iter().find(|r| r.address == url))
     }
 }
 
@@ -281,8 +289,9 @@ impl Session {
                 ignore_paginated: config.ignore_paginated_duplicates,
                 non_descriptive_anchors: config.non_descriptive_anchors.clone(),
             };
-            let a =
-                self.with_data(|d| Analysis::compute_with(&d.records, &d.links, &d.sitemaps, options)).with_custom(&config.custom_searches, &config.extractors);
+            let a = self
+                .with_data(|d| Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options))
+                .with_custom(&config.custom_searches, &config.extractors);
             self.analysis = (g, Arc::new(a));
             self.analysed_at = Some(Instant::now());
         }
@@ -317,7 +326,7 @@ impl Session {
         }
         let paused = s.paused_for + s.paused_at.map(|p| clock.duration_since(p)).unwrap_or_default();
         let elapsed = s.started.map(|t| clock.duration_since(t).saturating_sub(paused)).unwrap_or_default();
-        let completed = s.data.records.len();
+        let completed = s.data.records.len() + s.data.left_out.len();
         let secs = elapsed.as_secs_f64();
         let active = s.state == SpiderState::Active;
         Progress {
@@ -506,7 +515,7 @@ impl Session {
             }
             let jobs: Vec<Job> = addresses
                 .iter()
-                .filter_map(|a| s.data.get(a))
+                .filter_map(|a| s.data.crawled(a))
                 .map(|r| Job { url: r.address.clone(), role: Role::Page, depth: r.crawl_depth, internal: r.internal, explore: true, hops: 0 })
                 .collect();
             let gone: HashSet<&str> = jobs.iter().map(|j| j.url.as_str()).collect();
@@ -551,6 +560,7 @@ impl Drop for Session {
 fn take_out(d: &mut CrawlData, gone: &HashSet<&str>) -> usize {
     let before = d.records.len();
     d.records.retain(|r| !gone.contains(r.address.as_str()));
+    d.left_out.retain(|r| !gone.contains(r.address.as_str()));
     d.links.retain(|l| !gone.contains(l.from.as_str()));
     d.index = d.records.iter().enumerate().map(|(i, r)| (r.address.clone(), i)).collect();
     d.generation += 1;
@@ -598,7 +608,7 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
         return Next::Wait;
     }
     let max = s.config.max_urls;
-    if max > 0 && s.data.records.len() + s.in_flight >= max {
+    if max > 0 && s.data.records.len() + s.data.left_out.len() + s.in_flight >= max {
         s.queue.clear();
     }
     if s.config.limit_rate && !s.queue.is_empty() {
@@ -1210,12 +1220,30 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     for (u, kind, follow) in targets {
         enqueue(s, Found { url: &u, kind, follow, depth: job.depth + 1, hops: 0 }, config, start);
     }
+    s.data.links.extend(new_links);
+    if respected_away(&record, config) {
+        // Crawled and followed, but the Respect switches leave it out of the results.
+        s.data.left_out.push(record);
+        s.data.generation += 1;
+        s.finished.push_back(Instant::now());
+        return;
+    }
     let idx = s.data.records.len();
     s.data.index.insert(record.address.clone(), idx);
     s.data.records.push(record);
-    s.data.links.extend(new_links);
     s.data.generation += 1;
     s.finished.push_back(Instant::now());
+}
+
+/// Whether the Respect noindex, Canonicals or Next/Prev switches leave this page out of the
+/// results (it is still crawled and its links followed).
+fn respected_away(r: &PageRecord, config: &CrawlConfig) -> bool {
+    if !r.is_html() || !(200..300).contains(&r.status_code) {
+        return false;
+    }
+    (config.respect_noindex && (r.has_directive("noindex") || r.has_directive("none")))
+        || (config.respect_canonicals && r.canonicals.first().is_some_and(|c| c != &r.address))
+        || (config.respect_next_prev && !r.rel_prev.is_empty())
 }
 
 /// Notes what a sitemap lists and queues it: child sitemaps of an index, or the internal URLs of a

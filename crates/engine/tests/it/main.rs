@@ -343,3 +343,59 @@ fn cookies_are_sent_back_only_when_storage_keeps_them() {
     assert_eq!(title(crawlcraft_core::CookieStorage::DoNotStore).as_deref(), Some("without cookie"));
     assert_eq!(title(crawlcraft_core::CookieStorage::SessionOnly).as_deref(), Some("with cookie"));
 }
+
+/// Serves a home page linking to a noindex page, which links on to `/after`.
+fn serve_noindex() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let body = match path.as_str() {
+                "/" => r#"<html><body><a href="/hidden">h</a></body></html>"#,
+                "/hidden" => r#"<html><head><meta name="robots" content="noindex"></head><body><a href="/after">a</a></body></html>"#,
+                _ => "<html><body>page</body></html>",
+            };
+            let status = if path == "/robots.txt" { "404 Not Found" } else { "200 OK" };
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn a_respected_noindex_page_is_followed_but_left_out_of_the_results() {
+    let base = serve_noindex();
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.respect_noindex = true;
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let urls: Vec<String> = s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect());
+    assert!(!urls.iter().any(|u| u.ends_with("/hidden")), "the noindex page isn't listed: {urls:?}");
+    assert!(urls.iter().any(|u| u.ends_with("/after")), "its links were still followed: {urls:?}");
+    let p = s.progress();
+    assert_eq!(p.completed, p.total, "the crawl still counts it as done");
+    let after = |s: &Session| s.with_data(|d| d.records.iter().find(|r| r.address.ends_with("/after")).map(|r| r.address.clone())).expect("after");
+    let a = s.analysis();
+    assert!(a.flags_of(&after(&s)).hyperlink_inlinks > 0, "the left-out page's link counts as an inlink");
+    let path = std::env::temp_dir().join(format!("crawlcraft-left-out-{}.crawlcraft", std::process::id()));
+    s.dispatch(Command::SaveCrawl(path.clone())).expect("save");
+    let mut again = Session::default();
+    again.dispatch(Command::OpenCrawl(path.clone())).expect("open");
+    let _ = std::fs::remove_file(&path);
+    let p = again.progress();
+    assert_eq!(p.completed, p.total, "saved and opened, it still counts as done");
+    let hidden = format!("{base}/hidden");
+    assert_eq!(again.respider(&[hidden]).expect("respider"), 1, "and it can be crawled again by its address");
+    again.stop();
+}

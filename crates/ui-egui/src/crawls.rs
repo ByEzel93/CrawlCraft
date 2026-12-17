@@ -256,6 +256,7 @@ fn list_window(shell: &mut Shell, ctx: &Context) {
                 chooser: false,
                 empty: Some(&empty),
                 tree: None,
+                marks: None,
             }
             .show(ui, &mut shell.library.table, |r, c| {
                 let Some((_, e)) = entries.get(r) else { return String::new() };

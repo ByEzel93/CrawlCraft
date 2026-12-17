@@ -678,3 +678,17 @@ and writes one CSV per supported tab, then prints the issues.
 - A folder opens and closes by its arrow, a double-click, or Right and Left. A folder that was
   crawled itself (its URL ends in `/`) shows that URL's columns. Our choice: the tree is in name
   order (folders before pages); a column sort applies to the list view only.
+
+## Issues tab layout
+
+- A bar with Export, a choice between the issues found in the crawl and every issue checked
+  for (with 0 URLs too), a search of issue names and a reset button.
+- A row of buttons, one shown at a time: Issues, Warnings, Opportunities, Total and Disabled,
+  each with its count for the current choice and search.
+- The table's Issue Type and Issue Priority cells carry a mark with their name: a red circle
+  with "!" for an issue, an amber triangle for a warning, a blue circle with "i" for an
+  opportunity; a ring with an arrow up (high), a bar (medium) or an arrow down (low). Headers
+  sort. The row menu disables an issue (it moves to Disabled) or enables it again; Copy puts the
+  selected issue's line on the clipboard.
+- Our choices: the reset button clears the search, the type shown and the disabled issues;
+  disabled issues are kept for the session only.

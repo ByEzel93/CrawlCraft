@@ -270,11 +270,20 @@ const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
 
 /// The issues found so far, issues first, then by priority and size.
 pub fn list(counts: &FilterCounts, th: &Thresholds) -> Vec<Issue> {
+    build(counts, th, false)
+}
+
+/// Every issue CrawlCraft checks for, found or not, in the same order as [`list`].
+pub fn all(counts: &FilterCounts, th: &Thresholds) -> Vec<Issue> {
+    build(counts, th, true)
+}
+
+fn build(counts: &FilterCounts, th: &Thresholds, unfound: bool) -> Vec<Issue> {
     let mut out: Vec<Issue> = RULES
         .iter()
         .filter_map(|&(tab, filter, kind, priority)| {
             let urls = counts.get(tab, filter);
-            if urls == 0 {
+            if urls == 0 && !unfound {
                 return None;
             }
             let all = counts.get(tab, FilterId::All).max(1);

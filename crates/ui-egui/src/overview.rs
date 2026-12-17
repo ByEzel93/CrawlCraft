@@ -8,12 +8,10 @@ use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{
-    DataTable, TabSpec, bold_text, header_background, header_cell, overflow_button, placeholder, row_rule, search_field, tab_strip, triangle_down,
-    triangle_right,
+    TabSpec, bold_text, header_background, header_cell, overflow_button, placeholder, row_rule, search_field, tab_strip, triangle_down, triangle_right,
 };
 use crate::{OverviewTab, Shell};
 use crawlcraft_core::{FilterId, Side, TabId};
-use crawlcraft_engine::issues;
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::c().background);
@@ -32,10 +30,12 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
             }
         }
     });
-    search_row(shell, ui);
+    if shell.overview_tab != OverviewTab::Issues {
+        search_row(shell, ui);
+    }
     match shell.overview_tab {
         OverviewTab::Overview => overview(shell, ui),
-        OverviewTab::Issues => issues_list(shell, ui),
+        OverviewTab::Issues => crate::issues_pane::show(shell, ui),
         OverviewTab::SiteStructure => depth(shell, ui),
         OverviewTab::ResponseTimes => response_times(shell, ui),
         OverviewTab::Segments | OverviewTab::Api | OverviewTab::Spelling | OverviewTab::SemanticSearch => placeholder(ui, &tr(crate::widgets::NOT_YET)),
@@ -173,7 +173,7 @@ fn search_row(shell: &mut Shell, ui: &mut Ui) {
 }
 
 /// "0%" for whole numbers, otherwise up to two decimals.
-fn percent(pc: f32) -> String {
+pub(crate) fn percent(pc: f32) -> String {
     let r = (pc * 100.0).round() / 100.0;
     if r.fract() == 0.0 {
         format!("{r:.0}%")
@@ -495,46 +495,6 @@ fn slice_at(d: egui::Vec2, inner: f32, outer: f32, slices: &[(usize, usize)]) ->
         start = end;
         hit.then_some(i)
     })
-}
-
-fn issues_list(shell: &mut Shell, ui: &mut Ui) {
-    let counts = shell.counts();
-    let th = shell.session.config().thresholds;
-    let list = issues::list(&counts, &th);
-    let headers: Vec<String> = ["Issue Name", "Issue Type", "Issue Priority", "URLs", "% of Total"].iter().map(|h| tr(h)).collect();
-    let numeric = [false, false, false, true, true];
-    let mut state = std::mem::take(&mut shell.issue_table);
-    state.ensure(&[230.0, 90.0, 90.0, 60.0, 80.0]);
-    let selected = list.iter().position(|i| Some((i.tab, i.filter)) == shell.overview_selected);
-    let empty = tr("No data");
-    let ev = DataTable {
-        id: "issues",
-        name: &tr("Issues"),
-        headers: &headers,
-        numeric: &numeric,
-        rows: list.len(),
-        selected,
-        marked: None,
-        row_numbers: false,
-        chooser: false,
-        empty: Some(&empty),
-        tree: None,
-    }
-    .show(ui, &mut state, |r, c| {
-        let Some(i) = list.get(r) else { return String::new() };
-        match c {
-            0 => format!("{}: {}", tr(i.tab.title()), tr(&i.filter.label(i.tab, &th))),
-            1 => tr(i.kind.label()),
-            2 => tr(i.priority.label()),
-            3 => i.urls.to_string(),
-            _ => percent(i.percent),
-        }
-    });
-    shell.issue_table = state;
-    if let Some(i) = ev.clicked_row.and_then(|r| list.get(r)) {
-        shell.overview_selected = Some((i.tab, i.filter));
-        shell.select(i.tab, i.filter);
-    }
 }
 
 fn bars_table(ui: &mut Ui, title: &str, rows: &[(String, usize)]) {

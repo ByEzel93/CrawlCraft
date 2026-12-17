@@ -569,6 +569,8 @@ pub struct DataTable<'a> {
     /// A tree: each row's place in it, drawn in the first column (indent, an arrow to open or
     /// close a folder, a folder or page mark).
     pub tree: Option<&'a dyn Fn(usize) -> TreeCell>,
+    /// A mark drawn before a cell's text (row, column).
+    pub marks: Option<&'a dyn Fn(usize, usize) -> Option<CellMark>>,
 }
 
 /// A row's place in a [`DataTable`] tree.
@@ -623,7 +625,96 @@ impl TreeCell {
     }
 }
 
+/// A small sign before a cell's text: an issue's type or priority. Each comes with its name in the
+/// text, so colour is never the only signal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellMark {
+    /// A filled circle with "!".
+    Issue,
+    /// A filled triangle with "!".
+    Warning,
+    /// A filled circle with "i".
+    Opportunity,
+    /// A ring with an arrow up, a bar or an arrow down.
+    High,
+    Medium,
+    Low,
+}
+
+impl CellMark {
+    /// Room the mark takes before the text.
+    pub const WIDTH: f32 = 20.0;
+
+    pub fn colour(self) -> Color32 {
+        match self {
+            CellMark::Issue | CellMark::High => Theme::c().danger,
+            CellMark::Warning | CellMark::Medium => Theme::MARK_AMBER,
+            CellMark::Opportunity => Theme::MARK_BLUE,
+            CellMark::Low => Theme::MARK_GREEN,
+        }
+    }
+
+    pub fn paint(self, p: &egui::Painter, c: Pos2) {
+        let col = self.colour();
+        let white = Color32::WHITE;
+        let bang = |top: f32, bottom: f32| {
+            p.line_segment([pos2(c.x, c.y + top), pos2(c.x, c.y + bottom)], Stroke::new(1.8, white));
+            p.circle_filled(pos2(c.x, c.y + bottom + 2.6), 1.0, white);
+        };
+        match self {
+            CellMark::Issue => {
+                p.circle_filled(c, 7.0, col);
+                bang(-4.0, 0.8);
+            }
+            CellMark::Warning => {
+                p.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -7.5), c + vec2(8.0, 6.5), c + vec2(-8.0, 6.5)], col, Stroke::NONE));
+                bang(-2.5, 1.6);
+            }
+            CellMark::Opportunity => {
+                p.circle_filled(c, 7.0, col);
+                p.circle_filled(c + vec2(0.0, -3.6), 1.1, white);
+                p.line_segment([c + vec2(0.0, -1.2), c + vec2(0.0, 4.2)], Stroke::new(1.8, white));
+            }
+            CellMark::High | CellMark::Medium | CellMark::Low => {
+                let st = Stroke::new(1.5, col);
+                p.circle_stroke(c, 6.5, st);
+                match self {
+                    CellMark::High => {
+                        p.line_segment([c + vec2(0.0, 3.5), c + vec2(0.0, -3.0)], st);
+                        p.line_segment([c + vec2(-3.0, 0.0), c + vec2(0.0, -3.5)], st);
+                        p.line_segment([c + vec2(3.0, 0.0), c + vec2(0.0, -3.5)], st);
+                    }
+                    CellMark::Low => {
+                        p.line_segment([c + vec2(0.0, -3.5), c + vec2(0.0, 3.0)], st);
+                        p.line_segment([c + vec2(-3.0, 0.0), c + vec2(0.0, 3.5)], st);
+                        p.line_segment([c + vec2(3.0, 0.0), c + vec2(0.0, 3.5)], st);
+                    }
+                    _ => {
+                        p.line_segment([c + vec2(-3.0, 0.0), c + vec2(3.0, 0.0)], st);
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl DataTable<'_> {
+    /// Draws a cell's tree place and mark, if it has them, and returns where its text goes.
+    fn cell_signs(&self, painter: &egui::Painter, mut inner: Rect, row: usize, col: usize, color: Color32) -> Rect {
+        if col == 0
+            && let Some(tree) = self.tree
+        {
+            let t = tree(row);
+            t.paint(&painter.with_clip_rect(inner), inner.left(), inner.center().y, color);
+            inner.min.x = (inner.min.x + t.text_x()).min(inner.max.x);
+        }
+        if let Some(mark) = self.marks.and_then(|m| m(row, col)) {
+            mark.paint(&painter.with_clip_rect(inner), pos2(inner.left() + 8.0, inner.center().y));
+            inner.min.x = (inner.min.x + CellMark::WIDTH).min(inner.max.x);
+        }
+        inner
+    }
+
     pub fn show(self, ui: &mut Ui, state: &mut TableState, cell: impl Fn(usize, usize) -> String) -> TableEvents {
         let mut ev = TableEvents::default();
         let widths = state.widths.clone();
@@ -699,14 +790,7 @@ impl DataTable<'_> {
                     for (c, w) in widths.iter().enumerate() {
                         let cell_rect = Rect::from_min_size(pos2(x, y), vec2(*w, rh));
                         let text = cell(row, c);
-                        let mut inner = cell_rect.shrink2(vec2(Theme::CELL_PAD, 0.0));
-                        if c == 0
-                            && let Some(tree) = self.tree
-                        {
-                            let t = tree(row);
-                            t.paint(&painter.with_clip_rect(inner), inner.left(), inner.center().y, color);
-                            inner.min.x = (inner.min.x + t.text_x()).min(inner.max.x);
-                        }
+                        let inner = self.cell_signs(&painter, cell_rect.shrink2(vec2(Theme::CELL_PAD, 0.0)), row, c, color);
                         if !text.is_empty() {
                             let p = painter.with_clip_rect(inner);
                             let text = elide(&p, text, inner.width());
@@ -921,6 +1005,8 @@ pub enum Glyph {
     Search,
     Sliders,
     Cross,
+    /// A circling arrow (reset).
+    Reset,
 }
 
 pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
@@ -1005,7 +1091,33 @@ pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
             p.line_segment([c + vec2(-4.0, -4.0), c + vec2(4.0, 4.0)], st);
             p.line_segment([c + vec2(4.0, -4.0), c + vec2(-4.0, 4.0)], st);
         }
+        Glyph::Reset => {
+            // A circle open at the top right, with an arrow head on its end.
+            let st = Stroke::new(2.0, color);
+            let at = |deg: f32| c + vec2(deg.to_radians().cos(), deg.to_radians().sin()) * 6.0;
+            p.add(egui::Shape::line((0..=10).map(|i| at(-50.0 - 28.0 * i as f32)).collect(), st));
+            let end = at(-50.0);
+            p.add(egui::Shape::convex_polygon(vec![end + vec2(-4.5, -2.0), end + vec2(2.5, -4.5), end + vec2(1.5, 3.0)], color, Stroke::NONE));
+        }
     }
+}
+
+/// A button that stays down while `on` (filled with the accent): one of a set of choices, such
+/// as a view or a filter. Its width fits its label.
+pub fn toggle_button(ui: &mut Ui, label: &str, on: bool) -> Response {
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), Theme::font(Theme::FONT), Theme::c().text);
+    let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 22.0, Theme::CONTROL_HEIGHT), Sense::click());
+    let p = ui.painter();
+    if on {
+        p.rect_filled(rect, Theme::radius(), Theme::accent());
+    } else {
+        p.rect_filled(rect, Theme::radius(), if resp.hovered() { Theme::c().control_hover } else { Theme::c().control });
+        p.rect_stroke(rect, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), StrokeKind::Inside);
+    }
+    let text = if on { Theme::c().text_on_accent } else { Theme::c().text };
+    p.text(rect.center(), Align2::CENTER_CENTER, label, Theme::font(Theme::FONT), text);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, label));
+    resp
 }
 
 /// The colours of a [`bar_button`].

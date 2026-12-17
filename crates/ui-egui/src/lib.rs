@@ -13,6 +13,7 @@ pub mod dashboard_model;
 pub mod dashboard_widgets;
 pub mod details;
 pub mod i18n;
+pub mod issues_pane;
 pub mod list_mode;
 pub mod main_table;
 pub mod markdown;
@@ -185,6 +186,7 @@ pub struct Shell {
     pub overview_tab: OverviewTab,
     pub overview_selected: Option<(TabId, FilterId)>,
     pub issue_table: TableState,
+    pub issues_view: issues_pane::IssuesView,
     pub message: Option<(String, bool)>,
     pub show_config: bool,
     /// The rendered-page screenshot on screen: (address, texture).
@@ -254,6 +256,7 @@ impl Default for Shell {
             overview_tab: OverviewTab::Overview,
             overview_selected: None,
             issue_table: TableState::default(),
+            issues_view: issues_pane::IssuesView::default(),
             message: None,
             show_config: false,
             screenshot: None,

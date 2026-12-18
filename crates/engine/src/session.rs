@@ -358,8 +358,8 @@ impl Session {
 
     /// Whether the settings' patterns all compile. Asked before a command drops results, so a bad
     /// pattern (as in a loaded profile) doesn't cost the crawl that is open.
-    fn check_rules(&self) -> Result<(), String> {
-        UrlRules::compile(&self.lock().config).map(|_| ()).map_err(|e| format!("Invalid regular expression: {e}"))
+    fn check_rules(&self) -> Result<UrlRules, String> {
+        UrlRules::compile(&self.lock().config).map_err(|e| format!("Invalid regular expression: {e}"))
     }
 
     /// Starts crawling from `input` (what was typed in the address field).
@@ -530,11 +530,14 @@ impl Session {
     /// Crawls the given URLs again, at the depth they were found at, and replaces their results.
     /// Links found on them that weren't seen yet are crawled too. Returns how many were queued.
     pub fn respider(&mut self, addresses: &[String]) -> Result<usize, String> {
-        self.check_rules()?;
+        let rules = self.check_rules()?;
         let (queued, woke) = {
             let mut s = self.lock();
             if s.start.is_none() {
                 return Err("There is no crawl to crawl URLs again in".into());
+            }
+            if s.state == SpiderState::Idle {
+                adopt_rules(&mut s, rules);
             }
             let jobs: Vec<Job> = addresses
                 .iter()
@@ -579,6 +582,19 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+/// Puts the settings' URL rules in force for a finished crawl, which may have been crawled under
+/// others (or opened from a file whose rules didn't compile), and counts anew what the Limit by
+/// URL Path rules have let through.
+fn adopt_rules(s: &mut Shared, rules: UrlRules) {
+    s.per_path.clear();
+    for r in s.data.records.iter().chain(&s.data.left_out).filter(|r| r.internal) {
+        for (i, _) in rules.path_limits_for(&r.address) {
+            *s.per_path.entry(i).or_default() += 1;
+        }
+    }
+    s.rules = Arc::new(rules);
 }
 
 /// Drops the records of `gone` and the links found on them; returns how many records went.

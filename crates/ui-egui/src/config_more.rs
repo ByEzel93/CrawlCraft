@@ -306,7 +306,7 @@ fn link_positions(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
         let probe = CrawlConfig { link_positions: c.link_positions.clone(), ..CrawlConfig::default() };
         match UrlRules::compile(&probe) {
             Err(e) => e,
-            Ok(r) => Some(tr(&r.link_position(path))).filter(|p| !p.is_empty()).unwrap_or_else(|| tr("No position")),
+            Ok(r) => Some(r.link_position(path).to_string()).filter(|p| !p.is_empty()).unwrap_or_else(|| tr("No position")),
         }
     });
 }

@@ -783,7 +783,8 @@ and writes one CSV per supported tab, then prints the issues.
   stable. The path follows the page's markup by the rules custom extraction uses: void elements
   (`br`, `img`…) and `<x/>` don't stay open, and a new `li`, `td`, block and so on ends what it
   ends in a browser. An `id` or `class` is cut at 256 characters, and a path stops growing at 8 KB.
-- A pattern that isn't valid is refused before Start or Crawl Again drops any results.
+- A pattern that isn't valid is refused before Start or Crawl Again drops any results. Crawl Again
+  on a finished crawl uses the URL rules as they are set now; during a crawl, those it began with.
 
 ## Custom Link Positions
 
@@ -791,14 +792,14 @@ and writes one CSV per supported tab, then prints the issues.
   matched against the whole link path (see "Exclude Link Paths" for what a path is). The first
   that matches names the link's position; a link none matches has none. The page can add, remove
   and move rows, restore the defaults and test a path.
-- Our defaults, in order: Head (`/html/head/.*`), Navigation (in a `nav`), Footer (in a
+- Our defaults, in order: Head (in the `head`), Navigation (in a `nav`), Footer (in a
   `footer`), Sidebar (in an `aside`, or "sidebar" in an id or class), Header (in a `header`),
   Content (anything else). A `nav` in a `header` is therefore Navigation.
 - The Inlinks, Outlinks, Image Details and Resources tables and their CSV files end with a Link
   Position column. Redirects, canonicals, pagination and hreflang have no position. The position
   is worked out as a page is crawled, so a change applies to the next crawl; a crawl saved before
-  this existed shows none. Nesting beyond 512 elements counts as level 512, and links after a
-  page's first 50,000 get no position.
+  this existed shows none. Links after a page's first 50,000 get no position. Names show as they
+  are set, the defaults' in English, so the window and the CSV files agree.
 
 ## Tree view
 

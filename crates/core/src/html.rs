@@ -57,8 +57,6 @@ const MAX_LABEL: usize = 256;
 /// the crawl build paths without limit.
 const MAX_PATH: usize = 8 * 1024;
 
-/// The deepest nesting followed, as in browsers; what's deeper counts as being at this level.
-const MAX_DEPTH: usize = 512;
 /// The most links of one page given a position: the most a crawl can be set to read from a page.
 const MAX_POSITIONS: usize = 50_000;
 
@@ -67,8 +65,8 @@ struct LinkPath<'a> {
     rules: LinkRules<'a>,
     /// Each open element's tag, and how long `path` was before it.
     open: Vec<(String, usize)>,
-    /// How many elements are open beyond [`MAX_DEPTH`].
-    deeper: usize,
+    /// How many of each tag are open, so an end tag without a start costs nothing to ignore.
+    tags: std::collections::HashMap<String, usize>,
     path: String,
 }
 
@@ -103,32 +101,31 @@ impl LinkPath<'_> {
     fn truncate(&mut self, i: usize) {
         if let Some((_, before)) = self.open.get(i) {
             self.path.truncate(*before);
-            self.open.truncate(i);
+            for (tag, _) in self.open.drain(i..) {
+                if let Some(n) = self.tags.get_mut(&tag) {
+                    *n -= 1;
+                }
+            }
         }
     }
 
     /// Ends what a new `name` element ends implicitly.
     fn implied_end(&mut self, name: &str) {
-        if self.deeper == 0
-            && let Some(i) = crate::dom::implied_end(self.open.iter().map(|(n, _)| n.as_str()), name)
-        {
+        if let Some(i) = crate::dom::implied_end(self.open.iter().map(|(n, _)| n.as_str()), name) {
             self.truncate(i);
         }
     }
 
     fn open(&mut self, name: &str, label: &str) {
-        if self.open.len() >= MAX_DEPTH {
-            self.deeper += 1;
-            return;
-        }
+        *self.tags.entry(name.to_string()).or_default() += 1;
         self.open.push((name.to_string(), self.path.len()));
         self.add(label);
     }
 
     fn close(&mut self, name: &str) {
-        if self.deeper > 0 {
-            self.deeper -= 1;
-        } else if let Some(i) = self.open.iter().rposition(|(n, _)| n == name) {
+        if self.tags.get(name).is_some_and(|&n| n > 0)
+            && let Some(i) = self.open.iter().rposition(|(n, _)| n == name)
+        {
             self.truncate(i);
         }
     }
@@ -302,7 +299,8 @@ pub fn scan_with(html: &str, rules: LinkRules<'_>) -> Scanned {
     let b = html.as_bytes();
     let mut i = 0;
     let mut text_start = 0;
-    let mut place = (rules.excluded.is_some() || rules.position.is_some()).then(|| LinkPath { rules, open: Vec::new(), deeper: 0, path: String::new() });
+    let mut place =
+        (rules.excluded.is_some() || rules.position.is_some()).then(|| LinkPath { rules, open: Vec::new(), tags: Default::default(), path: String::new() });
     while i < b.len() {
         if b[i] != b'<' {
             i += 1;
@@ -419,6 +417,10 @@ pub fn scan_with(html: &str, rules: LinkRules<'_>) -> Scanned {
     }
     if let Some(a) = cap.anchor.take() {
         out.links.push(a);
+    }
+    // One element can make several links, so the limit is settled here.
+    for l in out.links.iter_mut().skip(MAX_POSITIONS) {
+        l.position = Default::default();
     }
     let words: Vec<&str> = body_text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).collect();
     // Word count, readability and near duplicates read the content area (no nav, no footer), as
@@ -905,12 +907,28 @@ mod tests {
         ] {
             assert!(got.contains(&want), "{want:?} in {got:?}");
         }
+        assert_eq!(&*rules.link_position("/html[@class='no-js w-1/2']/head[@id='h']/script"), "Head", "with attributes on the way");
     }
 
     #[test]
     fn very_deep_nesting_still_closes() {
         let html = format!("<nav>{}<a href=\"/in\">i</a>{}</nav><a href=\"/out\">o</a>", "<div>".repeat(2_000), "</div>".repeat(2_000));
         assert_eq!(filtered(&html, "/nav").0, ["/out"]);
+    }
+
+    #[test]
+    fn scripts_and_stray_end_tags_do_not_close_an_open_element() {
+        let html = format!(r#"{}<div id="menu"><div><script>x</script><style>y</style></span></div><a href="/x">x</a>"#, "<div>".repeat(600));
+        assert!(filtered(&html, "menu").0.is_empty());
+    }
+
+    #[test]
+    fn only_so_many_links_of_a_page_get_a_position() {
+        let position = |_: &str| "Content".into();
+        let html = format!(r#"{}<img src="/a.png" srcset="/b.png 1x, /c.png 2x">"#, r#"<img src="/i.png">"#.repeat(MAX_POSITIONS - 1));
+        let s = scan_with(&html, LinkRules { excluded: None, position: Some(&position) });
+        assert_eq!(s.links.len(), MAX_POSITIONS + 2);
+        assert_eq!(s.links.iter().filter(|l| !l.position.is_empty()).count(), MAX_POSITIONS);
     }
 
     #[test]

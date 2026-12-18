@@ -558,7 +558,7 @@ pub struct CrawlConfig {
 /// The page areas links are put in until the person changes them, most specific first.
 pub fn default_link_positions() -> Vec<(String, String)> {
     [
-        ("Head", "/html/head/.*"),
+        ("Head", r"(/html(\[.*\])?)?/head[/\[].*"),
         ("Navigation", r".*/nav[/\[].*"),
         ("Footer", r".*/footer[/\[].*"),
         ("Sidebar", r".*(/aside[/\[]|sidebar).*"),

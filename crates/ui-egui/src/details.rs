@@ -124,7 +124,7 @@ impl Rows {
                     4 => l.alt.clone(),
                     5 => tr(if l.follow { "True" } else { "False" }),
                     6 => l.status.clone(),
-                    _ => tr(&l.position),
+                    _ => l.position.to_string(),
                 })
                 .unwrap_or_default(),
         }

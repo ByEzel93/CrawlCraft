@@ -89,13 +89,15 @@ fn rewriting(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, selected: &mut
             &tr("Write %-escapes one way (%2F or %2f) and decode needless ones (%41 to A), so one URL isn't crawled twice."),
             |ui| {
                 use crawlcraft_core::config::PercentEncoding;
-                egui::ComboBox::from_id_salt("cfg_pct").selected_text(tr(r.percent_encoding.label())).width(180.0).show_ui(ui, |ui| {
+                let shown = egui::ComboBox::from_id_salt("cfg_pct").selected_text(tr(r.percent_encoding.label())).width(180.0).show_ui(ui, |ui| {
                     for p in PercentEncoding::ALL {
                         if crate::widgets::dropdown_item(ui, r.percent_encoding == p, &tr(p.label()), None).clicked() {
                             r.percent_encoding = p;
                         }
                     }
                 });
+                let name = format!("{}: {}", tr("Percent Encoding Mode"), tr(r.percent_encoding.label()));
+                shown.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &name));
             },
         );
         switch(ui, &mut r.https, &tr("Convert HTTP to HTTPS"), "");

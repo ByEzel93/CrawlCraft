@@ -133,15 +133,6 @@ impl UrlRules {
                 let _ = out.set_host(Some(&h));
             }
         }
-        if r.percent_encoding != PercentEncoding::None {
-            let upper = r.percent_encoding == PercentEncoding::Uppercase;
-            let path = normalise_escapes(out.path(), upper);
-            out.set_path(&path);
-            let query = out.query().map(|q| normalise_escapes(q, upper));
-            out.set_query(query.as_deref());
-            let fragment = out.fragment().map(|f| normalise_escapes(f, upper));
-            out.set_fragment(fragment.as_deref());
-        }
         let path = out.path().to_string();
         let last = path.rsplit('/').next().unwrap_or("");
         match r.trailing_slash {
@@ -160,6 +151,16 @@ impl UrlRules {
             } else {
                 out.query_pairs_mut().clear().extend_pairs(kept);
             }
+        }
+        // After the parameters are dropped: rebuilding the query writes escapes its own way.
+        if r.percent_encoding != PercentEncoding::None {
+            let upper = r.percent_encoding == PercentEncoding::Uppercase;
+            let path = normalise_escapes(out.path(), upper);
+            out.set_path(&path);
+            let query = out.query().map(|q| normalise_escapes(q, upper));
+            out.set_query(query.as_deref());
+            let fragment = out.fragment().map(|f| normalise_escapes(f, upper));
+            out.set_fragment(fragment.as_deref());
         }
         if r.lowercase {
             let lower = out.as_str().to_lowercase();
@@ -273,6 +274,10 @@ mod tests {
             assert!(keys.iter().all(|k| k == &keys[0]), "{mode:?}: {keys:?}");
             assert!(keys[0].contains(wanted) && keys[0].contains("/caf"), "{mode:?}: {}", keys[0]);
         }
+        let dropping = UrlRewrite { percent_encoding: PercentEncoding::Lowercase, remove_params: vec!["utm_source".into()], ..UrlRewrite::default() };
+        let rules = UrlRules::compile(&CrawlConfig { rewrite: dropping, ..CrawlConfig::default() }).expect("rules");
+        let out = rules.rewrite(&Url::parse("https://a.test/?q=%2F&x=%7e&utm_source=n").expect("url"));
+        assert_eq!(out.query(), Some("q=%2f&x=~"), "the mode also holds after a parameter is dropped");
         let plain = UrlRules::compile(&CrawlConfig::default()).expect("rules");
         let a = plain.rewrite(&Url::parse(forms[0]).expect("url"));
         let b = plain.rewrite(&Url::parse(forms[1]).expect("url"));

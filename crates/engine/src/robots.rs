@@ -33,7 +33,8 @@ impl Robots {
                     if v.is_empty() {
                         continue;
                     }
-                    let rule = (k == "allow", v);
+                    // Compared with escapes written one way (RFC 9309), so `%7e` matches `~`.
+                    let rule = (k == "allow", crawlcraft_core::rules::normalise_escapes(&v, true));
                     if group_agents.iter().any(|a| a == "*") {
                         star.push(rule.clone());
                     }
@@ -50,9 +51,10 @@ impl Robots {
 
     /// Whether `path_and_query` may be fetched.
     pub fn allowed(&self, path_and_query: &str) -> bool {
+        let path_and_query = crawlcraft_core::rules::normalise_escapes(path_and_query, true);
         let mut best: Option<(usize, bool)> = None;
         for (allow, pattern) in &self.rules {
-            if let Some(len) = match_len(pattern, path_and_query) {
+            if let Some(len) = match_len(pattern, &path_and_query) {
                 let better = match best {
                     None => true,
                     Some((l, a)) => len > l || (len == l && *allow && !a),
@@ -101,5 +103,13 @@ mod tests {
         assert!(!r.allowed("/private/x"));
         assert!(r.allowed("/private/open/page"));
         assert!(r.allowed("/public"));
+    }
+
+    #[test]
+    fn escapes_match_however_they_are_written() {
+        let r = Robots::parse("User-agent: *\nDisallow: /%7euser/\nDisallow: /caf%c3%a9\n", "crawlcraft");
+        assert!(!r.allowed("/~user/page"), "an escaped unreserved character matches the plain one");
+        assert!(!r.allowed("/caf%C3%A9"), "hex case doesn't matter");
+        assert!(r.allowed("/caf%2Fe"), "a different character still differs");
     }
 }

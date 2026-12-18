@@ -704,8 +704,13 @@ and writes one CSV per supported tab, then prints the issues.
   Lowercase. The two modes write every `%xx` escape in the path, query and fragment with upper-
   or lower-case hex digits and decode escapes of characters that never need one (letters, digits,
   `-._~`), as RFC 3986 normalisation does, so `/caf%c3%a9`, `/caf%C3%A9` and `/%63af%C3%a9` are
-  one URL. The host is left alone. It runs before Lowercase discovered URLs and the regex
-  replacements.
+  one URL. The host is left alone. It runs after query parameters are removed and before
+  Lowercase discovered URLs and the regex replacements.
+- robots.txt rules and the URL they're checked against are both compared with escapes written
+  one way (upper-case hex, unreserved characters decoded, as RFC 9309 asks), so a rewritten URL
+  is blocked by the same rules as before it was rewritten.
+- A URL a sitemap lists counts as listed under its rewritten form, the one that is crawled, so
+  URL Rewriting doesn't put a listed page under "URLs not in Sitemap".
 
 ## Tree view
 

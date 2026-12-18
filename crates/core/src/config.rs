@@ -749,7 +749,7 @@ impl CrawlConfig {
 }
 
 /// The numbers in filter names such as "Over 60 Characters".
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Thresholds {
     pub title_over_chars: usize,

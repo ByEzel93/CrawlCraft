@@ -14,7 +14,8 @@ use crate::render::{Rendered, Renderer};
 use crawlcraft_core::html::{self, Scanned};
 use crawlcraft_core::tabs::indexability_of;
 use crawlcraft_core::{
-    Analysis, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkRecord, PageAudit, PageRecord, SitemapInfo, a11y, custom, sitemap, structured, urls,
+    Analysis, AnalysisOptions, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkRecord, PageAudit, PageRecord, SitemapInfo, a11y, custom, sitemap, structured,
+    urls,
 };
 use url::Url;
 
@@ -247,12 +248,8 @@ impl Session {
 
     pub fn set_config(&mut self, config: CrawlConfig) {
         let mut s = self.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Options the analysis reads: a change makes the views work it out again.
-        let reread = s.config.ignore_non_indexable_issues != config.ignore_non_indexable_issues
-            || s.config.ignore_paginated_duplicates != config.ignore_paginated_duplicates
-            || s.config.non_descriptive_anchors != config.non_descriptive_anchors
-            || s.config.respect_self_refresh != config.respect_self_refresh
-            || s.config.duplicates != config.duplicates;
+        // Settings the reports read: a change makes the views work them out again.
+        let reread = s.config.thresholds != config.thresholds || AnalysisOptions::from(&s.config) != AnalysisOptions::from(&config);
         s.config = config;
         if reread {
             s.data.generation += 1;
@@ -293,13 +290,7 @@ impl Session {
         let due = !active || self.analysed_at.is_none_or(|t| t.elapsed() >= RECOUNT_EVERY);
         if self.analysis.0 != g && due {
             let config = self.config();
-            let options = crawlcraft_core::AnalysisOptions {
-                ignore_non_indexable: config.ignore_non_indexable_issues,
-                ignore_paginated: config.ignore_paginated_duplicates,
-                non_descriptive_anchors: config.non_descriptive_anchors.clone(),
-                respect_self_refresh: config.respect_self_refresh,
-                duplicates: config.duplicates.clone(),
-            };
+            let options = AnalysisOptions::from(&config);
             let a = self
                 .with_data(|d| Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options))
                 .with_custom(&config.custom_searches, &config.extractors);
@@ -1575,5 +1566,24 @@ mod tests {
         c.duplicates.near = false;
         s.set_config(c);
         assert!(!s.analysis().options.duplicates.near);
+    }
+
+    #[test]
+    fn a_changed_threshold_counts_again() {
+        use crawlcraft_core::{FilterId, TabId};
+        let mut s = Session::default();
+        let mut r = PageRecord::new("https://a.test/".into(), true, 0);
+        r.status_code = 200;
+        r.kind = crawlcraft_core::ContentKind::Html;
+        r.titles = vec!["A title of thirty-five characters..".into()];
+        s.lock().data.records.push(r);
+        s.lock().data.generation += 1;
+        let over = |s: &mut Session| s.filter_counts().get(TabId::PageTitles, FilterId::OverChars);
+        assert_eq!(over(&mut s), 0);
+        let (before, mut c) = (s.view_generation(), s.config());
+        c.thresholds.title_over_chars = 20;
+        s.set_config(c);
+        assert_eq!(over(&mut s), 1);
+        assert_ne!(s.view_generation(), before, "so the tables filter again too");
     }
 }

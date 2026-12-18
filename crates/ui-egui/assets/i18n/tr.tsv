@@ -1102,6 +1102,7 @@ Collapse	Daralt
 Expand	Genişlet
 This page has errors.	Bu sayfada hatalar var.
 Changed from the default	Varsayılandan değiştirildi
+Greyed-out settings can't be changed while a crawl is running or loaded. The others apply to its results at once.	Soluk ayarlar, bir tarama çalışırken veya yüklüyken değiştirilemez. Diğerleri sonuçlara hemen uygulanır.
 The configuration can't be changed while a crawl is running or loaded.	Bir tarama çalışırken veya yüklüyken yapılandırma değiştirilemez.
 Clear the crawl? Its results will be lost.	Tarama temizlensin mi? Sonuçları kaybolacak.
 Follow Internal "nofollow"	Dahili "nofollow" Bağlantıları İzle

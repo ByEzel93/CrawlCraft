@@ -1258,6 +1258,18 @@ impl Default for AnalysisOptions {
     }
 }
 
+impl From<&crate::CrawlConfig> for AnalysisOptions {
+    fn from(c: &crate::CrawlConfig) -> Self {
+        AnalysisOptions {
+            ignore_non_indexable: c.ignore_non_indexable_issues,
+            ignore_paginated: c.ignore_paginated_duplicates,
+            non_descriptive_anchors: c.non_descriptive_anchors.clone(),
+            respect_self_refresh: c.respect_self_refresh,
+            duplicates: c.duplicates.clone(),
+        }
+    }
+}
+
 impl AnalysisOptions {
     /// Whether `r` is checked for duplicate content.
     fn checks_content(&self, r: &PageRecord) -> bool {

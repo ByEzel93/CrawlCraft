@@ -376,8 +376,10 @@ and writes one CSV per supported tab, then prints the issues.
   Tree rows show an error mark and a changed-from-default mark. Our marks are "!" and a green dot;
   the original's glyphs were not read.
 - While a crawl is running or loaded, the pages are read-only, with a Clear Crawl action that asks
-  first, as in the original. Speed stays editable; this is estimated. Duplicates does too (our
-  choice), as it only changes how loaded results are read.
+  first, as in the original. Speed stays editable; this is estimated. Our choice: settings that only
+  change how results are read stay editable too, and apply to them at once: the Duplicates page,
+  Preferences except Soft 404 Phrases (read as each page is crawled), and on Advanced the two
+  Ignore switches and Respect Self Referencing Meta Refresh. The rest of those pages is greyed out.
 - The dialog opens at 960×660. The original only restores the last size, so this size is estimated.
   Our intro texts are our own words.
 - **Bordered sections**: the title sits on the border; padding is 15/10/10/10 and the outer margin 5.

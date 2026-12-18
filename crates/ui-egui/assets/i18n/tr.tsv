@@ -915,6 +915,12 @@ Remove this limit	Bu sınırı kaldır
 Not a valid regular expression:	Geçerli bir düzenli ifade değil:
 Archive Website	Web Sitesini Arşivle
 Do Not Archive	Arşivleme Yok
+Archive	Arşivle
+Archive Folder	Arşiv Klasörü
+Choose a folder	Bir klasör seçin
+Nothing is archived until a folder is chosen.	Bir klasör seçilene kadar hiçbir şey arşivlenmez.
+Archive failures:	Arşivlenemeyenler:
+Save each page (as rendered, in JavaScript mode) and file the crawl fetches to a folder, laid out by site and path, to browse offline.	Taramanın getirdiği her sayfayı (JavaScript modunda işlenmiş haliyle) ve dosyayı, çevrimdışı gezmek için site ve yola göre düzenlenmiş bir klasöre kaydet.
 Scaling Factor	Ölçekleme Faktörü
 Touch Enabled	Dokunmatik Etkin
 Resize to Content	İçeriğe Göre Yeniden Boyutlandır

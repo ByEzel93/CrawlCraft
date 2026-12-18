@@ -60,6 +60,40 @@ fn the_agent_server_writes_inside_its_write_root_and_nowhere_else() {
 }
 
 #[test]
+fn the_agent_server_archives_only_inside_its_write_root() {
+    let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-archive-{}", std::process::id()));
+    let (read, write) = (dir.join("read"), dir.join("write"));
+    std::fs::create_dir_all(&read).expect("read root");
+    std::fs::create_dir_all(&write).expect("write root");
+    let archive_to = |folder: &Path| {
+        let mut c = crawlcraft_core::CrawlConfig::default();
+        c.render.archive = true;
+        c.render.archive_folder = folder.display().to_string();
+        c
+    };
+    let render = |c: &crawlcraft_core::CrawlConfig| serde_json::json!({"settings": {"render": serde_json::to_value(&c.render).expect("render")}});
+    let outside = archive_to(&dir.join("outside"));
+    std::fs::write(read.join("outside.json"), outside.to_json()).expect("profile");
+    let replies = mcp(
+        &read,
+        &write,
+        &[
+            ("config_set", render(&outside)),
+            ("config_set", render(&archive_to(&write.join("site")))),
+            ("config_load", serde_json::json!({"path": "outside.json"})),
+            ("config_get", serde_json::json!({})),
+        ],
+    );
+    assert_eq!(replies.len(), 4, "every call is answered: {replies:?}");
+    assert!(replies[0].0, "a folder outside the write root is refused: {:?}", replies[0]);
+    assert!(!replies[1].0, "one inside is taken: {:?}", replies[1]);
+    assert!(replies[2].0, "a profile that brings one in is refused: {:?}", replies[2]);
+    let now: serde_json::Value = serde_json::from_str(&replies[3].1).expect("settings");
+    assert_eq!(now["render"]["archive_folder"], write.join("site").display().to_string(), "and the allowed folder stands: {now}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_agent_server_does_not_start_without_both_roots() {
     let status = Command::new(env!("CARGO_BIN_EXE_crawlcraft-cli"))
         .args(["mcp", "--automation-read-root", "."])

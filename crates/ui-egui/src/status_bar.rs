@@ -36,15 +36,23 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let frac = if p.total == 0 { 0.0 } else { p.completed as f32 / p.total as f32 };
     let label = tr(&format!("Completed {} of {} ({:.0}%) {} Remaining", p.completed, p.total, p.percent(), p.remaining()));
     crate::widgets::paint_progress(painter, bar, frac, &label, [Theme::c().header, Theme::accent_alpha(), Theme::c().text]);
-    if let Some((msg, err)) = &shell.message {
-        let color = if *err { Theme::c().danger } else { Theme::c().text_muted };
+    let archive = shell.session.archive_problem().map(|(n, first)| (format!("{} {n}: {}", tr("Archive failures:"), crate::i18n::message(&first)), true));
+    // Both show: the last command's result first, so an old archive failure never hides it.
+    let shown: Vec<(String, bool)> = shell.message.iter().map(|(m, e)| (crate::i18n::message(m), *e)).chain(archive).collect();
+    let text = shown.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>().join("  ·  ");
+    if !text.is_empty() {
+        let color = if shown.iter().any(|(_, e)| *e) { Theme::c().danger } else { Theme::c().text_muted };
         painter.with_clip_rect(Rect::from_min_max(pos2(rect.center().x + 110.0, rect.top()), pos2(bar.left() - 10.0, rect.bottom()))).text(
             pos2(bar.left() - 10.0, y),
             Align2::RIGHT_CENTER,
-            crate::i18n::message(msg),
+            &text,
             Theme::font(11.5),
             color,
         );
     }
-    ui.allocate_rect(rect, Sense::hover());
+    let bar = ui.allocate_rect(rect, Sense::hover());
+    if !text.is_empty() {
+        // The message is painted, so name it for assistive technology.
+        bar.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+    }
 }

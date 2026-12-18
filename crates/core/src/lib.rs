@@ -13,6 +13,7 @@
 //! - [`tabs`]: the tabs, their filters and columns, and which records each filter keeps.
 
 pub mod a11y;
+pub mod archive;
 pub mod codes;
 pub mod config;
 pub mod cookies;

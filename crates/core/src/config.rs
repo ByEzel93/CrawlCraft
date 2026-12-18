@@ -148,6 +148,10 @@ pub struct RenderConfig {
     pub rotate: bool,
     pub screenshots: bool,
     pub console_log: bool,
+    /// Archive Website: save each 2xx response (pages as rendered, in JavaScript mode) under
+    /// `archive_folder`, laid out by host and path.
+    pub archive: bool,
+    pub archive_folder: String,
 }
 
 impl RenderConfig {
@@ -182,6 +186,8 @@ impl Default for RenderConfig {
             rotate: false,
             screenshots: true,
             console_log: false,
+            archive: false,
+            archive_folder: String::new(),
         };
         r.apply_preset(0);
         r

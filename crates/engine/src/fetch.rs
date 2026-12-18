@@ -11,6 +11,8 @@ pub struct Fetched {
     pub reason: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    /// Why the body couldn't be read (too large, or the connection broke); `body` is then empty.
+    pub body_error: Option<String>,
     pub elapsed_ms: u64,
     pub http_version: String,
 }
@@ -53,8 +55,11 @@ pub fn get(agent: &ureq::Agent, url: &str, limit: u64, headers: &[(String, Strin
     let reason = status.canonical_reason().unwrap_or("").to_string();
     let headers = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
     let http_version = format!("{:?}", resp.version()).replace("HTTP/", "");
-    let body = resp.body_mut().with_config().limit(limit).read_to_vec().unwrap_or_default();
-    Ok(Fetched { status: status.as_u16(), reason, headers, body, elapsed_ms: started.elapsed().as_millis() as u64, http_version })
+    let (body, body_error) = match resp.body_mut().with_config().limit(limit).read_to_vec() {
+        Ok(b) => (b, None),
+        Err(e) => (Vec::new(), Some(e.to_string())),
+    };
+    Ok(Fetched { status: status.as_u16(), reason, headers, body, body_error, elapsed_ms: started.elapsed().as_millis() as u64, http_version })
 }
 
 fn describe(e: ureq::Error) -> String {

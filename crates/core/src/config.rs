@@ -533,6 +533,9 @@ pub struct CrawlConfig {
     /// Regexes; a link whose path in the page (see `html::ScannedLink::path`) matches one whole is
     /// neither followed nor counted, as for links in a menu or footer.
     pub exclude_link_paths: Vec<String>,
+    /// Custom Link Positions: (name, regex for the whole link path). The first that matches names
+    /// the page area a link is in.
+    pub link_positions: Vec<(String, String)>,
     pub rewrite: UrlRewrite,
     /// Hosts (or URL prefixes) treated as internal, such as a site's CDN.
     pub cdns: Vec<String>,
@@ -550,6 +553,20 @@ pub struct CrawlConfig {
     pub custom_searches: Vec<crate::custom::CustomSearch>,
     pub extractors: Vec<crate::custom::Extractor>,
     pub render: RenderConfig,
+}
+
+/// The page areas links are put in until the person changes them, most specific first.
+pub fn default_link_positions() -> Vec<(String, String)> {
+    [
+        ("Head", r"(/html(\[.*\])?)?/head[/\[].*"),
+        ("Navigation", r".*/nav[/\[].*"),
+        ("Footer", r".*/footer[/\[].*"),
+        ("Sidebar", r".*(/aside[/\[]|sidebar).*"),
+        ("Header", r".*/header[/\[].*"),
+        ("Content", ".*"),
+    ]
+    .map(|(n, p)| (n.to_string(), p.to_string()))
+    .to_vec()
 }
 
 impl Default for CrawlConfig {
@@ -610,6 +627,7 @@ impl Default for CrawlConfig {
             path_limits: Vec::new(),
             exclude: Vec::new(),
             exclude_link_paths: Vec::new(),
+            link_positions: default_link_positions(),
             rewrite: UrlRewrite::default(),
             cdns: Vec::new(),
             auth: StandardsAuth::default(),

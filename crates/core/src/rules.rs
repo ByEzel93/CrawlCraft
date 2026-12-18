@@ -11,6 +11,7 @@ pub struct UrlRules {
     include: Vec<(String, Regex)>,
     exclude: Vec<(String, Regex)>,
     link_paths: Vec<(String, Regex)>,
+    link_positions: Vec<(std::sync::Arc<str>, Regex)>,
     replace: Vec<(Regex, String)>,
     rewrite: UrlRewrite,
     cdns: Vec<String>,
@@ -49,6 +50,12 @@ impl UrlRules {
             include: list(&c.include)?,
             exclude: list(&c.exclude)?,
             link_paths: list(&c.exclude_link_paths)?,
+            link_positions: c
+                .link_positions
+                .iter()
+                .filter(|(_, p)| !p.trim().is_empty())
+                .map(|(n, p)| whole(p.trim(), false).map(|r| (n.trim().into(), r)))
+                .collect::<Result<_, _>>()?,
             replace,
             rewrite: c.rewrite.clone(),
             cdns: lines(&c.cdns).map(|s| s.to_ascii_lowercase()).collect(),
@@ -95,6 +102,16 @@ impl UrlRules {
     /// The Exclude Link Paths pattern a link's path matches, if any.
     pub fn link_path_excluded(&self, path: &str) -> Option<&str> {
         self.link_paths.iter().find(|(_, r)| r.is_match(path)).map(|(p, _)| p.as_str())
+    }
+
+    pub fn has_link_positions(&self) -> bool {
+        !self.link_positions.is_empty()
+    }
+
+    /// The page area a link with this path is in: the first Custom Link Position that matches, or
+    /// empty.
+    pub fn link_position(&self, path: &str) -> std::sync::Arc<str> {
+        self.link_positions.iter().find(|(_, r)| r.is_match(path)).map(|(n, _)| n.clone()).unwrap_or_default()
     }
 
     /// Whether an internal URL may be crawled under Include and Exclude.

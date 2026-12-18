@@ -358,8 +358,8 @@ impl Session {
 
     /// Whether the settings' patterns all compile. Asked before a command drops results, so a bad
     /// pattern (as in a loaded profile) doesn't cost the crawl that is open.
-    fn check_rules(&self) -> Result<(), String> {
-        UrlRules::compile(&self.lock().config).map(|_| ()).map_err(|e| format!("Invalid regular expression: {e}"))
+    fn check_rules(&self) -> Result<UrlRules, String> {
+        UrlRules::compile(&self.lock().config).map_err(|e| format!("Invalid regular expression: {e}"))
     }
 
     /// Starts crawling from `input` (what was typed in the address field).
@@ -530,11 +530,14 @@ impl Session {
     /// Crawls the given URLs again, at the depth they were found at, and replaces their results.
     /// Links found on them that weren't seen yet are crawled too. Returns how many were queued.
     pub fn respider(&mut self, addresses: &[String]) -> Result<usize, String> {
-        self.check_rules()?;
+        let rules = self.check_rules()?;
         let (queued, woke) = {
             let mut s = self.lock();
             if s.start.is_none() {
                 return Err("There is no crawl to crawl URLs again in".into());
+            }
+            if s.state == SpiderState::Idle {
+                adopt_rules(&mut s, rules);
             }
             let jobs: Vec<Job> = addresses
                 .iter()
@@ -579,6 +582,19 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+/// Puts the settings' URL rules in force for a finished crawl, which may have been crawled under
+/// others (or opened from a file whose rules didn't compile), and counts anew what the Limit by
+/// URL Path rules have let through.
+fn adopt_rules(s: &mut Shared, rules: UrlRules) {
+    s.per_path.clear();
+    for r in s.data.records.iter().chain(&s.data.left_out).filter(|r| r.internal) {
+        for (i, _) in rules.path_limits_for(&r.address) {
+            *s.per_path.entry(i).or_default() += 1;
+        }
+    }
+    s.rules = Arc::new(rules);
 }
 
 /// Drops the records of `gone` and the links found on them; returns how many records went.
@@ -979,10 +995,14 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
     Outcome { record: r, scanned, sitemap: None }
 }
 
-/// Reads a page, without the links Exclude Link Paths leaves out.
+/// Reads a page, without the links Exclude Link Paths leaves out and with each link's position.
 fn scan_page(html: &str, rules: &UrlRules) -> Scanned {
     let excluded = |path: &str| rules.link_path_excluded(path).is_some();
-    html::scan_without(html, rules.has_link_path_excludes().then_some(&excluded))
+    let position = |path: &str| rules.link_position(path);
+    html::scan_with(
+        html,
+        html::LinkRules { excluded: rules.has_link_path_excludes().then_some(&excluded), position: rules.has_link_positions().then_some(&position) },
+    )
 }
 
 /// Compares the original HTML with the rendered one and keeps what the browser reported.
@@ -1166,16 +1186,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         {
             redirect_target = Some(u);
         }
-        new_links.push(LinkRecord {
-            from: from.clone(),
-            to: redirect,
-            anchor: String::new(),
-            alt: None,
-            kind: LinkKind::Redirect,
-            follow: true,
-            has_size_attrs: true,
-            has_title: false,
-        });
+        new_links.push(LinkRecord::declared(&from, &redirect, LinkKind::Redirect));
     }
     if let Some(sc) = scanned {
         let page_url = Url::parse(&from).ok();
@@ -1207,6 +1218,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
                             follow,
                             has_size_attrs: l.has_size_attrs,
                             has_title: l.has_title,
+                            position: l.position.clone(),
                         });
                         invalid.push((to, why));
                     }
@@ -1228,6 +1240,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
                     follow,
                     has_size_attrs: l.has_size_attrs,
                     has_title: l.has_title,
+                    position: l.position.clone(),
                 });
                 targets.push((u, kind, follow));
             }
@@ -1245,16 +1258,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
             }
             for c in &record.canonicals {
                 if let Ok(u) = Url::parse(c) {
-                    new_links.push(LinkRecord {
-                        from: from.clone(),
-                        to: c.clone(),
-                        anchor: String::new(),
-                        alt: None,
-                        kind: LinkKind::Canonical,
-                        follow: true,
-                        has_size_attrs: true,
-                        has_title: false,
-                    });
+                    new_links.push(LinkRecord::declared(&from, c, LinkKind::Canonical));
                     targets.push((u, LinkKind::Canonical, true));
                 }
             }
@@ -1265,32 +1269,14 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     }
     for (list, kind) in [(&record.rel_next, LinkKind::Pagination), (&record.rel_prev, LinkKind::Pagination)] {
         for to in list {
-            new_links.push(LinkRecord {
-                from: from.clone(),
-                to: to.clone(),
-                anchor: String::new(),
-                alt: None,
-                kind,
-                follow: true,
-                has_size_attrs: true,
-                has_title: false,
-            });
+            new_links.push(LinkRecord::declared(&from, to, kind));
             if let Ok(u) = Url::parse(to) {
                 targets.push((u, kind, true));
             }
         }
     }
     for h in &record.hreflang {
-        new_links.push(LinkRecord {
-            from: from.clone(),
-            to: h.url.clone(),
-            anchor: h.code.clone(),
-            alt: None,
-            kind: LinkKind::Hreflang,
-            follow: true,
-            has_size_attrs: true,
-            has_title: false,
-        });
+        new_links.push(LinkRecord { anchor: h.code.clone(), ..LinkRecord::declared(&from, &h.url, LinkKind::Hreflang) });
         if let Ok(u) = Url::parse(&h.url) {
             targets.push((u, LinkKind::Hreflang, true));
         }

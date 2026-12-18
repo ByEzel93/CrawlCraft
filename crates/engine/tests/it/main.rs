@@ -422,6 +422,46 @@ fn links_in_an_excluded_link_path_are_neither_followed_nor_counted() {
 }
 
 #[test]
+fn the_link_tables_show_where_each_link_sits() {
+    let base = serve_with(|_| r#"<html><body><nav><a href="/menu">m</a></nav><div class="promo"><a href="/sale">s</a></div></body></html>"#.into());
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.link_positions.insert(0, ("Promo".into(), ".*class='promo'.*".into()));
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let rows = s.with_data(|d| crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Outlinks, &[format!("{base}/")], usize::MAX));
+    let got: Vec<(&str, &str)> = rows.iter().map(|r| (r.to.trim_start_matches(&base), &*r.position)).collect();
+    assert_eq!(got, [("/menu", "Navigation"), ("/sale", "Promo")]);
+}
+
+#[test]
+fn crawl_again_uses_the_settings_rules_also_after_opening_a_crawl_with_a_bad_one() {
+    let base = serve_with(|_| r#"<html><body><nav><a href="/menu">m</a></nav><a href="/post">p</a></body></html>"#.into());
+    let home = format!("{base}/");
+    let file = std::env::temp_dir().join(format!("crawlcraft-rules-{}.crawl", std::process::id()));
+    let mut s = Session::default();
+    s.dispatch(Command::Start(home.clone())).expect("start");
+    s.wait(|_| {});
+    let mut c = s.config();
+    c.exclude_link_paths = vec![".*/nav/.*".into()];
+    c.link_positions = vec![("Bad".into(), "(".into())];
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::SaveCrawl(file.clone())).expect("save");
+    let mut s = Session::default();
+    s.dispatch(Command::OpenCrawl(file.clone())).expect("open");
+    let _ = std::fs::remove_file(&file);
+    let outlinks = |s: &Session| s.with_data(|d| d.get(&home).map(|r| r.outlinks));
+    assert!(s.respider(std::slice::from_ref(&home)).is_err(), "not while a pattern is bad");
+    assert_eq!(outlinks(&s), Some(2), "and the row stays");
+    c.link_positions.clear();
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    assert_eq!(s.respider(std::slice::from_ref(&home)), Ok(1));
+    s.wait(|_| {});
+    assert_eq!(outlinks(&s), Some(1), "the saved exclusion applies");
+}
+
+#[test]
 fn a_bad_pattern_does_not_cost_the_open_crawl() {
     let base = serve();
     let mut s = Session::default();

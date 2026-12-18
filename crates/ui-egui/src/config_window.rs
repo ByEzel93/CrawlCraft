@@ -150,6 +150,7 @@ impl Page {
             P::UserAgent => "The user-agent sent with each request, and the one robots.txt is read for.",
             P::HttpHeader => "Extra headers sent with each request.",
             P::Custom => "Your own searches and extractions, run on every internal HTML page.",
+            P::LinkPositions => "Name the areas of a page, such as its navigation or footer. The Inlinks and Outlinks tables show which one each link is in.",
             P::CustomSearch => "Search the source code or text of internal HTML pages. Results show in the Custom Search tab.",
             P::CustomExtraction => "Extract data from internal HTML pages with XPath, CSS Path or regex. Results show in the Custom Extraction tab.",
             P::Authentication => "Sign in to sites that need it.",
@@ -170,7 +171,6 @@ impl Page {
                 | P::Spelling
                 | P::Embeddings
                 | P::Markdown
-                | P::LinkPositions
                 | P::CustomJavaScript
                 | P::ApiAccess
                 | P::FormsAuth
@@ -230,6 +230,7 @@ impl Page {
             P::Include => &["include"],
             P::ExcludeUrls => &["exclude"],
             P::ExcludeLinkPaths => &["exclude_link_paths"],
+            P::LinkPositions => &["link_positions"],
             P::Speed => &["max_threads", "limit_rate", "max_urls_per_sec"],
             P::UserAgent => &["user_agent", "robots_user_agent"],
             P::HttpHeader => &["http_headers"],
@@ -285,6 +286,9 @@ pub fn errors(c: &CrawlConfig) -> Vec<(Page, String)> {
     }
     if let Some(e) = only(&|t| t.exclude_link_paths = c.exclude_link_paths.clone()) {
         out.push((P::ExcludeLinkPaths, e));
+    }
+    if let Some(e) = only(&|t| t.link_positions = c.link_positions.clone()) {
+        out.push((P::LinkPositions, e));
     }
     if let Some(e) = only(&|t| t.rewrite = c.rewrite.clone()) {
         out.push((P::UrlRewriting, e));

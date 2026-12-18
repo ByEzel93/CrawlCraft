@@ -126,6 +126,27 @@ pub struct LinkRecord {
     pub has_size_attrs: bool,
     /// An image tag with a `title` attribute.
     pub has_title: bool,
+    /// The page area the link is in (Custom Link Positions); empty for one that isn't in the
+    /// page's content, as a redirect or canonical.
+    #[serde(default)]
+    pub position: std::sync::Arc<str>,
+}
+
+impl LinkRecord {
+    /// A link the page declares rather than shows: a redirect, canonical, pagination or hreflang.
+    pub fn declared(from: &str, to: &str, kind: LinkKind) -> LinkRecord {
+        LinkRecord {
+            from: from.into(),
+            to: to.into(),
+            anchor: String::new(),
+            alt: None,
+            kind,
+            follow: true,
+            has_size_attrs: true,
+            has_title: false,
+            position: Default::default(),
+        }
+    }
 }
 
 /// One `<link rel="alternate" hreflang>` annotation.

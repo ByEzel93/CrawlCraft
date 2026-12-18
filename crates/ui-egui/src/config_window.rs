@@ -143,6 +143,7 @@ impl Page {
             P::Include => "Only internal URLs that match one of these regular expressions are crawled. One expression a line; it must match the whole URL.",
             P::Exclude => "Keep URLs out of the crawl.",
             P::ExcludeUrls => "URLs that match one of these regular expressions are not crawled. One expression a line; it must match the whole URL.",
+            P::ContentArea => "Choose which parts of a page count as its content. The word count, readability and near duplicates read only those.",
             P::ExcludeLinkPaths => {
                 "Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it must match the whole path."
             }
@@ -166,16 +167,7 @@ impl Page {
     pub fn available(self) -> bool {
         !matches!(
             self,
-            P::ContentArea
-                | P::Duplicates
-                | P::Spelling
-                | P::Embeddings
-                | P::Markdown
-                | P::CustomJavaScript
-                | P::ApiAccess
-                | P::FormsAuth
-                | P::Segments
-                | P::CrawlAnalysis
+            P::Duplicates | P::Spelling | P::Embeddings | P::Markdown | P::CustomJavaScript | P::ApiAccess | P::FormsAuth | P::Segments | P::CrawlAnalysis
         )
     }
 
@@ -229,6 +221,7 @@ impl Page {
             P::Cdns => &["cdns"],
             P::Include => &["include"],
             P::ExcludeUrls => &["exclude"],
+            P::ContentArea => &["content_area"],
             P::ExcludeLinkPaths => &["exclude_link_paths"],
             P::LinkPositions => &["link_positions"],
             P::Speed => &["max_threads", "limit_rate", "max_urls_per_sec"],

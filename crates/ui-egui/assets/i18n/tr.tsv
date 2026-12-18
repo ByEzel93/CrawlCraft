@@ -880,6 +880,12 @@ The crawl summary is not drawn as a chart	Tarama özeti grafik olarak çizilmez
 The dashboard couldn't be saved:	Pano kaydedilemedi:
 The image couldn't be saved:	Görsel kaydedilemedi:
 Content Area	İçerik Alanı
+HTML Elements	HTML Öğeleri
+Classes	Sınıflar (class)
+IDs	Kimlikler (id)
+Choose which parts of a page count as its content. The word count, readability and near duplicates read only those.	Sayfanın hangi bölümlerinin içerik sayılacağını seçin. Kelime sayısı, okunabilirlik ve benzer sayfa kontrolü yalnızca bunları okur.
+Only text inside these counts as content. With nothing here, the whole body does. One a line.	Yalnızca bunların içindeki metin içerik sayılır. Burası boşsa sayfa gövdesinin tamamı sayılır. Her satıra bir tane.
+Text inside these never counts as content, also within an included part. One a line.	Bunların içindeki metin, dahil edilen bir bölümün içinde bile olsa, hiçbir zaman içerik sayılmaz. Her satıra bir tane.
 Embeddings	Gömmeler (Embeddings)
 Markdown	Markdown
 Link Paths	Bağlantı Yolları
@@ -888,7 +894,6 @@ Links whose place in the page matches one of these regular expressions, such as 
 One regular expression a line; it must match the whole path. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.	Her satıra bir düzenli ifade; yolun tamamıyla eşleşmelidir. Bir bağlantının yolu, içinde bulunduğu öğeleri id ve class değerleriyle sıralar: /html/body/footer[@class='site']/a gibi.
 Custom Link Positions	Özel Bağlantı Konumları
 Positions	Konumlar
-Restore Defaults	Varsayılanlara Dön
 No position	Konum yok
 Link Position	Bağlantı Konumu
 Name the areas of a page, such as its navigation or footer. The Inlinks and Outlinks tables show which one each link is in.	Sayfanın bölümlerini adlandırın (ör. gezinme ya da alt bilgi). Gelen ve Giden Bağlantılar tabloları her bağlantının hangisinde olduğunu gösterir.

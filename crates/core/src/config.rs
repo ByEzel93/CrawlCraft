@@ -536,6 +536,7 @@ pub struct CrawlConfig {
     /// Custom Link Positions: (name, regex for the whole link path). The first that matches names
     /// the page area a link is in.
     pub link_positions: Vec<(String, String)>,
+    pub content_area: ContentArea,
     pub rewrite: UrlRewrite,
     /// Hosts (or URL prefixes) treated as internal, such as a site's CDN.
     pub cdns: Vec<String>,
@@ -553,6 +554,64 @@ pub struct CrawlConfig {
     pub custom_searches: Vec<crate::custom::CustomSearch>,
     pub extractors: Vec<crate::custom::Extractor>,
     pub render: RenderConfig,
+}
+
+/// Elements picked by tag, class or id.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ElementList {
+    pub elements: Vec<String>,
+    pub classes: Vec<String>,
+    pub ids: Vec<String>,
+}
+
+impl ElementList {
+    /// The list as a page is checked against it: no blank lines, tags in lower case, and no
+    /// leading `.` or `#` (as a CSS selector would have).
+    pub fn cleaned(&self) -> ElementList {
+        let list = |v: &[String], mark: &str| -> Vec<String> {
+            v.iter().map(|s| s.trim()).map(|s| s.strip_prefix(mark).unwrap_or(s).to_string()).filter(|s| !s.is_empty()).collect()
+        };
+        ElementList {
+            elements: self.elements.iter().map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect(),
+            classes: list(&self.classes, "."),
+            ids: list(&self.ids, "#"),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.elements.is_empty() && self.classes.is_empty() && self.ids.is_empty()
+    }
+
+    /// Whether a [cleaned](ElementList::cleaned) list picks this element.
+    pub fn picks(&self, tag: &str, class: Option<&str>, id: Option<&str>) -> bool {
+        self.elements.iter().any(|e| e == tag)
+            || class.is_some_and(|c| c.split_ascii_whitespace().any(|c| self.classes.iter().any(|k| k == c)))
+            || id.is_some_and(|i| self.ids.iter().any(|k| k == i.trim_ascii()))
+    }
+}
+
+/// Configuration › Content › Content Area: which text of a page counts as its content. Text
+/// counts inside an included element (anywhere, when none is included) and outside every excluded
+/// one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ContentArea {
+    pub include: ElementList,
+    pub exclude: ElementList,
+}
+
+impl Default for ContentArea {
+    fn default() -> Self {
+        let exclude = ElementList { elements: vec!["nav".into(), "footer".into()], ..ElementList::default() };
+        ContentArea { include: ElementList::default(), exclude }
+    }
+}
+
+impl ContentArea {
+    pub fn cleaned(&self) -> ContentArea {
+        ContentArea { include: self.include.cleaned(), exclude: self.exclude.cleaned() }
+    }
 }
 
 /// The page areas links are put in until the person changes them, most specific first.
@@ -628,6 +687,7 @@ impl Default for CrawlConfig {
             exclude: Vec::new(),
             exclude_link_paths: Vec::new(),
             link_positions: default_link_positions(),
+            content_area: ContentArea::default(),
             rewrite: UrlRewrite::default(),
             cdns: Vec::new(),
             auth: StandardsAuth::default(),

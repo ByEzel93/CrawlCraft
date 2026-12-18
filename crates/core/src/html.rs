@@ -2,6 +2,7 @@
 //! on-page audit needs: titles, meta tags, headings, canonicals, links, images and body text.
 //! It isn't a full HTML parser: it never builds a tree and tolerates broken markup.
 
+use crate::config::ContentArea;
 use crate::page::LinkKind;
 
 /// One link or resource reference found in the page.
@@ -19,22 +20,24 @@ pub struct ScannedLink {
     pub blank_unsafe: bool,
     /// An image listed in a `srcset` (read only when the crawl asks for them).
     pub srcset: bool,
-    /// The page area the link sits in ([`LinkRules::position`]); empty when none is asked for.
+    /// The page area the link sits in ([`ScanRules::position`]); empty when none is asked for.
     pub position: std::sync::Arc<str>,
 }
 
 /// Names the page area a link path is in.
 pub type NamePath<'a> = dyn Fn(&str) -> std::sync::Arc<str> + 'a;
 
-/// What a scan does with each link by its path in the page: the open elements from `html` down to
-/// the link's own, each with its `id` and `class` (`/html/body/footer[@class='site']/a`). No path
-/// is built when neither is given.
+/// What a scan makes of the place things have in the page. A link's path is the open elements from
+/// `html` down to its own, each with its `id` and `class` (`/html/body/footer[@class='site']/a`);
+/// none is built when neither link rule is given.
 #[derive(Clone, Copy, Default)]
-pub struct LinkRules<'a> {
+pub struct ScanRules<'a> {
     /// Whether the link is left out, as if it weren't there.
     pub excluded: Option<&'a dyn Fn(&str) -> bool>,
     /// The name of the page area the link is in.
     pub position: Option<&'a NamePath<'a>>,
+    /// The [cleaned](ContentArea::cleaned) content area; the default one when not given.
+    pub content: Option<&'a ContentArea>,
 }
 
 /// One step of a link path: the tag, then `[@id='…']` and `[@class='…']` when it has them.
@@ -60,13 +63,26 @@ const MAX_PATH: usize = 8 * 1024;
 /// The most links of one page given a position: the most a crawl can be set to read from a page.
 const MAX_POSITIONS: usize = 50_000;
 
-/// Follows the open elements and applies the [`LinkRules`]. Only one path is held at a time.
-struct LinkPath<'a> {
-    rules: LinkRules<'a>,
-    /// Each open element's tag, and how long `path` was before it.
-    open: Vec<(String, usize)>,
+/// One open element.
+struct Open {
+    tag: String,
+    /// How long the path was before it.
+    before: usize,
+    /// Whether the content area includes or excludes it.
+    included: bool,
+    excluded: bool,
+}
+
+/// Follows the open elements and applies the [`ScanRules`]. Only one path is held at a time.
+struct OpenElements<'a> {
+    rules: ScanRules<'a>,
+    content: &'a ContentArea,
+    open: Vec<Open>,
     /// How many of each tag are open, so an end tag without a start costs nothing to ignore.
     tags: std::collections::HashMap<String, usize>,
+    /// How many open elements the content area includes, and excludes.
+    included: usize,
+    excluded: usize,
     path: String,
 }
 
@@ -77,7 +93,7 @@ struct Placed {
     position: std::sync::Arc<str>,
 }
 
-impl LinkPath<'_> {
+impl OpenElements<'_> {
     /// Applies the rules to a link on this element, inside the open ones.
     fn place(&mut self, label: &str, links: usize) -> Placed {
         let before = self.path.len();
@@ -98,11 +114,34 @@ impl LinkPath<'_> {
         }
     }
 
+    /// Whether links need their path.
+    fn has_paths(&self) -> bool {
+        self.rules.excluded.is_some() || self.rules.position.is_some()
+    }
+
+    fn is_open(&self, tag: &str) -> bool {
+        self.tags.get(tag).is_some_and(|n| *n > 0)
+    }
+
+    /// Whether a start tag leaves its element open. As in a browser, a closing slash (`<div/>`)
+    /// only counts in SVG and MathML.
+    fn stays_open(&self, name: &str, slash: bool) -> bool {
+        let foreign = || matches!(name, "svg" | "math") || self.is_open("svg") || self.is_open("math");
+        !crate::dom::VOID.contains(&name) && !(slash && foreign())
+    }
+
+    /// Whether text here counts as the page's content.
+    fn in_content(&self) -> bool {
+        self.excluded == 0 && (self.included > 0 || self.content.include.is_empty())
+    }
+
     fn truncate(&mut self, i: usize) {
-        if let Some((_, before)) = self.open.get(i) {
-            self.path.truncate(*before);
-            for (tag, _) in self.open.drain(i..) {
-                if let Some(n) = self.tags.get_mut(&tag) {
+        if let Some(first) = self.open.get(i) {
+            self.path.truncate(first.before);
+            for e in self.open.drain(i..) {
+                self.included -= usize::from(e.included);
+                self.excluded -= usize::from(e.excluded);
+                if let Some(n) = self.tags.get_mut(&e.tag) {
                     *n -= 1;
                 }
             }
@@ -111,20 +150,31 @@ impl LinkPath<'_> {
 
     /// Ends what a new `name` element ends implicitly.
     fn implied_end(&mut self, name: &str) {
-        if let Some(i) = crate::dom::implied_end(self.open.iter().map(|(n, _)| n.as_str()), name) {
+        // Without one of them open there's nothing to look for, however deep the page is.
+        if !crate::dom::ended_by(name).iter().any(|t| self.is_open(t)) {
+            return;
+        }
+        if let Some(i) = crate::dom::implied_end(self.open.iter().map(|e| e.tag.as_str()), name) {
             self.truncate(i);
         }
     }
 
-    fn open(&mut self, name: &str, label: &str) {
+    fn open(&mut self, name: &str, attrs: &[(String, String)], label: Option<&str>) {
+        let (class, id) = (attr(attrs, "class"), attr(attrs, "id"));
+        let included = self.content.include.picks(name, class.as_deref(), id.as_deref());
+        let excluded = self.content.exclude.picks(name, class.as_deref(), id.as_deref());
+        self.included += usize::from(included);
+        self.excluded += usize::from(excluded);
         *self.tags.entry(name.to_string()).or_default() += 1;
-        self.open.push((name.to_string(), self.path.len()));
-        self.add(label);
+        self.open.push(Open { tag: name.to_string(), before: self.path.len(), included, excluded });
+        if let Some(label) = label {
+            self.add(label);
+        }
     }
 
     fn close(&mut self, name: &str) {
         if self.tags.get(name).is_some_and(|&n| n > 0)
-            && let Some(i) = self.open.iter().rposition(|(n, _)| n == name)
+            && let Some(i) = self.open.iter().rposition(|e| e.tag == name)
         {
             self.truncate(i);
         }
@@ -279,19 +329,17 @@ struct Captures {
     h1: Option<String>,
     h2: Option<String>,
     anchor: Option<ScannedLink>,
-    /// Inside `<nav>` or `<footer>`: text there is left out of the content area.
-    outside_content: u32,
-    /// Body text of the content area (the body without navigation and footer).
+    /// Body text of the content area.
     content: String,
 }
 
 /// Scans `html` and returns its SEO elements.
 pub fn scan(html: &str) -> Scanned {
-    scan_with(html, LinkRules::default())
+    scan_with(html, ScanRules::default())
 }
 
 /// [`scan`], applying `rules` to each link by its place in the page.
-pub fn scan_with(html: &str, rules: LinkRules<'_>) -> Scanned {
+pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
     let mut out = Scanned::default();
     let mut cap = Captures::default();
     let mut body_text = String::new();
@@ -299,15 +347,22 @@ pub fn scan_with(html: &str, rules: LinkRules<'_>) -> Scanned {
     let b = html.as_bytes();
     let mut i = 0;
     let mut text_start = 0;
-    let mut place =
-        (rules.excluded.is_some() || rules.position.is_some()).then(|| LinkPath { rules, open: Vec::new(), tags: Default::default(), path: String::new() });
+    let default;
+    let content = match rules.content {
+        Some(c) => c,
+        None => {
+            default = ContentArea::default();
+            &default
+        }
+    };
+    let mut place = OpenElements { rules, content, open: Vec::new(), tags: Default::default(), included: 0, excluded: 0, path: String::new() };
     while i < b.len() {
         if b[i] != b'<' {
             i += 1;
             continue;
         }
         if i > text_start {
-            text(&html[text_start..i], &mut cap, &mut body_text, in_head);
+            text(&html[text_start..i], &mut cap, &mut body_text, in_head, place.in_content());
         }
         let rest = &html[i..];
         if rest.starts_with("<!--") {
@@ -318,9 +373,7 @@ pub fn scan_with(html: &str, rules: LinkRules<'_>) -> Scanned {
             let end = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
             let name = tag_name(&html[i + 2..end.saturating_sub(1).max(i + 2)]);
             close(&name, &mut cap, &mut out, &mut in_head);
-            if let Some(f) = &mut place {
-                f.close(&name);
-            }
+            place.close(&name);
             i = end;
         } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
             let end = tag_end(b, i + 1);
@@ -330,14 +383,13 @@ pub fn scan_with(html: &str, rules: LinkRules<'_>) -> Scanned {
             i = end;
             // The element's step in the path, and what the rules say of a link on it.
             let mut placed = Placed::default();
-            let label = place.as_mut().map(|f| {
-                f.implied_end(&name);
-                let label = element_label(&name, &attrs);
-                if matches!(name.as_str(), "a" | "img" | "source" | "link" | "script") {
-                    placed = f.place(&label, out.links.len());
-                }
-                label
-            });
+            place.implied_end(&name);
+            let label = place.has_paths().then(|| element_label(&name, &attrs));
+            if let Some(label) = &label
+                && matches!(name.as_str(), "a" | "img" | "source" | "link" | "script")
+            {
+                placed = place.place(label, out.links.len());
+            }
             if name == "script"
                 && !attrs.iter().any(|(n, v)| {
                     (n == "type" && v.trim().eq_ignore_ascii_case("application/ld+json"))
@@ -399,11 +451,8 @@ pub fn scan_with(html: &str, rules: LinkRules<'_>) -> Scanned {
                         l.position = placed.position.clone();
                     }
                 }
-                if let (Some(f), Some(label)) = (&mut place, &label)
-                    && !crate::dom::VOID.contains(&name.as_str())
-                    && !inner.trim_end().ends_with('/')
-                {
-                    f.open(&name, label);
+                if place.stays_open(&name, inner.ends_with('/')) {
+                    place.open(&name, &attrs, label.as_deref());
                 }
             }
         } else {
@@ -413,7 +462,7 @@ pub fn scan_with(html: &str, rules: LinkRules<'_>) -> Scanned {
         text_start = i;
     }
     if text_start < b.len() {
-        text(&html[text_start..], &mut cap, &mut body_text, in_head);
+        text(&html[text_start..], &mut cap, &mut body_text, in_head, place.in_content());
     }
     if let Some(a) = cap.anchor.take() {
         out.links.push(a);
@@ -423,8 +472,7 @@ pub fn scan_with(html: &str, rules: LinkRules<'_>) -> Scanned {
         l.position = Default::default();
     }
     let words: Vec<&str> = body_text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).collect();
-    // Word count, readability and near duplicates read the content area (no nav, no footer), as
-    // the modelled program does by default; the exact-duplicate hash covers the whole body.
+    // Word count, readability and near duplicates read the content area; the exact-duplicate hash covers the whole body.
     let content: Vec<&str> = cap.content.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).collect();
     out.word_count = content.len();
     out.syllables = content.iter().map(|w| syllables(w)).sum();
@@ -551,7 +599,6 @@ fn open(name: &str, attrs: &[(String, String)], cap: &mut Captures, out: &mut Sc
             out.amp.html_amp = attrs.iter().any(|(n, _)| n == "amp" || n == "⚡");
         }
         "head" => out.amp.head_tag = true,
-        "nav" | "footer" => cap.outside_content += 1,
         "body" => {
             out.amp.body_tag = true;
             *in_head = false;
@@ -701,7 +748,6 @@ fn link_tag(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
 fn close(name: &str, cap: &mut Captures, out: &mut Scanned, in_head: &mut bool) {
     match name {
         "head" => *in_head = false,
-        "nav" | "footer" => cap.outside_content = cap.outside_content.saturating_sub(1),
         "title" => {
             if let Some(t) = cap.title.take() {
                 out.titles.push(collapse(&t));
@@ -727,7 +773,7 @@ fn close(name: &str, cap: &mut Captures, out: &mut Scanned, in_head: &mut bool) 
     }
 }
 
-fn text(raw: &str, cap: &mut Captures, body: &mut String, in_head: bool) {
+fn text(raw: &str, cap: &mut Captures, body: &mut String, in_head: bool, in_content: bool) {
     let t = decode_entities(raw);
     for buf in [&mut cap.title, &mut cap.h1, &mut cap.h2].into_iter().flatten() {
         buf.push_str(&t);
@@ -738,7 +784,7 @@ fn text(raw: &str, cap: &mut Captures, body: &mut String, in_head: bool) {
     if !in_head && cap.title.is_none() {
         body.push(' ');
         body.push_str(&t);
-        if cap.outside_content == 0 {
+        if in_content {
             cap.content.push(' ');
             cap.content.push_str(&t);
         }
@@ -852,7 +898,7 @@ mod tests {
             asked.borrow_mut().push(p.to_string());
             !excluded.is_empty() && p.contains(excluded)
         };
-        let s = scan_with(html, LinkRules { excluded: Some(&test), position: None });
+        let s = scan_with(html, ScanRules { excluded: Some(&test), position: None, content: None });
         (s.links.into_iter().map(|l| l.href).collect(), asked.into_inner())
     }
 
@@ -883,6 +929,46 @@ mod tests {
     }
 
     #[test]
+    fn the_content_area_decides_what_is_read_as_content() {
+        use crate::config::ElementList;
+        let page = |legal: &str| {
+            format!(
+                r#"<html><body><nav>menu words</nav><div id="post"><p>one two three four five six <span class="ad big">buy now</span></p></div>
+                <div class="legal small">{legal}</div><footer>end</footer></body></html>"#
+            )
+        };
+        let read = |html: &str, area: &ContentArea| scan_with(html, ScanRules { content: Some(&area.cleaned()), ..ScanRules::default() });
+        let list = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let (a, b) = (page("all rights reserved by the first company"), page("other terms apply to everything shown here today"));
+        let default = ContentArea::default();
+        assert_eq!(read(&a, &default).word_count, 8 + 7, "without nav and footer");
+        assert_ne!(read(&a, &default).minhash, read(&b, &default).minhash);
+
+        let mut no_legal = default.clone();
+        no_legal.exclude.classes = list(&[".legal", " "]);
+        assert_eq!(read(&a, &no_legal).word_count, 8, "a class is left out, with or without its dot");
+        assert_eq!(read(&a, &no_legal).minhash, read(&b, &no_legal).minhash, "so the pages are near duplicates");
+        assert_ne!(read(&a, &no_legal).text_hash, read(&b, &no_legal).text_hash, "but not exact ones");
+
+        let only = ContentArea {
+            include: ElementList { ids: list(&["#post"]), ..ElementList::default() },
+            exclude: ElementList { classes: list(&["ad"]), ..ElementList::default() },
+        };
+        assert_eq!(read(&a, &only).word_count, 6, "only what's included, less what's excluded in it");
+        let everything = ContentArea { include: ElementList::default(), exclude: ElementList::default() };
+        assert_eq!(read(&a, &everything).word_count, 2 + 8 + 7 + 1);
+        let upper = ContentArea { include: ElementList { elements: list(&["NAV"]), ..ElementList::default() }, ..everything };
+        assert_eq!(read(&a, &upper).word_count, 2, "tags ignore case");
+
+        let words = |body: &str, area: &ContentArea| read(&format!("<html><body>{body}</body></html>"), area).word_count;
+        assert_eq!(words("<nav/>menu</nav>main", &default), 1, "a slash doesn't close an HTML element");
+        assert_eq!(words("<div><nav>menu</div>main", &default), 1, "an unclosed element ends with the one around it");
+        let icons = ContentArea { exclude: ElementList { classes: list(&["icon"]), ..ElementList::default() }, ..ContentArea::default() };
+        assert_eq!(words(r#"<svg><g class="icon"/><text>label</text></svg>main"#, &icons), 2, "but it closes an SVG one");
+        assert_eq!(words("<div class='icon\u{a0}set'>a</div><div class='big\ticon'>b</div>main", &icons), 2, "classes split as HTML splits them");
+    }
+
+    #[test]
     fn links_are_put_in_the_default_page_areas() {
         let rules = crate::rules::UrlRules::compile(&crate::CrawlConfig::default()).expect("defaults");
         let position = |p: &str| rules.link_position(p);
@@ -891,7 +977,7 @@ mod tests {
             <header class="top"><a href="/logo"><img src="/l.png"></a><nav><a href="/menu">m</a></nav></header>
             <main><a href="/post">p</a><div class="my-sidebar"><a href="/side">s</a></div></main>
             <aside><a href="/aside">a</a></aside><footer><a href="/legal">l</a></footer>"#,
-            LinkRules { excluded: None, position: Some(&position) },
+            ScanRules { excluded: None, position: Some(&position), content: None },
         );
         let got: Vec<(&str, &str)> = s.links.iter().map(|l| (l.href.as_str(), &*l.position)).collect();
         for want in [
@@ -926,7 +1012,7 @@ mod tests {
     fn only_so_many_links_of_a_page_get_a_position() {
         let position = |_: &str| "Content".into();
         let html = format!(r#"{}<img src="/a.png" srcset="/b.png 1x, /c.png 2x">"#, r#"<img src="/i.png">"#.repeat(MAX_POSITIONS - 1));
-        let s = scan_with(&html, LinkRules { excluded: None, position: Some(&position) });
+        let s = scan_with(&html, ScanRules { excluded: None, position: Some(&position), content: None });
         assert_eq!(s.links.len(), MAX_POSITIONS + 2);
         assert_eq!(s.links.iter().filter(|l| !l.position.is_empty()).count(), MAX_POSITIONS);
     }

@@ -27,6 +27,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         }
         Page::Include => matcher(ui, c, &mut st.test_include, true),
         Page::ExcludeUrls => matcher(ui, c, &mut st.test_exclude, false),
+        Page::ContentArea => content_area(ui, c),
         Page::LinkPositions => link_positions(ui, c, &mut st.test_link_path),
         Page::ExcludeLinkPaths => link_paths(ui, c, &mut st.test_link_path),
         Page::Speed => speed(ui, c),
@@ -254,6 +255,34 @@ fn named(edit: &egui::Response, name: &str) {
     edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, name));
 }
 
+/// Content › Content Area: the elements, classes and ids whose text is, or isn't, content.
+fn content_area(ui: &mut Ui, c: &mut CrawlConfig) {
+    use crawlcraft_core::config::{ContentArea, ElementList};
+    let lists = |ui: &mut Ui, l: &mut ElementList, hints: [&str; 3]| {
+        for (name, v, hint) in [("HTML Elements", &mut l.elements, hints[0]), ("Classes", &mut l.classes, hints[1]), ("IDs", &mut l.ids, hints[2])] {
+            let label = ui.label(tr(name));
+            lines(ui, v, 3, f32::INFINITY, hint).labelled_by(label.id);
+            ui.add_space(6.0);
+        }
+    };
+    let muted = |ui: &mut Ui, text: &str| {
+        ui.label(egui::RichText::new(tr(text)).color(Theme::c().text_muted));
+        ui.add_space(6.0);
+    };
+    let area = &mut c.content_area;
+    section(ui, "Include", None, |ui| {
+        muted(ui, "Only text inside these counts as content. With nothing here, the whole body does. One a line.");
+        lists(ui, &mut area.include, ["main", "article-body", "content"]);
+    });
+    section(ui, "Exclude", None, |ui| {
+        muted(ui, "Text inside these never counts as content, also within an included part. One a line.");
+        lists(ui, &mut area.exclude, ["nav", "cookie-banner", "comments"]);
+    });
+    if ui.add_enabled(*area != ContentArea::default(), egui::Button::new(tr("Reset to Default"))).clicked() {
+        *area = ContentArea::default();
+    }
+}
+
 /// Custom › Link Positions: the page areas and the pattern for each, tried from the top.
 fn link_positions(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
     section(ui, "Positions", None, |ui| {
@@ -297,7 +326,7 @@ fn link_positions(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
                 // Above the last one, which by default takes whatever is left.
                 list.insert(list.len().saturating_sub(1), (String::new(), String::new()));
             }
-            if ui.button(tr("Restore Defaults")).clicked() {
+            if ui.button(tr("Reset to Default")).clicked() {
                 *list = crawlcraft_core::config::default_link_positions();
             }
         });

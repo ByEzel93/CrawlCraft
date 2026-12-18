@@ -995,13 +995,17 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
     Outcome { record: r, scanned, sitemap: None }
 }
 
-/// Reads a page, without the links Exclude Link Paths leaves out and with each link's position.
+/// Reads a page, without the links Exclude Link Paths leaves out, with each link's position and the text of the content area.
 fn scan_page(html: &str, rules: &UrlRules) -> Scanned {
     let excluded = |path: &str| rules.link_path_excluded(path).is_some();
     let position = |path: &str| rules.link_position(path);
     html::scan_with(
         html,
-        html::LinkRules { excluded: rules.has_link_path_excludes().then_some(&excluded), position: rules.has_link_positions().then_some(&position) },
+        html::ScanRules {
+            excluded: rules.has_link_path_excludes().then_some(&excluded),
+            position: rules.has_link_positions().then_some(&position),
+            content: Some(rules.content_area()),
+        },
     )
 }
 

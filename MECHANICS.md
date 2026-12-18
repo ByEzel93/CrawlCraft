@@ -231,7 +231,8 @@ and writes one CSV per supported tab, then prints the issues.
   Issue List, Non-Indexable Status, tab charts); the default board's choice and layout are
   estimated: three number cards on top, list and three ring charts below. Not editable yet.
 - Content area: word count, readability and near duplicates read the body without `<nav>` and
-  `<footer>` (the original's default content area); the exact-duplicate hash keeps the whole body.
+  `<footer>` (the original's default content area) unless Content › Content Area says otherwise;
+  the exact-duplicate hash keeps the whole body.
 - Near duplicates: MinHash (64 values) of five-word shingles, 90% threshold (the original's
   default, from its issue text), exact duplicates excluded; candidates come from 16 bands of 4.
 - Broken Bookmark: a same-site link `#fragment` whose target (crawled as 200 HTML) has no such
@@ -800,6 +801,19 @@ and writes one CSV per supported tab, then prints the issues.
   is worked out as a page is crawled, so a change applies to the next crawl; a crawl saved before
   this existed shows none. Links after a page's first 50,000 get no position. Names show as they
   are set, the defaults' in English, so the window and the CSV files agree.
+
+## Content Area
+
+- Configuration › Content › Content Area: include and exclude lists, each of HTML elements, classes
+  and ids, one a line. Text is content when it's inside an included element (anywhere in the
+  body when nothing is included) and inside no excluded one, so an exclusion wins. The default
+  excludes `nav` and `footer`.
+- Our choice: tags ignore case; classes and ids are matched whole and by case, as in CSS, and may
+  be written with their `.` or `#`.
+- Read by the word count, Low Content Pages, readability, near duplicates and the JavaScript tab's
+  word counts. Exact duplicates, Lorem Ipsum, custom search and extraction read the whole page. It
+  applies as pages are crawled, so a change needs a new crawl or Crawl Again.
+- An area ends with its element; an unclosed one ends with the element around it.
 
 ## Tree view
 

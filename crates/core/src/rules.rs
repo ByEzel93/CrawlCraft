@@ -12,6 +12,7 @@ pub struct UrlRules {
     exclude: Vec<(String, Regex)>,
     link_paths: Vec<(String, Regex)>,
     link_positions: Vec<(std::sync::Arc<str>, Regex)>,
+    content_area: crate::config::ContentArea,
     replace: Vec<(Regex, String)>,
     rewrite: UrlRewrite,
     cdns: Vec<String>,
@@ -50,6 +51,7 @@ impl UrlRules {
             include: list(&c.include)?,
             exclude: list(&c.exclude)?,
             link_paths: list(&c.exclude_link_paths)?,
+            content_area: c.content_area.cleaned(),
             link_positions: c
                 .link_positions
                 .iter()
@@ -102,6 +104,11 @@ impl UrlRules {
     /// The Exclude Link Paths pattern a link's path matches, if any.
     pub fn link_path_excluded(&self, path: &str) -> Option<&str> {
         self.link_paths.iter().find(|(_, r)| r.is_match(path)).map(|(p, _)| p.as_str())
+    }
+
+    /// Which text of a page counts as its content.
+    pub fn content_area(&self) -> &crate::config::ContentArea {
+        &self.content_area
     }
 
     pub fn has_link_positions(&self) -> bool {

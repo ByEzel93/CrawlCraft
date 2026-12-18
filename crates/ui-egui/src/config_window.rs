@@ -145,6 +145,9 @@ impl Page {
             P::ExcludeUrls => "URLs that match one of these regular expressions are not crawled. One expression a line; it must match the whole URL.",
             P::ContentArea => "Choose which parts of a page count as its content. The word count, readability and near duplicates read only those.",
             P::Duplicates => "Choose what the Content tab reports as duplicate content. A change applies to the results at once, without a new crawl.",
+            P::CrawlAnalysis => {
+                "Some checks need the whole crawl, so they run when it ends or is paused. Crawl Analysis › Start runs them again; crawling on clears what they found."
+            }
             P::Markdown => {
                 "Save each page's content as a Markdown file as it's crawled, for notes, search or AI tools. The Content Area settings decide what counts as content."
             }
@@ -169,14 +172,14 @@ impl Page {
 
     /// Whether this version has the page.
     pub fn available(self) -> bool {
-        !matches!(self, P::Spelling | P::Embeddings | P::CustomJavaScript | P::ApiAccess | P::FormsAuth | P::Segments | P::CrawlAnalysis)
+        !matches!(self, P::Spelling | P::Embeddings | P::CustomJavaScript | P::ApiAccess | P::FormsAuth | P::Segments)
     }
 
     /// What of the page can be changed while a crawl is running or loaded: how fast it goes on, and
     /// how its results are read.
     fn while_loaded(self) -> Editable {
         match self {
-            P::Speed | P::Duplicates => Editable::All,
+            P::Speed | P::Duplicates | P::CrawlAnalysis => Editable::All,
             P::Preferences | P::Advanced => Editable::Some,
             _ => Editable::None,
         }
@@ -234,6 +237,7 @@ impl Page {
             P::ExcludeUrls => &["exclude"],
             P::ContentArea => &["content_area"],
             P::Duplicates => &["duplicates"],
+            P::CrawlAnalysis => &["crawl_analysis"],
             P::Markdown => &["markdown"],
             P::ExcludeLinkPaths => &["exclude_link_paths"],
             P::LinkPositions => &["link_positions"],

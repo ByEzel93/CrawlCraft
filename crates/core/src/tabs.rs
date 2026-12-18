@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use crate::config::Thresholds;
+use crate::crawl_analysis::Step;
 use crate::crosspage::{self, PageFlags, SitemapInfo};
 use crate::page::{ContentKind, Indexability, LinkKind, LinkRecord, PageRecord};
 use crate::{codes, pixels, urls};
@@ -470,6 +471,7 @@ impl TabId {
                 C::Size,
                 C::WordCount,
                 C::CrawlDepth,
+                C::LinkScore,
                 C::Inlinks,
                 C::UniqueInlinks,
                 C::Outlinks,
@@ -1221,6 +1223,8 @@ pub struct Analysis {
     pub x_descriptions: HashMap<String, usize>,
     /// Near duplicates per address: (how many other pages, closest similarity 0 to 1).
     pub near: HashMap<String, (u32, f32)>,
+    /// Link Score per address (see [`crate::link_score`]).
+    pub link_scores: HashMap<String, u8>,
     /// Names of the configured custom searches and extractors (see [`Analysis::with_custom`]).
     pub searches: Vec<String>,
     pub extractors: Vec<String>,
@@ -1244,6 +1248,10 @@ pub struct AnalysisOptions {
     pub respect_self_refresh: bool,
     /// What counts as a duplicate in the Content tab.
     pub duplicates: crate::config::DuplicateChecks,
+    /// The Crawl Analysis steps that have run; the filters of the others stay empty.
+    pub steps: std::collections::BTreeSet<Step>,
+    /// How many redirects a Link Score is passed through.
+    pub max_redirects: u32,
 }
 
 impl Default for AnalysisOptions {
@@ -1254,6 +1262,8 @@ impl Default for AnalysisOptions {
             non_descriptive_anchors: crosspage::default_non_descriptive_anchors(),
             respect_self_refresh: false,
             duplicates: Default::default(),
+            steps: Step::ALL.into(),
+            max_redirects: 10,
         }
     }
 }
@@ -1266,6 +1276,8 @@ impl From<&crate::CrawlConfig> for AnalysisOptions {
             non_descriptive_anchors: c.non_descriptive_anchors.clone(),
             respect_self_refresh: c.respect_self_refresh,
             duplicates: c.duplicates.clone(),
+            steps: Step::ALL.into(),
+            max_redirects: c.max_redirects,
         }
     }
 }
@@ -1369,7 +1381,12 @@ impl Analysis {
                 }
             }
         }
-        a.near = near_duplicates(records, &options);
+        if options.steps.contains(&Step::Content) {
+            a.near = near_duplicates(records, &options);
+        }
+        if options.steps.contains(&Step::LinkScore) {
+            a.link_scores = crate::link_score::compute(records, links, options.max_redirects as usize);
+        }
         for r in records {
             for (i, v) in r.audit.extracted.iter().enumerate() {
                 if a.extract_width.len() <= i {
@@ -1415,6 +1432,11 @@ impl Analysis {
         self.inlinks.get(url).copied().unwrap_or((0, 0))
     }
 
+    /// The Crawl Analysis step that fills `filter` of `tab`, when it hasn't run.
+    pub fn waits_for(&self, tab: TabId, filter: FilterId) -> Option<Step> {
+        Step::of(tab, filter).filter(|s| !self.options.steps.contains(s))
+    }
+
     pub fn flags_of(&self, url: &str) -> PageFlags {
         self.flags.get(url).copied().unwrap_or_default()
     }
@@ -1449,6 +1471,9 @@ pub fn matches(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &T
     }
     if filter == FilterId::All {
         return true;
+    }
+    if a.waits_for(tab, filter).is_some() {
+        return false;
     }
     if let Some(k) = kind_filter(filter) {
         return r.kind == k;
@@ -2153,6 +2178,7 @@ pub enum Column {
     Size,
     WordCount,
     CrawlDepth,
+    LinkScore,
     Inlinks,
     UniqueInlinks,
     Outlinks,
@@ -2243,6 +2269,7 @@ impl Column {
             C::Size => "Size (bytes)",
             C::WordCount => "Word Count",
             C::CrawlDepth => "Crawl Depth",
+            C::LinkScore => "Link Score",
             C::Inlinks => "Inlinks",
             C::UniqueInlinks => "Unique Inlinks",
             C::Outlinks => "Outlinks",
@@ -2342,6 +2369,7 @@ impl Column {
                 | C::Size
                 | C::WordCount
                 | C::CrawlDepth
+                | C::LinkScore
                 | C::Inlinks
                 | C::UniqueInlinks
                 | C::Outlinks
@@ -2417,6 +2445,7 @@ impl Column {
                 }
             }
             C::CrawlDepth => r.crawl_depth.to_string(),
+            C::LinkScore => a.link_scores.get(&r.address).map(u8::to_string).unwrap_or_default(),
             C::Inlinks => a.inlinks_of(&r.address).0.to_string(),
             C::UniqueInlinks => a.inlinks_of(&r.address).1.to_string(),
             C::Outlinks => r.outlinks.to_string(),
@@ -2500,6 +2529,7 @@ impl Column {
             C::Extracted(i, k) => r.audit.extracted.get(usize::from(i)).and_then(|v| v.get(usize::from(k))).cloned().unwrap_or_default(),
             C::ClosestSimilarity => a.near.get(&r.address).map(|n| format!("{:.0}%", n.1 * 100.0)).unwrap_or_default(),
             C::NearDuplicateCount if !a.options.duplicates.near => String::new(),
+            C::NearDuplicateCount if a.waits_for(TabId::Content, FilterId::NearDuplicates).is_some() => String::new(),
             C::NearDuplicateCount => a.near.get(&r.address).map(|n| n.0).unwrap_or(0).to_string(),
             C::Readability => r.audit.reading_ease.map(|s| readability_band(s).to_string()).unwrap_or_default(),
         }

@@ -22,6 +22,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "crawl.pause", description: "Pause the crawl" },
     CommandInfo { id: "crawl.resume", description: "Resume a paused crawl" },
     CommandInfo { id: "crawl.stop", description: "Stop the crawl and keep what was found" },
+    CommandInfo { id: "crawl.analyse", description: "Run Crawl Analysis on a paused or finished crawl" },
     CommandInfo { id: "crawl.clear", description: "Stop and forget the crawl" },
     CommandInfo { id: "crawl.respider", description: "Crawl the given URLs again and replace their results" },
     CommandInfo { id: "crawl.remove", description: "Take the given URLs out of the results" },
@@ -58,6 +59,8 @@ pub enum Command {
     Pause,
     Resume,
     Stop,
+    /// Crawl Analysis › Start.
+    Analyse,
     Clear,
     Respider(Vec<String>),
     Remove(Vec<String>),
@@ -130,6 +133,7 @@ impl Command {
             Command::Pause => "crawl.pause",
             Command::Resume => "crawl.resume",
             Command::Stop => "crawl.stop",
+            Command::Analyse => "crawl.analyse",
             Command::Clear => "crawl.clear",
             Command::Respider(_) => "crawl.respider",
             Command::Remove(_) => "crawl.remove",
@@ -192,6 +196,7 @@ impl Session {
                 self.stop();
                 Ok("Stopped".into())
             }
+            Command::Analyse => self.analyse().map(|n| format!("Crawl analysis finished: {n} steps")),
             Command::Clear => {
                 self.clear();
                 Ok("Cleared".into())
@@ -279,6 +284,9 @@ impl Session {
                 let th = self.config().thresholds;
                 let counts = self.filter_counts();
                 let a = self.analysis();
+                if report == crate::reports::Report::OrphanPages && a.waits_for(TabId::Sitemaps, FilterId::OrphanUrls).is_some() {
+                    return Err("This report needs Crawl Analysis: run it first".into());
+                }
                 let table = self.with_data(|d| crate::reports::build(report, d, &a, &th, &counts));
                 let n = crate::reports::csv(&table, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("{}: exported {n} rows to {}", report.title(), path.display()))

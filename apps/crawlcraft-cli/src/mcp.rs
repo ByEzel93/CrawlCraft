@@ -107,6 +107,13 @@ impl Tools for Crawler {
             tool("crawl_pause", "Pause the crawl", "Pause the crawl.", none(), Effect::Edits),
             tool("crawl_resume", "Resume the crawl", "Resume a paused crawl.", none(), Effect::Edits),
             tool("crawl_stop", "Stop the crawl", "Stop the crawl and keep what was found.", none(), Effect::Edits),
+            tool(
+                "crawl_analyse",
+                "Analyse the crawl",
+                "Run Crawl Analysis on a paused or finished crawl: link score, orphan pages, redirect chains, near duplicates and the other checks that need the whole crawl. It runs on its own when a crawl ends, unless the configuration's crawl_analysis.auto is false.",
+                none(),
+                Effect::Edits,
+            ),
             tool("crawl_clear", "Clear the crawl", "Stop the crawl and forget its results.", none(), Effect::Replaces),
             tool(
                 "crawl_respider",
@@ -341,6 +348,7 @@ impl Crawler {
             "crawl_pause" => command(s, Command::Pause),
             "crawl_resume" => command(s, Command::Resume),
             "crawl_stop" => command(s, Command::Stop),
+            "crawl_analyse" => command(s, Command::Analyse),
             "crawl_clear" => command(s, Command::Clear),
             "crawl_respider" => command(s, Command::Respider(urls_arg(args))),
             "crawl_remove" => command(s, Command::Remove(urls_arg(args))),
@@ -539,6 +547,6 @@ fn progress(s: &mut Session) -> Value {
         },
         "completed": p.completed, "total": p.total, "remaining": p.remaining(), "percent": p.percent().round(),
         "urls_per_second": (p.average_rate * 10.0).round() / 10.0, "elapsed_seconds": p.elapsed_secs,
-        "start": s.start_url(),
+        "start": s.start_url(), "analysed": s.analysed(),
     })
 }

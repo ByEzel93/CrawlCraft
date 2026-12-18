@@ -1,0 +1,109 @@
+//! Crawl Analysis: the checks that need the whole crawl, so they run when it is paused or over.
+//! Which filters each step fills, and the settings of the Crawl Analysis page.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+use crate::tabs::{FilterId, Resp, TabId};
+
+/// One step of the analysis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Step {
+    LinkScore,
+    ResponseCodes,
+    Canonicals,
+    Pagination,
+    Hreflang,
+    Links,
+    Content,
+    Sitemaps,
+    Amp,
+    Social,
+}
+
+impl Step {
+    pub const ALL: [Step; 10] = [
+        Step::LinkScore,
+        Step::ResponseCodes,
+        Step::Canonicals,
+        Step::Pagination,
+        Step::Hreflang,
+        Step::Links,
+        Step::Content,
+        Step::Sitemaps,
+        Step::Amp,
+        Step::Social,
+    ];
+
+    /// Its name: the tab it fills, except for the score.
+    pub fn title(self) -> &'static str {
+        match self {
+            Step::LinkScore => "Link Score",
+            Step::ResponseCodes => TabId::ResponseCodes.title(),
+            Step::Canonicals => TabId::Canonicals.title(),
+            Step::Pagination => TabId::Pagination.title(),
+            Step::Hreflang => TabId::Hreflang.title(),
+            Step::Links => TabId::Links.title(),
+            Step::Content => TabId::Content.title(),
+            Step::Sitemaps => TabId::Sitemaps.title(),
+            Step::Amp => TabId::Amp.title(),
+            Step::Social => TabId::Social.title(),
+        }
+    }
+
+    pub fn help(self) -> &'static str {
+        match self {
+            Step::LinkScore => "Scores each internal page from 1 to 100 by the links that lead to it.",
+            Step::ResponseCodes => "Finds redirects that lead to another redirect, or back to themselves.",
+            Step::Canonicals => "Finds canonical URLs no page links to.",
+            Step::Pagination => "Finds next and previous pages no page links to, and sequences that loop.",
+            Step::Hreflang => "Finds language versions no page links to.",
+            Step::Links => "Finds pages deep in the site, and pages reached only through nofollow links or non-indexable pages.",
+            Step::Content => "Finds pages with nearly the same content.",
+            Step::Sitemaps => "Compares the XML sitemaps with the crawl: orphan pages, missing pages and non-indexable ones.",
+            Step::Amp => "Finds AMP pages that fail, or that their main page doesn't name.",
+            Step::Social => "Finds Open Graph and X Card images that fail or are too large.",
+        }
+    }
+
+    /// The step that fills `filter` of `tab`, if it isn't filled while crawling.
+    pub fn of(tab: TabId, filter: FilterId) -> Option<Step> {
+        use FilterId as F;
+        Some(match (tab, filter) {
+            (TabId::ResponseCodes, F::Response(_, Resp::RedirectChain | Resp::RedirectLoop)) => Step::ResponseCodes,
+            (TabId::Canonicals, F::UnlinkedCanonical) => Step::Canonicals,
+            (TabId::Pagination, F::UnlinkedPagination | F::PaginationLoop) => Step::Pagination,
+            (TabId::Hreflang, F::UnlinkedHreflang) => Step::Hreflang,
+            (TabId::Links, F::FollowNofollowInlinks | F::NofollowInlinksOnly | F::HighCrawlDepth | F::NonIndexableInlinksOnly) => Step::Links,
+            (TabId::Content, F::NearDuplicates) => Step::Content,
+            (TabId::Sitemaps, F::InSitemap | F::NotInSitemap | F::OrphanUrls | F::NonIndexableInSitemap | F::InMultipleSitemaps) => Step::Sitemaps,
+            (TabId::Amp, F::AmpNonOk | F::AmpMissingReturn) => Step::Amp,
+            (TabId::Social, F::NonOkOgImage | F::OgImageOver5Mb | F::NonOkXImage | F::XImageOver5Mb) => Step::Social,
+            _ => return None,
+        })
+    }
+}
+
+/// The Crawl Analysis page's settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CrawlAnalysis {
+    /// Run when a crawl ends, instead of waiting for Crawl Analysis › Start.
+    pub auto: bool,
+    /// The steps left out.
+    pub off: BTreeSet<Step>,
+}
+
+impl Default for CrawlAnalysis {
+    fn default() -> Self {
+        CrawlAnalysis { auto: true, off: BTreeSet::new() }
+    }
+}
+
+impl CrawlAnalysis {
+    /// The steps that run.
+    pub fn steps(&self) -> BTreeSet<Step> {
+        Step::ALL.into_iter().filter(|s| !self.off.contains(s)).collect()
+    }
+}

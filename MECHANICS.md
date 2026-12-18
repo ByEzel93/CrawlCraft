@@ -901,6 +901,52 @@ own words, unless marked as our choice.
 - Files that can't be written are counted in the status bar together with Archive Website's. The
   MCP server refuses a folder outside its write folders.
 
+## Crawl Analysis
+
+Some filters compare pages with the whole crawl, so they are filled by an analysis and not while
+crawling. Source: jar (`seo.spider.config.CrawlAnalysisConfig`, the filter list
+`SeoElementFilterKey`, the scoring classes), unless marked as ours.
+
+- It runs when a crawl ends or is stopped (`crawl_analysis.auto`), and with Crawl Analysis › Start on
+  a paused or finished crawl (`crawl.analyse`). The original leaves the automatic run off; ours is on,
+  so a crawl's issues are complete without another step.
+- Crawling on (Resume, or crawling URLs again) clears it. A saved crawl keeps which steps ran; one
+  saved before 0.1.6 opens with all of them.
+- Every step is on by default; the settings keep the ones switched off. A change applies at the next run.
+- Until its step has run, a filter holds no URLs: the table says why, the Overview shows no count,
+  and the Orphan Pages report asks for the analysis. The original's Stop item is left out, because
+  ours is worked out at once instead of in a task list.
+
+| Step | Filters it fills |
+|---|---|
+| Link Score | the Link Score column of the Internal tab |
+| Response Codes | Internal Redirect Chain, Internal Redirect Loop |
+| Canonicals | Unlinked |
+| Pagination | Unlinked Pagination URLs, Pagination Loop |
+| Hreflang | Unlinked hreflang URLs |
+| Links | Follow & Nofollow Inlinks, Internal Nofollow Inlinks Only, High Crawl Depth, Non-Indexable Page Inlinks Only |
+| Content | Near Duplicates |
+| Sitemaps | URLs in, not in and in multiple sitemaps, Orphan URLs, Non-Indexable URLs in Sitemap |
+| AMP | Non-200 Response, Missing Non-AMP Return Link |
+| Social | Non-200 and over 5MB images, for Open Graph and X Cards |
+
+**Link Score**
+1. Links that count: hyperlinks, canonicals and redirects between two internal URLs, never a page's
+   link to itself.
+2. URLs that get a score: those with such an inlink that don't redirect and aren't canonicalised
+   elsewhere.
+3. A page passes its score through followed links only, but its nofollow links count among its
+   outlinks, so their share is lost. Outlinks are counted by where they end up after redirects and
+   canonicals, each place once.
+4. A redirect or canonicalised page passes on the score of the pages that link to it, through at most
+   the configured number of redirects. Ours adds a page once however many such ways lead from it.
+5. With N scored URLs, each starts at 1/N. Ten rounds follow, each from the last one's scores:
+   `0.15 / N + 0.85 × the sum of (score ÷ outlinks) over the pages that pass to it`.
+6. The lowest score becomes 1, the highest 100, the rest lie evenly between, cut to a whole number. If
+   all are equal, all are 100.
+- Redirects are HTTP and HSTS ones. The original also counts meta refresh and JavaScript redirects,
+  which ours doesn't keep as links yet.
+
 ## Tree view
 
 - The main table's second view button shows the tab's URLs (with its filter and search) as a

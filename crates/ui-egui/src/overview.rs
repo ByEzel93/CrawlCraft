@@ -105,7 +105,16 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
             let row = |f: FilterId, depth: usize| {
                 let n = counts.get(tab, f);
                 let pct = if all == 0 { 0.0 } else { n as f32 * 100.0 / all as f32 };
-                TreeRow { depth, label: tr(&f.label_in(tab, &th, &a)), urls: Some(n), percent: Some(pct), group: None, target: Some((tab, f)) }
+                // No count, rather than 0, while the filter waits for Crawl Analysis.
+                let known = a.waits_for(tab, f).is_none();
+                TreeRow {
+                    depth,
+                    label: tr(&f.label_in(tab, &th, &a)),
+                    urls: known.then_some(n),
+                    percent: known.then_some(pct),
+                    group: None,
+                    target: Some((tab, f)),
+                }
             };
             if tab != TabId::ResponseCodes {
                 rows.extend(filters.into_iter().map(|f| row(f, 2)));
@@ -314,7 +323,7 @@ fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
         // One bar per conformance level; the rule filters would crowd the graph.
         crawlcraft_core::a11y::Level::ALL.into_iter().map(FilterId::A11yLevel).collect()
     } else {
-        tab.filters_in(&a).into_iter().filter(|f| *f != FilterId::All).collect()
+        tab.filters_in(&a).into_iter().filter(|f| *f != FilterId::All && a.waits_for(tab, *f).is_none()).collect()
     };
     let bars: Vec<(String, usize)> = graphed.iter().map(|&f| (tr(&f.label_in(tab, &th, &a)), counts.get(tab, f))).collect();
     // A slice, a legend line or a bar shows its filter's URLs in the main table.

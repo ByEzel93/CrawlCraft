@@ -1433,3 +1433,24 @@ Choose at least one kind of response, or the sitemap would be empty.	En az bir y
 Enter a date as 2026-01-31, or with a time and zone as 2026-01-31T09:30:00+03:00.	Tarihi 2026-01-31 gibi ya da saat ve dilimle 2026-01-31T09:30:00+03:00 gibi gir.
 Wrote an XML sitemap of {} URLs in {} files, listed in	{} URL içeren XML site haritası {} dosyaya yazıldı; listesi:
 Wrote an images sitemap of {} pages in {} files, listed in	{} sayfalık görsel site haritası {} dosyaya yazıldı; listesi:
+Link Score	Bağlantı Puanı
+Some checks need the whole crawl, so they run when it ends or is paused. Crawl Analysis › Start runs them again; crawling on clears what they found.	Bazı denetimler taramanın tamamını ister; bu yüzden tarama bitince ya da duraklatılınca çalışırlar. Tarama Analizi › Başlat onları yeniden çalıştırır; taramaya devam etmek bulduklarını siler.
+Analyse When a Crawl Ends	Tarama Bitince Analiz Et
+Off, the filters these steps fill stay empty until you choose Crawl Analysis › Start.	Kapalıyken bu adımların doldurduğu filtreler, Tarama Analizi › Başlat seçilene kadar boş kalır.
+Steps	Adımlar
+Scores each internal page from 1 to 100 by the links that lead to it.	Her iç sayfaya, ona götüren bağlantılara göre 1 ile 100 arasında puan verir.
+Finds redirects that lead to another redirect, or back to themselves.	Başka bir yönlendirmeye ya da kendine dönen yönlendirmeleri bulur.
+Finds canonical URLs no page links to.	Hiçbir sayfanın bağlantı vermediği canonical URL'leri bulur.
+Finds next and previous pages no page links to, and sequences that loop.	Hiçbir sayfanın bağlantı vermediği sonraki ve önceki sayfaları ve döngüye giren sıraları bulur.
+Finds language versions no page links to.	Hiçbir sayfanın bağlantı vermediği dil sürümlerini bulur.
+Finds pages deep in the site, and pages reached only through nofollow links or non-indexable pages.	Sitenin derinindeki sayfaları ve yalnızca nofollow bağlantılarla ya da dizine eklenemeyen sayfalardan ulaşılanları bulur.
+Finds pages with nearly the same content.	İçeriği neredeyse aynı olan sayfaları bulur.
+Compares the XML sitemaps with the crawl: orphan pages, missing pages and non-indexable ones.	XML site haritalarını taramayla karşılaştırır: yetim sayfalar, eksik sayfalar ve dizine eklenemeyenler.
+Finds AMP pages that fail, or that their main page doesn't name.	Açılmayan ya da ana sayfasının belirtmediği AMP sayfalarını bulur.
+Finds Open Graph and X Card images that fail or are too large.	Açılmayan ya da çok büyük olan Open Graph ve X Card görsellerini bulur.
+This filter needs {0} from Crawl Analysis, which hasn't run yet.	Bu filtre, Tarama Analizi'nin henüz çalışmamış {0} adımını gerektiriyor.
+{0} is switched off in Crawl Analysis.	{0} adımı Tarama Analizi'nde kapalı.
+Crawl analysis finished: {} steps	Tarama analizi bitti: {} adım
+There is no crawl to analyse	Analiz edilecek bir tarama yok
+Pause or stop the crawl before analysing it	Analiz etmeden önce taramayı duraklat ya da durdur
+This report needs Crawl Analysis: run it first	Bu rapor Tarama Analizi'ni gerektiriyor: önce onu çalıştır

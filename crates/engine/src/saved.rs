@@ -2,12 +2,13 @@
 //! configuration, in one gzip-compressed JSON file. Passwords and the app's own settings are never
 //! written (the configuration skips them).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crawlcraft_core::crawl_analysis::Step;
 use crawlcraft_core::crosspage::SitemapInfo;
 use crawlcraft_core::{CrawlConfig, LinkRecord, PageRecord};
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,13 @@ struct SavedCrawl {
     left_out: Vec<PageRecord>,
     sitemaps: SitemapInfo,
     list_order: Vec<String>,
+    /// The Crawl Analysis steps that ran. Older files don't have it: their analysis always ran.
+    #[serde(default = "every_step")]
+    analysed: Option<BTreeSet<Step>>,
+}
+
+fn every_step() -> Option<BTreeSet<Step>> {
+    Some(Step::ALL.into())
 }
 
 impl Session {
@@ -71,6 +79,7 @@ impl Session {
                 left_out: s.data.left_out.clone(),
                 sitemaps: s.data.sitemaps.clone(),
                 list_order: s.data.list_order.clone(),
+                analysed: s.analysed.clone(),
             }
         };
         let n = saved.records.len();
@@ -123,6 +132,7 @@ impl Session {
         let mut seen: HashSet<String> = saved.records.iter().chain(&saved.left_out).map(|r| r.address.clone()).collect();
         seen.extend(saved.links.iter().map(|l| l.to.clone()));
         s.seen = seen;
+        s.analysed = saved.analysed;
         let generation = s.data.generation + 1;
         let index: HashMap<String, usize> = saved.records.iter().enumerate().map(|(i, r)| (r.address.clone(), i)).collect();
         let n = saved.records.len();

@@ -3,7 +3,7 @@
 use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::Shell;
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
 use crate::theme::Theme;
 use crate::url_tree;
 use crate::widgets::{
@@ -205,7 +205,11 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let selected = shell.selected_url.clone();
     let selected_row = selected.as_ref().and_then(|u| shell.session.with_data(|d| (0..records.len()).find(|&r| key(d, r).as_ref() == Some(u))));
     let status_h = Theme::TABLE_STATUS_HEIGHT;
-    let empty = tr("No data");
+    let empty = match a.waits_for(tab, shell.filter()) {
+        Some(step) if !shell.session.analysed() => tr_args("This filter needs {0} from Crawl Analysis, which hasn't run yet.", &[&tr(step.title())]),
+        Some(step) => tr_args("{0} is switched off in Crawl Analysis.", &[&tr(step.title())]),
+        None => tr("No data"),
+    };
     let name = tr(tab.title());
     let area = ui.available_rect_before_wrap();
     // The table sits inside a faint 1 pt frame.

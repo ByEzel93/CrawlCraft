@@ -287,8 +287,7 @@ and writes one CSV per supported tab, then prints the issues.
     ends.
   - Each page gets its own tab and connection.
   - The browser is looked for in its usual install places, or at the path in `CRAWLCRAFT_CHROME`.
-  - If no browser starts, the crawl doesn't start and says why. The Old AJAX Crawling Scheme mode is listed,
-  disabled.
+  - If no browser starts, the crawl doesn't start and says why.
 - Each internal HTML 2xx page is fetched as before, then loaded in the browser. The rendered DOM
   (`outerHTML`) is the page that gets scanned. The original HTML's title, H1, meta description,
   canonical, meta robots and word count are kept for comparison. Render Wait: Page Load, Fixed
@@ -733,6 +732,19 @@ and writes one CSV per supported tab, then prints the issues.
   mode the link is kept but no row is added, as for valid links. Crawl Again leaves such a row as
   it is, since it can't be requested. Links dropped on purpose (empty, `#…`, `javascript:`,
   `mailto:`, `tel:`, `data:`…) stay dropped (estimated).
+## Old AJAX Crawling Scheme
+
+- Spider › Rendering offers Text Only, Old AJAX Crawling Scheme and JavaScript. The middle one is
+  Text Only plus the retired AJAX crawling scheme: a link to a `#!state` keeps its fragment and is
+  a URL of its own, fetched as `?_escaped_fragment_=state` (appended to an existing query with
+  `&`; in the state, `%`, `#`, `&`, `+`, spaces and control characters are escaped). A page that
+  has `<meta name="fragment" content="!">` is fetched again as `?_escaped_fragment_=` and read
+  from that snapshot, but only when the page answered 2xx HTML, and the snapshot replaces it only
+  when the snapshot answers 2xx too (otherwise the page is kept as served). The URL listed is the
+  pretty one (`#!` form, or the page's own). robots.txt is checked against the snapshot address
+  actually requested: a disallowed `#!` snapshot is Blocked by robots.txt, and a disallowed meta
+  snapshot isn't fetched (the page is kept). Cookies and HSTS policy are learnt from both answers,
+  and the snapshot is sent the cookies the page just set. Sitemaps aren't affected.
 
 ## Tree view
 

@@ -104,6 +104,31 @@ pub fn invalid_reason(base: &Url, href: &str) -> Option<String> {
     base.join(h).err().map(|e| e.to_string())
 }
 
+/// The `?_escaped_fragment_=` form of a `#!` URL (the retired AJAX crawling scheme), or `None`
+/// when its fragment doesn't start with `!`. In the fragment, `%`, `#`, `&`, `+` and control
+/// characters and spaces are escaped, as the scheme asked.
+pub fn escaped_fragment(u: &Url) -> Option<Url> {
+    let state = u.fragment()?.strip_prefix('!')?;
+    let mut value = String::new();
+    for c in state.chars() {
+        if matches!(c, '%' | '#' | '&' | '+') || c.is_control() || c == ' ' {
+            for b in c.to_string().bytes() {
+                value.push_str(&format!("%{b:02X}"));
+            }
+        } else {
+            value.push(c);
+        }
+    }
+    let mut out = u.clone();
+    out.set_fragment(None);
+    let query = match u.query() {
+        Some(q) if !q.is_empty() => format!("{q}&_escaped_fragment_={value}"),
+        _ => format!("_escaped_fragment_={value}"),
+    };
+    out.set_query(Some(&query));
+    Some(out)
+}
+
 /// The folder a URL sits in (`/blog/post` → `/blog/`).
 fn folder(u: &Url) -> &str {
     let p = u.path();
@@ -281,5 +306,15 @@ mod tests {
         assert!(is_internal(&start, &www));
         assert!(in_scope(&start, &www, Scope::Subfolder));
         assert!(!is_internal(&start, &sub));
+    }
+
+    #[test]
+    fn a_hashbang_url_has_an_escaped_fragment_form() {
+        let form = |u: &str| escaped_fragment(&Url::parse(u).expect("url")).map(|u| u.to_string());
+        assert_eq!(form("https://a.test/page#!key=value&x").as_deref(), Some("https://a.test/page?_escaped_fragment_=key=value%26x"));
+        assert_eq!(form("https://a.test/page?p=1#!s").as_deref(), Some("https://a.test/page?p=1&_escaped_fragment_=s"));
+        assert_eq!(form("https://a.test/page#top"), None, "only #! states have one");
+        let s = crate::html::scan(r#"<html><head><meta name="fragment" content="!"></head></html>"#);
+        assert!(s.meta_fragment, "a page can say it has a snapshot");
     }
 }

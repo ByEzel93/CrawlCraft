@@ -438,7 +438,7 @@ impl Session {
                     return Err(e);
                 }
             },
-            Rendering::TextOnly => None,
+            Rendering::TextOnly | Rendering::OldAjax => None,
         };
         let threads = config.max_threads.clamp(1, 32);
         for _ in 0..threads {
@@ -746,41 +746,53 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &Cr
             return Outcome { record: r, scanned: None, sitemap: None };
         }
     }
+    // The retired AJAX crawling scheme: a `#!` URL is fetched as its `?_escaped_fragment_=` form,
+    // and a page that says it has one (`<meta name="fragment" content="!">`) is fetched again so.
+    let ajax = config.render.mode == crawlcraft_core::Rendering::OldAjax && job.role != Role::Sitemap;
+    let snapshot = if ajax { urls::escaped_fragment(&url) } else { None };
     // Every host's robots.txt is honoured, external ones too, so a blocked external link is
     // reported as blocked rather than fetched. When it's ignored but reported, a disallowed URL
-    // is marked and crawled all the same.
-    if (config.respect_robots || config.report_robots) && job.role != Role::Sitemap {
-        let robots = robots_for(shared, agent, &url, config);
-        let pq = &url[url::Position::BeforePath..];
-        if !robots.allowed(pq) {
-            if !config.respect_robots {
-                r.robots_disallowed = true;
-            } else {
-                r.blocked_by_robots = true;
-                r.status = "Blocked by robots.txt".into();
-                let (i, s) = indexability_of(&r);
-                r.indexability = i;
-                r.indexability_status = s;
-                return Outcome { record: r, scanned: None, sitemap: None };
-            }
+    // is marked and crawled all the same. The rules are checked against the address requested.
+    let check_robots = (config.respect_robots || config.report_robots) && job.role != Role::Sitemap;
+    if check_robots && !robots_allow(shared, agent, snapshot.as_ref().unwrap_or(&url), config) {
+        if !config.respect_robots {
+            r.robots_disallowed = true;
+        } else {
+            r.blocked_by_robots = true;
+            r.status = "Blocked by robots.txt".into();
+            let (i, s) = indexability_of(&r);
+            r.indexability = i;
+            r.indexability_status = s;
+            return Outcome { record: r, scanned: None, sitemap: None };
         }
     }
-    let keep = config.cookie_storage != crawlcraft_core::CookieStorage::DoNotStore;
-    let cookie = if keep { lock(shared).cookies.header(&url) } else { None };
-    let fetched = request(agent, &job.url, config, cookie);
-    if keep && let Ok(f) = &fetched {
-        lock(shared).cookies.store(&url, &f.headers, chrono::Utc::now());
+    let asked = snapshot.as_ref().unwrap_or(&url);
+    let mut fetched = request(agent, asked.as_str(), config, cookie_header(shared, config, asked));
+    if let Ok(f) = &fetched {
+        learn(shared, config, asked, f);
     }
-    if let Ok(f) = &fetched
-        && url.scheme() == "https"
-        && let Some(host) = url.host_str()
-        && let Some(policy) = f.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("strict-transport-security")).map(|(_, v)| v.to_ascii_lowercase())
-        && !policy.replace(' ', "").contains("max-age=0")
+    // A page that has a snapshot: only a successful HTML answer is looked at, and the snapshot
+    // replaces it only when it succeeds too, so an error keeps the page (and a redirect its target).
+    if ajax
+        && snapshot.is_none()
+        && let Ok(f) = &fetched
+        && (200..300).contains(&f.status)
+        && f.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("content-type") && v.to_ascii_lowercase().contains("html"))
+        && html::scan(&String::from_utf8_lossy(&f.body)).meta_fragment
     {
-        let mut hsts = lock(shared);
-        hsts.hsts.insert(host.to_ascii_lowercase());
-        if policy.contains("includesubdomains") {
-            hsts.hsts.insert(format!(".{}", host.to_ascii_lowercase()));
+        let mut hashbang = url.clone();
+        hashbang.set_fragment(Some("!"));
+        if let Some(u) = urls::escaped_fragment(&hashbang) {
+            let allowed = !check_robots || robots_allow(shared, agent, &u, config);
+            if (allowed || !config.respect_robots)
+                && let Ok(g) = request(agent, u.as_str(), config, cookie_header(shared, config, &u))
+            {
+                learn(shared, config, &u, &g);
+                if (200..300).contains(&g.status) {
+                    r.robots_disallowed |= !allowed;
+                    fetched = Ok(g);
+                }
+            }
         }
     }
     match fetched {
@@ -1134,9 +1146,11 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         let page_nofollow = record.has_directive("nofollow") || record.has_directive("none");
         if let Some(base) = base {
             for l in sc.links.iter().filter(|l| config.extract_srcset || !l.srcset).take(config.max_links_per_url) {
+                // The AJAX scheme keeps `#!` states, which are pages of their own.
+                let keep_fragment = config.crawl_fragments || (config.render.mode == crawlcraft_core::Rendering::OldAjax && l.href.contains("#!"));
                 let kind = l.kind.kind();
                 let follow = !l.nofollow && !page_nofollow;
-                let Some(u) = urls::resolve_link(&base, &l.href, config.crawl_fragments).map(|u| rules.rewrite(&u)) else {
+                let Some(u) = urls::resolve_link(&base, &l.href, keep_fragment).map(|u| rules.rewrite(&u)) else {
                     if config.crawl_invalid_links
                         && kind == LinkKind::Hyperlink
                         && let Some(why) = urls::invalid_reason(&base, &l.href)
@@ -1308,6 +1322,35 @@ fn host_of_text(address: &str) -> Option<&str> {
         Some(v6) => v6.split(']').next().unwrap_or(v6),
         None => host_port.split(':').next().unwrap_or(host_port),
     })
+}
+
+/// Whether robots.txt lets `u` be requested.
+fn robots_allow(shared: &Mutex<Shared>, agent: &ureq::Agent, u: &Url, config: &CrawlConfig) -> bool {
+    robots_for(shared, agent, u, config).allowed(&u[url::Position::BeforePath..])
+}
+
+/// The Cookie header for a request to `u`, from the jar (none when cookies aren't kept).
+fn cookie_header(shared: &Mutex<Shared>, config: &CrawlConfig, u: &Url) -> Option<String> {
+    (config.cookie_storage != crawlcraft_core::CookieStorage::DoNotStore).then(|| lock(shared).cookies.header(u)).flatten()
+}
+
+/// What a response teaches about its host for later requests: the cookies it sets and its HSTS
+/// policy. Learnt from every response, so a snapshot that replaces a page doesn't lose them.
+fn learn(shared: &Mutex<Shared>, config: &CrawlConfig, u: &Url, f: &Fetched) {
+    let mut s = lock(shared);
+    if config.cookie_storage != crawlcraft_core::CookieStorage::DoNotStore {
+        s.cookies.store(u, &f.headers, chrono::Utc::now());
+    }
+    if u.scheme() == "https"
+        && let Some(host) = u.host_str()
+        && let Some(policy) = f.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("strict-transport-security")).map(|(_, v)| v.to_ascii_lowercase())
+        && !policy.replace(' ', "").contains("max-age=0")
+    {
+        s.hsts.insert(host.to_ascii_lowercase());
+        if policy.contains("includesubdomains") {
+            s.hsts.insert(format!(".{}", host.to_ascii_lowercase()));
+        }
+    }
 }
 
 /// Whether the Respect noindex, Canonicals or Next/Prev switches leave this page out of the

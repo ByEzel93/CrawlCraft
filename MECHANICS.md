@@ -294,6 +294,18 @@ and writes one CSV per supported tab, then prints the issues.
   canonical, meta robots and word count are kept for comparison. Render Wait: Page Load, Fixed
   Timeout or Network Idle (the original's default; AJAX Timeout 5 s, 1–300 s). Network Idle means no
   new requests for 0.5 s, at most the timeout; the 0.5 s is estimated.
+- Flatten Shadow DOM and Flatten iframes (both on, our choice): a page holding shadow roots or
+  iframes is read from the browser's own picture of it (`DOMSnapshot.captureSnapshot`) instead of
+  `outerHTML`, so closed shadow roots are read too. Nothing is added to the page for it.
+  - A shadow root's content stands in its host, with what its slots show in them. A host's child no
+    slot shows isn't read, as the page doesn't show it either. On such pages `<template>` content
+    isn't read either.
+  - The body of an iframe from the page's own origin (or without an address, `srcdoc`) follows the
+    iframe, its links resolved against the iframe's address. Its head is left out, so its title and
+    directives aren't the page's. Other origins' iframes are left out.
+  - The content then counts everywhere: links, headings, word count, custom extraction, the saved
+    archive. The JavaScript tab counts it as added by JavaScript.
+  - Without a browser snapshot the page is read as before.
 - Window size presets: the original's 17, in its order, with width, height, scaling factor, mobile,
   touch and resize-to-content (see "Configuration dialog" below).
 - **Departure from rule 11 (apps SHOULD be Rust only):** a small measuring script (`PROBE` in

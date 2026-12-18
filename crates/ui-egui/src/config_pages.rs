@@ -300,7 +300,7 @@ fn archive_website(ui: &mut Ui, r: &mut crawlcraft_core::RenderConfig) {
 }
 
 fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
-    use crate::pages_dialog::{field, spin, switch, switch_fixed};
+    use crate::pages_dialog::{field, spin, switch};
     let r = &mut c.render;
     section(ui, "", None, |ui| {
         field(ui, &tr("Rendering"), &tr("See your site as a crawler that reads only the HTML sees it, or as one that runs JavaScript does."), |ui| {
@@ -321,8 +321,8 @@ fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
     section(ui, "JavaScript", None, |ui| {
         switch(ui, &mut r.screenshots, &tr("Enable Rendered Page Screenshots"), "");
         switch(ui, &mut r.console_log, &tr("Enable JavaScript Error Reporting"), "");
-        switch_fixed(ui, false, &tr("Flatten Shadow DOM"));
-        switch_fixed(ui, false, &tr("Flatten iframes"));
+        switch(ui, &mut r.flatten_shadow_dom, &tr("Flatten Shadow DOM"), &tr("Read what web components show (their shadow roots) as part of the page."));
+        switch(ui, &mut r.flatten_iframes, &tr("Flatten iframes"), &tr("Read what iframes from the page's own site address show as part of the page."));
         field(ui, &tr("Render Wait"), "", |ui| {
             egui::ComboBox::from_id_salt("cfg_render_wait").selected_text(tr(r.wait.label())).width(220.0).show_ui(ui, |ui| {
                 for w in RenderWait::ALL {

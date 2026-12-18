@@ -148,6 +148,10 @@ pub struct RenderConfig {
     pub rotate: bool,
     pub screenshots: bool,
     pub console_log: bool,
+    /// Read what shadow roots hold as part of the page.
+    pub flatten_shadow_dom: bool,
+    /// Read what iframes of the page's own origin hold as part of the page.
+    pub flatten_iframes: bool,
     /// Archive Website: save each 2xx response (pages as rendered, in JavaScript mode) under
     /// `archive_folder`, laid out by host and path.
     pub archive: bool,
@@ -186,6 +190,8 @@ impl Default for RenderConfig {
             rotate: false,
             screenshots: true,
             console_log: false,
+            flatten_shadow_dom: true,
+            flatten_iframes: true,
             archive: false,
             archive_folder: String::new(),
         };

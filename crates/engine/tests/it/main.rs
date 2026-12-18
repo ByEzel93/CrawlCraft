@@ -476,6 +476,49 @@ fn a_bad_pattern_does_not_cost_the_open_crawl() {
     assert_eq!(s.with_data(|d| d.records.len()), before, "and the results stay");
 }
 
+/// Run with `cargo test -p crawlcraft-engine -- --ignored` where Chrome or Chromium is installed.
+#[test]
+#[ignore = "needs Chrome or Chromium"]
+fn shadow_roots_and_own_iframes_are_read_only_with_their_switches_on() {
+    static OTHER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    OTHER.get_or_init(|| serve_with(|_| r#"<html><body><a href="/theirs">t</a></body></html>"#.into()));
+    let base = serve_with(|path| match path {
+        "/" => format!(
+            r#"<html><body><x-open><a href="/light">slotted</a></x-open><x-closed></x-closed>
+            <iframe src="/frames/in"></iframe><iframe srcdoc="<a href='/srcdoc'>s</a>"></iframe><iframe src="{}/"></iframe>
+            <script>
+              document.querySelector('x-open').attachShadow({{mode: 'open'}}).innerHTML = '<h1>Shadow heading</h1><slot></slot><a href="/open">o</a>';
+              document.querySelector('x-closed').attachShadow({{mode: 'closed'}}).innerHTML = '<a href="/closed">c</a>';
+            </script></body></html>"#,
+            OTHER.get().expect("started")
+        ),
+        "/frames/in" => r#"<html><head><title>Inner</title></head><body><a href="next">n</a></body></html>"#.into(),
+        _ => "<html><body>page</body></html>".into(),
+    });
+    let crawl = |shadow: bool, iframes: bool| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.render.mode = crawlcraft_core::Rendering::JavaScript;
+        (c.render.flatten_shadow_dom, c.render.flatten_iframes, c.render.screenshots) = (shadow, iframes, false);
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.with_data(|d| {
+            let home = d.records.iter().find(|r| r.address == format!("{base}/")).expect("home");
+            let mut links: Vec<String> = d.links.iter().filter(|l| l.from == home.address).map(|l| l.to.replace(&base, "")).collect();
+            links.retain(|l| ["/light", "/open", "/closed", "/frames/next", "/srcdoc"].contains(&l.as_str()) || l.ends_with("/theirs"));
+            links.sort();
+            (links, home.h1.clone(), home.titles.clone())
+        })
+    };
+    let (links, h1, titles) = crawl(true, true);
+    assert_eq!(links, ["/closed", "/frames/next", "/light", "/open", "/srcdoc"]);
+    assert_eq!((h1, titles), (vec!["Shadow heading".to_string()], vec![]), "the iframe's title isn't the page's");
+    assert_eq!(crawl(false, true).0, ["/frames/next", "/light", "/srcdoc"]);
+    assert_eq!(crawl(true, false).0, ["/closed", "/light", "/open"]);
+    assert_eq!(crawl(false, false).0, ["/light"]);
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

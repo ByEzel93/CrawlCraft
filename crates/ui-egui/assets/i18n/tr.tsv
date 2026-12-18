@@ -643,6 +643,7 @@ Extractor	Çıkarıcı
 Crawling	Taranıyor
 Exported {} rows to	{} satır şuraya aktarıldı:
 Exported {} issues to	{} sorun şuraya aktarıldı:
+Wrote an images sitemap of {} pages to	{} sayfalık görsel site haritası şuraya yazıldı:
 Wrote an XML sitemap of {} URLs to	{} URL içeren XML site haritası şuraya yazıldı:
 Couldn't write	Yazılamadı:
 Crawl limit: {}	Tarama sınırı: {}

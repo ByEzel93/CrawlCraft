@@ -42,6 +42,7 @@ pub enum MenuAction {
     /// A report of the Reports menu, written to a CSV file.
     Report(Report),
     XmlSitemap,
+    ImagesSitemap,
     About,
     /// Help > Check for Updates.
     CheckUpdates,
@@ -113,6 +114,7 @@ impl MenuAction {
             A::CrawlOverview,
             A::IssuesOverview,
             A::XmlSitemap,
+            A::ImagesSitemap,
             A::About,
             A::CheckUpdates,
             A::AutoUpdates,
@@ -155,6 +157,7 @@ impl MenuAction {
             A::IssuesOverview => "reports.issues_overview".into(),
             A::Report(r) => format!("reports.{}", r.id()),
             A::XmlSitemap => "sitemaps.xml".into(),
+            A::ImagesSitemap => "sitemaps.images".into(),
             A::About => "help.about".into(),
             A::CheckUpdates => "help.check_updates".into(),
             A::AutoUpdates => "help.auto_check_updates".into(),
@@ -401,7 +404,7 @@ pub fn model() -> Vec<(String, Vec<Entry>)> {
         (tr("Configuration"), config_menu()),
         (tr("Bulk Export"), exports),
         (tr("Reports"), reports_menu()),
-        (tr("Sitemaps"), vec![act("XML Sitemap", A::XmlSitemap), off("Images Sitemap")]),
+        (tr("Sitemaps"), vec![act("XML Sitemap", A::XmlSitemap), act("Images Sitemap", A::ImagesSitemap)]),
         (
             tr("Visualisations"),
             [
@@ -541,6 +544,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::IssuesOverview => shell.run(Command::ExportIssues(shell.export_path("issues_overview", "csv"))),
         A::Report(r) => shell.run(Command::ExportReport(r, shell.export_path(r.id(), "csv"))),
         A::XmlSitemap => shell.run(Command::ExportSitemap(shell.export_path("sitemap", "xml"))),
+        A::ImagesSitemap => shell.run(Command::ExportImagesSitemap(shell.export_path("images_sitemap", "xml"))),
         A::About => shell.show_about = true,
         A::CheckUpdates => shell.updates.check(true, ctx),
         A::AutoUpdates => {

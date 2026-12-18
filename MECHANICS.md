@@ -15,7 +15,7 @@ those are left out for now.
 
 | Part | What it does | Source |
 |---|---|---|
-| Menu bar | File, View, Mode, Configuration, Bulk Export, Reports, Sitemaps, Visualisations, Crawl Analysis, MCP, Help (the original's Licence menu is left out: CrawlCraft is open source and needs no licence). On macOS they sit in the system menu bar at the top of the screen, after an application menu (About, Services, Hide, Quit ⌘Q), as the person's picture of the original shows; elsewhere they're a bar inside the window. Both are drawn from one menu list. Reports writes the crawl overview and the issues list as CSV; Sitemaps writes an XML sitemap of the indexable pages (all into Downloads). Items with no feature yet are greyed out. | jar (menu names); person's picture |
+| Menu bar | File, View, Mode, Configuration, Bulk Export, Reports, Sitemaps, Visualisations, Crawl Analysis, MCP, Help (the original's Licence menu is left out: CrawlCraft is open source and needs no licence). On macOS they sit in the system menu bar at the top of the screen, after an application menu (About, Services, Hide, Quit ⌘Q), as the person's picture of the original shows; elsewhere they're a bar inside the window. Both are drawn from one menu list. Reports writes the crawl overview and the issues list as CSV; Sitemaps writes an XML sitemap of the indexable pages, or of their images (all into Downloads). Items with no feature yet are greyed out. | jar (menu names); person's picture |
 | Toolbar | Dark strip: logo tile, URL field ("Enter URL to spider"), scope menu, Start / Pause / Resume, Clear, then "Crawl" and a percentage bar. | jar (toolbar style) |
 | Main tabs | 21 tabs: Internal, External, Security, Response Codes, URL, Page Titles, Meta Description, Meta Keywords, H1, H2, Content, Images, Canonicals, Pagination, Directives, Hreflang, JavaScript, Links, Structured Data, Sitemaps, PageSpeed. Those that don't fit go in a ▾ menu. | jar |
 | Filter bar | "Filter:" menu with counts, Export, view toggles, search box. | jar |
@@ -849,6 +849,15 @@ and writes one CSV per supported tab, then prints the issues.
   pages can be missed. Duplicate Details compares the selected page with every other, so it can
   list near duplicates the filter and its columns missed this way.
 - A change works the analysis out again at once, without a new crawl.
+
+## Images Sitemap
+
+- Sitemaps › Images Sitemap lists the same pages as XML Sitemap (internal HTML, 200, indexable) that
+  have images, each with its images in Google's image extension. Background images aren't known to
+  the crawl, so they aren't listed.
+- Our choices: images on other hosts (a CDN) are listed too. An image that was crawled and failed,
+  redirected or is blocked by robots.txt is left out; one that wasn't crawled is listed. A page with
+  over 1000 images, the most one entry may hold, gets more entries.
 
 ## Markdown
 

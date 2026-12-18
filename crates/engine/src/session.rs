@@ -1102,6 +1102,8 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     let from = record.address.clone();
     let mut new_links: Vec<LinkRecord> = Vec::new();
     let mut targets: Vec<(Url, LinkKind, bool)> = Vec::new();
+    // Crawl Invalid Links: (address as written, why it isn't a URL).
+    let mut invalid: Vec<(String, String)> = Vec::new();
     let mut redirect_target: Option<Url> = None;
     if let Some(redirect) = record.redirect_url.clone() {
         if let Ok(u) = Url::parse(&redirect)
@@ -1126,9 +1128,28 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         let page_nofollow = record.has_directive("nofollow") || record.has_directive("none");
         if let Some(base) = base {
             for l in sc.links.iter().filter(|l| config.extract_srcset || !l.srcset).take(config.max_links_per_url) {
-                let Some(u) = urls::resolve_link(&base, &l.href, config.crawl_fragments).map(|u| rules.rewrite(&u)) else { continue };
                 let kind = l.kind.kind();
                 let follow = !l.nofollow && !page_nofollow;
+                let Some(u) = urls::resolve_link(&base, &l.href, config.crawl_fragments).map(|u| rules.rewrite(&u)) else {
+                    if config.crawl_invalid_links
+                        && kind == LinkKind::Hyperlink
+                        && let Some(why) = urls::invalid_reason(&base, &l.href)
+                    {
+                        let to = l.href.trim().to_string();
+                        new_links.push(LinkRecord {
+                            from: from.clone(),
+                            to: to.clone(),
+                            anchor: l.anchor.clone(),
+                            alt: l.alt.clone(),
+                            kind,
+                            follow,
+                            has_size_attrs: l.has_size_attrs,
+                            has_title: l.has_title,
+                        });
+                        invalid.push((to, why));
+                    }
+                    continue;
+                };
                 if kind == LinkKind::Hyperlink {
                     if rules.is_internal(start, &u) {
                         record.outlinks += 1;
@@ -1229,6 +1250,19 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         enqueue(s, Found { url: &u, kind, follow, depth: job.depth + 1, hops: 0 }, config, start);
     }
     s.data.links.extend(new_links);
+    for (address, why) in invalid {
+        if (config.max_urls > 0 && s.seen.len() >= config.max_urls) || !s.seen.insert(address.clone()) {
+            continue;
+        }
+        let internal = !address.contains("://") || start.host_str().is_some_and(|h| host_of_text(&address).eq_ignore_ascii_case(h));
+        let mut r = PageRecord::new(address, internal, job.depth + 1);
+        r.status = format!("Invalid URL ({why})");
+        let (i, st) = indexability_of(&r);
+        r.indexability = i;
+        r.indexability_status = st;
+        s.data.index.insert(r.address.clone(), s.data.records.len());
+        s.data.records.push(r);
+    }
     if respected_away(&record, config) {
         // Crawled and followed, but the Respect switches leave it out of the results.
         s.data.left_out.push(record);
@@ -1241,6 +1275,12 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     s.data.records.push(record);
     s.data.generation += 1;
     s.finished.push_back(Instant::now());
+}
+
+/// The host part of an address that may not parse as a URL (`http://exa mple.com/x` → `exa mple.com`).
+fn host_of_text(address: &str) -> &str {
+    let rest = address.split_once("://").map_or(address, |(_, r)| r);
+    rest.split(['/', '?', '#']).next().unwrap_or("")
 }
 
 /// Whether the Respect noindex, Canonicals or Next/Prev switches leave this page out of the

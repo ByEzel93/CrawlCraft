@@ -112,7 +112,7 @@ fn crawl(ui: &mut Ui, c: &mut CrawlConfig) {
 }
 
 fn behaviour(ui: &mut Ui, c: &mut CrawlConfig) {
-    use crate::pages_dialog::{switch, switch_fixed};
+    use crate::pages_dialog::switch;
     switch(
         ui,
         &mut c.check_outside_folder,
@@ -126,7 +126,12 @@ fn behaviour(ui: &mut Ui, c: &mut CrawlConfig) {
     switch(ui, &mut c.crawl_all_subdomains, &tr("Crawl All Subdomains"), &tr("Treat other subdomains of the site as internal."));
     switch(ui, &mut c.follow_nofollow, &tr("Follow Internal \"nofollow\""), "");
     switch(ui, &mut c.follow_external_nofollow, &tr("Follow External \"nofollow\""), "");
-    switch_fixed(ui, false, &tr("Crawl Invalid Links"));
+    switch(
+        ui,
+        &mut c.crawl_invalid_links,
+        &tr("Crawl Invalid Links"),
+        &tr("List links whose address isn't a valid URL, with the reason, instead of skipping them."),
+    );
 }
 
 fn sitemaps(ui: &mut Ui, c: &mut CrawlConfig) {

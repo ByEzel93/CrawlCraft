@@ -721,6 +721,16 @@ and writes one CSV per supported tab, then prints the issues.
   Refresh lists both either way. A meta refresh doesn't change indexability in either mode.
   The switch only changes the analysis, so it applies to loaded results at once (estimated).
 
+## Crawl Invalid Links
+
+- Spider › Crawl › Crawl Invalid Links, off by default. Off, a hyperlink whose address isn't a
+  valid URL (an illegal host character, a broken IPv6 address, a bad port…) is dropped silently.
+  On, it is listed as a URL of its own, written as in the page, with no request made: Status
+  "Invalid URL (<reason>)", status code 0, so it shows under Response Codes › No Response and as
+  Non-Indexable. It is internal when relative or on the start host, counts toward the crawl total
+  limit, and the link to it is kept, so its inlinks show where it was found. Links dropped on
+  purpose (empty, `#…`, `javascript:`, `mailto:`, `tel:`, `data:`…) stay dropped (estimated).
+
 ## Tree view
 
 - The main table's second view button shows the tab's URLs (with its filter and search) as a

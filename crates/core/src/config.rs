@@ -460,6 +460,8 @@ pub struct CrawlConfig {
     pub extract_srcset: bool,
     /// Keep a link's `#fragment`, so `page#a` and `page#b` are crawled as their own URLs.
     pub crawl_fragments: bool,
+    /// A link whose address isn't a valid URL is listed (with the reason) instead of dropped.
+    pub crawl_invalid_links: bool,
     /// A response without a Content-Type is read as HTML, whatever its URL's extension.
     pub assume_html: bool,
     /// Check each page's HTML structure (the Validation tab).
@@ -561,6 +563,7 @@ impl Default for CrawlConfig {
             report_robots: false,
             extract_srcset: false,
             crawl_fragments: false,
+            crawl_invalid_links: false,
             assume_html: false,
             html_validation: true,
             ignore_non_indexable_issues: false,

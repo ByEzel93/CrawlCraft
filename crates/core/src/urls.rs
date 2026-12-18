@@ -93,6 +93,17 @@ pub fn resolve_link(base: &Url, href: &str, fragments: bool) -> Option<Url> {
     Some(u)
 }
 
+/// Why `href` isn't a valid URL against `base`, when it's meant as one: not empty, not a bare
+/// fragment, not a `mailto:`-style link (those are dropped on purpose).
+pub fn invalid_reason(base: &Url, href: &str) -> Option<String> {
+    let h = href.trim();
+    let lower = h.to_ascii_lowercase();
+    if h.is_empty() || h.starts_with('#') || ["javascript:", "mailto:", "tel:", "data:", "about:", "sms:", "ftp:"].iter().any(|p| lower.starts_with(p)) {
+        return None;
+    }
+    base.join(h).err().map(|e| e.to_string())
+}
+
 /// The folder a URL sits in (`/blog/post` → `/blog/`).
 fn folder(u: &Url) -> &str {
     let p = u.path();

@@ -224,6 +224,51 @@ fn ignoring_robots_but_reporting_crawls_a_disallowed_url_and_marks_it() {
     assert!(!skipped && code == 200 && why != blocked, "ignored: fetched and not marked");
 }
 
+/// Serves a home page with two links that aren't valid URLs and one that is.
+fn serve_invalid() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let body = if path == "/" {
+                r#"<html><body><a href="http://exa mple.test/">a</a><a href="http://[broken/">b</a><a href="/ok">c</a></body></html>"#
+            } else {
+                "<html><body>ok</body></html>"
+            };
+            let status = if path == "/robots.txt" { "404 Not Found" } else { "200 OK" };
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn invalid_links_are_listed_with_the_reason_only_when_asked() {
+    let base = serve_invalid();
+    let invalid = |on: bool| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.crawl_invalid_links = on;
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.with_data(|d| d.records.iter().filter(|r| r.status.starts_with("Invalid URL")).map(|r| r.address.clone()).collect::<Vec<_>>())
+    };
+    assert!(invalid(false).is_empty(), "skipped by default");
+    let listed = invalid(true);
+    assert_eq!(listed.len(), 2, "both invalid links are listed: {listed:?}");
+    assert!(listed.iter().any(|u| u.contains("exa mple")), "as written: {listed:?}");
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

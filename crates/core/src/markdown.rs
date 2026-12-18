@@ -36,6 +36,11 @@ const PARAGRAPHS: &[&str] = &[
 /// Elements that begin a new line.
 const LINES: &[&str] = &["dt", "dd", "tr"];
 
+/// How many lists, quotes and headings can stand inside each other; deeper ones are written as
+/// plain blocks. Each adds to the start of every line in it, so a page could otherwise grow a
+/// thousandfold.
+const NESTED: usize = 16;
+
 /// The page as Markdown, after a front matter block with its title and address. `area` is the
 /// [cleaned](ContentArea::cleaned) content area; addresses are resolved against `base`. `None`
 /// when the area holds no content.
@@ -159,19 +164,25 @@ impl Converter<'_> {
                 "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if !one_line => {
                     w.block(2);
                     let level = usize::from(tag.as_bytes()[1] - b'0');
-                    w.prefixes.push(Prefix { first: format!("{} ", "#".repeat(level)), rest: String::new(), used: false, heading: true });
-                    steps.push(Step::EndPrefix(2));
+                    steps.push(if w.nest(Prefix { first: format!("{} ", "#".repeat(level)), rest: String::new(), used: false, heading: true }) {
+                        Step::EndPrefix(2)
+                    } else {
+                        Step::EndBlock(2)
+                    });
                     steps.extend(self.children(n));
                 }
                 "blockquote" if !one_line => {
                     w.block(2);
-                    w.prefixes.push(Prefix { first: "> ".into(), rest: "> ".into(), used: false, heading: false });
-                    steps.push(Step::EndPrefix(2));
+                    steps.push(if w.nest(Prefix { first: "> ".into(), rest: "> ".into(), used: false, heading: false }) {
+                        Step::EndPrefix(2)
+                    } else {
+                        Step::EndBlock(2)
+                    });
                     steps.extend(self.children(n));
                 }
                 "ul" | "ol" | "menu" if !one_line => {
                     w.block(if lists.is_empty() { 2 } else { 1 });
-                    lists.push((tag == "ol").then(|| self.dom.attr(n, "start").and_then(|s| s.trim().parse().ok()).unwrap_or(1)));
+                    lists.push((tag == "ol").then(|| self.dom.attr(n, "start").and_then(|s| s.trim().parse().ok()).filter(|n| *n < 100_000_000).unwrap_or(1)));
                     steps.push(Step::EndList);
                     steps.extend(self.children(n));
                 }
@@ -184,12 +195,20 @@ impl Converter<'_> {
                         }
                         _ => "- ".into(),
                     };
-                    w.prefixes.push(Prefix { rest: " ".repeat(first.len()), first, used: false, heading: false });
-                    steps.push(Step::EndPrefix(1));
+                    steps.push(if w.nest(Prefix { rest: " ".repeat(first.len()), first, used: false, heading: false }) {
+                        Step::EndPrefix(1)
+                    } else {
+                        Step::EndBlock(1)
+                    });
                     steps.extend(self.children(n));
                 }
                 "a" => {
-                    if let Some(url) = self.dom.attr(n, "href").filter(|_| self.options.links && whole).and_then(|h| self.address(h)) {
+                    if let Some(url) = self
+                        .dom
+                        .attr(n, "href")
+                        .filter(|_| self.options.links && whole && !w.marks.iter().any(|m| m.start == "["))
+                        .and_then(|h| self.address(h))
+                    {
                         if self.holds[n].blocks && !one_line {
                             steps.push(Step::Address(url));
                         } else {
@@ -323,7 +342,8 @@ impl Converter<'_> {
         let width = rows.iter().map(Vec::len).max().unwrap_or(0).min(1000);
         for (i, row) in rows.iter().enumerate() {
             w.block(if i == 0 { 2 } else { 1 });
-            let cells: Vec<&str> = (0..width).map(|c| row.get(c).map_or("", String::as_str)).collect();
+            // Only the header has to be full; a shorter row leaves its last cells empty.
+            let cells: Vec<&str> = (0..if i == 0 { width } else { row.len().min(width) }).map(|c| row.get(c).map_or("", String::as_str)).collect();
             w.put(&format!("| {} |", cells.join(" | ")));
             if i == 0 {
                 w.block(1);
@@ -365,6 +385,15 @@ struct Writer {
 }
 
 impl Writer {
+    /// Goes into a list item, quote or heading, unless it's [too deep](NESTED).
+    fn nest(&mut self, prefix: Prefix) -> bool {
+        let fits = self.prefixes.len() < NESTED;
+        if fits {
+            self.prefixes.push(prefix);
+        }
+        fits
+    }
+
     /// Starts a new line (1) or paragraph (2), or just parts words (0).
     fn block(&mut self, lines: u8) {
         if lines == 0 || self.one_line || self.prefixes.last().is_some_and(|p| p.heading && p.used) {
@@ -581,5 +610,16 @@ mod tests {
         let deep = format!("{}x{}", "<div><b>".repeat(50_000), "</b></div>".repeat(50_000));
         let got = page(&deep, "A \"t\"\nb", "https://a.test/", &base, &ContentArea::default(), &MarkdownExport::default()).expect("content");
         assert_eq!(got, "---\ntitle: \"A \\\"t\\\"\\nb\"\nurl: \"https://a.test/\"\n---\n\n**x**\n");
+    }
+
+    #[test]
+    fn a_hostile_page_does_not_grow_out_of_hand() {
+        let quotes = format!("{}{}", "<blockquote>".repeat(3_000), "<p>x".repeat(3_000));
+        let links = "<a href='/a'>x ".repeat(3_000);
+        let wide = format!("<table><tr>{}</tr>{}</table>", "<td colspan=100>x</td>".repeat(10), "<tr><td>x</td></tr>".repeat(3_000));
+        for body in [quotes, links, wide] {
+            let got = md(&body).len();
+            assert!(got < body.len() * 20, "{} bytes became {got}: {}", body.len(), &body[..20]);
+        }
     }
 }

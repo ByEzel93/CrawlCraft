@@ -213,14 +213,15 @@ fn ignoring_robots_but_reporting_crawls_a_disallowed_url_and_marks_it() {
         s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
         s.dispatch(Command::Start(format!("{base}/"))).expect("start");
         s.wait(|_| {});
-        s.with_data(|d| d.records.iter().find(|r| r.address.ends_with("/private")).map(|r| (r.status_code, r.blocked_by_robots)))
+        s.with_data(|d| d.records.iter().find(|r| r.address.ends_with("/private")).map(|r| (r.status_code, r.blocked_by_robots, r.indexability_status.clone())))
     };
-    let (code, blocked) = private(true, false).expect("listed when respected");
-    assert!(blocked && code == 0, "respected: marked and not fetched");
-    let (code, blocked) = private(false, true).expect("listed when reported");
-    assert!(blocked && code == 200, "reported: marked, and fetched all the same");
-    let (code, blocked) = private(false, false).expect("listed when ignored");
-    assert!(!blocked && code == 200, "ignored: fetched and not marked");
+    let blocked = "Blocked by robots.txt";
+    let (code, skipped, why) = private(true, false).expect("listed when respected");
+    assert!(skipped && code == 0 && why == blocked, "respected: not fetched, and blocked");
+    let (code, skipped, why) = private(false, true).expect("listed when reported");
+    assert!(!skipped && code == 200 && why == blocked, "reported: fetched as usual, and its indexability says blocked");
+    let (code, skipped, why) = private(false, false).expect("listed when ignored");
+    assert!(!skipped && code == 200 && why != blocked, "ignored: fetched and not marked");
 }
 
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and

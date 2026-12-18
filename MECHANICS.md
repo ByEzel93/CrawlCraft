@@ -691,10 +691,13 @@ and writes one CSV per supported tab, then prints the issues.
 ## robots.txt: ignore but report
 
 - Spider › robots.txt offers Respect, Ignore, and Ignore robots.txt but report status. The third
-  still reads each host's robots.txt but crawls what it disallows; those URLs are marked blocked,
-  so they appear under Response Codes › Blocked by Robots.txt (as well as under their HTTP status)
-  and their Indexability Status is "Blocked by robots.txt". Their links are followed as usual.
-  Stored as `report_robots`, which only counts while `respect_robots` is off.
+  still reads each host's robots.txt but crawls what it disallows, and its links are followed as
+  usual. Such a URL's response is reported as usual (its HTTP status class, or No Response when
+  the request fails), so the Response Codes classes stay one partition; the robots verdict shows
+  as Non-Indexable with Indexability Status "Blocked by robots.txt", and in the overview's
+  "Blocked by robots.txt" totals. Response Codes › Blocked by Robots.txt keeps to URLs that weren't
+  fetched (Respect mode). Stored as `report_robots`, which only counts while `respect_robots` is
+  off; the record field is `robots_disallowed`.
 
 ## Tree view
 

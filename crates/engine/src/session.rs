@@ -735,8 +735,10 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &Cr
         let robots = robots_for(shared, agent, &url, config);
         let pq = &url[url::Position::BeforePath..];
         if !robots.allowed(pq) {
-            r.blocked_by_robots = true;
-            if config.respect_robots {
+            if !config.respect_robots {
+                r.robots_disallowed = true;
+            } else {
+                r.blocked_by_robots = true;
                 r.status = "Blocked by robots.txt".into();
                 let (i, s) = indexability_of(&r);
                 r.indexability = i;

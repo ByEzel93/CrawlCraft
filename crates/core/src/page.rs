@@ -187,7 +187,12 @@ pub struct PageRecord {
     pub http_version: String,
     pub headers: Vec<(String, String)>,
     pub last_modified: Option<String>,
+    /// robots.txt disallows the URL, so it wasn't fetched (Respect robots.txt).
     pub blocked_by_robots: bool,
+    /// robots.txt disallows the URL, but it was fetched all the same (Ignore robots.txt but report
+    /// status): its response is reported as usual and its indexability says it's blocked.
+    #[serde(default)]
+    pub robots_disallowed: bool,
     pub mixed_content: bool,
     pub insecure_form: bool,
     pub crawl_timestamp: String,
@@ -350,6 +355,7 @@ impl PageRecord {
             headers: Vec::new(),
             last_modified: None,
             blocked_by_robots: false,
+            robots_disallowed: false,
             mixed_content: false,
             insecure_form: false,
             crawl_timestamp: String::new(),

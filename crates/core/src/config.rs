@@ -530,6 +530,9 @@ pub struct CrawlConfig {
     pub path_limits: Vec<(String, u32)>,
     /// Regexes; a URL that matches one whole is not crawled.
     pub exclude: Vec<String>,
+    /// Regexes; a link whose path in the page (see `html::ScannedLink::path`) matches one whole is
+    /// neither followed nor counted, as for links in a menu or footer.
+    pub exclude_link_paths: Vec<String>,
     pub rewrite: UrlRewrite,
     /// Hosts (or URL prefixes) treated as internal, such as a site's CDN.
     pub cdns: Vec<String>,
@@ -606,6 +609,7 @@ impl Default for CrawlConfig {
             include: Vec::new(),
             path_limits: Vec::new(),
             exclude: Vec::new(),
+            exclude_link_paths: Vec::new(),
             rewrite: UrlRewrite::default(),
             cdns: Vec::new(),
             auth: StandardsAuth::default(),

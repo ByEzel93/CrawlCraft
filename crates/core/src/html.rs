@@ -21,6 +21,79 @@ pub struct ScannedLink {
     pub srcset: bool,
 }
 
+/// One step of a link path: the tag, then `[@id='…']` and `[@class='…']` when it has them.
+fn element_label(name: &str, attrs: &[(String, String)]) -> String {
+    let mut s = name.to_string();
+    for key in ["id", "class"] {
+        if let Some(v) = attr(attrs, key) {
+            let v: String = v.split_whitespace().collect::<Vec<_>>().join(" ").replace('\'', "").chars().take(MAX_LABEL).collect();
+            if !v.is_empty() {
+                s.push_str(&format!("[@{key}='{v}']"));
+            }
+        }
+    }
+    s
+}
+
+/// The most characters of an `id` or `class` kept in a link path.
+const MAX_LABEL: usize = 256;
+/// The longest link path, in bytes; elements nested deeper aren't named in it. A page can't make
+/// the crawl build paths without limit.
+const MAX_PATH: usize = 8 * 1024;
+
+/// Leaves out the links whose path matches. The path is the open elements from `html` down to the
+/// link's own, each with its `id` and `class` (`/html/body/footer[@class='site']/a`). Only one
+/// path is held at a time, and none is built when nothing is excluded.
+struct PathFilter<'a> {
+    excluded: &'a dyn Fn(&str) -> bool,
+    /// Each open element's tag, and how long `path` was before it.
+    open: Vec<(String, usize)>,
+    path: String,
+}
+
+impl PathFilter<'_> {
+    /// Whether a link on this element, inside the open ones, is left out.
+    fn excludes(&mut self, label: &str) -> bool {
+        let before = self.path.len();
+        self.add(label);
+        let out = (self.excluded)(&self.path);
+        self.path.truncate(before);
+        out
+    }
+
+    fn add(&mut self, label: &str) {
+        if self.path.len() + label.len() < MAX_PATH {
+            self.path.push('/');
+            self.path.push_str(label);
+        }
+    }
+
+    fn truncate(&mut self, i: usize) {
+        if let Some((_, before)) = self.open.get(i) {
+            self.path.truncate(*before);
+            self.open.truncate(i);
+        }
+    }
+
+    /// Ends what a new `name` element ends implicitly.
+    fn implied_end(&mut self, name: &str) {
+        if let Some(i) = crate::dom::implied_end(self.open.iter().map(|(n, _)| n.as_str()), name) {
+            self.truncate(i);
+        }
+    }
+
+    fn open(&mut self, name: &str, label: &str) {
+        self.open.push((name.to_string(), self.path.len()));
+        self.add(label);
+    }
+
+    fn close(&mut self, name: &str) {
+        if let Some(i) = self.open.iter().rposition(|(n, _)| n == name) {
+            self.truncate(i);
+        }
+    }
+}
+
 /// The image URLs a `srcset` lists: each candidate's URL, before its width or density. As HTML
 /// reads it, a URL runs to the next space (so it may hold commas, as a data: URL does) and its
 /// descriptors run to the next comma; data: URLs are left out.
@@ -177,6 +250,12 @@ struct Captures {
 
 /// Scans `html` and returns its SEO elements.
 pub fn scan(html: &str) -> Scanned {
+    scan_without(html, None)
+}
+
+/// [`scan`], leaving out the links whose path in the page `excluded` says yes to, as if they
+/// weren't there (see [`PathFilter`] for what a path looks like).
+pub fn scan_without(html: &str, excluded: Option<&dyn Fn(&str) -> bool>) -> Scanned {
     let mut out = Scanned::default();
     let mut cap = Captures::default();
     let mut body_text = String::new();
@@ -184,6 +263,7 @@ pub fn scan(html: &str) -> Scanned {
     let b = html.as_bytes();
     let mut i = 0;
     let mut text_start = 0;
+    let mut filter = excluded.map(|excluded| PathFilter { excluded, open: Vec::new(), path: String::new() });
     while i < b.len() {
         if b[i] != b'<' {
             i += 1;
@@ -201,6 +281,9 @@ pub fn scan(html: &str) -> Scanned {
             let end = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
             let name = tag_name(&html[i + 2..end.saturating_sub(1).max(i + 2)]);
             close(&name, &mut cap, &mut out, &mut in_head);
+            if let Some(f) = &mut filter {
+                f.close(&name);
+            }
             i = end;
         } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
             let end = tag_end(b, i + 1);
@@ -208,6 +291,13 @@ pub fn scan(html: &str) -> Scanned {
             let name = tag_name(inner);
             let attrs = attributes(inner.get(name.len()..).unwrap_or(""));
             i = end;
+            // The element's step in the path, and whether links on it are left out.
+            let step = filter.as_mut().map(|f| {
+                f.implied_end(&name);
+                let label = element_label(&name, &attrs);
+                (matches!(name.as_str(), "a" | "img" | "source" | "link" | "script") && f.excludes(&label), label)
+            });
+            let left_out = step.as_ref().is_some_and(|(x, _)| *x);
             if name == "script"
                 && !attrs.iter().any(|(n, v)| {
                     (n == "type" && v.trim().eq_ignore_ascii_case("application/ld+json"))
@@ -229,6 +319,7 @@ pub fn scan(html: &str) -> Scanned {
             }
             if name == "script" || name == "style" {
                 if name == "script"
+                    && !left_out
                     && let Some(src) = attr(&attrs, "src")
                 {
                     if src.trim_start().starts_with("//") {
@@ -243,7 +334,24 @@ pub fn scan(html: &str) -> Scanned {
                 }
                 i = body_end;
             } else {
+                let before = (out.links.len(), out.protocol_relative, out.empty_hrefs, out.uncrawlable_links);
                 open(&name, &attrs, &mut cap, &mut out, &mut in_head);
+                if left_out {
+                    // As if the link weren't there; the element's own id and the like still count.
+                    if name == "a" {
+                        // What it pushed is the unclosed link before it, which stays.
+                        cap.anchor = None;
+                    } else {
+                        out.links.truncate(before.0);
+                    }
+                    (out.protocol_relative, out.empty_hrefs, out.uncrawlable_links) = (before.1, before.2, before.3);
+                }
+                if let (Some(f), Some((_, label))) = (&mut filter, &step)
+                    && !crate::dom::VOID.contains(&name.as_str())
+                    && !inner.trim_end().ends_with('/')
+                {
+                    f.open(&name, label);
+                }
             }
         } else {
             i += 1;
@@ -679,6 +787,52 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The links left in `html` when `excluded` paths are left out, and every path asked about.
+    fn filtered(html: &str, excluded: &str) -> (Vec<String>, Vec<String>) {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let test = |p: &str| {
+            asked.borrow_mut().push(p.to_string());
+            !excluded.is_empty() && p.contains(excluded)
+        };
+        let s = scan_without(html, Some(&test));
+        (s.links.into_iter().map(|l| l.href).collect(), asked.into_inner())
+    }
+
+    #[test]
+    fn a_link_path_lists_the_elements_the_link_sits_in() {
+        let (_, paths) = filtered(
+            r#"<html><body><nav id="top"><ul><li><a href="/a">a</a><li><a href="/b">b</a></ul></nav>
+            <div class="main  wide"><p>text<br><img src="/i.png"></p></div>
+            <footer class='site'><a href="/c"><img src="/f.png"></a></footer></body></html>"#,
+            "",
+        );
+        let want = [
+            "/html/body/nav[@id='top']/ul/li/a",
+            "/html/body/nav[@id='top']/ul/li/a",
+            "/html/body/div[@class='main wide']/p/img",
+            "/html/body/footer[@class='site']/a",
+            "/html/body/footer[@class='site']/a/img",
+        ];
+        assert_eq!(paths, want, "a new <li> closes the last one, and <br> doesn't stay open");
+    }
+
+    #[test]
+    fn an_excluded_link_path_ends_where_its_element_does() {
+        let (links, _) = filtered(r#"<ul><li class="menu"><p>first<a href="/x">x</a><li><a href="/keep">keep</a></ul>"#, "menu");
+        assert_eq!(links, ["/keep"], "a new <li> ends the last one and the <p> open in it");
+        let (links, _) = filtered(r#"<ul><li class="menu">a<ul><li><a href="/inner">i</a></ul></ul>"#, "menu");
+        assert!(links.is_empty(), "a nested list's <li> doesn't end the outer one");
+    }
+
+    #[test]
+    fn link_paths_have_a_bounded_length() {
+        let html = format!(r#"<div class="{}">{}<a href="/x">x</a>"#, "c".repeat(100_000), r#"<div id="deep">"#.repeat(5_000));
+        let (links, paths) = filtered(&html, "");
+        assert_eq!(links, ["/x"]);
+        assert!(paths.iter().all(|p| p.len() <= MAX_PATH), "{}", paths[0].len());
+    }
+
     use crate::page::PageAudit;
 
     #[test]

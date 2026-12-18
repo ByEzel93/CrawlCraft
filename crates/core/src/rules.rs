@@ -10,6 +10,7 @@ use crate::config::{CrawlConfig, Normalise, PercentEncoding, UrlRewrite};
 pub struct UrlRules {
     include: Vec<(String, Regex)>,
     exclude: Vec<(String, Regex)>,
+    link_paths: Vec<(String, Regex)>,
     replace: Vec<(Regex, String)>,
     rewrite: UrlRewrite,
     cdns: Vec<String>,
@@ -47,6 +48,7 @@ impl UrlRules {
         Ok(UrlRules {
             include: list(&c.include)?,
             exclude: list(&c.exclude)?,
+            link_paths: list(&c.exclude_link_paths)?,
             replace,
             rewrite: c.rewrite.clone(),
             cdns: lines(&c.cdns).map(|s| s.to_ascii_lowercase()).collect(),
@@ -84,6 +86,15 @@ impl UrlRules {
     /// The Exclude pattern `url` matches, if any.
     pub fn excluded(&self, url: &str) -> Option<&str> {
         self.exclude.iter().find(|(_, r)| r.is_match(url)).map(|(p, _)| p.as_str())
+    }
+
+    pub fn has_link_path_excludes(&self) -> bool {
+        !self.link_paths.is_empty()
+    }
+
+    /// The Exclude Link Paths pattern a link's path matches, if any.
+    pub fn link_path_excluded(&self, path: &str) -> Option<&str> {
+        self.link_paths.iter().find(|(_, r)| r.is_match(path)).map(|(p, _)| p.as_str())
     }
 
     /// Whether an internal URL may be crawled under Include and Exclude.

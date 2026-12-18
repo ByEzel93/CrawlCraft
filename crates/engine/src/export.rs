@@ -1,11 +1,10 @@
 //! CSV export of a tab and filter, as the table shows it.
 
-use std::collections::{BTreeSet, HashMap};
 use std::io::Write;
 use std::path::Path;
 
 use crawlcraft_core::tabs::matches;
-use crawlcraft_core::{Analysis, FilterId, Indexability, LinkKind, PageRecord, TabId, Thresholds};
+use crawlcraft_core::{Analysis, FilterId, PageRecord, TabId, Thresholds};
 
 use crate::issues::Issue;
 use crate::overview::FilterCounts;
@@ -77,64 +76,6 @@ pub fn list_csv(data: &CrawlData, a: &Analysis, path: &Path) -> std::io::Result<
     }
     f.flush()?;
     Ok(data.list_order.len())
-}
-
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
-}
-
-/// The pages an XML sitemap lists: internal HTML that answered 200 and is indexable, by address.
-fn sitemap_pages(data: &CrawlData) -> Vec<&str> {
-    let mut urls: Vec<&str> = data
-        .records
-        .iter()
-        .filter(|r| r.internal && r.is_html() && r.status_code == 200 && r.indexability == Indexability::Indexable && r.sitemap_entries.is_none())
-        .map(|r| r.address.as_str())
-        .collect();
-    urls.sort_unstable();
-    urls.dedup();
-    urls
-}
-
-/// Writes a `<urlset>` with each page and its images.
-fn write_urlset(path: &Path, namespaces: &str, entries: &[(&str, &[&str])]) -> std::io::Result<()> {
-    let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(f, r#"<?xml version="1.0" encoding="UTF-8"?>"#)?;
-    writeln!(f, r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"{namespaces}>"#)?;
-    for (page, images) in entries {
-        writeln!(f, "  <url>\n    <loc>{}</loc>", xml_escape(page))?;
-        for image in *images {
-            writeln!(f, "    <image:image>\n      <image:loc>{}</image:loc>\n    </image:image>", xml_escape(image))?;
-        }
-        writeln!(f, "  </url>")?;
-    }
-    writeln!(f, "</urlset>")?;
-    f.flush()
-}
-
-/// Writes an XML sitemap of the internal HTML pages that answered 200 and are indexable; how many.
-pub fn xml_sitemap(data: &CrawlData, path: &Path) -> std::io::Result<usize> {
-    let entries: Vec<(&str, &[&str])> = sitemap_pages(data).into_iter().map(|u| (u, &[][..])).collect();
-    write_urlset(path, "", &entries)?;
-    Ok(entries.len())
-}
-
-/// Writes an XML sitemap of the images on the same pages, with Google's image extension; how many
-/// pages have any. An image on another host counts too. One known to fail, redirect or be blocked
-/// by robots.txt is left out; one that wasn't crawled isn't known to, so it's listed.
-pub fn images_sitemap(data: &CrawlData, path: &Path) -> std::io::Result<usize> {
-    /// The most images one `<url>` may hold; a page with more is listed again with the rest.
-    const IMAGES_PER_URL: usize = 1000;
-    let mut images: HashMap<&str, BTreeSet<&str>> = HashMap::new();
-    for l in data.links.iter().filter(|l| l.kind == LinkKind::Image && (l.to.starts_with("https://") || l.to.starts_with("http://"))) {
-        if data.get(&l.to).is_none_or(|r| r.status_code == 200 && r.indexability == Indexability::Indexable) {
-            images.entry(&l.from).or_default().insert(&l.to);
-        }
-    }
-    let pages: Vec<(&str, Vec<&str>)> = sitemap_pages(data).into_iter().filter_map(|u| Some((u, images.remove(u)?.into_iter().collect()))).collect();
-    let entries: Vec<(&str, &[&str])> = pages.iter().flat_map(|(u, i)| i.chunks(IMAGES_PER_URL).map(|c| (*u, c))).collect();
-    write_urlset(path, r#" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1""#, &entries)?;
-    Ok(pages.len())
 }
 
 /// Writes the Issues list (name, kind, priority, URLs, % of total).

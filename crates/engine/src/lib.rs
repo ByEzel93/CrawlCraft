@@ -15,6 +15,7 @@ pub mod reports;
 pub mod robots;
 pub mod saved;
 pub mod session;
+pub mod sitemap_export;
 
 pub use commands::{COMMANDS, Command, CommandInfo};
 pub use issues::{Issue, IssueKind, Priority};

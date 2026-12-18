@@ -570,7 +570,7 @@ fn the_images_sitemap_lists_each_pages_working_images() {
     let _ = std::fs::remove_file(&path);
     let locs: Vec<&str> = xml.lines().map(str::trim).filter(|l| l.contains("loc>")).collect();
     let image = |u: &str| format!("<image:loc>{u}</image:loc>");
-    assert_eq!(locs, [format!("<loc>{base}/</loc>"), image(&format!("{base}/b.png?x=1&amp;y=2")), image("https://cdn.invalid/a.png")], "{xml}");
+    assert_eq!(locs, [format!("<loc>{base}/</loc>"), image(&format!("{base}/b.png?x=1&amp;y=2"))], "{xml}");
 }
 
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and

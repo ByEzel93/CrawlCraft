@@ -339,17 +339,22 @@ pub fn not_yet(ui: &mut Ui) {
     note(ui, Note::Warning, &tr(crate::widgets::NOT_YET), |_| {});
 }
 
+/// The footer's status line: valid, or how many errors, listed on hover.
+pub fn status<S: AsRef<str>>(ui: &mut Ui, errors: &[S]) {
+    if errors.is_empty() {
+        ui.colored_label(Theme::accent(), format!("✔ {}", tr("Valid configuration")));
+    } else {
+        let msg = tr("{n} unresolved error(s)").replace("{n}", &errors.len().to_string());
+        ui.colored_label(Theme::c().danger, format!("✖ {msg}")).on_hover_text(errors.iter().map(|e| tr(e.as_ref())).collect::<Vec<_>>().join("\n"));
+    }
+}
+
 /// The footer: the status line on the left (valid, or how many errors, listed on hover), Cancel
 /// and OK on the right. OK is off while there are errors. Returns (OK, Cancel).
 pub fn footer<S: AsRef<str>>(ui: &mut Ui, errors: &[S]) -> (bool, bool) {
     let mut out = (false, false);
     ui.horizontal(|ui| {
-        if errors.is_empty() {
-            ui.colored_label(Theme::accent(), format!("✔ {}", tr("Valid configuration")));
-        } else {
-            let msg = tr("{n} unresolved error(s)").replace("{n}", &errors.len().to_string());
-            ui.colored_label(Theme::c().danger, format!("✖ {msg}")).on_hover_text(errors.iter().map(|e| tr(e.as_ref())).collect::<Vec<_>>().join("\n"));
-        }
+        status(ui, errors);
         match crate::widgets::ok_cancel(ui, errors.is_empty()) {
             Some(true) => out.0 = true,
             Some(false) => out.1 = true,

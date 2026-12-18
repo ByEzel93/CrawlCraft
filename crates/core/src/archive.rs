@@ -31,17 +31,19 @@ pub fn path_for(u: &Url, html: bool) -> PathBuf {
         Some(q) => format!("{stem}_q{:08x}", fnv(q)),
         None => stem,
     };
-    let ext = ext.or_else(|| html.then(|| "html".to_string()));
-    out.push(match ext {
-        Some(e) => format!("{stem}.{e}"),
-        None => stem,
-    });
+    // Every file gets an extension (a nameless non-page one `.bin`), and a folder part never has
+    // one added, so `/api` and `/api/items` don't need the same name as a file and a folder.
+    let ext = ext.unwrap_or_else(|| if html { "html" } else { "bin" }.to_string());
+    out.push(format!("{stem}.{ext}"));
     out
 }
 
 fn clean(part: &str) -> String {
-    let s: String = part.chars().map(|c| if c.is_ascii_alphanumeric() || ".-_".contains(c) { c } else { '_' }).collect();
-    s.chars().take(120).collect()
+    let s: String = part.chars().map(|c| if c.is_ascii_alphanumeric() || ".-_".contains(c) { c } else { '_' }).take(120).collect();
+    // Windows reads these names as devices, with any extension (`NUL.txt` is `NUL`).
+    let stem = s.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    let numbered = |p: &str| stem.strip_prefix(p).is_some_and(|n| n.len() == 1 && matches!(n.as_bytes()[0], b'1'..=b'9'));
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT") { format!("_{s}") } else { s }
 }
 
 /// A small stable hash (FNV-1a, 32 bits) for query strings.
@@ -64,6 +66,11 @@ mod tests {
         assert_eq!(p("https://a.test/about", true), "a.test/about.html");
         assert_eq!(p("https://a.test/css/site.css", false), "a.test/css/site.css");
         assert_eq!(p("http://a.test:8080/x.png", false), "a.test_8080/x.png");
+        assert_eq!(p("https://a.test/api", false), "a.test/api.bin", "a file never takes a folder's name");
+        assert!(p("https://a.test/api/items", false).starts_with("a.test/api/"));
+        assert_eq!(p("https://a.test/CON", true), "a.test/_CON.html", "Windows device names are escaped");
+        assert_eq!(p("https://a.test/x/nul.tar.gz", false), "a.test/x/_nul.tar.gz");
+        assert_eq!(p("https://a.test/com10", true), "a.test/com10.html");
         assert_ne!(p("https://a.test/list?page=2", true), p("https://a.test/list?page=3", true), "each query gets its own file");
         let odd = p("https://a.test/%2e%2e/%2E%2E/a%20b/..%2fetc", true);
         assert!(!odd.split('/').any(|s| s == ".." || s == "."), "nothing climbs out: {odd}");

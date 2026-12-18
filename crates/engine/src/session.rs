@@ -814,7 +814,10 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &Cr
             r.indexability_status = s;
             Outcome { record: r, scanned: None, sitemap: None }
         }
-        Ok(f) if job.role == Role::Sitemap => sitemap_outcome(r, f, &url),
+        Ok(f) if job.role == Role::Sitemap => {
+            archive(shared, config, &url, false, f.status, body_of(&f));
+            sitemap_outcome(r, f, &url)
+        }
         Ok(f) => fill(shared, r, f, job, &url, config, renderer),
     }
 }
@@ -892,8 +895,8 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
     if config.assume_html && r.content_type.trim().is_empty() {
         r.kind = ContentKind::Html;
     }
-    if !r.is_html() {
-        archive(shared, config, url, false, r.status_code, &f.body);
+    if !r.is_html() || f.body_error.is_some() {
+        archive(shared, config, url, r.is_html(), f.status, body_of(&f));
     }
     r.x_robots_tag = r.header("x-robots-tag").map(str::to_string);
     r.last_modified = r.header("last-modified").map(str::to_string);
@@ -913,7 +916,9 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
             }
             None => (raw, None),
         };
-        archive(shared, config, url, true, r.status_code, text.as_bytes());
+        // As served, unless the browser rendered it (the served bytes keep their own encoding).
+        let saved = if original.is_some() { text.as_bytes() } else { &f.body };
+        archive(shared, config, url, true, f.status, Ok(saved));
         let s = html::scan(&text);
         r.titles = s.titles.clone();
         r.meta_descriptions = s.meta_descriptions.clone();
@@ -1368,15 +1373,36 @@ fn learn(shared: &Mutex<Shared>, config: &CrawlConfig, u: &Url, f: &Fetched) {
     }
 }
 
-/// Archive Website: saves a 2xx response's bytes under the archive folder. A failure is counted
-/// and its first reason kept, for the window to show; the crawl goes on.
-fn archive(shared: &Mutex<Shared>, config: &CrawlConfig, url: &Url, html: bool, status: u16, bytes: &[u8]) {
-    let folder = config.render.archive_folder.trim();
-    if !config.render.archive || folder.is_empty() || !(200..300).contains(&status) || bytes.is_empty() {
+/// A response's body, or why it couldn't be read.
+fn body_of(f: &Fetched) -> Result<&[u8], &str> {
+    f.body_error.as_deref().map_or(Ok(&f.body), Err)
+}
+
+/// Archive Website: saves a 2xx response's bytes under the archive folder. The file is written
+/// beside its place and then moved there, so an earlier copy stays whole until the new one is.
+/// A failure (including a body that couldn't be read) is counted and its first reason kept, for
+/// the window to show; the crawl goes on.
+fn archive(shared: &Mutex<Shared>, config: &CrawlConfig, url: &Url, html: bool, status: u16, body: Result<&[u8], &str>) {
+    let folder = &config.render.archive_folder;
+    if !config.render.archive || folder.trim().is_empty() || !(200..300).contains(&status) {
         return;
     }
-    let path = std::path::Path::new(folder).join(crawlcraft_core::archive::path_for(url, html));
-    let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, bytes));
+    let written = match body {
+        Err(e) => Err(format!("the body couldn't be read ({e})")),
+        Ok([]) => return,
+        Ok(bytes) => {
+            let path = std::path::Path::new(folder).join(crawlcraft_core::archive::path_for(url, html));
+            let part = path.with_extension(format!("{}.part", path.extension().and_then(|e| e.to_str()).unwrap_or("")));
+            path.parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(&part, bytes))
+                .and_then(|()| std::fs::rename(&part, &path))
+                .map_err(|e| {
+                    let _ = std::fs::remove_file(&part);
+                    e.to_string()
+                })
+        }
+    };
     if let Err(e) = written {
         let mut s = lock(shared);
         s.archive_failures += 1;

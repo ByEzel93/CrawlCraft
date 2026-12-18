@@ -15,7 +15,7 @@ those are left out for now.
 
 | Part | What it does | Source |
 |---|---|---|
-| Menu bar | File, View, Mode, Configuration, Bulk Export, Reports, Sitemaps, Visualisations, Crawl Analysis, MCP, Help (the original's Licence menu is left out: CrawlCraft is open source and needs no licence). On macOS they sit in the system menu bar at the top of the screen, after an application menu (About, Services, Hide, Quit ⌘Q), as the person's picture of the original shows; elsewhere they're a bar inside the window. Both are drawn from one menu list. Reports writes the crawl overview and the issues list as CSV; Sitemaps writes an XML sitemap of the indexable pages, or of their images (all into Downloads). Items with no feature yet are greyed out. | jar (menu names); person's picture |
+| Menu bar | File, View, Mode, Configuration, Bulk Export, Reports, Sitemaps, Visualisations, Crawl Analysis, MCP, Help (the original's Licence menu is left out: CrawlCraft is open source and needs no licence). On macOS they sit in the system menu bar at the top of the screen, after an application menu (About, Services, Hide, Quit ⌘Q), as the person's picture of the original shows; elsewhere they're a bar inside the window. Both are drawn from one menu list. Reports writes the crawl overview and the issues list as CSV (into Downloads); Sitemaps opens a window to export an XML sitemap of the pages, or of their images (see Sitemap export). Items with no feature yet are greyed out. | jar (menu names); person's picture |
 | Toolbar | Dark strip: logo tile, URL field ("Enter URL to spider"), scope menu, Start / Pause / Resume, Clear, then "Crawl" and a percentage bar. | jar (toolbar style) |
 | Main tabs | 21 tabs: Internal, External, Security, Response Codes, URL, Page Titles, Meta Description, Meta Keywords, H1, H2, Content, Images, Canonicals, Pagination, Directives, Hreflang, JavaScript, Links, Structured Data, Sitemaps, PageSpeed. Those that don't fit go in a ▾ menu. | jar |
 | Filter bar | "Filter:" menu with counts, Export, view toggles, search box. | jar |
@@ -850,14 +850,36 @@ and writes one CSV per supported tab, then prints the issues.
   list near duplicates the filter and its columns missed this way.
 - A change works the analysis out again at once, without a new crawl.
 
-## Images Sitemap
+## Sitemap export
 
-- Sitemaps › Images Sitemap lists the same pages as XML Sitemap (internal HTML, 200, indexable) that
-  have images, each with its images in Google's image extension. Background images aren't known to
-  the crawl, so they aren't listed.
-- Our choices: images on other hosts (a CDN) are listed too. An image that was crawled and failed,
-  redirected or is blocked by robots.txt is left out; one that wasn't crawled is listed. A page with
-  over 1000 images, the most one entry may hold, gets more entries.
+From the jar (`SiteMapConfig`, its selection, writer and splitter classes and window pages), in our
+own words, unless marked as our choice.
+
+- Sitemaps › XML Sitemap... and Images Sitemap... each open a window with the pages Pages, Last
+  Modified, Priority, Change Frequency, Images, Hreflang and Segments, and Cancel, OK (keeps the
+  choices) and Export... (keeps them, asks where to and writes). Each has its own choices, kept in
+  the configuration and so in profiles. `export_sitemap` and `export_images_sitemap` over MCP write
+  by the same choices (`sitemap_export`, `images_sitemap_export`).
+- Pages: a 2xx HTML page is listed unless it's noindex, canonicalised to another URL, paginated
+  (has a `rel="prev"`) or disallowed by robots.txt; each has a switch (all off). PDFs (off) are in
+  the XML sitemap only. 3xx, 4xx, 5xx and No Response (off) add every internal URL answered so,
+  whatever its type; No Response includes URLs robots.txt kept from being fetched. With no response
+  chosen the window is invalid.
+- Last Modified (on): the Last-Modified header, or the time of the export without one; or one date
+  for all, written as entered (a date, or a date and time with a zone).
+- Priority (on): by crawl depth, 1.0 falling by 0.1 to 0.5 at depth 5 and deeper; 0.1 to 1.0.
+- Change Frequency (on): monthly when Last-Modified is over 24 hours old, else daily; or by crawl
+  depth (all daily at first).
+- Images: listed (off in the XML sitemap) when the crawl fetched them with a 2xx and they are
+  internal or their whole address matches a regex; not noindex ones (a switch), nor, with Only
+  Relevant Images (on), those with over 10 inlinks, counting image links and hyperlinks. The images
+  sitemap lists the 2xx pages that have such an image. Background images aren't known to the crawl.
+- Hreflang (off): each page's language versions as `xhtml:link`.
+- Segments: greyed out until segments exist.
+- A file holds at most 50,000 URLs and 50 MB. Our choices: the parts are `name-1.xml`,
+  `name-2.xml`... and the index takes the chosen name, as a fixed index name could overwrite
+  another file; a page with over 1000 images, the most one entry may hold, gets more entries
+  instead of losing the rest.
 
 ## Markdown
 

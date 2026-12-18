@@ -37,7 +37,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "export.csv", description: "Export a tab and filter to a CSV file" },
     CommandInfo { id: "export.rows", description: "Export the given URLs' rows of a tab to a CSV file" },
     CommandInfo { id: "export.links", description: "Export the inlinks, outlinks, images or resources of the given URLs to a CSV file" },
-    CommandInfo { id: "export.sitemap", description: "Write an XML sitemap of the indexable internal pages" },
+    CommandInfo { id: "export.sitemap", description: "Write an XML sitemap of the internal pages, as the sitemap export settings say" },
+    CommandInfo { id: "export.images_sitemap", description: "Write an XML sitemap of the images on the internal pages, as its own export settings say" },
     CommandInfo { id: "export.list", description: "List mode: export the uploaded URLs in upload order" },
     CommandInfo { id: "export.issues", description: "Write the Issues list to a CSV file" },
     CommandInfo { id: "export.overview", description: "Write every tab and filter count (the crawl overview) to a CSV file" },
@@ -236,14 +237,8 @@ impl Session {
                 let n = self.with_data(|d| crate::links::csv(d, table, &urls, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
-            Command::ExportSitemap(path) => {
-                let n = self.with_data(|d| export::xml_sitemap(d, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
-                Ok(format!("Wrote an XML sitemap of {n} URLs to {}", path.display()))
-            }
-            Command::ExportImagesSitemap(path) => {
-                let n = self.with_data(|d| export::images_sitemap(d, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
-                Ok(format!("Wrote an images sitemap of {n} pages to {}", path.display()))
-            }
+            Command::ExportSitemap(path) => self.export_sitemap(false, &path),
+            Command::ExportImagesSitemap(path) => self.export_sitemap(true, &path),
             Command::ExportList(path) => {
                 if self.mode() != crate::session::CrawlMode::List {
                     return Err("Export in upload order needs a list-mode crawl".into());
@@ -289,6 +284,20 @@ impl Session {
                 Ok(format!("{}: exported {n} rows to {}", report.title(), path.display()))
             }
         }
+    }
+
+    /// Writes the pages sitemap, or the images one, as its export settings say.
+    fn export_sitemap(&self, images: bool, path: &std::path::Path) -> Result<String, String> {
+        let config = self.config();
+        let o = if images { &config.images_sitemap_export } else { &config.sitemap_export };
+        let w = self.with_data(|d| crate::sitemap_export::write(d, o, images, path))?;
+        let (pages, files, at) = (w.pages, w.files, path.display());
+        Ok(match (images, files) {
+            (false, 1) => format!("Wrote an XML sitemap of {pages} URLs to {at}"),
+            (true, 1) => format!("Wrote an images sitemap of {pages} pages to {at}"),
+            (false, _) => format!("Wrote an XML sitemap of {pages} URLs in {files} files, listed in {at}"),
+            (true, _) => format!("Wrote an images sitemap of {pages} pages in {files} files, listed in {at}"),
+        })
     }
 
     fn update(&mut self, f: impl FnOnce(&mut crawlcraft_core::CrawlConfig), msg: String) -> Result<String, String> {

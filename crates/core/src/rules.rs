@@ -26,11 +26,11 @@ pub fn check_pattern(pattern: &str) -> Result<(), String> {
 }
 
 /// A whole-text match of `pattern`, as Include and Exclude use.
-fn whole(pattern: &str, case_insensitive: bool) -> Result<Regex, String> {
+pub(crate) fn whole(pattern: &str, case_insensitive: bool) -> Result<Regex, String> {
     RegexBuilder::new(&format!("^(?:{pattern})$")).case_insensitive(case_insensitive).build().map_err(|e| format!("{pattern}: {e}"))
 }
 
-fn lines(list: &[String]) -> impl Iterator<Item = &str> {
+pub(crate) fn lines(list: &[String]) -> impl Iterator<Item = &str> {
     list.iter().map(|s| s.trim()).filter(|s| !s.is_empty())
 }
 

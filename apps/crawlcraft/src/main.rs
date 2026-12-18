@@ -58,6 +58,9 @@ struct Args {
     /// Open the Settings dialog at this page (`language`, `licence`...).
     #[arg(long)]
     settings_page: Option<String>,
+    /// With `--menu sitemaps.xml` or `sitemaps.images`: the window's page (`pages`, `images`...).
+    #[arg(long, requires = "menu")]
+    sitemap_page: Option<String>,
     /// Check for updates at once and show the result (also in debug builds).
     #[arg(long)]
     check_updates: bool,
@@ -209,6 +212,7 @@ fn main() -> eframe::Result<()> {
         None => None,
     };
     let tree = args.tree;
+    let sitemap_page = args.sitemap_page.as_deref().and_then(|id| crawlcraft_ui_egui::sitemap_window::SitemapPage::ALL.into_iter().find(|p| p.id() == id));
     let settings_page = args.settings_page.as_deref().and_then(|id| crawlcraft_ui_egui::settings_window::SettingsPage::ALL.into_iter().find(|p| p.id() == id));
     let config_page = match args.config_page.as_deref().map(|id| (id, Page::all().into_iter().find(|p| p.id() == id))) {
         Some((id, None)) => {
@@ -258,6 +262,9 @@ fn main() -> eframe::Result<()> {
             }
             if let Some(a) = menu_action {
                 crawlcraft_ui_egui::menu::apply(&mut shell, a, &cc.egui_ctx);
+            }
+            if let (Some(p), Some(w)) = (sitemap_page, shell.sitemap.as_mut()) {
+                w.page = p;
             }
             if let Some(file) = list {
                 crawlcraft_ui_egui::list_mode::set_mode(&mut shell, crawlcraft_engine::CrawlMode::List);

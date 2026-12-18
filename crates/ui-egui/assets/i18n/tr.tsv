@@ -294,7 +294,9 @@ Respect robots.txt	robots.txt'ye Uy
 Crawl Overview	Tarama Genel Bakışı
 Issues Overview	Sorunlar Genel Bakışı
 XML Sitemap	XML Site Haritası
+XML Sitemap...	XML Site Haritası...
 Images Sitemap	Görseller Site Haritası
+Images Sitemap...	Görseller Site Haritası...
 About	Hakkında
 About CrawlCraft	CrawlCraft Hakkında
 Quit CrawlCraft	CrawlCraft'tan Çık
@@ -1377,3 +1379,57 @@ Send back the cookies sites set: never, during one crawl, or from crawl to crawl
 Crawl pages with a noindex directive and follow their links, but leave them out of the results.	noindex yönergesi olan sayfaları tara ve bağlantılarını izle, ama sonuçlarda gösterme.
 Crawl pages canonicalised to another URL, but leave them out of the results.	Başka bir URL'ye canonical verilmiş sayfaları tara, ama sonuçlarda gösterme.
 Crawl pages 2 and on of a series (with rel="prev"), but leave them out of the results.	Bir serinin 2. ve sonraki sayfalarını (rel="prev" olanları) tara, ama sonuçlarda gösterme.
+Priority	Öncelik
+Change Frequency	Değişim Sıklığı
+Which of the crawled URLs the sitemap lists.	Taranan URL'lerden hangilerinin site haritasına yazılacağı.
+When each URL last changed, written as <lastmod>.	Her URL'nin en son ne zaman değiştiği; <lastmod> olarak yazılır.
+How much each URL matters within the site, written as <priority>, by its crawl depth.	Her URL'nin site içindeki önemi; tarama derinliğine göre <priority> olarak yazılır.
+How often each URL is likely to change, written as <changefreq>.	Her URL'nin ne sıklıkla değişebileceği; <changefreq> olarak yazılır.
+Which images are listed with the pages that show them.	Sayfalarla birlikte hangi görsellerin yazılacağı.
+The language versions of each page.	Her sayfanın dil sürümleri.
+A sitemap for each segment of the site.	Sitenin her segmenti için ayrı bir site haritası.
+Images Sitemap Export	Görseller Site Haritasını Dışa Aktar
+XML Sitemap Export	XML Site Haritasını Dışa Aktar
+List Language Versions	Dil Sürümlerini Yaz
+Adds the hreflang links the crawl found on each page.	Taramanın her sayfada bulduğu hreflang bağlantılarını ekler.
+Noindex Pages	Noindex Sayfalar
+Pages that ask search engines not to index them.	Arama motorlarından dizine eklenmemeyi isteyen sayfalar.
+Canonicalised Pages	Kanonikleştirilmiş Sayfalar
+Pages whose canonical is another URL.	Canonical'ı başka bir URL olan sayfalar.
+Paginated Pages	Sayfalandırılmış Sayfalar
+Page 2 and on of a series (with rel="prev").	Bir serinin 2. ve sonraki sayfaları (rel="prev" olanlar).
+PDFs	PDF'ler
+Also List	Şunları da Yaz
+URLs that never answered, or that robots.txt kept from being crawled.	Hiç yanıt vermeyen ya da robots.txt yüzünden taranmayan URL'ler.
+Pages crawled with robots.txt ignored that it disallows.	robots.txt'nin yasakladığı ama yok sayıldığı için taranan sayfalar.
+Write Last Modified Dates	Son Değiştirilme Tarihlerini Yaz
+From the server	Sunucudan
+The Last-Modified header; a URL without one gets the time of the export.	Last-Modified başlığı; başlığı olmayan URL'ye dışa aktarma zamanı yazılır.
+One date for every URL	Her URL için tek tarih
+A date, or a date and time with its time zone.	Bir tarih ya da saat dilimiyle birlikte tarih ve saat.
+Crawl Depth {0} and deeper	Tarama Derinliği {0} ve üstü
+Crawl Depth {0}	Tarama Derinliği {0}
+Write Priorities	Öncelikleri Yaz
+Write Change Frequencies	Değişim Sıklıklarını Yaz
+Frequency	Sıklık
+Monthly for a URL whose Last-Modified header is over 24 hours old, daily for the others.	Last-Modified başlığı 24 saatten eski olan URL'ye aylık, diğerlerine günlük yazılır.
+From the Last-Modified header	Last-Modified başlığından
+By crawl depth	Tarama derinliğine göre
+Hourly	Saatlik
+Daily	Günlük
+Weekly	Haftalık
+Monthly	Aylık
+Yearly	Yıllık
+List Images	Görselleri Yaz
+Adds each page's images that the crawl found working.	Her sayfanın, taramada çalıştığı görülen görsellerini ekler.
+Noindex Images	Noindex Görseller
+Images whose response asks search engines not to index them.	Yanıtı arama motorlarından dizine eklenmemeyi isteyen görseller.
+Leaves out images linked from all over the site, such as logos and icons.	Logo ve simge gibi sitenin her yerinden bağlantı verilen görselleri yazmaz.
+Only Relevant Images	Yalnızca İlgili Görseller
+Most inlinks to an image	Bir görsele en fazla gelen bağlantı
+Images on Other Hosts	Başka Sunuculardaki Görseller
+Only the site's own images are listed, and those whose whole address matches one of these regexes (one per line), such as a CDN's.	Yalnızca sitenin kendi görselleri ve tam adresi bu regex'lerden birine uyanlar (her satıra bir tane; örneğin bir CDN) yazılır.
+Choose at least one kind of response, or the sitemap would be empty.	En az bir yanıt türü seç, yoksa site haritası boş olur.
+Enter a date as 2026-01-31, or with a time and zone as 2026-01-31T09:30:00+03:00.	Tarihi 2026-01-31 gibi ya da saat ve dilimle 2026-01-31T09:30:00+03:00 gibi gir.
+Wrote an XML sitemap of {} URLs in {} files, listed in	{} URL içeren XML site haritası {} dosyaya yazıldı; listesi:
+Wrote an images sitemap of {} pages in {} files, listed in	{} sayfalık görsel site haritası {} dosyaya yazıldı; listesi:

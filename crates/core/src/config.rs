@@ -545,6 +545,9 @@ pub struct CrawlConfig {
     pub content_area: ContentArea,
     pub duplicates: DuplicateChecks,
     pub markdown: MarkdownExport,
+    /// The choices of the Sitemaps menu's two export windows.
+    pub sitemap_export: crate::sitemap_export::SitemapExport,
+    pub images_sitemap_export: crate::sitemap_export::SitemapExport,
     pub rewrite: UrlRewrite,
     /// Hosts (or URL prefixes) treated as internal, such as a site's CDN.
     pub cdns: Vec<String>,
@@ -735,6 +738,8 @@ impl Default for CrawlConfig {
             content_area: ContentArea::default(),
             duplicates: DuplicateChecks::default(),
             markdown: MarkdownExport::default(),
+            sitemap_export: Default::default(),
+            images_sitemap_export: Default::default(),
             rewrite: UrlRewrite::default(),
             cdns: Vec::new(),
             auth: StandardsAuth::default(),

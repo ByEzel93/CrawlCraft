@@ -404,7 +404,7 @@ pub fn model() -> Vec<(String, Vec<Entry>)> {
         (tr("Configuration"), config_menu()),
         (tr("Bulk Export"), exports),
         (tr("Reports"), reports_menu()),
-        (tr("Sitemaps"), vec![act("XML Sitemap", A::XmlSitemap), act("Images Sitemap", A::ImagesSitemap)]),
+        (tr("Sitemaps"), vec![act("XML Sitemap...", A::XmlSitemap), act("Images Sitemap...", A::ImagesSitemap)]),
         (
             tr("Visualisations"),
             [
@@ -543,8 +543,8 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::CrawlOverview => shell.run(Command::ExportOverview(shell.export_path("crawl_overview", "csv"))),
         A::IssuesOverview => shell.run(Command::ExportIssues(shell.export_path("issues_overview", "csv"))),
         A::Report(r) => shell.run(Command::ExportReport(r, shell.export_path(r.id(), "csv"))),
-        A::XmlSitemap => shell.run(Command::ExportSitemap(shell.export_path("sitemap", "xml"))),
-        A::ImagesSitemap => shell.run(Command::ExportImagesSitemap(shell.export_path("images_sitemap", "xml"))),
+        A::XmlSitemap => crate::sitemap_window::open(shell, false, Default::default()),
+        A::ImagesSitemap => crate::sitemap_window::open(shell, true, Default::default()),
         A::About => shell.show_about = true,
         A::CheckUpdates => shell.updates.check(true, ctx),
         A::AutoUpdates => {

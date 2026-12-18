@@ -145,6 +145,9 @@ impl Page {
             P::ExcludeUrls => "URLs that match one of these regular expressions are not crawled. One expression a line; it must match the whole URL.",
             P::ContentArea => "Choose which parts of a page count as its content. The word count, readability and near duplicates read only those.",
             P::Duplicates => "Choose what the Content tab reports as duplicate content. A change applies to the results at once, without a new crawl.",
+            P::Markdown => {
+                "Save each page's content as a Markdown file as it's crawled, for notes, search or AI tools. The Content Area settings decide what counts as content."
+            }
             P::ExcludeLinkPaths => {
                 "Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it must match the whole path."
             }
@@ -166,7 +169,7 @@ impl Page {
 
     /// Whether this version has the page.
     pub fn available(self) -> bool {
-        !matches!(self, P::Spelling | P::Embeddings | P::Markdown | P::CustomJavaScript | P::ApiAccess | P::FormsAuth | P::Segments | P::CrawlAnalysis)
+        !matches!(self, P::Spelling | P::Embeddings | P::CustomJavaScript | P::ApiAccess | P::FormsAuth | P::Segments | P::CrawlAnalysis)
     }
 
     /// What of the page can be changed while a crawl is running or loaded: how fast it goes on, and
@@ -231,6 +234,7 @@ impl Page {
             P::ExcludeUrls => &["exclude"],
             P::ContentArea => &["content_area"],
             P::Duplicates => &["duplicates"],
+            P::Markdown => &["markdown"],
             P::ExcludeLinkPaths => &["exclude_link_paths"],
             P::LinkPositions => &["link_positions"],
             P::Speed => &["max_threads", "limit_rate", "max_urls_per_sec"],

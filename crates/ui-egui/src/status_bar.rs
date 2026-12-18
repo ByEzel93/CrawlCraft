@@ -36,7 +36,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let frac = if p.total == 0 { 0.0 } else { p.completed as f32 / p.total as f32 };
     let label = tr(&format!("Completed {} of {} ({:.0}%) {} Remaining", p.completed, p.total, p.percent(), p.remaining()));
     crate::widgets::paint_progress(painter, bar, frac, &label, [Theme::c().header, Theme::accent_alpha(), Theme::c().text]);
-    let archive = shell.session.archive_problem().map(|(n, first)| (format!("{} {n}: {}", tr("Archive failures:"), crate::i18n::message(&first)), true));
+    let archive = shell.session.save_problem().map(|(n, first)| (format!("{} {n}: {}", tr("Files not saved:"), crate::i18n::message(&first)), true));
     // Both show: the last command's result first, so an old archive failure never hides it.
     let shown: Vec<(String, bool)> = shell.message.iter().map(|(m, e)| (crate::i18n::message(m), *e)).chain(archive).collect();
     let text = shown.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>().join("  ·  ");

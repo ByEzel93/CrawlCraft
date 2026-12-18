@@ -367,7 +367,7 @@ fn archiving_saves_each_page_under_its_host_and_path() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(home.contains("/blog/1"), "the home page is saved as index.html: {home:?}");
     assert_eq!(post, "page", "a post is saved under its path");
-    assert!(s.archive_problem().is_none(), "and nothing failed");
+    assert!(s.save_problem().is_none(), "and nothing failed");
 }
 
 /// Serves `page(path)` as HTML for every path (robots.txt is 404); returns the base URL.
@@ -517,6 +517,34 @@ fn shadow_roots_and_own_iframes_are_read_only_with_their_switches_on() {
     assert_eq!(crawl(false, true).0, ["/frames/next", "/light", "/srcdoc"]);
     assert_eq!(crawl(true, false).0, ["/closed", "/light", "/open"]);
     assert_eq!(crawl(false, false).0, ["/light"]);
+}
+
+#[test]
+fn pages_are_saved_as_markdown_of_their_content_area() {
+    let base = serve_with(|path| {
+        match path {
+        "/" => r#"<html><head><title>Home</title></head><body><nav><a href="/menu">menu</a></nav><h1>Hi</h1><p>See <a href="/post">the post</a>.</p></body></html>"#.into(),
+        "/post" => "<html><body><div class=\"ad\">buy</div><p>Body</p></body></html>".into(),
+        _ => "<html><body><nav>only a menu</nav></body></html>".into(),
+    }
+    });
+    let dir = std::env::temp_dir().join(format!("crawlcraft-markdown-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut s = Session::default();
+    let mut c = s.config();
+    (c.markdown.save, c.markdown.folder) = (true, dir.display().to_string());
+    c.content_area.exclude.classes = vec!["ad".into()];
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let host = dir.join(base.trim_start_matches("http://").replace(':', "_"));
+    let read = |name: &str| std::fs::read_to_string(host.join(name)).unwrap_or_default();
+    let (home, post, menu) = (read("index.md"), read("post.md"), host.join("menu.md").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(home, format!("---\ntitle: \"Home\"\nurl: \"{base}/\"\n---\n\n# Hi\n\nSee [the post]({base}/post).\n"));
+    assert!(post.ends_with("---\n\nBody\n"), "the excluded class is left out: {post:?}");
+    assert!(!menu, "a page without content gets no file");
+    assert!(s.save_problem().is_none(), "and nothing failed");
 }
 
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and

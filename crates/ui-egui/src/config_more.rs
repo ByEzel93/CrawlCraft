@@ -29,6 +29,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         Page::ExcludeUrls => matcher(ui, c, &mut st.test_exclude, false),
         Page::ContentArea => content_area(ui, c),
         Page::Duplicates => duplicates(ui, &mut c.duplicates),
+        Page::Markdown => markdown(ui, &mut c.markdown),
         Page::LinkPositions => link_positions(ui, c, &mut st.test_link_path),
         Page::ExcludeLinkPaths => link_paths(ui, c, &mut st.test_link_path),
         Page::Speed => speed(ui, c),
@@ -296,6 +297,25 @@ fn duplicates(ui: &mut Ui, d: &mut crawlcraft_core::config::DuplicateChecks) {
         );
         switch(ui, &mut d.near, &tr("Enable Near Duplicates"), &tr("Also find pages whose content is nearly, but not exactly, the same."));
         ui.add_enabled_ui(d.near, |ui| number(ui, &tr("Near Duplicate Similarity Threshold (%)"), &mut d.near_threshold, 1..=100));
+    });
+}
+
+/// Content › Markdown: where pages are saved as Markdown, and what is kept.
+fn markdown(ui: &mut Ui, m: &mut crawlcraft_core::config::MarkdownExport) {
+    use crate::pages_dialog::{Note, note};
+    section(ui, "", None, |ui| {
+        switch(ui, &mut m.save, &tr("Save Pages as Markdown"), &tr("Each internal page with content becomes a file, laid out by site and path."));
+        if m.save {
+            crate::config_pages::folder(ui, "Markdown Folder", &mut m.folder);
+            if m.folder.trim().is_empty() {
+                note(ui, Note::Warning, &tr("Nothing is saved until a folder is chosen."), |_| {});
+            }
+        }
+    });
+    section(ui, "What to Keep", None, |ui| {
+        switch(ui, &mut m.links, &tr("Links"), &tr("Without them, only their text stays."));
+        switch(ui, &mut m.images, &tr("Images"), &tr("Their address and alt text; the image files aren't saved."));
+        switch(ui, &mut m.tables, &tr("Tables"), &tr("Without them, their cells are written as plain text."));
     });
 }
 

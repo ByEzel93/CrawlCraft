@@ -265,6 +265,20 @@ fn path_limits(ui: &mut Ui, list: &mut Vec<(String, u32)>) {
 }
 
 /// Archive Website: whether to save each response, and the folder it goes to.
+/// A folder to save to: a field to type it in, and a button to choose it.
+pub fn folder(ui: &mut Ui, name: &str, path: &mut String) {
+    let name = tr(name);
+    crate::pages_dialog::field(ui, &name, "", |ui| {
+        let edit = ui.add(egui::TextEdit::singleline(path).desired_width(Theme::URL_FIELD).hint_text(tr("Choose a folder")));
+        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
+        if ui.button(tr("Choose...")).clicked()
+            && let Some(p) = rfd::FileDialog::new().set_title(&name).pick_folder()
+        {
+            *path = p.display().to_string();
+        }
+    });
+}
+
 fn archive_website(ui: &mut Ui, r: &mut crawlcraft_core::RenderConfig) {
     use crate::pages_dialog::field;
     let help = tr("Save each page (as rendered, in JavaScript mode) and file the crawl fetches to a folder, laid out by site and path, to browse offline.");
@@ -283,16 +297,7 @@ fn archive_website(ui: &mut Ui, r: &mut crawlcraft_core::RenderConfig) {
     if !r.archive {
         return;
     }
-    field(ui, &tr("Archive Folder"), "", |ui| {
-        let edit = ui.add(egui::TextEdit::singleline(&mut r.archive_folder).desired_width(Theme::URL_FIELD).hint_text(tr("Choose a folder")));
-        let name = tr("Archive Folder");
-        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
-        if ui.button(tr("Choose...")).clicked()
-            && let Some(p) = rfd::FileDialog::new().set_title(tr("Archive Folder")).pick_folder()
-        {
-            r.archive_folder = p.display().to_string();
-        }
-    });
+    folder(ui, "Archive Folder", &mut r.archive_folder);
     if r.archive_folder.trim().is_empty() {
         crate::pages_dialog::note(ui, crate::pages_dialog::Note::Warning, &tr("Nothing is archived until a folder is chosen."), |_| {});
     }

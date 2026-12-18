@@ -896,6 +896,17 @@ Only text inside these counts as content. With nothing here, the whole body does
 Text inside these never counts as content, also within an included part. One a line.	Bunların içindeki metin, dahil edilen bir bölümün içinde bile olsa, hiçbir zaman içerik sayılmaz. Her satıra bir tane.
 Embeddings	Gömmeler (Embeddings)
 Markdown	Markdown
+Save each page's content as a Markdown file as it's crawled, for notes, search or AI tools. The Content Area settings decide what counts as content.	Taranan her sayfanın içeriğini notlar, arama ya da yapay zeka araçları için Markdown dosyası olarak kaydeder. Neyin içerik sayılacağını İçerik Alanı ayarları belirler.
+Save Pages as Markdown	Sayfaları Markdown Olarak Kaydet
+Each internal page with content becomes a file, laid out by site and path.	İçeriği olan her dahili sayfa, site ve yola göre düzenlenmiş bir dosya olur.
+What to Keep	Neler Kalsın
+Tables	Tablolar
+Couldn't save	Kaydedilemedi:
+Markdown Folder	Markdown Klasörü
+Nothing is saved until a folder is chosen.	Bir klasör seçilene kadar hiçbir şey kaydedilmez.
+Without them, only their text stays.	Kapalıyken yalnızca metinleri kalır.
+Their address and alt text; the image files aren't saved.	Adresleri ve alternatif metinleri; görsel dosyaları kaydedilmez.
+Without them, their cells are written as plain text.	Kapalıyken hücreleri düz metin olarak yazılır.
 Link Paths	Bağlantı Yolları
 Test Link Path	Test Bağlantı Yolu
 Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it must match the whole path.	Sayfadaki yeri bu düzenli ifadelerden biriyle eşleşen bağlantılar (ör. menüdeki ya da alt bilgideki bağlantılar) ne izlenir ne de sayılır. Her satıra bir ifade; yolun tamamıyla eşleşmelidir.
@@ -941,7 +952,7 @@ Archive	Arşivle
 Archive Folder	Arşiv Klasörü
 Choose a folder	Bir klasör seçin
 Nothing is archived until a folder is chosen.	Bir klasör seçilene kadar hiçbir şey arşivlenmez.
-Archive failures:	Arşivlenemeyenler:
+Files not saved:	Kaydedilemeyen dosyalar:
 Save each page (as rendered, in JavaScript mode) and file the crawl fetches to a folder, laid out by site and path, to browse offline.	Taramanın getirdiği her sayfayı (JavaScript modunda işlenmiş haliyle) ve dosyayı, çevrimdışı gezmek için site ve yola göre düzenlenmiş bir klasöre kaydet.
 Scaling Factor	Ölçekleme Faktörü
 Touch Enabled	Dokunmatik Etkin

@@ -281,34 +281,36 @@ fn tab_arg(args: &Value) -> Result<TabId, String> {
     TabId::from_id(id).filter(|t| t.supported()).ok_or_else(|| format!("There is no tab `{id}`; `overview` lists the tabs."))
 }
 
-/// Commands that can start requests, and so archive writes.
+/// Commands that can start requests, and so write saved pages.
 const CRAWLING: &[&str] = &["crawl_start", "crawl_list", "crawl_sitemap_list", "crawl_respider", "crawl_resume"];
 /// Commands that replace the settings from a file.
 const LOADS_SETTINGS: &[&str] = &["config_load", "crawl_open", "crawl_library"];
 
 impl Crawler {
-    /// Refuses settings that would archive pages outside the write folders.
-    fn archive_allowed(&self, c: &CrawlConfig) -> Result<(), String> {
-        if !c.render.archive || c.render.archive_folder.trim().is_empty() {
-            return Ok(());
+    /// Refuses settings that would save pages outside the write folders.
+    fn saving_allowed(&self, c: &CrawlConfig) -> Result<(), String> {
+        for (what, on, folder) in [("Archive Website", c.render.archive, &c.render.archive_folder), ("Markdown", c.markdown.save, &c.markdown.folder)] {
+            if on && !folder.trim().is_empty() {
+                self.roots.check(Path::new(folder), Access::Write).map_err(|e| format!("{what} can't save there: {e}"))?;
+            }
         }
-        self.roots.check(Path::new(&c.render.archive_folder), Access::Write).map(|_| ()).map_err(|e| format!("Archive Website can't save there: {e}"))
+        Ok(())
     }
 
-    /// Runs a tool, keeping Archive Website inside the write folders however its settings came in.
+    /// Runs a tool, keeping Archive Website and Markdown inside the write folders however its settings came in.
     fn run(&mut self, name: &str, args: &Value) -> Result<Value, String> {
         if CRAWLING.contains(&name) {
-            self.archive_allowed(&self.session.config())?;
+            self.saving_allowed(&self.session.config())?;
         }
         let result = self.run_tool(name, args);
         if LOADS_SETTINGS.contains(&name)
-            && let Err(e) = self.archive_allowed(&self.session.config())
+            && let Err(e) = self.saving_allowed(&self.session.config())
         {
             // The rest of what was loaded stands; a running crawl must not write outside.
             let mut c = self.session.config();
-            c.render.archive = false;
+            (c.render.archive, c.markdown.save) = (false, false);
             self.session.dispatch(Command::SetConfig(Box::new(c)))?;
-            return Err(format!("{e}. The settings were loaded with Archive Website turned off."));
+            return Err(format!("{e}. The settings were loaded with Archive Website and Markdown saving turned off."));
         }
         result
     }
@@ -386,7 +388,7 @@ impl Crawler {
                 let old = s.config();
                 c.auth = old.auth;
                 c.system = old.system;
-                self.archive_allowed(&c)?;
+                self.saving_allowed(&c)?;
                 command(&mut self.session, Command::SetConfig(Box::new(c)))
             }
             "config_load" => {
@@ -394,7 +396,7 @@ impl Crawler {
                 // Checked before it's loaded, as a running crawl uses new settings at once. A file
                 // that isn't a profile is left to the command to report.
                 if let Some(c) = std::fs::read_to_string(&path).ok().and_then(|t| CrawlConfig::from_json(&t).ok()) {
-                    self.archive_allowed(&c)?;
+                    self.saving_allowed(&c)?;
                 }
                 command(&mut self.session, Command::LoadConfig(path))
             }

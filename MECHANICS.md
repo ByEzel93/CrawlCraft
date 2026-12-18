@@ -850,6 +850,26 @@ and writes one CSV per supported tab, then prints the issues.
   list near duplicates the filter and its columns missed this way.
 - A change works the analysis out again at once, without a new crawl.
 
+## Markdown
+
+- Configuration › Content › Markdown: Save Pages as Markdown (off) with a folder, and what to keep:
+  links, images and tables (all on). Each internal HTML page answered with a 2xx that has content
+  is saved as it's crawled, under the same host and path as Archive Website would use, with the
+  extension `.md`; in JavaScript mode, as rendered. `/about` and `/about.html` share a file.
+- A file starts with a front matter block holding the page's title and address. Then comes the text
+  of the Content Area as CommonMark: headings, paragraphs, lists, quotes, code blocks, rules,
+  emphasis and line breaks. Links and images get full addresses. A page without content gets no
+  file.
+- Our choices:
+  - A table becomes a GitHub table with its first row as the header; a table holding headings,
+    lists or other tables is taken as layout and written as plain blocks.
+  - Raised and lowered text keeps its HTML tags (`2<sup>7</sup>`), as Markdown has none for it.
+  - A link around whole blocks is written after them, as `<address>`.
+  - Scripts, forms' fields, media, frames and elements marked `hidden` are left out. Elements
+    hidden by a style aren't known, so their text is written.
+- Files that can't be written are counted in the status bar together with Archive Website's. The
+  MCP server refuses a folder outside its write folders.
+
 ## Tree view
 
 - The main table's second view button shows the tab's URLs (with its filter and search) as a

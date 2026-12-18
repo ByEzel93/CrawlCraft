@@ -895,6 +895,7 @@ No	Hayır
 Pages	Sayfalar
 Range: {0} to {1}	Aralık: {0} - {1}
 Crawl Invalid Links	Geçersiz Bağlantıları Tara
+List links whose address isn't a valid URL, with the reason, instead of skipping them.	Adresi geçerli bir URL olmayan bağlantıları atlamak yerine nedeniyle birlikte listele.
 Uncrawlable Links	Taranamayan Bağlantılar
 Additionally:	Ayrıca:
 Page Title	Sayfa Başlığı

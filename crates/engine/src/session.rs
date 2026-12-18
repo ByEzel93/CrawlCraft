@@ -518,6 +518,8 @@ impl Session {
             let jobs: Vec<Job> = addresses
                 .iter()
                 .filter_map(|a| s.data.crawled(a))
+                // A malformed address can't be requested; its row (and the reason) stays as is.
+                .filter(|r| Url::parse(&r.address).is_ok())
                 .map(|r| Job { url: r.address.clone(), role: Role::Page, depth: r.crawl_depth, internal: r.internal, explore: true, hops: 0 })
                 .collect();
             let gone: HashSet<&str> = jobs.iter().map(|j| j.url.as_str()).collect();
@@ -715,9 +717,13 @@ fn robots_for(shared: &Mutex<Shared>, agent: &ureq::Agent, url: &Url, config: &C
 fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
     let mut r = PageRecord::new(job.url.clone(), job.internal, job.depth);
     r.crawl_timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
-    let Ok(url) = Url::parse(&job.url) else {
-        r.status = "Invalid URL".into();
-        return Outcome { record: r, scanned: None, sitemap: None };
+    let url = match Url::parse(&job.url) {
+        Ok(u) => u,
+        Err(e) => {
+            r.status = format!("Invalid URL ({e})");
+            (r.indexability, r.indexability_status) = indexability_of(&r);
+            return Outcome { record: r, scanned: None, sitemap: None };
+        }
     };
     // A host that asked for HTTPS only is reached over it, as a browser does: its http:// URL is
     // reported as a 307 to the https:// one, without a request.
@@ -1102,6 +1108,8 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     let from = record.address.clone();
     let mut new_links: Vec<LinkRecord> = Vec::new();
     let mut targets: Vec<(Url, LinkKind, bool)> = Vec::new();
+    // Crawl Invalid Links: (address as written, why it isn't a URL).
+    let mut invalid: Vec<(String, String)> = Vec::new();
     let mut redirect_target: Option<Url> = None;
     if let Some(redirect) = record.redirect_url.clone() {
         if let Ok(u) = Url::parse(&redirect)
@@ -1126,9 +1134,33 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         let page_nofollow = record.has_directive("nofollow") || record.has_directive("none");
         if let Some(base) = base {
             for l in sc.links.iter().filter(|l| config.extract_srcset || !l.srcset).take(config.max_links_per_url) {
-                let Some(u) = urls::resolve_link(&base, &l.href, config.crawl_fragments).map(|u| rules.rewrite(&u)) else { continue };
                 let kind = l.kind.kind();
                 let follow = !l.nofollow && !page_nofollow;
+                let Some(u) = urls::resolve_link(&base, &l.href, config.crawl_fragments).map(|u| rules.rewrite(&u)) else {
+                    if config.crawl_invalid_links
+                        && kind == LinkKind::Hyperlink
+                        && let Some(why) = urls::invalid_reason(&base, &l.href)
+                    {
+                        let to = l.href.trim().to_string();
+                        if invalid_is_internal(start, &to) {
+                            record.outlinks += 1;
+                        } else {
+                            record.external_outlinks += 1;
+                        }
+                        new_links.push(LinkRecord {
+                            from: from.clone(),
+                            to: to.clone(),
+                            anchor: l.anchor.clone(),
+                            alt: l.alt.clone(),
+                            kind,
+                            follow,
+                            has_size_attrs: l.has_size_attrs,
+                            has_title: l.has_title,
+                        });
+                        invalid.push((to, why));
+                    }
+                    continue;
+                };
                 if kind == LinkKind::Hyperlink {
                     if rules.is_internal(start, &u) {
                         record.outlinks += 1;
@@ -1229,6 +1261,20 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         enqueue(s, Found { url: &u, kind, follow, depth: job.depth + 1, hops: 0 }, config, start);
     }
     s.data.links.extend(new_links);
+    // List mode reports only the uploaded URLs; the links stay, but their targets aren't added.
+    for (address, why) in invalid.into_iter().filter(|_| s.mode != CrawlMode::List) {
+        if (config.max_urls > 0 && s.seen.len() >= config.max_urls) || !s.seen.insert(address.clone()) {
+            continue;
+        }
+        let internal = invalid_is_internal(start, &address);
+        let mut r = PageRecord::new(address, internal, job.depth + 1);
+        r.status = format!("Invalid URL ({why})");
+        let (i, st) = indexability_of(&r);
+        r.indexability = i;
+        r.indexability_status = st;
+        s.data.index.insert(r.address.clone(), s.data.records.len());
+        s.data.records.push(r);
+    }
     if respected_away(&record, config) {
         // Crawled and followed, but the Respect switches leave it out of the results.
         s.data.left_out.push(record);
@@ -1241,6 +1287,27 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     s.data.records.push(record);
     s.data.generation += 1;
     s.finished.push_back(Instant::now());
+}
+
+/// Whether a malformed link points at the start host: a relative one does; an absolute or
+/// protocol-relative one by its host, without user info or port.
+fn invalid_is_internal(start: &Url, address: &str) -> bool {
+    host_of_text(address).is_none_or(|h| start.host_str().is_some_and(|s| s.eq_ignore_ascii_case(h)))
+}
+
+/// The host of an address that may not parse as a URL (`http://user@exa mple.com:x/y` →
+/// `exa mple.com`); `None` when it has no authority (a relative address).
+fn host_of_text(address: &str) -> Option<&str> {
+    let rest = match address.split_once("://") {
+        Some((scheme, r)) if !scheme.is_empty() && !scheme.contains(['/', '?', '#']) => r,
+        _ => address.strip_prefix("//")?,
+    };
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or("");
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    Some(match host_port.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(v6),
+        None => host_port.split(':').next().unwrap_or(host_port),
+    })
 }
 
 /// Whether the Respect noindex, Canonicals or Next/Prev switches leave this page out of the

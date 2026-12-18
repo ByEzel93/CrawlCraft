@@ -544,6 +544,7 @@ pub struct CrawlConfig {
     pub link_positions: Vec<(String, String)>,
     pub content_area: ContentArea,
     pub duplicates: DuplicateChecks,
+    pub markdown: MarkdownExport,
     pub rewrite: UrlRewrite,
     /// Hosts (or URL prefixes) treated as internal, such as a site's CDN.
     pub cdns: Vec<String>,
@@ -578,6 +579,25 @@ pub struct DuplicateChecks {
 impl Default for DuplicateChecks {
     fn default() -> Self {
         DuplicateChecks { indexable_only: false, near: true, near_threshold: 90 }
+    }
+}
+
+/// Configuration › Content › Markdown: saving each page's content as a Markdown file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MarkdownExport {
+    pub save: bool,
+    /// Laid out by host and path, as the website archive is.
+    pub folder: String,
+    /// What is kept besides the text.
+    pub links: bool,
+    pub images: bool,
+    pub tables: bool,
+}
+
+impl Default for MarkdownExport {
+    fn default() -> Self {
+        MarkdownExport { save: false, folder: String::new(), links: true, images: true, tables: true }
     }
 }
 
@@ -714,6 +734,7 @@ impl Default for CrawlConfig {
             link_positions: default_link_positions(),
             content_area: ContentArea::default(),
             duplicates: DuplicateChecks::default(),
+            markdown: MarkdownExport::default(),
             rewrite: UrlRewrite::default(),
             cdns: Vec::new(),
             auth: StandardsAuth::default(),

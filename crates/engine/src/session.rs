@@ -151,9 +151,9 @@ pub(crate) struct Shared {
     robots: HashMap<String, Arc<Robots>>,
     /// Hosts that sent Strict-Transport-Security; a leading "." covers their subdomains too.
     hsts: HashSet<String>,
-    /// Archive Website: responses that couldn't be saved, and the first reason.
-    archive_failures: usize,
-    archive_error: Option<String>,
+    /// Archive Website and Markdown: files that couldn't be saved, and the first reason.
+    save_failures: usize,
+    save_error: Option<String>,
     /// The cookies kept and sent back (Cookie Storage).
     cookies: crawlcraft_core::cookies::Jar,
     pub(crate) started: Option<Instant>,
@@ -189,8 +189,8 @@ impl Shared {
             config,
             robots: HashMap::new(),
             hsts: HashSet::new(),
-            archive_failures: 0,
-            archive_error: None,
+            save_failures: 0,
+            save_error: None,
             cookies: crawlcraft_core::cookies::Jar::default(),
             started: None,
             started_at: None,
@@ -340,10 +340,11 @@ impl Session {
         }
     }
 
-    /// Archive Website: how many responses couldn't be saved in this crawl, and the first reason.
-    pub fn archive_problem(&self) -> Option<(usize, String)> {
+    /// Archive Website and Markdown: how many files couldn't be saved in this crawl, and the first
+    /// reason.
+    pub fn save_problem(&self) -> Option<(usize, String)> {
         let s = self.lock();
-        s.archive_error.clone().map(|e| (s.archive_failures, e))
+        s.save_error.clone().map(|e| (s.save_failures, e))
     }
 
     /// The mode of the current (or last) crawl.
@@ -966,6 +967,7 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         r.audit = audit(&s, &r, &base, &config.soft_404_phrases);
         if r.internal {
             tree_checks(&mut r, &text, &base, config);
+            save_markdown(shared, config, rules.content_area(), url, &text, &base, &r);
         }
         if let Some((raw, rd)) = original {
             js_audit(&mut r, &raw, rd, &s, &base, &rules);
@@ -1380,20 +1382,39 @@ fn body_of(f: &Fetched) -> Result<&[u8], &str> {
     f.body_error.as_deref().map_or(Ok(&f.body), Err)
 }
 
-/// Archive Website: saves a 2xx response's bytes under the archive folder. The file is written
+/// Archive Website: saves a 2xx response's bytes under the archive folder.
+fn archive(shared: &Mutex<Shared>, config: &CrawlConfig, url: &Url, html: bool, status: u16, body: Result<&[u8], &str>) {
+    if config.render.archive && (200..300).contains(&status) {
+        save_response(shared, &config.render.archive_folder, &crawlcraft_core::archive::path_for(url, html), url, body);
+    }
+}
+
+/// Content › Markdown: saves a page's content under the Markdown folder, if it has any.
+fn save_markdown(shared: &Mutex<Shared>, config: &CrawlConfig, area: &crawlcraft_core::config::ContentArea, url: &Url, html: &str, base: &Url, r: &PageRecord) {
+    let options = &config.markdown;
+    if !options.save || options.folder.trim().is_empty() {
+        return;
+    }
+    let title = r.titles.first().map(String::as_str).unwrap_or_default();
+    if let Some(text) = crawlcraft_core::markdown::page(html, title, &r.address, base, area, options) {
+        let path = crawlcraft_core::archive::path_for(url, true).with_extension("md");
+        save_response(shared, &options.folder, &path, url, Ok(text.as_bytes()));
+    }
+}
+
+/// Saves what was made of a response as `path` under `folder`, if one is chosen. The file is written
 /// beside its place and then moved there, so an earlier copy stays whole until the new one is.
 /// A failure (including a body that couldn't be read) is counted and its first reason kept, for
 /// the window to show; the crawl goes on.
-fn archive(shared: &Mutex<Shared>, config: &CrawlConfig, url: &Url, html: bool, status: u16, body: Result<&[u8], &str>) {
-    let folder = &config.render.archive_folder;
-    if !config.render.archive || folder.trim().is_empty() || !(200..300).contains(&status) {
+fn save_response(shared: &Mutex<Shared>, folder: &str, path: &std::path::Path, url: &Url, body: Result<&[u8], &str>) {
+    if folder.trim().is_empty() {
         return;
     }
     let written = match body {
         Err(e) => Err(format!("the body couldn't be read ({e})")),
         Ok([]) => return,
         Ok(bytes) => {
-            let path = std::path::Path::new(folder).join(crawlcraft_core::archive::path_for(url, html));
+            let path = std::path::Path::new(folder).join(path);
             let part = path.with_extension(format!("{}.part", path.extension().and_then(|e| e.to_str()).unwrap_or("")));
             path.parent()
                 .map_or(Ok(()), std::fs::create_dir_all)
@@ -1407,8 +1428,8 @@ fn archive(shared: &Mutex<Shared>, config: &CrawlConfig, url: &Url, html: bool, 
     };
     if let Err(e) = written {
         let mut s = lock(shared);
-        s.archive_failures += 1;
-        s.archive_error.get_or_insert_with(|| format!("Couldn't archive {url}: {e}"));
+        s.save_failures += 1;
+        s.save_error.get_or_insert_with(|| format!("Couldn't save {url}: {e}"));
     }
 }
 

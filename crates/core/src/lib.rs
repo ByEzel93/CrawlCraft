@@ -6,6 +6,7 @@
 //! - [`dom`]: a forgiving HTML tree with CSS selector and XPath subsets.
 //! - [`flatten`]: a rendered page's shadow roots and iframes, written into its HTML.
 //! - [`html`]: a small, forgiving HTML scanner that pulls out the SEO elements of a page.
+//! - [`markdown`]: a page's content as Markdown.
 //! - [`page`]: the record kept for every URL the crawl meets.
 //! - [`config`]: crawl settings and filter thresholds.
 //! - [`rules`]: URL Rewriting, Include, Exclude, CDNs and subdomains, applied before queueing.
@@ -23,6 +24,7 @@ pub mod custom;
 pub mod dom;
 pub mod flatten;
 pub mod html;
+pub mod markdown;
 pub mod page;
 pub mod pixels;
 pub mod rules;

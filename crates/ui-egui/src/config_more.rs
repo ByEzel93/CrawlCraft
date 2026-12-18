@@ -28,6 +28,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         Page::Include => matcher(ui, c, &mut st.test_include, true),
         Page::ExcludeUrls => matcher(ui, c, &mut st.test_exclude, false),
         Page::ContentArea => content_area(ui, c),
+        Page::Duplicates => duplicates(ui, &mut c.duplicates),
         Page::LinkPositions => link_positions(ui, c, &mut st.test_link_path),
         Page::ExcludeLinkPaths => link_paths(ui, c, &mut st.test_link_path),
         Page::Speed => speed(ui, c),
@@ -281,6 +282,21 @@ fn content_area(ui: &mut Ui, c: &mut CrawlConfig) {
     if ui.add_enabled(*area != ContentArea::default(), egui::Button::new(tr("Reset to Default"))).clicked() {
         *area = ContentArea::default();
     }
+}
+
+/// Content › Duplicates: which pages are checked, and how alike near duplicates are.
+fn duplicates(ui: &mut Ui, d: &mut crawlcraft_core::config::DuplicateChecks) {
+    use crate::pages_dialog::{number, switch};
+    section(ui, "", None, |ui| {
+        switch(
+            ui,
+            &mut d.indexable_only,
+            &tr("Only Check Indexable Pages for Duplicates"),
+            &tr("Non-indexable pages, such as noindex or canonicalised ones, don't count as duplicate content."),
+        );
+        switch(ui, &mut d.near, &tr("Enable Near Duplicates"), &tr("Also find pages whose content is nearly, but not exactly, the same."));
+        ui.add_enabled_ui(d.near, |ui| number(ui, &tr("Near Duplicate Similarity Threshold (%)"), &mut d.near_threshold, 1..=100));
+    });
 }
 
 /// Custom › Link Positions: the page areas and the pattern for each, tried from the top.

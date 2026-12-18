@@ -537,6 +537,7 @@ pub struct CrawlConfig {
     /// the page area a link is in.
     pub link_positions: Vec<(String, String)>,
     pub content_area: ContentArea,
+    pub duplicates: DuplicateChecks,
     pub rewrite: UrlRewrite,
     /// Hosts (or URL prefixes) treated as internal, such as a site's CDN.
     pub cdns: Vec<String>,
@@ -554,6 +555,24 @@ pub struct CrawlConfig {
     pub custom_searches: Vec<crate::custom::CustomSearch>,
     pub extractors: Vec<crate::custom::Extractor>,
     pub render: RenderConfig,
+}
+
+/// Configuration › Content › Duplicates: which pages the Content tab reports as duplicates.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DuplicateChecks {
+    /// Non-indexable pages are no one's exact or near duplicate.
+    pub indexable_only: bool,
+    /// Look for near duplicates.
+    pub near: bool,
+    /// How much of their content two near duplicates share at least, in percent (1 to 100).
+    pub near_threshold: u8,
+}
+
+impl Default for DuplicateChecks {
+    fn default() -> Self {
+        DuplicateChecks { indexable_only: false, near: true, near_threshold: 90 }
+    }
 }
 
 /// Elements picked by tag, class or id.
@@ -688,6 +707,7 @@ impl Default for CrawlConfig {
             exclude_link_paths: Vec::new(),
             link_positions: default_link_positions(),
             content_area: ContentArea::default(),
+            duplicates: DuplicateChecks::default(),
             rewrite: UrlRewrite::default(),
             cdns: Vec::new(),
             auth: StandardsAuth::default(),

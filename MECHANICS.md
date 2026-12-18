@@ -233,8 +233,8 @@ and writes one CSV per supported tab, then prints the issues.
 - Content area: word count, readability and near duplicates read the body without `<nav>` and
   `<footer>` (the original's default content area) unless Content › Content Area says otherwise;
   the exact-duplicate hash keeps the whole body.
-- Near duplicates: MinHash (64 values) of five-word shingles, 90% threshold (the original's
-  default, from its issue text), exact duplicates excluded; candidates come from 16 bands of 4.
+- Near duplicates: MinHash (64 values) of five-word shingles, 90% threshold by default (the
+  original's, from its issue text), exact duplicates excluded; see Duplicates for the settings.
 - Broken Bookmark: a same-site link `#fragment` whose target (crawled as 200 HTML) has no such
   `id` or `<a name>`; `#!`, `#/` routes and `#top` are left out (estimated). The page holding the
   link is the one flagged.
@@ -376,7 +376,8 @@ and writes one CSV per supported tab, then prints the issues.
   Tree rows show an error mark and a changed-from-default mark. Our marks are "!" and a green dot;
   the original's glyphs were not read.
 - While a crawl is running or loaded, the pages are read-only, with a Clear Crawl action that asks
-  first, as in the original. Speed stays editable; this is estimated.
+  first, as in the original. Speed stays editable; this is estimated. Duplicates does too (our
+  choice), as it only changes how loaded results are read.
 - The dialog opens at 960×660. The original only restores the last size, so this size is estimated.
   Our intro texts are our own words.
 - **Bordered sections**: the title sits on the border; padding is 15/10/10/10 and the outer margin 5.
@@ -812,10 +813,27 @@ and writes one CSV per supported tab, then prints the issues.
   be written with their `.` or `#`.
 - Read by the word count, Low Content Pages, readability, near duplicates and the JavaScript tab's
   word counts. Exact duplicates, Lorem Ipsum, custom search and extraction read the whole page. It
-  applies as pages are crawled, so a change needs a new crawl or Crawl Again. Crawl Again on some
-  pages leaves the others as they were read, so near duplicates then compare pages read with
-  different areas; crawl the site again to compare like with like.
+  applies as pages are crawled, so a change needs a new crawl. MCP can change it with results
+  loaded: Crawl Again then reads only the pages it's given with the new area, and near duplicates
+  compare them with pages read with the old one.
 - An area ends with its element; an unclosed one ends with the element around it.
+
+## Duplicates
+
+- Configuration › Content › Duplicates covers the Content tab's Exact Duplicates and Near
+  Duplicates filters, the near-duplicate columns and the Duplicate Details tab. The Duplicate
+  filters of titles, descriptions and headings don't read it.
+- Only Check Indexable Pages for Duplicates: non-indexable pages are no one's duplicate. Our
+  choice: off by default, as results were before the setting existed.
+- Enable Near Duplicates (on by default, our choice): off, the filter and its columns are empty.
+- Near Duplicate Similarity Threshold: 1 to 100%, 90% by default. Similarity is the share of the 64
+  MinHash values two pages have in common, so it moves in steps of about 1.6% and is an estimate.
+- Only internal HTML pages answered with a 2xx are compared, and only pairs sharing a band of
+  values. Bands are 4 values long, or 2 or 1 at lower thresholds, so a pair alike enough always
+  shares one. A band shared by 500 pages or more is passed over: large sets of nearly identical
+  pages can be missed. Duplicate Details compares the selected page with every other, so it can
+  list near duplicates the filter and its columns missed this way.
+- A change works the analysis out again at once, without a new crawl.
 
 ## Tree view
 

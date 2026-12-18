@@ -144,6 +144,7 @@ impl Page {
             P::Exclude => "Keep URLs out of the crawl.",
             P::ExcludeUrls => "URLs that match one of these regular expressions are not crawled. One expression a line; it must match the whole URL.",
             P::ContentArea => "Choose which parts of a page count as its content. The word count, readability and near duplicates read only those.",
+            P::Duplicates => "Choose what the Content tab reports as duplicate content. A change applies to the results at once, without a new crawl.",
             P::ExcludeLinkPaths => {
                 "Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it must match the whole path."
             }
@@ -165,10 +166,13 @@ impl Page {
 
     /// Whether this version has the page.
     pub fn available(self) -> bool {
-        !matches!(
-            self,
-            P::Duplicates | P::Spelling | P::Embeddings | P::Markdown | P::CustomJavaScript | P::ApiAccess | P::FormsAuth | P::Segments | P::CrawlAnalysis
-        )
+        !matches!(self, P::Spelling | P::Embeddings | P::Markdown | P::CustomJavaScript | P::ApiAccess | P::FormsAuth | P::Segments | P::CrawlAnalysis)
+    }
+
+    /// Whether the page can be changed while a crawl is running or loaded: how fast it goes on, and
+    /// how its results are read.
+    fn always_editable(self) -> bool {
+        matches!(self, P::Speed | P::Duplicates)
     }
 
     pub fn parent(self) -> Option<Page> {
@@ -222,6 +226,7 @@ impl Page {
             P::Include => &["include"],
             P::ExcludeUrls => &["exclude"],
             P::ContentArea => &["content_area"],
+            P::Duplicates => &["duplicates"],
             P::ExcludeLinkPaths => &["exclude_link_paths"],
             P::LinkPositions => &["link_positions"],
             P::Speed => &["max_threads", "limit_rate", "max_urls_per_sec"],
@@ -396,7 +401,7 @@ fn toggle_group(collapsed: &mut HashSet<Page>, p: Page) {
 fn page(shell: &mut Shell, ui: &mut Ui) {
     let p = shell.config_ui.page;
     pages_dialog::header(ui, p.parent().map(|g| tr(g.label())).as_deref(), &tr(p.label()), &tr(p.intro()));
-    let lock = locked(shell) && p != P::Speed && p.available();
+    let lock = locked(shell) && !p.always_editable() && p.available();
     if lock {
         locked_note(shell, ui);
     }

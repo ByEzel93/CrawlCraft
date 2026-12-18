@@ -245,16 +245,19 @@ impl Session {
         self.lock().config.clone()
     }
 
-    pub fn set_config(&self, config: CrawlConfig) {
-        let mut s = self.lock();
+    pub fn set_config(&mut self, config: CrawlConfig) {
+        let mut s = self.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // Options the analysis reads: a change makes the views work it out again.
         let reread = s.config.ignore_non_indexable_issues != config.ignore_non_indexable_issues
             || s.config.ignore_paginated_duplicates != config.ignore_paginated_duplicates
             || s.config.non_descriptive_anchors != config.non_descriptive_anchors
-            || s.config.respect_self_refresh != config.respect_self_refresh;
+            || s.config.respect_self_refresh != config.respect_self_refresh
+            || s.config.duplicates != config.duplicates;
         s.config = config;
         if reread {
             s.data.generation += 1;
+            // Also during a crawl: no report may still follow the old options.
+            self.analysed_at = None;
         }
     }
 
@@ -295,6 +298,7 @@ impl Session {
                 ignore_paginated: config.ignore_paginated_duplicates,
                 non_descriptive_anchors: config.non_descriptive_anchors.clone(),
                 respect_self_refresh: config.respect_self_refresh,
+                duplicates: config.duplicates.clone(),
             };
             let a = self
                 .with_data(|d| Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options))
@@ -1555,4 +1559,21 @@ fn within_limits(s: &mut Shared, u: &Url, key: &str, depth: u32, config: &CrawlC
         }
     }
     !refused
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_changed_report_setting_counts_at_once_during_a_crawl() {
+        let mut s = Session::default();
+        s.lock().state = SpiderState::Active;
+        s.lock().data.generation += 1;
+        assert!(s.analysis().options.duplicates.near);
+        let mut c = s.config();
+        c.duplicates.near = false;
+        s.set_config(c);
+        assert!(!s.analysis().options.duplicates.near);
+    }
 }

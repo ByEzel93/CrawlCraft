@@ -381,7 +381,12 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig) {
             &tr("Respect HSTS Policy"),
             &tr("After a site sends Strict-Transport-Security, report its http:// links as a 307 to https://, as a browser goes."),
         );
-        switch_fixed(ui, false, &tr("Respect Self Referencing Meta Refresh"));
+        switch(
+            ui,
+            &mut c.respect_self_refresh,
+            &tr("Respect Self Referencing Meta Refresh"),
+            &tr("Take a meta refresh that reloads the page itself as a reload, and leave it out of Redirection (Meta Refresh)."),
+        );
     });
     section(ui, "Analysis", None, |ui| {
         field(

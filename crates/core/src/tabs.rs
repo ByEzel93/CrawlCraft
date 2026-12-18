@@ -1240,11 +1240,18 @@ pub struct AnalysisOptions {
     pub ignore_paginated: bool,
     /// Phrases a link's anchor text is non-descriptive for (the Links tab filter).
     pub non_descriptive_anchors: Vec<String>,
+    /// A meta refresh to the page itself is a reload, not a Redirection (Meta Refresh).
+    pub respect_self_refresh: bool,
 }
 
 impl Default for AnalysisOptions {
     fn default() -> Self {
-        AnalysisOptions { ignore_non_indexable: false, ignore_paginated: false, non_descriptive_anchors: crosspage::default_non_descriptive_anchors() }
+        AnalysisOptions {
+            ignore_non_indexable: false,
+            ignore_paginated: false,
+            non_descriptive_anchors: crosspage::default_non_descriptive_anchors(),
+            respect_self_refresh: false,
+        }
     }
 }
 
@@ -1627,6 +1634,26 @@ fn response(f: FilterId, r: &PageRecord, a: &Analysis) -> bool {
     }
 }
 
+/// The URL a refresh value (`"5; url=/next"`) sends to, if it names one.
+pub fn refresh_target(value: &str) -> Option<&str> {
+    let i = value.to_ascii_lowercase().find("url=")?;
+    let target = value[i + 4..].trim().trim_matches(|c| c == '\'' || c == '"').trim();
+    (!target.is_empty()).then_some(target)
+}
+
+/// Whether `r`'s meta refresh reloads the page itself: no URL, a `#fragment` of it, or a URL that
+/// resolves (against its `<base href>`, as a browser goes) to its own.
+fn refreshes_itself(r: &PageRecord) -> bool {
+    let Some(value) = r.meta_refresh.as_deref() else { return false };
+    let Some(target) = refresh_target(value) else { return true };
+    let Ok(own) = url::Url::parse(&r.address) else { return false };
+    if target.starts_with('#') {
+        return true;
+    }
+    let base = r.base_href.as_deref().and_then(|b| urls::resolve(&own, b)).unwrap_or_else(|| own.clone());
+    urls::resolve(&base, target).is_some_and(|t| urls::key(&t) == urls::key(&own))
+}
+
 fn response_kind(k: Resp, r: &PageRecord, a: &Analysis) -> bool {
     let no_response = r.status_code == 0 && !r.blocked_by_robots && !r.status.is_empty();
     let refresh_url = |v: &str| v.to_ascii_lowercase().contains("url=");
@@ -1637,7 +1664,7 @@ fn response_kind(k: Resp, r: &PageRecord, a: &Analysis) -> bool {
         Resp::NoResponse => no_response,
         Resp::Success => (200..300).contains(&r.status_code),
         Resp::Redirection => (300..400).contains(&r.status_code),
-        Resp::MetaRefresh => r.meta_refresh.as_deref().is_some_and(refresh_url),
+        Resp::MetaRefresh => r.meta_refresh.as_deref().is_some_and(refresh_url) && !(a.options.respect_self_refresh && refreshes_itself(r)),
         Resp::HttpRefresh => r.header("refresh").is_some_and(refresh_url),
         Resp::RedirectChain => a.flags_of(&r.address).redirect_chain,
         Resp::RedirectLoop => a.flags_of(&r.address).redirect_loop,
@@ -2451,6 +2478,30 @@ mod tests {
         r.kind = ContentKind::Html;
         r.titles = vec![title.into()];
         r
+    }
+
+    #[test]
+    fn a_self_referencing_meta_refresh_is_a_redirect_only_until_respected() {
+        let mut reload = page("https://a.test/live", "Live");
+        reload.meta_refresh = Some("30; URL='/live'".into());
+        let mut away = page("https://a.test/old", "Old");
+        away.meta_refresh = Some("0; url=https://a.test/new".into());
+        let t = Thresholds::default();
+        let redirect = |a: &Analysis, r: &PageRecord| matches(TabId::ResponseCodes, FilterId::Response(None, Resp::MetaRefresh), r, a, &t);
+        let plain = Analysis::compute(&[], &[], &SitemapInfo::default());
+        assert!(redirect(&plain, &reload) && redirect(&plain, &away), "by default every refresh with a URL is listed");
+        let opts = AnalysisOptions { respect_self_refresh: true, ..AnalysisOptions::default() };
+        let respected = Analysis::compute_with(&[], &[], &[], &SitemapInfo::default(), opts);
+        assert!(!redirect(&respected, &reload), "a reload of the page itself is no longer a redirect");
+        assert!(redirect(&respected, &away), "a refresh to another page still is");
+        assert!(matches(TabId::Directives, FilterId::Refresh, &reload, &respected, &t), "it's still listed as a refresh");
+        let mut part = page("https://a.test/live", "Live");
+        part.meta_refresh = Some("10; url=#top".into());
+        assert!(!redirect(&respected, &part), "a part of the page itself is a reload too");
+        let mut based = page("https://a.test/live", "Live");
+        based.meta_refresh = Some("0; url=live".into());
+        based.base_href = Some("/other/".into());
+        assert!(redirect(&respected, &based), "resolved against the page's base, it goes elsewhere");
     }
 
     #[test]

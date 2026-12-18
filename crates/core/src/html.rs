@@ -123,11 +123,9 @@ impl OpenElements<'_> {
         self.tags.get(tag).is_some_and(|n| *n > 0)
     }
 
-    /// Whether a start tag leaves its element open. As in a browser, a closing slash (`<div/>`)
-    /// only counts in SVG and MathML.
+    /// [`crate::dom::stays_open`], here.
     fn stays_open(&self, name: &str, slash: bool) -> bool {
-        let foreign = || matches!(name, "svg" | "math") || self.is_open("svg") || self.is_open("math");
-        !crate::dom::VOID.contains(&name) && !(slash && foreign())
+        crate::dom::stays_open(name, slash, self.is_open("svg") || self.is_open("math"))
     }
 
     /// Whether text here counts as the page's content.

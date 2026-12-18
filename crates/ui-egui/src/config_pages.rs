@@ -10,14 +10,16 @@ use crawlcraft_core::{CrawlConfig, RenderWait, Rendering, Scope};
 use egui::Ui;
 
 /// Draws a page's content.
-pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
+/// Draws `page`. `locked`: a crawl is running or loaded, so a page with both kinds of settings greys
+/// out those that only a new crawl would follow.
+pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page, locked: bool) {
     match page {
         Page::Crawl => crawl(ui, &mut shell.config_draft),
         Page::Extraction => extraction(ui),
         Page::Limits => limits(ui, &mut shell.config_draft),
         Page::Rendering => rendering(ui, &mut shell.config_draft),
-        Page::Advanced => advanced(ui, &mut shell.config_draft),
-        Page::Preferences => preferences(ui, &mut shell.config_draft),
+        Page::Advanced => advanced(ui, &mut shell.config_draft, locked),
+        Page::Preferences => preferences(ui, &mut shell.config_draft, locked),
         p if !p.children().is_empty() => group(shell, ui, p),
         p if !p.available() => crate::pages_dialog::not_yet(ui),
         p => crate::config_more::content(shell, ui, p),
@@ -392,30 +394,37 @@ fn sample(ui: &mut Ui, (w, h): (u32, u32)) {
     });
 }
 
-fn advanced(ui: &mut Ui, c: &mut CrawlConfig) {
+fn advanced(ui: &mut Ui, c: &mut CrawlConfig, locked: bool) {
     use crate::pages_dialog::{field, number, switch, switch_fixed};
     section(ui, "Following", None, |ui| {
-        switch(ui, &mut c.always_follow_redirects, &tr("Always Follow Redirects"), &tr("Follow redirects to the end, also in list mode."));
-        switch(ui, &mut c.always_follow_canonicals, &tr("Always Follow Canonicals"), &tr("Crawl canonical targets, also in list mode."));
-        switch(
-            ui,
-            &mut c.respect_noindex,
-            &tr("Respect noindex"),
-            &tr("Crawl pages with a noindex directive and follow their links, but leave them out of the results."),
-        );
-        switch(ui, &mut c.respect_canonicals, &tr("Respect Canonicals"), &tr("Crawl pages canonicalised to another URL, but leave them out of the results."));
-        switch(
-            ui,
-            &mut c.respect_next_prev,
-            &tr("Respect Next/Prev"),
-            &tr("Crawl pages 2 and on of a series (with rel=\"prev\"), but leave them out of the results."),
-        );
-        switch(
-            ui,
-            &mut c.respect_hsts,
-            &tr("Respect HSTS Policy"),
-            &tr("After a site sends Strict-Transport-Security, report its http:// links as a 307 to https://, as a browser goes."),
-        );
+        ui.add_enabled_ui(!locked, |ui| {
+            switch(ui, &mut c.always_follow_redirects, &tr("Always Follow Redirects"), &tr("Follow redirects to the end, also in list mode."));
+            switch(ui, &mut c.always_follow_canonicals, &tr("Always Follow Canonicals"), &tr("Crawl canonical targets, also in list mode."));
+            switch(
+                ui,
+                &mut c.respect_noindex,
+                &tr("Respect noindex"),
+                &tr("Crawl pages with a noindex directive and follow their links, but leave them out of the results."),
+            );
+            switch(
+                ui,
+                &mut c.respect_canonicals,
+                &tr("Respect Canonicals"),
+                &tr("Crawl pages canonicalised to another URL, but leave them out of the results."),
+            );
+            switch(
+                ui,
+                &mut c.respect_next_prev,
+                &tr("Respect Next/Prev"),
+                &tr("Crawl pages 2 and on of a series (with rel=\"prev\"), but leave them out of the results."),
+            );
+            switch(
+                ui,
+                &mut c.respect_hsts,
+                &tr("Respect HSTS Policy"),
+                &tr("After a site sends Strict-Transport-Security, report its http:// links as a 307 to https://, as a browser goes."),
+            );
+        });
         switch(
             ui,
             &mut c.respect_self_refresh,
@@ -424,20 +433,22 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig) {
         );
     });
     section(ui, "Analysis", None, |ui| {
-        field(
-            ui,
-            &tr("Cookie Storage"),
-            &tr("Send back the cookies sites set: never, during one crawl, or from crawl to crawl while CrawlCraft runs."),
-            |ui| {
-                egui::ComboBox::from_id_salt("cfg_cookies").selected_text(tr(c.cookie_storage.label())).width(220.0).show_ui(ui, |ui| {
-                    for k in crawlcraft_core::CookieStorage::ALL {
-                        if crate::widgets::dropdown_item(ui, c.cookie_storage == k, &tr(k.label()), None).clicked() {
-                            c.cookie_storage = k;
+        ui.add_enabled_ui(!locked, |ui| {
+            field(
+                ui,
+                &tr("Cookie Storage"),
+                &tr("Send back the cookies sites set: never, during one crawl, or from crawl to crawl while CrawlCraft runs."),
+                |ui| {
+                    egui::ComboBox::from_id_salt("cfg_cookies").selected_text(tr(c.cookie_storage.label())).width(220.0).show_ui(ui, |ui| {
+                        for k in crawlcraft_core::CookieStorage::ALL {
+                            if crate::widgets::dropdown_item(ui, c.cookie_storage == k, &tr(k.label()), None).clicked() {
+                                c.cookie_storage = k;
+                            }
                         }
-                    }
-                });
-            },
-        );
+                    });
+                },
+            );
+        });
         switch(
             ui,
             &mut c.ignore_non_indexable_issues,
@@ -450,31 +461,35 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig) {
             &tr("Ignore Paginated URLs for Duplicate Filters"),
             &tr("Leave pages 2 and on of a series (with rel=\"prev\") out of the duplicate filters."),
         );
-        switch(
-            ui,
-            &mut c.extract_srcset,
-            &tr("Extract Images from srcset Attribute"),
-            &tr("Also read the images an image or picture source lists in srcset, not only its src."),
-        );
-        switch(
-            ui,
-            &mut c.crawl_fragments,
-            &tr("Crawl Fragment Identifiers"),
-            &tr("Keep the part after # in links, so page#a and page#b are crawled as URLs of their own."),
-        );
-        switch(
-            ui,
-            &mut c.html_validation,
-            &tr("Perform HTML Validation"),
-            &tr("Check each page's HTML structure for the Validation tab: head and body, elements outside them, sizes."),
-        );
-        switch_fixed(ui, false, &tr("Green Hosting Carbon Calculation"));
-        switch(ui, &mut c.assume_html, &tr("Assume Pages are HTML"), &tr("Read an answer with no Content-Type as an HTML page, whatever its URL ends in."));
+        ui.add_enabled_ui(!locked, |ui| {
+            switch(
+                ui,
+                &mut c.extract_srcset,
+                &tr("Extract Images from srcset Attribute"),
+                &tr("Also read the images an image or picture source lists in srcset, not only its src."),
+            );
+            switch(
+                ui,
+                &mut c.crawl_fragments,
+                &tr("Crawl Fragment Identifiers"),
+                &tr("Keep the part after # in links, so page#a and page#b are crawled as URLs of their own."),
+            );
+            switch(
+                ui,
+                &mut c.html_validation,
+                &tr("Perform HTML Validation"),
+                &tr("Check each page's HTML structure for the Validation tab: head and body, elements outside them, sizes."),
+            );
+            switch_fixed(ui, false, &tr("Green Hosting Carbon Calculation"));
+            switch(ui, &mut c.assume_html, &tr("Assume Pages are HTML"), &tr("Read an answer with no Content-Type as an HTML page, whatever its URL ends in."));
+        });
     });
     section(ui, "Connection", None, |ui| {
-        number(ui, &tr("Response Timeout (secs)"), &mut c.response_timeout_secs, 1..=u64::from(u32::MAX));
-        number(ui, &tr("5xx Response Retries"), &mut c.retries_5xx, 0..=u32::MAX);
-        number(ui, &tr("Connection Failure Retries"), &mut c.connection_retries, 0..=20);
+        ui.add_enabled_ui(!locked, |ui| {
+            number(ui, &tr("Response Timeout (secs)"), &mut c.response_timeout_secs, 1..=u64::from(u32::MAX));
+            number(ui, &tr("5xx Response Retries"), &mut c.retries_5xx, 0..=u32::MAX);
+            number(ui, &tr("Connection Failure Retries"), &mut c.connection_retries, 0..=20);
+        });
     });
 }
 
@@ -490,7 +505,7 @@ fn min_max<T: egui::emath::Numeric>(ui: &mut Ui, unit: &str, min: &mut T, max: &
     });
 }
 
-fn preferences(ui: &mut Ui, c: &mut CrawlConfig) {
+fn preferences(ui: &mut Ui, c: &mut CrawlConfig, locked: bool) {
     use crate::pages_dialog::number;
     let CrawlConfig { thresholds: t, soft_404_phrases: phrases, non_descriptive_anchors: anchors, .. } = c;
     section(ui, "Page Title Width", None, |ui| {
@@ -523,7 +538,9 @@ fn preferences(ui: &mut Ui, c: &mut CrawlConfig) {
         number(ui, &tr("Max Valid Document Size (MB)"), &mut t.max_document_mb, 1..=1000);
         number(ui, &tr("Max Valid Resource Size (MB)"), &mut t.max_resource_mb, 1..=1000);
         ui.add_space(6.0);
-        ui.label(tr("Soft 404 Phrases:"));
-        lines(ui, phrases, 6, f32::INFINITY, "One phrase a line");
+        ui.add_enabled_ui(!locked, |ui| {
+            let label = ui.label(tr("Soft 404 Phrases:"));
+            lines(ui, phrases, 6, f32::INFINITY, "One phrase a line").labelled_by(label.id);
+        });
     });
 }

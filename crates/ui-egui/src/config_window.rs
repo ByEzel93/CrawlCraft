@@ -169,10 +169,14 @@ impl Page {
         !matches!(self, P::Spelling | P::Embeddings | P::Markdown | P::CustomJavaScript | P::ApiAccess | P::FormsAuth | P::Segments | P::CrawlAnalysis)
     }
 
-    /// Whether the page can be changed while a crawl is running or loaded: how fast it goes on, and
+    /// What of the page can be changed while a crawl is running or loaded: how fast it goes on, and
     /// how its results are read.
-    fn always_editable(self) -> bool {
-        matches!(self, P::Speed | P::Duplicates)
+    fn while_loaded(self) -> Editable {
+        match self {
+            P::Speed | P::Duplicates => Editable::All,
+            P::Preferences | P::Advanced => Editable::Some,
+            _ => Editable::None,
+        }
     }
 
     pub fn parent(self) -> Option<Page> {
@@ -237,6 +241,15 @@ impl Page {
             _ => &[],
         }
     }
+}
+
+/// How much of a page can be changed while a crawl is running or loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Editable {
+    All,
+    /// The page greys out the settings that can't be changed itself.
+    Some,
+    None,
 }
 
 /// The dialog's own state: the page shown, the tree search, collapsed groups and page scratch.
@@ -401,18 +414,22 @@ fn toggle_group(collapsed: &mut HashSet<Page>, p: Page) {
 fn page(shell: &mut Shell, ui: &mut Ui) {
     let p = shell.config_ui.page;
     pages_dialog::header(ui, p.parent().map(|g| tr(g.label())).as_deref(), &tr(p.label()), &tr(p.intro()));
-    let lock = locked(shell) && !p.always_editable() && p.available();
-    if lock {
-        locked_note(shell, ui);
+    let editable = if locked(shell) && p.available() { p.while_loaded() } else { Editable::All };
+    match editable {
+        Editable::All => {}
+        Editable::Some => {
+            locked_note(shell, ui, "Greyed-out settings can't be changed while a crawl is running or loaded. The others apply to its results at once.")
+        }
+        Editable::None => locked_note(shell, ui, "The configuration can't be changed while a crawl is running or loaded."),
     }
     egui::ScrollArea::both().id_salt(("cfg_page", p)).auto_shrink([false, false]).show(ui, |ui| {
-        ui.add_enabled_ui(!lock, |ui| crate::config_pages::content(shell, ui, p));
+        ui.add_enabled_ui(editable != Editable::None, |ui| crate::config_pages::content(shell, ui, p, editable != Editable::All));
     });
 }
 
 /// The note shown while a crawl is loaded, with the Clear Crawl action.
-fn locked_note(shell: &mut Shell, ui: &mut Ui) {
-    pages_dialog::note(ui, pages_dialog::Note::Info, &tr("The configuration can't be changed while a crawl is running or loaded."), |ui| {
+fn locked_note(shell: &mut Shell, ui: &mut Ui, text: &str) {
+    pages_dialog::note(ui, pages_dialog::Note::Info, &tr(text), |ui| {
         if ui.button(tr("Clear Crawl")).clicked() {
             shell.config_ui.confirm_clear = true;
         }

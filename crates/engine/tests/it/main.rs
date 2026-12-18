@@ -573,6 +573,46 @@ fn the_images_sitemap_lists_each_pages_working_images() {
     assert_eq!(locs, [format!("<loc>{base}/</loc>"), image(&format!("{base}/b.png?x=1&amp;y=2"))], "{xml}");
 }
 
+#[test]
+fn crawl_analysis_fills_its_filters_only_when_it_has_run() {
+    // /far is a canonical and the target of a chain, and no page links to it.
+    let base = serve_with(|path| match path {
+        "/" => r#"<a href="/near">near</a>"#.into(),
+        _ => r#"<link rel="canonical" href="/far"><a href="/">home</a>"#.into(),
+    });
+    let unlinked = |s: &mut Session| {
+        use crawlcraft_core::{FilterId, TabId};
+        s.filter_counts().get(TabId::Canonicals, FilterId::UnlinkedCanonical)
+    };
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.crawl_analysis.auto = false;
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Analyse).expect_err("nothing to analyse");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    assert_eq!((s.analysed(), unlinked(&mut s)), (false, 0));
+    assert!(s.analysis().link_scores.is_empty());
+
+    s.dispatch(Command::Analyse).expect("analyse");
+    assert!(unlinked(&mut s) > 0);
+    assert!(!s.analysis().link_scores.is_empty());
+
+    // Crawling on makes it out of date.
+    s.dispatch(Command::Respider(vec![format!("{base}/near")])).expect("again");
+    s.wait(|_| {});
+    assert_eq!((s.analysed(), unlinked(&mut s)), (false, 0));
+
+    // On its own at the end of a crawl, without the step that's switched off.
+    c.crawl_analysis.auto = true;
+    c.crawl_analysis.off.insert(crawlcraft_core::crawl_analysis::Step::Canonicals);
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    assert_eq!((s.analysed(), unlinked(&mut s)), (true, 0));
+    assert!(!s.analysis().link_scores.is_empty());
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

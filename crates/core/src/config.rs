@@ -544,6 +544,8 @@ pub struct CrawlConfig {
     pub link_positions: Vec<(String, String)>,
     pub content_area: ContentArea,
     pub duplicates: DuplicateChecks,
+    /// Crawl Analysis: which steps run, and whether on their own when a crawl ends.
+    pub crawl_analysis: crate::crawl_analysis::CrawlAnalysis,
     pub markdown: MarkdownExport,
     /// The choices of the Sitemaps menu's two export windows.
     pub sitemap_export: crate::sitemap_export::SitemapExport,
@@ -737,6 +739,7 @@ impl Default for CrawlConfig {
             link_positions: default_link_positions(),
             content_area: ContentArea::default(),
             duplicates: DuplicateChecks::default(),
+            crawl_analysis: Default::default(),
             markdown: MarkdownExport::default(),
             sitemap_export: Default::default(),
             images_sitemap_export: Default::default(),

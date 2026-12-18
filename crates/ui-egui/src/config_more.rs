@@ -29,6 +29,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         Page::ExcludeUrls => matcher(ui, c, &mut st.test_exclude, false),
         Page::ContentArea => content_area(ui, c),
         Page::Duplicates => duplicates(ui, &mut c.duplicates),
+        Page::CrawlAnalysis => crawl_analysis(ui, &mut c.crawl_analysis),
         Page::Markdown => markdown(ui, &mut c.markdown),
         Page::LinkPositions => link_positions(ui, c, &mut st.test_link_path),
         Page::ExcludeLinkPaths => link_paths(ui, c, &mut st.test_link_path),
@@ -297,6 +298,24 @@ fn duplicates(ui: &mut Ui, d: &mut crawlcraft_core::config::DuplicateChecks) {
         );
         switch(ui, &mut d.near, &tr("Enable Near Duplicates"), &tr("Also find pages whose content is nearly, but not exactly, the same."));
         ui.add_enabled_ui(d.near, |ui| number(ui, &tr("Near Duplicate Similarity Threshold (%)"), &mut d.near_threshold, 1..=100));
+    });
+}
+
+/// Crawl Analysis: which steps run, and when.
+fn crawl_analysis(ui: &mut Ui, c: &mut crawlcraft_core::crawl_analysis::CrawlAnalysis) {
+    section(ui, "", None, |ui| {
+        switch(ui, &mut c.auto, &tr("Analyse When a Crawl Ends"), &tr("Off, the filters these steps fill stay empty until you choose Crawl Analysis › Start."));
+    });
+    section(ui, "Steps", None, |ui| {
+        for step in crawlcraft_core::crawl_analysis::Step::ALL {
+            let mut on = !c.off.contains(&step);
+            switch(ui, &mut on, &tr(step.title()), &tr(step.help()));
+            if on {
+                c.off.remove(&step);
+            } else {
+                c.off.insert(step);
+            }
+        }
     });
 }
 

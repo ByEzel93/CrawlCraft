@@ -43,6 +43,8 @@ pub enum MenuAction {
     Report(Report),
     XmlSitemap,
     ImagesSitemap,
+    /// Crawl Analysis › Start.
+    Analyse,
     About,
     /// Help > Check for Updates.
     CheckUpdates,
@@ -115,6 +117,7 @@ impl MenuAction {
             A::IssuesOverview,
             A::XmlSitemap,
             A::ImagesSitemap,
+            A::Analyse,
             A::About,
             A::CheckUpdates,
             A::AutoUpdates,
@@ -158,6 +161,7 @@ impl MenuAction {
             A::Report(r) => format!("reports.{}", r.id()),
             A::XmlSitemap => "sitemaps.xml".into(),
             A::ImagesSitemap => "sitemaps.images".into(),
+            A::Analyse => "analysis.start".into(),
             A::About => "help.about".into(),
             A::CheckUpdates => "help.check_updates".into(),
             A::AutoUpdates => "help.auto_check_updates".into(),
@@ -419,7 +423,7 @@ pub fn model() -> Vec<(String, Vec<Entry>)> {
             .map(|i| off(i))
             .collect(),
         ),
-        (tr("Crawl Analysis"), vec![off("Start"), off("Stop"), Entry::Separator, off("Configure")]),
+        (tr("Crawl Analysis"), vec![act("Start", A::Analyse), Entry::Separator, act("Configure", A::Config(crate::config_window::Page::CrawlAnalysis))]),
         (
             tr("MCP"),
             vec![off("Start MCP Server"), off("Stop MCP Server"), Entry::Separator, act("Configure", MenuAction::Settings(Some(SettingsPage::McpServer)))],
@@ -435,7 +439,7 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
         MenuAction::Mode(_) => shell.state() == SpiderState::Idle,
         // A crawl is replaced only when none is running, and saved when there is one to save.
         MenuAction::Import | MenuAction::Recent(List::SavedCrawls | List::StartUrls, _) => shell.state() == SpiderState::Idle,
-        MenuAction::Export => shell.state() != SpiderState::Active && shell.session.with_data(|d| !d.records.is_empty()),
+        MenuAction::Export | MenuAction::Analyse => shell.state() != SpiderState::Active && shell.session.with_data(|d| !d.records.is_empty()),
         MenuAction::LibraryRecent(_) => shell.state() == SpiderState::Idle,
         MenuAction::Close => shell.state() != SpiderState::Active && shell.session.with_data(|d| !d.records.is_empty()),
         MenuAction::Rename => crate::crawls::in_library(shell),
@@ -544,6 +548,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::IssuesOverview => shell.run(Command::ExportIssues(shell.export_path("issues_overview", "csv"))),
         A::Report(r) => shell.run(Command::ExportReport(r, shell.export_path(r.id(), "csv"))),
         A::XmlSitemap => crate::sitemap_window::open(shell, false, Default::default()),
+        A::Analyse => shell.run(Command::Analyse),
         A::ImagesSitemap => crate::sitemap_window::open(shell, true, Default::default()),
         A::About => shell.show_about = true,
         A::CheckUpdates => shell.updates.check(true, ctx),

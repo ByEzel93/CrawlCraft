@@ -1,10 +1,11 @@
 //! A crawl session: the frontier, the worker threads, and the records they produce.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crawlcraft_core::crawl_analysis::Step;
 use crawlcraft_core::crosspage::SitemapFile;
 use crawlcraft_core::dom::Dom;
 use crawlcraft_core::rules::{self, UrlRules};
@@ -173,6 +174,8 @@ pub(crate) struct Shared {
     per_path: HashMap<usize, u32>,
     /// Speed: the earliest the next request may start.
     next_slot: Option<Instant>,
+    /// The Crawl Analysis steps that ran on these results; `None` before it has run.
+    pub(crate) analysed: Option<BTreeSet<Step>>,
 }
 
 impl Shared {
@@ -203,6 +206,30 @@ impl Shared {
             per_host: HashMap::new(),
             per_path: HashMap::new(),
             next_slot: None,
+            analysed: None,
+        }
+    }
+
+    /// Runs Crawl Analysis on the results, with the steps the settings switch on.
+    fn analyse(&mut self) {
+        self.analysed = Some(self.config.crawl_analysis.steps());
+        self.data.generation += 1;
+    }
+
+    /// The crawl goes on, so what its analysis found no longer holds.
+    fn forget_analysis(&mut self) {
+        if self.analysed.take().is_some() {
+            self.data.generation += 1;
+        }
+    }
+
+    /// Notes that the crawl is over, once.
+    fn end(&mut self) {
+        if self.ended.is_none() {
+            self.ended = Some(Instant::now());
+            if self.config.crawl_analysis.auto && !self.data.records.is_empty() {
+                self.analyse();
+            }
         }
     }
 }
@@ -290,7 +317,8 @@ impl Session {
         let due = !active || self.analysed_at.is_none_or(|t| t.elapsed() >= RECOUNT_EVERY);
         if self.analysis.0 != g && due {
             let config = self.config();
-            let options = AnalysisOptions::from(&config);
+            let steps = self.lock().analysed.clone().unwrap_or_default();
+            let options = AnalysisOptions { steps, ..AnalysisOptions::from(&config) };
             let a = self
                 .with_data(|d| Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options))
                 .with_custom(&config.custom_searches, &config.extractors);
@@ -477,10 +505,30 @@ impl Session {
         let mut s = self.lock();
         if s.state == SpiderState::Paused {
             s.state = SpiderState::Active;
+            s.forget_analysis();
             if let Some(p) = s.paused_at.take() {
                 s.paused_for += p.elapsed();
             }
         }
+    }
+
+    /// Crawl Analysis › Start: fills the filters that need the whole crawl. Returns how many steps
+    /// ran. The views work them out when they're next shown.
+    pub fn analyse(&mut self) -> Result<usize, String> {
+        let mut s = self.lock();
+        if s.state == SpiderState::Active {
+            return Err("Pause or stop the crawl before analysing it".into());
+        }
+        if s.data.records.is_empty() {
+            return Err("There is no crawl to analyse".into());
+        }
+        s.analyse();
+        Ok(s.analysed.as_ref().map_or(0, BTreeSet::len))
+    }
+
+    /// Whether Crawl Analysis has run on these results.
+    pub fn analysed(&self) -> bool {
+        self.lock().analysed.is_some()
     }
 
     /// Stops the workers and waits for them.
@@ -490,8 +538,8 @@ impl Session {
             let _ = w.join();
         }
         let mut s = self.lock();
-        if s.state != SpiderState::Idle && s.ended.is_none() {
-            s.ended = Some(Instant::now());
+        if s.state != SpiderState::Idle {
+            s.end();
         }
         s.state = SpiderState::Idle;
         s.queue.clear();
@@ -545,6 +593,9 @@ impl Session {
             let gone: HashSet<&str> = jobs.iter().map(|j| j.url.as_str()).collect();
             take_out(&mut s.data, &gone);
             let n = jobs.len();
+            if n > 0 {
+                s.forget_analysis();
+            }
             s.queue.extend(jobs);
             let woke = n > 0 && s.state == SpiderState::Idle;
             if woke {
@@ -665,9 +716,7 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
         };
     }
     if s.in_flight == 0 {
-        if s.ended.is_none() {
-            s.ended = Some(Instant::now());
-        }
+        s.end();
         s.state = SpiderState::Idle;
         return Next::Done;
     }

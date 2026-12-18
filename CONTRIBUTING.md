@@ -28,6 +28,15 @@ cargo deny-check   # after `cargo install cargo-deny`
   `crates/ui-egui/assets/i18n/tr.tsv`.
 - New assets need their provenance in [ATTRIBUTION.md](ATTRIBUTION.md), in the same change.
 
+## Building the app and releasing
+
+- On macOS, `scripts/macos-bundle.sh release` wraps the built binary in
+  `target/release/CrawlCraft.app`, so the Dock shows the app's name and icon.
+- `crawlcraft --screenshot shot.png` draws the app without taking focus and saves the window as a
+  picture; it works with `--url`, `--crawl`, `--tab` and `--config-page`.
+- Maintainers: pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`, which builds
+  every file and puts them in a draft release to read and publish.
+
 ## Licence
 
 By contributing, you agree that your contribution is dual-licensed under MIT or Apache-2.0, as

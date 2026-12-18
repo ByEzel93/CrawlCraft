@@ -757,6 +757,8 @@ Enable Rendered Page Screenshots	Render Edilen Sayfa Ekran Görüntülerini Etki
 Enable JavaScript Error Reporting	JavaScript Hata Raporlamayı Etkinleştir
 Flatten Shadow DOM	Shadow DOM'u Düzleştir
 Flatten iframes	iframe'leri Düzleştir
+Read what web components show (their shadow roots) as part of the page.	Web bileşenlerinin gösterdiklerini (shadow root) sayfanın parçası olarak okur.
+Read what iframes from the page's own site address show as part of the page.	Sayfayla aynı site adresindeki iframe'lerin gösterdiklerini sayfanın parçası olarak okur.
 AJAX Timeout (secs)	AJAX Zaman Aşımı (sn)
 Render Wait	Render Bekleme
 Page Load	Sayfa Yüklemesi

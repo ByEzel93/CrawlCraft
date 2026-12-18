@@ -95,7 +95,13 @@ impl Renderer {
                 return Err("the page didn't finish loading in time".into());
             }
             wait(&mut tab, r.wait, r.ajax_timeout_secs);
-            let html = string(&mut tab, "document.documentElement ? document.documentElement.outerHTML : ''")?;
+            let mut html = string(&mut tab, "document.documentElement ? document.documentElement.outerHTML : ''")?;
+            if (r.flatten_shadow_dom || r.flatten_iframes)
+                && let Ok(snapshot) = tab.call("DOMSnapshot.captureSnapshot", json!({ "computedStyles": [] }))
+                && let Some(flat) = crawlcraft_core::flatten::flatten(&snapshot, r.flatten_shadow_dom, r.flatten_iframes)
+            {
+                html = flat;
+            }
             let probe = string(&mut tab, PROBE).map(|j| parse_probe(&j)).unwrap_or_default();
             if r.screenshots && r.resize_to_content {
                 // Grow the window to the page's height, give the page time to lay out again, then shoot.

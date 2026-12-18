@@ -43,6 +43,40 @@ impl Segment {
     }
 }
 
+/// Which URLs the tables, counts and exports show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Pick {
+    /// The whole crawl.
+    #[default]
+    All,
+    /// Internal URLs in no segment.
+    Unsegmented,
+    /// The segment at this position.
+    One(u8),
+}
+
+impl Pick {
+    /// The names the two fixed choices go by.
+    pub const ALL_NAME: &str = "All Segments";
+    pub const NONE_NAME: &str = "Unsegmented";
+
+    /// Every choice there is with `segments`, with its name.
+    pub fn choices(segments: &[Segment]) -> Vec<(Pick, String)> {
+        let fixed = [(Pick::All, Pick::ALL_NAME.to_string()), (Pick::Unsegmented, Pick::NONE_NAME.to_string())];
+        fixed.into_iter().chain((0u8..).zip(segments.iter().take(MAX_SEGMENTS)).map(|(i, s)| (Pick::One(i), s.name.clone()))).collect()
+    }
+
+    /// The same choice among `new` segments: by name, or the whole crawl when it's gone.
+    pub fn carried(self, old: &[Segment], new: &[Segment]) -> Pick {
+        if new.is_empty() {
+            return Pick::All;
+        }
+        let Pick::One(i) = self else { return self };
+        let name = old.get(usize::from(i)).map(|s| s.name.as_str());
+        (0u8..).zip(new).find(|(_, s)| Some(s.name.as_str()) == name).map_or(Pick::All, |(i, _)| Pick::One(i))
+    }
+}
+
 /// What rules can be about before a crawl: the tables' columns and filters, with `c`'s own custom
 /// searches and extractors.
 pub fn basis(c: &CrawlConfig) -> Analysis {
@@ -97,6 +131,19 @@ impl Analysis {
         self
     }
 
+    /// Whether `r` is among the URLs picked to be shown.
+    pub fn picked(&self, r: &PageRecord) -> bool {
+        self.in_segment(r, self.pick)
+    }
+
+    pub fn in_segment(&self, r: &PageRecord, pick: Pick) -> bool {
+        match pick {
+            Pick::All => true,
+            Pick::Unsegmented => r.internal && self.segments_of(&r.address).is_empty(),
+            Pick::One(i) => self.segments_of(&r.address).contains(&i),
+        }
+    }
+
     /// The positions of the segments a URL is in, in the configured order.
     pub fn segments_of(&self, url: &str) -> &[u8] {
         self.segments_of.get(url).map_or(&[], Vec::as_slice)
@@ -141,6 +188,26 @@ mod tests {
         };
         assert_eq!(with(crate::crawl_analysis::Step::ALL.into()), "Unique");
         assert_eq!(with(Default::default()), "", "nothing is known about duplicates yet");
+    }
+
+    #[test]
+    fn picking_a_segment_narrows_what_the_filters_hold() {
+        let records = [PageRecord::new("https://s/blog/a".into(), true, 1), PageRecord::new("https://s/about".into(), true, 1)];
+        let blog = [segment("Blog", "Address", Op::Contains, false, "/blog/")];
+        let shown = |pick| {
+            let a = Analysis { pick, ..Analysis::default().with_segments(&records, &blog, &Thresholds::default()) };
+            records.iter().map(|r| crate::tabs::matches(crate::TabId::Internal, crate::FilterId::All, r, &a, &Thresholds::default())).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(Pick::All), [true, true]);
+        assert_eq!(shown(Pick::One(0)), [true, false]);
+        assert_eq!(shown(Pick::Unsegmented), [false, true]);
+    }
+
+    #[test]
+    fn a_pick_follows_its_segment_by_name() {
+        let s = |name: &str| segment(name, "Address", Op::Contains, false, "x");
+        assert_eq!(Pick::One(0).carried(&[s("A"), s("B")], &[s("B"), s("A")]), Pick::One(1));
+        assert_eq!(Pick::One(0).carried(&[s("A")], &[s("B")]), Pick::All);
     }
 
     #[test]

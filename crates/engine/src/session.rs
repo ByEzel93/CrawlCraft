@@ -9,6 +9,7 @@ use crawlcraft_core::crawl_analysis::Step;
 use crawlcraft_core::crosspage::SitemapFile;
 use crawlcraft_core::dom::Dom;
 use crawlcraft_core::rules::{self, UrlRules};
+use crawlcraft_core::segments::Pick;
 use crawlcraft_core::{ConsoleEntry, JsAudit, Rendering};
 
 use crate::render::{Rendered, Renderer};
@@ -242,6 +243,8 @@ pub struct Session {
     /// When the analysis was last worked out, to space the recounts out during a crawl.
     analysed_at: Option<Instant>,
     counts: (u64, Arc<FilterCounts>),
+    /// The segment the tables, counts and exports show.
+    pick: Pick,
 }
 
 /// During a crawl every finished URL changes the data; the cross-page analysis and the filter
@@ -262,6 +265,7 @@ impl Session {
             analysis: (u64::MAX, Arc::new(Analysis::default())),
             analysed_at: None,
             counts: (u64::MAX, Arc::new(FilterCounts::default())),
+            pick: Pick::All,
         }
     }
 
@@ -275,6 +279,7 @@ impl Session {
 
     pub fn set_config(&mut self, config: CrawlConfig) {
         let mut s = self.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.pick = self.pick.carried(&s.config.segments, &config.segments);
         // Settings the reports read: a change makes the views work them out again.
         let reread = s.config.thresholds != config.thresholds
             || s.config.segments != config.segments
@@ -321,11 +326,12 @@ impl Session {
             let config = self.config();
             let steps = self.lock().analysed.clone().unwrap_or_default();
             let options = AnalysisOptions { steps, ..AnalysisOptions::from(&config) };
-            let a = self.with_data(|d| {
+            let mut a = self.with_data(|d| {
                 Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options)
                     .with_custom(&config.custom_searches, &config.extractors)
                     .with_segments(&d.records, &config.segments, &config.thresholds)
             });
+            a.pick = self.pick;
             self.analysis = (g, Arc::new(a));
             self.analysed_at = Some(Instant::now());
         }
@@ -336,13 +342,40 @@ impl Session {
     /// Views key their caches on it, so during a crawl they refresh with the analysis.
     pub fn view_generation(&mut self) -> u64 {
         self.analysis();
-        self.analysis.0
+        // The segment shown is part of it: 252 choices at most fit below a generation's step.
+        let pick = match self.pick {
+            Pick::All => 0,
+            Pick::Unsegmented => 1,
+            Pick::One(i) => u64::from(i) + 2,
+        };
+        self.analysis.0.wrapping_mul(256).wrapping_add(pick)
+    }
+
+    /// The segment the tables, counts and exports show.
+    pub fn pick(&self) -> Pick {
+        self.pick
+    }
+
+    /// Shows only the URLs of one segment, or the whole crawl again.
+    pub fn show_segment(&mut self, pick: Pick) {
+        self.analysis();
+        self.pick = pick;
+        Arc::make_mut(&mut self.analysis.1).pick = pick;
+    }
+
+    /// The analysis and counts of the whole crawl, whichever segment is shown.
+    pub fn whole(&mut self) -> (Arc<Analysis>, Arc<FilterCounts>) {
+        let pick = self.pick;
+        self.show_segment(Pick::All);
+        let all = (self.analysis(), self.filter_counts());
+        self.show_segment(pick);
+        all
     }
 
     /// How many records each tab's filters hold, recomputed with the analysis.
     pub fn filter_counts(&mut self) -> Arc<FilterCounts> {
         let a = self.analysis();
-        let g = self.analysis.0;
+        let g = self.view_generation();
         if self.counts.0 != g {
             let th = self.config().thresholds;
             let c = self.with_data(|d| FilterCounts::compute(&d.records, &a, &th));
@@ -552,6 +585,7 @@ impl Session {
 
     /// Stops and forgets the crawl.
     pub fn clear(&mut self) {
+        self.pick = Pick::All;
         self.stop();
         let config = self.lock().config.clone();
         let generation = self.lock().data.generation + 1;

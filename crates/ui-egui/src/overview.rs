@@ -535,11 +535,12 @@ fn bars_table(ui: &mut Ui, title: &str, rows: &[(String, usize)]) {
 }
 
 /// Internal HTML pages by crawl depth (0 to 9, then 10+).
-pub(crate) fn depth_buckets(shell: &Shell) -> Vec<(String, usize)> {
+pub(crate) fn depth_buckets(shell: &mut Shell) -> Vec<(String, usize)> {
     let mut buckets: Vec<(String, usize)> = (0..=9).map(|d| (format!("{} {d}", tr("Depth")), 0)).collect();
     buckets.push((tr("Depth 10+"), 0));
+    let a = shell.analysis();
     shell.session.with_data(|d| {
-        for r in d.records.iter().filter(|r| r.internal && r.is_html()) {
+        for r in d.records.iter().filter(|r| r.internal && r.is_html() && a.picked(r)) {
             let i = (r.crawl_depth as usize).min(10);
             buckets[i].1 += 1;
         }
@@ -548,11 +549,12 @@ pub(crate) fn depth_buckets(shell: &Shell) -> Vec<(String, usize)> {
 }
 
 /// Internal HTML pages by response time, in one-second steps.
-pub(crate) fn response_buckets(shell: &Shell) -> Vec<(String, usize)> {
+pub(crate) fn response_buckets(shell: &mut Shell) -> Vec<(String, usize)> {
     let edges = [(0, 1000, "0 - 1s"), (1000, 2000, "1 - 2s"), (2000, 3000, "2 - 3s"), (3000, 4000, "3 - 4s"), (4000, 5000, "4 - 5s"), (5000, u64::MAX, "5s +")];
     let mut buckets: Vec<(String, usize)> = edges.iter().map(|e| (e.2.to_string(), 0)).collect();
+    let a = shell.analysis();
     shell.session.with_data(|d| {
-        for r in d.records.iter().filter(|r| r.internal && r.is_html() && r.status_code > 0) {
+        for r in d.records.iter().filter(|r| r.internal && r.is_html() && r.status_code > 0 && a.picked(r)) {
             if let Some(i) = edges.iter().position(|e| r.response_time_ms >= e.0 && r.response_time_ms < e.1) {
                 buckets[i].1 += 1;
             }

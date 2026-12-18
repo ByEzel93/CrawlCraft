@@ -103,6 +103,8 @@ pub struct SitemapExport {
     pub external_images: Vec<String>,
     /// List each page's language versions.
     pub hreflang: bool,
+    /// A file for each segment (and for the pages in none), with an index, when there are segments.
+    pub by_segment: bool,
 }
 
 impl Default for SitemapExport {
@@ -130,6 +132,7 @@ impl Default for SitemapExport {
             max_image_inlinks: 10,
             external_images: Vec::new(),
             hreflang: false,
+            by_segment: false,
         }
     }
 }

@@ -1507,3 +1507,8 @@ Unsegmented	Segmentsiz
 Segment	Segment
 % Segmented	Segment %'si
 Make a Copy	Kopyala
+Segment:	Segment:
+Showing the whole crawl	Taramanın tamamı gösteriliyor
+Showing one segment	Tek segment gösteriliyor
+One Sitemap for Each Segment	Her Segment İçin Ayrı Site Haritası
+Each segment's pages go to a file named after it, the pages in no segment to another, and the sitemap you save lists them all. Without segments it has no effect.	Her segmentin sayfaları onun adını taşıyan bir dosyaya, hiçbir segmentte olmayanlar ayrı bir dosyaya yazılır; kaydettiğin site haritası hepsini listeler. Segment yoksa etkisi olmaz.

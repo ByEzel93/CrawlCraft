@@ -19,8 +19,8 @@ pub struct FilterCounts {
 
 impl FilterCounts {
     pub fn compute(records: &[PageRecord], a: &Analysis, th: &Thresholds) -> FilterCounts {
-        let mut c = FilterCounts { total: records.len(), ..FilterCounts::default() };
-        for r in records {
+        let mut c = FilterCounts { total: records.iter().filter(|r| a.picked(r)).count(), ..FilterCounts::default() };
+        for r in records.iter().filter(|r| a.picked(r)) {
             if r.internal {
                 c.internal += 1;
                 if r.blocked_by_robots || r.robots_disallowed {

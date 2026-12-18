@@ -52,6 +52,9 @@ struct Args {
     /// Open the right-hand panel on this tab, by its English title (`Issues`, `Site Structure`...).
     #[arg(long)]
     right_tab: Option<String>,
+    /// Show only this segment of the crawl opened with `--open`, by its name.
+    #[arg(long, requires = "open")]
+    segment: Option<String>,
     /// Open the configuration dialog at this page (`crawl`, `rendering`, `include`, `useragent`...).
     #[arg(long)]
     config_page: Option<String>,
@@ -201,6 +204,7 @@ fn main() -> eframe::Result<()> {
     let screenshot = args.screenshot.clone();
     let check_updates = args.check_updates;
     let right_tab = args.right_tab.as_deref().and_then(|t| crawlcraft_ui_egui::OverviewTab::ALL.into_iter().find(|o| o.title().eq_ignore_ascii_case(t)));
+    let segment = args.segment.clone();
     let menu_action = match args.menu.as_deref() {
         Some(id) => match crawlcraft_ui_egui::menu::MenuAction::from_id(id) {
             Some(a) => Some(a),
@@ -259,6 +263,13 @@ fn main() -> eframe::Result<()> {
             }
             if let Some(file) = open {
                 shell.run(crawlcraft_engine::Command::OpenCrawl(file));
+            }
+            if let Some(name) = segment {
+                let choices = crawlcraft_core::segments::Pick::choices(&shell.session.config().segments);
+                match choices.iter().find(|(_, n)| n.eq_ignore_ascii_case(&name)) {
+                    Some((pick, _)) => shell.run(crawlcraft_engine::Command::ShowSegment(*pick)),
+                    None => shell.message = Some((format!("There is no segment {name}"), true)),
+                }
             }
             if let Some(a) = menu_action {
                 crawlcraft_ui_egui::menu::apply(&mut shell, a, &cc.egui_ctx);

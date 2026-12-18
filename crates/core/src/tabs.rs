@@ -1229,6 +1229,8 @@ pub struct Analysis {
     /// [`Analysis::with_segments`]).
     pub segments: Vec<crate::segments::Segment>,
     pub(crate) segments_of: HashMap<String, Vec<u8>>,
+    /// The segment whose URLs are shown.
+    pub pick: crate::segments::Pick,
     /// Names of the configured custom searches and extractors (see [`Analysis::with_custom`]).
     pub searches: Vec<String>,
     pub extractors: Vec<String>,
@@ -1466,6 +1468,11 @@ fn kind_filter(f: FilterId) -> Option<ContentKind> {
 
 /// Whether record `r` shows under `tab` with `filter`.
 pub fn matches(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thresholds) -> bool {
+    a.picked(r) && holds(tab, filter, r, a, t)
+}
+
+/// [`matches`] for the whole crawl, whichever segment is shown.
+pub fn holds(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thresholds) -> bool {
     if !tab.includes(r) {
         return false;
     }

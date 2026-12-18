@@ -172,6 +172,16 @@ impl Tools for Crawler {
                 Effect::ReadOnly,
             ),
             tool(
+                "segments_show",
+                "Look at one segment",
+                "Make `overview`, `issues`, `rows` and the CSV exports cover only one segment's URLs, until another is chosen. Reports and sitemaps always cover the whole crawl.",
+                object(
+                    json!({"segment": string("The segment's name, \"Unsegmented\" for the URLs in none, or \"All Segments\" for the whole crawl.")}),
+                    &["segment"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "segment_fields",
                 "What segment rules can be about",
                 "The fields and operators of a segment's rules. A `tab:Filter` field only takes `is_empty`; with `not` it means the URL is in that filter.",
@@ -458,7 +468,7 @@ impl Crawler {
             }
             "segments" => {
                 let view = match str_arg(args, "view") {
-                    Some(v) => View::ALL.into_iter().find(|x| x.id() == v).ok_or_else(|| format!("There is no view `{v}`"))?,
+                    Some(v) => View::from_id(v).ok_or_else(|| format!("There is no view `{v}`"))?,
                     None => View::default(),
                 };
                 let th = s.config().thresholds;
@@ -468,6 +478,14 @@ impl Crawler {
                 }
                 let t = s.with_data(|d| crawlcraft_engine::segments::table(&d.records, &a, &th, view));
                 Ok(json!({"columns": t.headers, "rows": t.rows}))
+            }
+            "segments_show" => {
+                let want = str_arg(args, "segment").unwrap_or_default();
+                let choices = segments::Pick::choices(&s.config().segments);
+                let Some((pick, _)) = choices.iter().find(|(_, n)| n.trim().eq_ignore_ascii_case(want.trim())) else {
+                    return Err(format!("There is no segment `{want}`; there are: {}", choices.iter().map(|c| c.1.as_str()).collect::<Vec<_>>().join(", ")));
+                };
+                command(&mut self.session, Command::ShowSegment(*pick))
             }
             "segment_fields" => {
                 let a = segments::basis(&s.config());

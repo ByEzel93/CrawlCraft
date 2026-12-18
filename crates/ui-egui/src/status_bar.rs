@@ -19,6 +19,19 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         Theme::font(Theme::FONT_SMALL),
         Theme::c().text_muted,
     );
+    let pick = shell.session.pick();
+    if pick != crawlcraft_core::segments::Pick::All {
+        // Said here too: the list that chose it isn't on the Dashboard.
+        let a = shell.analysis();
+        let text = format!("{} {}", tr("Segment:"), crate::segments_pane::pick_name(&a, pick));
+        painter.with_clip_rect(rect.with_max_x(rect.center().x - 190.0)).text(
+            pos2(rect.left() + 180.0, y),
+            Align2::LEFT_CENTER,
+            text,
+            Theme::bold(Theme::FONT_SMALL),
+            Theme::c().text,
+        );
+    }
     // Idle with nothing crawled: only the spider mode, as in the original.
     if p.total == 0 && shell.message.is_none() {
         ui.allocate_rect(rect, Sense::hover());

@@ -982,6 +982,16 @@ Named, coloured groups of a site's internal URLs. Source: jar (`SegmentInfo`,
 | Crawl Depth | 0 to 9, 10 and more |
 
 - Reports › Segments Overview writes the Overview view; it needs segments.
+- A list in the filter bar, and a click on a row of the side tab, show one segment, or the URLs in
+  none, in the whole window: tables, filter counts, Overview, Issues, graphs, Dashboard and their CSV
+  exports. The status bar names it. The side tab, the reports and the sitemaps always cover the whole
+  crawl (reports, ours: a redirect chain or a missing return link can cross segments). Clearing or
+  opening a crawl shows everything again.
+- The Dashboard's Segments widget draws any of the five views.
+- Sitemap export, Segments page: a file for each segment that has pages to list and one for the pages
+  in none, named after the sitemap and the segment (`sitemap-blog.xml`), with the index at the chosen
+  path. A page in two segments is in both files. Off by default. The original puts the segment's name
+  first and calls the index `segments-sitemapindex.xml`.
 
 ## Tree view
 

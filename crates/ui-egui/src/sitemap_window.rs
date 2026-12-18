@@ -3,7 +3,7 @@
 
 use crate::Shell;
 use crate::i18n::{tr, tr_args};
-use crate::pages_dialog::{self, PageRow, card, choice, divider, field, not_yet, number, page_row, switch};
+use crate::pages_dialog::{self, PageRow, card, choice, divider, field, number, page_row, switch};
 use crate::theme::Theme;
 use crawlcraft_core::sitemap_export::{ChangeFrequency, Frequency, LEVELS, LastModified, PRIORITIES, SitemapExport};
 use crawlcraft_engine::Command;
@@ -61,11 +61,6 @@ impl SitemapPage {
         format!("{self:?}").to_ascii_lowercase()
     }
 
-    /// Built in this version.
-    fn available(self) -> bool {
-        self != SitemapPage::Segments
-    }
-
     /// Why this page's choices can't be used.
     fn error(self, o: &SitemapExport) -> Option<String> {
         match self {
@@ -102,6 +97,7 @@ fn reset(o: &mut SitemapExport, page: SitemapPage) {
                 max_image_inlinks: o.max_image_inlinks,
                 external_images: std::mem::take(&mut o.external_images),
                 hreflang: o.hreflang,
+                by_segment: o.by_segment,
                 ..d
             }
         }
@@ -114,7 +110,7 @@ fn reset(o: &mut SitemapExport, page: SitemapPage) {
             o.external_images = d.external_images;
         }
         SitemapPage::Hreflang => o.hreflang = d.hreflang,
-        SitemapPage::Segments => {}
+        SitemapPage::Segments => o.by_segment = d.by_segment,
     }
 }
 
@@ -226,7 +222,7 @@ fn list(ui: &mut Ui, w: &mut SitemapWindow) {
     for p in SitemapPage::ALL {
         let label = tr(p.label());
         let (error, changed) = (p.error(&w.draft).is_some(), p.changed(&w.draft));
-        let row = PageRow { label: &label, depth: 0, chosen: w.page == p, available: p.available(), error, changed, group: None };
+        let row = PageRow { label: &label, depth: 0, chosen: w.page == p, available: true, error, changed, group: None };
         if page_row(ui, &row).chosen {
             w.page = p;
         }
@@ -248,7 +244,10 @@ fn page(ui: &mut Ui, w: &mut SitemapWindow) {
         SitemapPage::Hreflang => card(ui, "", None, |ui| {
             switch(ui, &mut o.hreflang, &tr("List Language Versions"), &tr("Adds the hreflang links the crawl found on each page."));
         }),
-        SitemapPage::Segments => not_yet(ui),
+        SitemapPage::Segments => card(ui, "", None, |ui| {
+            let help = "Each segment's pages go to a file named after it, the pages in no segment to another, and the sitemap you save lists them all. Without segments it has no effect.";
+            switch(ui, &mut o.by_segment, &tr("One Sitemap for Each Segment"), &tr(help));
+        }),
     }
     ui.add_space(8.0);
 }

@@ -10,6 +10,8 @@ use crate::config_window::Page;
 use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{DataTable, Glyph, TableState, light_button};
+use crawlcraft_core::Analysis;
+use crawlcraft_core::segments::Pick;
 use crawlcraft_engine::segments::{self, Row, View};
 
 /// The tab's choices and its last counts, kept between frames.
@@ -39,6 +41,20 @@ pub fn rows(shell: &mut Shell) -> Arc<Vec<Row>> {
 /// The row's name as shown: the two fixed rows are translated, a person's own names aren't.
 fn name(r: &Row) -> String {
     if r.colour.is_some() { r.name.clone() } else { tr(&r.name) }
+}
+
+/// A choice of segment as shown.
+pub fn pick_name(a: &Analysis, pick: Pick) -> String {
+    match pick {
+        Pick::All => tr(Pick::ALL_NAME),
+        Pick::Unsegmented => tr(Pick::NONE_NAME),
+        Pick::One(i) => a.segments.get(usize::from(i)).map(|s| s.name.clone()).unwrap_or_default(),
+    }
+}
+
+pub fn pick_colour(a: &Analysis, pick: Pick) -> Option<Color32> {
+    let Pick::One(i) = pick else { return None };
+    a.segments.get(usize::from(i)).map(|s| crate::segments_window::colour(s.colour))
 }
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
@@ -84,13 +100,19 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     }
     let empty = tr("No segments yet.");
     let mut table = ui.new_child(egui::UiBuilder::new().max_rect(table_rect));
-    DataTable {
+    let current = shell.session.pick();
+    let pick_at = |i: usize| match i {
+        0 => Pick::All,
+        1 => Pick::Unsegmented,
+        i => Pick::One((i - 2) as u8),
+    };
+    let ev = DataTable {
         id: "segments",
         name: &tr("Segments"),
         headers: &headers,
         numeric: &numeric,
         rows: rows.len(),
-        selected: None,
+        selected: order.iter().position(|&i| pick_at(i) == current),
         marked: None,
         row_numbers: false,
         chooser: false,
@@ -107,6 +129,9 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         }
     });
     shell.segments_view.tables.insert(view, state);
+    if let Some(&i) = ev.clicked_row.or(ev.moved_to).and_then(|r| order.get(r)) {
+        shell.run(crawlcraft_engine::Command::ShowSegment(pick_at(i)));
+    }
     ui.painter().rect_stroke(table_rect, 0.0, Stroke::new(1.0, Theme::c().border_faint), egui::StrokeKind::Outside);
     if !rows.is_empty() {
         let chart = Rect::from_min_max(pos2(area.left() + 12.0, table_rect.bottom() + 12.0), area.right_bottom() - vec2(12.0, 8.0));
@@ -177,7 +202,10 @@ pub fn graph(ui: &mut Ui, rect: Rect, rows: &[Row], view: View) {
             p.rect_filled(Rect::from_min_size(pos2(x, top + 1.0), vec2(w, 14.0)), 0.0, c);
             x += w;
         }
-        p.text(pos2(x + 6.0, y), Align2::LEFT_CENTER, v.iter().sum::<usize>().to_string(), font.clone(), Theme::c().text_muted);
+        // A URL can have an issue and a warning: their sum would say more URLs than there are.
+        if view != View::Issues {
+            p.text(pos2(x + 6.0, y), Align2::LEFT_CENTER, v.iter().sum::<usize>().to_string(), font.clone(), Theme::c().text_muted);
+        }
         top += 20.0;
     }
 }

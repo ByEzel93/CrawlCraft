@@ -1,6 +1,8 @@
 //! What each segment holds: the Segments side tab's tables and the Segments Overview report.
 
-use crawlcraft_core::{Analysis, Indexability, PageRecord, Thresholds, tabs::matches};
+use crawlcraft_core::{Analysis, Indexability, PageRecord, Thresholds, tabs::holds};
+
+use crawlcraft_core::segments::Pick;
 
 use crate::issues::{self, IssueKind, Priority};
 
@@ -34,6 +36,10 @@ impl View {
             View::ResponseCodes => "response_codes",
             View::CrawlDepth => "crawl_depth",
         }
+    }
+
+    pub fn from_id(id: &str) -> Option<View> {
+        View::ALL.into_iter().find(|v| v.id() == id)
     }
 
     pub fn label(self) -> &'static str {
@@ -159,11 +165,11 @@ pub fn rows(records: &[PageRecord], a: &Analysis, th: &Thresholds) -> Vec<Row> {
     let rules: Vec<_> = issues::rules().collect();
     let kinds: Vec<(IssueKind, Priority)> = rules.iter().map(|r| (r.2, r.3)).collect();
     let named = |name: &str| Row { name: name.into(), ..Row::default() };
-    let mut rows = vec![named("All Segments"), named("Unsegmented")];
+    let mut rows = vec![named(Pick::ALL_NAME), named(Pick::NONE_NAME)];
     rows.extend(a.segments.iter().map(|s| Row { colour: Some(s.colour), ..named(&s.name) }));
     let mut seen = vec![vec![false; rules.len()]; rows.len()];
     for r in records.iter().filter(|r| r.internal) {
-        let found: Vec<usize> = (0..rules.len()).filter(|&i| matches(rules[i].0, rules[i].1, r, a, th)).collect();
+        let found: Vec<usize> = (0..rules.len()).filter(|&i| holds(rules[i].0, rules[i].1, r, a, th)).collect();
         let of = a.segments_of(&r.address);
         let own = if of.is_empty() { vec![1] } else { of.iter().map(|&i| usize::from(i) + 2).collect() };
         for i in std::iter::once(0).chain(own) {

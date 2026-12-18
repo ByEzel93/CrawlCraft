@@ -9,6 +9,7 @@ use crate::overview::{depth_buckets, donut, donut_with, response_buckets};
 use crate::theme::Theme;
 use crawlcraft_core::{Analysis, FilterId, Indexability, TabId, Thresholds};
 use crawlcraft_engine::issues::{self, IssueKind, Priority};
+use crawlcraft_engine::segments::View;
 
 /// Where the open button of a widget leads.
 pub enum Open {
@@ -37,7 +38,7 @@ pub fn title(k: &Kind, th: &Thresholds) -> String {
         Kind::IssueCount(c) => tr(c.label()),
         Kind::IssueList { .. } => tr("Issues"),
         Kind::Audit(_) => tr("Crawl Audit"),
-        Kind::Segments => tr("Segments Chart"),
+        Kind::Segments(view) => format!("{}: {}", tr("Segments"), tr(view.label())),
         Kind::NonIndexable { .. } => tr("Non-Indexable Status"),
     }
 }
@@ -63,7 +64,14 @@ pub fn body(shell: &mut Shell, ui: &mut Ui, body: Rect, w: &Widget) {
         Kind::Overview { stats, table } => overview(shell, ui, body, *stats, *table),
         Kind::IssueList { kinds, priorities, top } => issue_list(shell, ui, body, *kinds, *priorities, *top),
         Kind::Audit(items) => audit(shell, ui, body, items),
-        Kind::Segments => note(ui, body, &tr(crate::widgets::NOT_YET)),
+        Kind::Segments(view) => {
+            let rows = crate::segments_pane::rows(shell);
+            if rows.is_empty() {
+                note(ui, body, &tr("No segments yet."));
+            } else {
+                crate::segments_pane::graph(ui, body.shrink(8.0), &rows, *view);
+            }
+        }
         Kind::NonIndexable { reasons, bar } => non_indexable(shell, ui, body, *reasons, *bar),
     }
 }
@@ -367,11 +375,17 @@ fn reason_colour(i: usize) -> Color32 {
     Theme::DASH_PALETTE[palette[i % palette.len()]]
 }
 
-fn non_indexable(shell: &Shell, ui: &mut Ui, body: Rect, reasons: [bool; 7], bar: bool) {
+fn non_indexable(shell: &mut Shell, ui: &mut Ui, body: Rect, reasons: [bool; 7], bar: bool) {
+    let a = shell.analysis();
     let counts: Vec<usize> = shell.session.with_data(|d| {
         REASONS
             .iter()
-            .map(|reason| d.records.iter().filter(|r| r.internal && r.indexability == Indexability::NonIndexable && r.indexability_status == *reason).count())
+            .map(|reason| {
+                d.records
+                    .iter()
+                    .filter(|r| r.internal && a.picked(r) && r.indexability == Indexability::NonIndexable && r.indexability_status == *reason)
+                    .count()
+            })
             .collect()
     });
     let parts: Vec<(String, usize)> =
@@ -542,7 +556,12 @@ fn kind_settings(ui: &mut Ui, kind: &mut Kind, th: &Thresholds, a: &Analysis) {
             });
             ui.end_row();
         }
-        Kind::Segments => {}
+        Kind::Segments(view) => {
+            ui.label(tr("View"));
+            let views: Vec<_> = View::ALL.into_iter().map(|v| (v, tr(v.label()))).collect();
+            combo(ui, "dash_segments", view, &views);
+            ui.end_row();
+        }
         Kind::NonIndexable { reasons, bar } => {
             ticks(ui, "Reasons", reasons, REASONS);
             ui.label(tr("Graph Type"));

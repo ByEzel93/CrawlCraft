@@ -43,6 +43,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "export.list", description: "List mode: export the uploaded URLs in upload order" },
     CommandInfo { id: "export.issues", description: "Write the Issues list to a CSV file" },
     CommandInfo { id: "export.overview", description: "Write every tab and filter count (the crawl overview) to a CSV file" },
+    CommandInfo { id: "segments.show", description: "Show only one segment's URLs in the tables, counts and exports, or the whole crawl" },
     CommandInfo { id: "export.segments", description: "Write one view of the Segments tab to a CSV file" },
     CommandInfo { id: "export.report", description: "Write one of the Reports menu's reports (chains, pagination, summaries...) to a CSV file" },
     CommandInfo { id: "library.save", description: "Save the crawl to the crawl library under an id" },
@@ -95,6 +96,8 @@ pub enum Command {
     ExportIssues(PathBuf),
     ExportOverview(PathBuf),
     ExportReport(crate::reports::Report, PathBuf),
+    /// Shows only one segment's URLs, or the whole crawl (`Pick::All`).
+    ShowSegment(crawlcraft_core::segments::Pick),
     /// Writes one view of the Segments tab.
     ExportSegments(crate::segments::View, PathBuf),
     LibrarySave {
@@ -159,6 +162,7 @@ impl Command {
             Command::ExportOverview(_) => "export.overview",
             Command::ExportReport(..) => "export.report",
             Command::ExportSegments(..) => "export.segments",
+            Command::ShowSegment(_) => "segments.show",
             Command::LibrarySave { .. } => "library.save",
             Command::LibraryOpen { .. } => "library.open",
             Command::LibraryRename { .. } => "library.rename",
@@ -286,6 +290,10 @@ impl Session {
                 let n = export::overview_csv(&counts, &self.analysis(), &th, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
+            Command::ShowSegment(pick) => {
+                self.show_segment(pick);
+                Ok(if pick == crawlcraft_core::segments::Pick::All { "Showing the whole crawl" } else { "Showing one segment" }.into())
+            }
             Command::ExportSegments(view, path) => {
                 let th = self.config().thresholds;
                 let a = self.analysis();
@@ -298,8 +306,8 @@ impl Session {
             }
             Command::ExportReport(report, path) => {
                 let th = self.config().thresholds;
-                let counts = self.filter_counts();
-                let a = self.analysis();
+                // A report is about the whole crawl: a chain or a missing link back can cross segments.
+                let (a, counts) = self.whole();
                 if report == crate::reports::Report::OrphanPages && a.waits_for(TabId::Sitemaps, FilterId::OrphanUrls).is_some() {
                     return Err("This report needs Crawl Analysis: run it first".into());
                 }
@@ -314,16 +322,18 @@ impl Session {
     }
 
     /// Writes the pages sitemap, or the images one, as its export settings say.
-    fn export_sitemap(&self, images: bool, path: &std::path::Path) -> Result<String, String> {
+    fn export_sitemap(&mut self, images: bool, path: &std::path::Path) -> Result<String, String> {
         let config = self.config();
         let o = if images { &config.images_sitemap_export } else { &config.sitemap_export };
-        let w = self.with_data(|d| crate::sitemap_export::write(d, o, images, path))?;
+        let a = self.analysis();
+        let w = self.with_data(|d| crate::sitemap_export::write(d, &a, o, images, path))?;
         let (pages, files, at) = (w.pages, w.files, path.display());
-        Ok(match (images, files) {
-            (false, 1) => format!("Wrote an XML sitemap of {pages} URLs to {at}"),
-            (true, 1) => format!("Wrote an images sitemap of {pages} pages to {at}"),
-            (false, _) => format!("Wrote an XML sitemap of {pages} URLs in {files} files, listed in {at}"),
-            (true, _) => format!("Wrote an images sitemap of {pages} pages in {files} files, listed in {at}"),
+        let index = files > 1 || (o.by_segment && !a.segments.is_empty());
+        Ok(match (images, index) {
+            (false, false) => format!("Wrote an XML sitemap of {pages} URLs to {at}"),
+            (true, false) => format!("Wrote an images sitemap of {pages} pages to {at}"),
+            (false, true) => format!("Wrote an XML sitemap of {pages} URLs in {files} files, listed in {at}"),
+            (true, true) => format!("Wrote an images sitemap of {pages} pages in {files} files, listed in {at}"),
         })
     }
 

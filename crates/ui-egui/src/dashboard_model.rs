@@ -3,6 +3,7 @@
 //! follow the modelled program (see MECHANICS.md).
 
 use crawlcraft_core::{FilterId, TabId};
+use crawlcraft_engine::segments::View;
 use serde_json::{Value, json};
 
 /// Rows a board can grow to.
@@ -113,7 +114,7 @@ pub enum Kind {
         top: usize,
     },
     Audit(Vec<AuditItem>),
-    Segments,
+    Segments(View),
     NonIndexable {
         reasons: [bool; 7],
         bar: bool,
@@ -133,7 +134,7 @@ impl Kind {
             ("Issue Count", Kind::IssueCount(IssueCount::Issues), (5, 4)),
             ("Issue List", Kind::IssueList { kinds: [true; 3], priorities: [true; 3], top: 50 }, (17, 16)),
             ("Crawl Audit", Kind::Audit(AuditItem::ALL.to_vec()), (8, 7)),
-            ("Segments Chart", Kind::Segments, (8, 8)),
+            ("Segments Chart", Kind::Segments(View::Overview), (8, 8)),
             ("Non-Indexable Status", Kind::NonIndexable { reasons: [true; 7], bar: false }, (8, 8)),
         ]
     }
@@ -149,7 +150,7 @@ impl Kind {
             Kind::IssueCount(_) => "issue_count",
             Kind::IssueList { .. } => "issue_list",
             Kind::Audit(_) => "audit",
-            Kind::Segments => "segments",
+            Kind::Segments(_) => "segments",
             Kind::NonIndexable { .. } => "non_indexable",
         }
     }
@@ -258,7 +259,7 @@ fn kind_json(k: &Kind) -> Value {
         Kind::IssueCount(c) => json!({"item": c.index()}),
         Kind::IssueList { kinds, priorities, top } => json!({"kinds": kinds, "priorities": priorities, "top": top}),
         Kind::Audit(items) => json!({"details": items.iter().map(|i| i.index()).collect::<Vec<_>>()}),
-        Kind::Segments => json!({}),
+        Kind::Segments(view) => json!({"view": view.id()}),
         Kind::NonIndexable { reasons, bar } => json!({"reasons": reasons, "bar": bar}),
     };
     v["type"] = json!(k.type_id());
@@ -287,7 +288,7 @@ fn kind_from(v: &Value) -> Option<Kind> {
             top: v.get("top").and_then(Value::as_u64).map_or(50, |n| usize::try_from(n).unwrap_or(50)),
         },
         "audit" => Kind::Audit(v.get("details")?.as_array()?.iter().filter_map(|i| AuditItem::at(i.as_u64()?)).collect()),
-        "segments" => Kind::Segments,
+        "segments" => Kind::Segments(v.get("view").and_then(Value::as_str).and_then(View::from_id).unwrap_or_default()),
         "non_indexable" => Kind::NonIndexable { reasons: bools(&v["reasons"]), bar: v.get("bar").and_then(Value::as_bool).unwrap_or(false) },
         _ => return None,
     })

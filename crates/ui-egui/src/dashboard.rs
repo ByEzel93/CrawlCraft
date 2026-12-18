@@ -601,8 +601,7 @@ fn floating(b: &mut Board, ui: &mut Ui, view: Rect) {
 
 fn add_button(b: &mut Board, ui: &mut Ui, c: Pos2) {
     let catalogue = Kind::catalogue();
-    let room: Vec<bool> =
-        catalogue.iter().map(|(_, k, size)| *k != Kind::Segments && model::free_spot(b.widgets(), size.0, size.1, b.columns).is_some()).collect();
+    let room: Vec<bool> = catalogue.iter().map(|(_, _, size)| model::free_spot(b.widgets(), size.0, size.1, b.columns).is_some()).collect();
     let any_room = room.iter().any(|r| *r);
     let resp = ui.interact(Rect::from_center_size(c, vec2(76.0, 76.0)), ui.scope_id().with("dash_add"), Sense::click());
     ui.painter().circle_filled(c, 38.0, if any_room { Theme::c().dash_accent } else { Theme::c().dash_accent.gamma_multiply(0.25) });
@@ -613,9 +612,8 @@ fn add_button(b: &mut Board, ui: &mut Ui, c: Pos2) {
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, any_room, tr("Add a widget")));
     let mut chosen = None;
     egui::Popup::menu(&resp).show(|ui| {
-        for (i, (label, kind, _)) in catalogue.iter().enumerate() {
+        for (i, (label, _, _)) in catalogue.iter().enumerate() {
             let item = ui.add_enabled(room[i], egui::Button::new(tr(label)).shortcut_text(ADD_KEYS[i].1));
-            let item = if *kind == Kind::Segments { item.on_disabled_hover_text(tr(crate::widgets::NOT_YET)) } else { item };
             if item.clicked() {
                 chosen = Some(i);
             }

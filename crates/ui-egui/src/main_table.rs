@@ -10,6 +10,7 @@ use crate::widgets::{
     DataTable, Glyph, RowSelection, TabSpec, TableEvents, TreeCell, check_menu, glyph, light_button, overflow_button, placeholder, search_field, separator,
     tab_strip, triangle_down,
 };
+use crawlcraft_core::segments::Pick;
 use crawlcraft_core::{FilterId, Side, TabId};
 use crawlcraft_engine::{Command, LinkTable};
 
@@ -102,6 +103,10 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
         ui.add_space(5.0);
         scope_list(shell, ui, current, &a);
     }
+    if !a.segments.is_empty() {
+        ui.add_space(5.0);
+        segment_list(shell, ui, &a);
+    }
     ui.add_space(5.0);
     separator(ui, 26.0);
     ui.add_space(5.0);
@@ -145,19 +150,7 @@ fn scope_list(shell: &mut Shell, ui: &mut Ui, current: FilterId, a: &crawlcraft_
     let Some((side, kind)) = current.response_parts() else { return };
     let label = |s: Option<Side>| s.map_or_else(|| tr("Internal & External"), |s| tr(s.label()));
     let shown = label(side);
-    let (r, resp) = ui.allocate_exact_size(vec2(142.5, Theme::CONTROL_HEIGHT), Sense::click());
-    let fill = if resp.hovered() { Theme::c().control_hover } else { Theme::c().control };
-    ui.painter().rect_filled(r, Theme::radius(), fill);
-    ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), egui::StrokeKind::Inside);
-    ui.painter().with_clip_rect(r.shrink(1.0).with_max_x(r.right() - 22.0)).text(
-        pos2(r.left() + 9.0, r.center().y),
-        Align2::LEFT_CENTER,
-        &shown,
-        Theme::font(Theme::FONT),
-        Theme::c().text_tab,
-    );
-    triangle_down(ui.painter(), pos2(r.right() - 12.0, r.center().y), 4.5, Theme::c().icon);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{} {shown}", tr("Scope:"))));
+    let resp = list_button(ui, None, &shown, &tr("Scope:"));
     let filters = TabId::ResponseCodes.filters_in(a);
     crate::widgets::dropdown(&resp, |ui| {
         for s in [None, Some(Side::Internal), Some(Side::External)] {
@@ -166,6 +159,44 @@ fn scope_list(shell: &mut Shell, ui: &mut Ui, current: FilterId, a: &crawlcraft_
                 let want = FilterId::response(s, kind);
                 let f = if filters.contains(&want) { want } else { FilterId::response(s, crawlcraft_core::Resp::All) };
                 shell.select(TabId::ResponseCodes, f);
+            }
+        }
+    });
+}
+
+/// A list's closed button in the filter bar: a colour mark when there is one, and what's chosen.
+fn list_button(ui: &mut Ui, mark: Option<egui::Color32>, shown: &str, name: &str) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(142.5, Theme::CONTROL_HEIGHT), Sense::click());
+    let fill = if resp.hovered() { Theme::c().control_hover } else { Theme::c().control };
+    ui.painter().rect_filled(r, Theme::radius(), fill);
+    ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), egui::StrokeKind::Inside);
+    let mut x = r.left() + 9.0;
+    if let Some(c) = mark {
+        ui.painter().rect_filled(Rect::from_center_size(pos2(x + 5.0, r.center().y), vec2(10.0, 10.0)), 2.0, c);
+        x += 16.0;
+    }
+    ui.painter().with_clip_rect(r.shrink(1.0).with_max_x(r.right() - 22.0)).text(
+        pos2(x, r.center().y),
+        Align2::LEFT_CENTER,
+        shown,
+        Theme::font(Theme::FONT),
+        Theme::c().text_tab,
+    );
+    triangle_down(ui.painter(), pos2(r.right() - 12.0, r.center().y), 4.5, Theme::c().icon);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{name} {shown}")));
+    resp
+}
+
+/// The segment list: the whole crawl, the URLs in no segment, or one segment. The choice counts
+/// for the whole window.
+fn segment_list(shell: &mut Shell, ui: &mut Ui, a: &crawlcraft_core::Analysis) {
+    let current = shell.session.pick();
+    let resp = list_button(ui, crate::segments_pane::pick_colour(a, current), &crate::segments_pane::pick_name(a, current), &tr("Segment:"));
+    crate::widgets::dropdown(&resp, |ui| {
+        for (pick, _) in Pick::choices(&a.segments) {
+            if crate::widgets::dropdown_item(ui, pick == current, &crate::segments_pane::pick_name(a, pick), None).clicked() {
+                shell.run(Command::ShowSegment(pick));
+                ui.close();
             }
         }
     });

@@ -5,7 +5,7 @@ use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 
 use crate::crawl_analysis::Step;
-use crate::tabs::{Analysis, Column, matches};
+use crate::tabs::{Analysis, Column, holds};
 use crate::{FilterId, PageRecord, TabId, Thresholds};
 
 /// Most rules a query holds.
@@ -194,7 +194,7 @@ impl Query {
             g.iter().all(|(field, not, check)| {
                 let value = match *field {
                     Field::Column(c) => c.value(r, a),
-                    Field::Filter(tab, f) => if matches(tab, f, r, a, t) { "true" } else { "" }.to_string(),
+                    Field::Filter(tab, f) => if holds(tab, f, r, a, t) { "true" } else { "" }.to_string(),
                 };
                 check.holds(&value) != *not
             })

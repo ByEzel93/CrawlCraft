@@ -380,7 +380,8 @@ fn cookies(r: &PageRecord) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// Pages with the same content or nearly the same, as the Content filters count them.
+/// Pages with the same content or nearly the same, by the rule of the Content filters. Every page is
+/// compared, so it also finds those the filters miss among 500 nearly identical pages or more.
 fn duplicates(shell: &Shell, r: &PageRecord, options: &AnalysisOptions) -> Vec<Vec<String>> {
     shell.session.with_data(|d| {
         let mut out: Vec<(f32, Vec<String>)> = Vec::new();

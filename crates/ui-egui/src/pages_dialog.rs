@@ -261,7 +261,14 @@ pub fn table_row(ui: &mut Ui, label: &str, cells: Vec<Cell<'_>>) {
 /// gives the range.
 pub fn number<T: egui::emath::Numeric>(ui: &mut Ui, label: &str, v: &mut T, range: std::ops::RangeInclusive<T>) -> egui::Response {
     let mut resp = None;
-    row(ui, |ui| setting(ui, label, "", |ui| resp = Some(spin(ui, v, range))));
+    row(ui, |ui| {
+        setting(ui, label, "", |ui| {
+            let field = spin(ui, v, range);
+            let (enabled, value) = (ui.is_enabled(), v.to_f64());
+            field.widget_info(|| egui::WidgetInfo { label: Some(label.to_string()), ..egui::WidgetInfo::drag_value(enabled, value) });
+            resp = Some(field);
+        })
+    });
     resp.unwrap_or_else(|| ui.label(""))
 }
 

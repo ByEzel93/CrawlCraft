@@ -376,7 +376,8 @@ and writes one CSV per supported tab, then prints the issues.
   Tree rows show an error mark and a changed-from-default mark. Our marks are "!" and a green dot;
   the original's glyphs were not read.
 - While a crawl is running or loaded, the pages are read-only, with a Clear Crawl action that asks
-  first, as in the original. Speed stays editable; this is estimated.
+  first, as in the original. Speed stays editable; this is estimated. Duplicates does too (our
+  choice), as it only changes how loaded results are read.
 - The dialog opens at 960×660. The original only restores the last size, so this size is estimated.
   Our intro texts are our own words.
 - **Bordered sections**: the title sits on the border; padding is 15/10/10/10 and the outer margin 5.
@@ -812,9 +813,9 @@ and writes one CSV per supported tab, then prints the issues.
   be written with their `.` or `#`.
 - Read by the word count, Low Content Pages, readability, near duplicates and the JavaScript tab's
   word counts. Exact duplicates, Lorem Ipsum, custom search and extraction read the whole page. It
-  applies as pages are crawled, so a change needs a new crawl or Crawl Again. Crawl Again on some
-  pages leaves the others as they were read, so near duplicates then compare pages read with
-  different areas; crawl the site again to compare like with like.
+  applies as pages are crawled, so a change needs a new crawl. MCP can change it with results
+  loaded: Crawl Again then reads only the pages it's given with the new area, and near duplicates
+  compare them with pages read with the old one.
 - An area ends with its element; an unclosed one ends with the element around it.
 
 ## Duplicates
@@ -830,7 +831,8 @@ and writes one CSV per supported tab, then prints the issues.
 - Only internal HTML pages answered with a 2xx are compared, and only pairs sharing a band of
   values. Bands are 4 values long, or 2 or 1 at lower thresholds, so a pair alike enough always
   shares one. A band shared by 500 pages or more is passed over: large sets of nearly identical
-  pages can be missed.
+  pages can be missed. Duplicate Details compares the selected page with every other, so it can
+  list near duplicates the filter and its columns missed this way.
 - A change works the analysis out again at once, without a new crawl.
 
 ## Tree view

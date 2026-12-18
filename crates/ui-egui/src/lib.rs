@@ -218,7 +218,7 @@ pub struct Shell {
 
 impl Default for Shell {
     fn default() -> Self {
-        let session = Session::default();
+        let mut session = Session::default();
         // The default profile (Configuration > Profiles), if one was saved.
         if let Some(c) = config_more::default_profile_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| CrawlConfig::from_json(&t).ok()) {
             session.set_config(c);

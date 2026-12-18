@@ -169,6 +169,12 @@ impl Page {
         !matches!(self, P::Spelling | P::Embeddings | P::Markdown | P::CustomJavaScript | P::ApiAccess | P::FormsAuth | P::Segments | P::CrawlAnalysis)
     }
 
+    /// Whether the page can be changed while a crawl is running or loaded: how fast it goes on, and
+    /// how its results are read.
+    fn always_editable(self) -> bool {
+        matches!(self, P::Speed | P::Duplicates)
+    }
+
     pub fn parent(self) -> Option<Page> {
         TREE.iter().find(|(_, kids)| kids.contains(&self)).map(|(p, _)| *p)
     }
@@ -395,7 +401,7 @@ fn toggle_group(collapsed: &mut HashSet<Page>, p: Page) {
 fn page(shell: &mut Shell, ui: &mut Ui) {
     let p = shell.config_ui.page;
     pages_dialog::header(ui, p.parent().map(|g| tr(g.label())).as_deref(), &tr(p.label()), &tr(p.intro()));
-    let lock = locked(shell) && p != P::Speed && p.available();
+    let lock = locked(shell) && !p.always_editable() && p.available();
     if lock {
         locked_note(shell, ui);
     }

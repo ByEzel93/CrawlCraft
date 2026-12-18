@@ -7,7 +7,9 @@ Every asset in this repository, where it came from and its licence.
 | App icon (engraved toad) | `assets/app-icon/` | Our own work: generated for the project's owner, then recropped and traced to vector by `assets/app-icon/source/trace_portrait.py` ([details](assets/app-icon/README.md)) | MIT OR Apache-2.0, as CrawlCraft |
 | Disk image background | `packaging/macos/dmg/background*` | Our own work: drawn by `packaging/macos/dmg/make-background.swift` from the app icon and Roboto ([details](packaging/macos/dmg/README.md)) | MIT OR Apache-2.0, as CrawlCraft |
 | Roboto Regular and Bold | `crates/ui-egui/assets/fonts/` | Google Fonts ([provenance](crates/ui-egui/assets/fonts/PROVENANCE.md)) | Apache-2.0 ([licence](crates/ui-egui/assets/fonts/LICENSE)) |
-| README screenshots | `docs/images/` | Our own: the app drawing itself (`crawlcraft --screenshot`), crawling rust-lang.org | MIT OR Apache-2.0, as CrawlCraft |
+| README screenshots | `docs/images/*-light.png`, `docs/images/*-dark.png` | Our own: the app drawing itself (`crawlcraft --screenshot`), crawling rust-lang.org | MIT OR Apache-2.0, as CrawlCraft |
+| README banner | `docs/images/banner.png` | Our own work: drawn by `docs/images/source/make-banner.sh` from the app icon and Roboto | MIT OR Apache-2.0, as CrawlCraft |
+| README icons | `docs/images/icons/` | Our own work, drawn by hand as SVG | MIT OR Apache-2.0, as CrawlCraft |
 
 Dependencies keep their own licences; `deny.toml` lists the ones the project accepts, and
 `cargo deny-check` checks the tree against it.

@@ -1,38 +1,49 @@
 <div align="center">
 
-# CrawlCraft
+<img src="docs/images/banner.png" alt="CrawlCraft: the open-source website crawler and SEO audit tool, written from scratch in Rust. An engraved toad swallows web addresses marked 200, 301, 404 and noindex.">
 
-<img src="assets/app-icon/hicolor/128x128/apps/crawlcraft.png" width="96" alt="The CrawlCraft icon: an engraved toad on a green tile">
-
-**An open-source website crawler and SEO audit tool, written from scratch in Rust.**
-
-**[Download for macOS and Windows](https://github.com/ByEzel93/CrawlCraft/releases/latest)**
+<br>
 
 [![Latest release](https://img.shields.io/github/v/release/ByEzel93/CrawlCraft?include_prereleases&sort=semver)](https://github.com/ByEzel93/CrawlCraft/releases)
 [![CI](https://github.com/ByEzel93/CrawlCraft/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ByEzel93/CrawlCraft/actions/workflows/ci.yml)
-[![Release build](https://github.com/ByEzel93/CrawlCraft/actions/workflows/release.yml/badge.svg)](https://github.com/ByEzel93/CrawlCraft/actions/workflows/release.yml)
-[![Rust 1.95+](https://img.shields.io/badge/rust-1.95%2B-orange?logo=rust)](https://www.rust-lang.org)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#license)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-lightgrey)](#download)
 [![Status: early alpha](https://img.shields.io/badge/status-early%20alpha-d69e2e)](https://github.com/ByEzel93/CrawlCraft/issues)
+
+### [Download for macOS, Windows and Linux](https://github.com/ByEzel93/CrawlCraft/releases/latest)
 
 CrawlCraft crawls a website the way a search engine does and shows what needs fixing: broken links, redirects, duplicate titles, missing descriptions, indexing problems and more. It is a fast, native desktop app for macOS, Windows and Linux, with a command-line tool for everything that should run by itself.
 
-</div>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/issues-dark.png"><img src="docs/images/issues-light.png" alt="CrawlCraft after a crawl: the list of URLs on the left, and the issues it found, ranked by priority, on the right"></picture>
 
-| | |
-|---|---|
-| ![A crawl in progress: the Internal tab, and the Overview tree with its chart](docs/images/crawlcraft-crawl.png) | ![The Crawl Config dialog on its Spider › Crawl page](docs/images/crawlcraft-config.png) |
+</div>
 
 ## Features
 
-- **Crawl** a whole site, a list of URLs or an XML sitemap, at the speed you set and within its robots.txt rules.
-- **Render JavaScript** in Chrome or Chromium, and compare the result with the raw HTML.
-- **Find problems** with tabs and filters for every kind of check, and a list of issues ranked by priority.
-- **Inspect any URL:** its links, images, resources, headers, search snippet, rendered page and source.
-- **Extract your own data** with text, regex, CSS and XPath rules.
-- **Export** CSV files, reports, XML sitemaps and Markdown.
-- **Automate** with the command line, or let an AI assistant run crawls over MCP.
+<table>
+<tr>
+<td width="25%" valign="top"><img src="docs/images/icons/crawl.svg" width="48" alt=""><br><br><b>Crawl anything</b><br>A whole site, a list of URLs or an XML sitemap, at the speed you set and within robots.txt.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/issues.svg" width="48" alt=""><br><br><b>Find what’s broken</b><br>Broken links, redirects, duplicates and missing tags, ranked by priority.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/inspect.svg" width="48" alt=""><br><br><b>Inspect every URL</b><br>Its links, images, headers, search snippet, rendered page and source.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/render.svg" width="48" alt=""><br><br><b>Render JavaScript</b><br>Open pages in Chrome and compare the result with the raw HTML.</td>
+</tr>
+<tr>
+<td width="25%" valign="top"><img src="docs/images/icons/extract.svg" width="48" alt=""><br><br><b>Extract your data</b><br>Search and extract with text, regex, CSS and XPath rules.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/export.svg" width="48" alt=""><br><br><b>Export and report</b><br>CSV files, reports, XML sitemaps and Markdown.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/automate.svg" width="48" alt=""><br><br><b>Automate it</b><br>Run it from the command line, or let an AI assistant crawl over MCP.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/private.svg" width="48" alt=""><br><br><b>Keep it private</b><br>It runs on your computer, and passwords stay in memory.</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png"><img src="docs/images/overview-light.png" alt="The Overview: how many URLs each tab and filter holds, with a chart"></picture></td>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/config-dark.png"><img src="docs/images/config-light.png" alt="The Crawl Config dialog on its Spider › Crawl page"></picture></td>
+</tr>
+<tr>
+<td align="center">The whole site at a glance</td>
+<td align="center">Every crawl setting in one searchable place</td>
+</tr>
+</table>
 
 CrawlCraft is in early alpha. Features still being built are shown but disabled in the menus; the [issues](https://github.com/ByEzel93/CrawlCraft/issues) track them.
 

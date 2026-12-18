@@ -1,5 +1,6 @@
 //! The record kept for every URL the crawl meets.
 
+use crate::rich::Detected;
 use crate::structured::{Finding, Severity};
 
 /// What kind of file a URL turned out to be.
@@ -178,6 +179,12 @@ pub struct StructuredData {
     /// What the checks found.
     #[serde(default)]
     pub findings: Vec<Finding>,
+    /// The rich result features its items ask for.
+    #[serde(default)]
+    pub features: Vec<Detected>,
+    /// How the checks took names, for looking at the page again.
+    #[serde(default)]
+    pub case_sensitive: bool,
 }
 
 impl StructuredData {
@@ -185,9 +192,9 @@ impl StructuredData {
         self.jsonld + self.microdata + self.rdfa > 0
     }
 
-    /// How many problems of this severity the checks found.
-    pub fn count(&self, severity: Severity) -> u32 {
-        self.findings.iter().filter(|f| f.problem.severity() == severity).map(|f| f.count).sum()
+    /// How many problems of this severity the check against schema.org found, or the `rich` results one.
+    pub fn count(&self, severity: Severity, rich: bool) -> u32 {
+        self.findings.iter().filter(|f| f.problem.severity() == severity && f.problem.feature().is_some() == rich).map(|f| f.count).sum()
     }
 }
 

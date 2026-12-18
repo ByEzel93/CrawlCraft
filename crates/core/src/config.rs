@@ -581,13 +581,15 @@ pub struct StructuredChecks {
     pub rdfa: bool,
     /// Report types and properties schema.org doesn't define.
     pub schema_org: bool,
+    /// Report what the items lack for a richer search result.
+    pub rich_results: bool,
     /// `product` isn't `Product`.
     pub case_sensitive: bool,
 }
 
 impl Default for StructuredChecks {
     fn default() -> Self {
-        StructuredChecks { jsonld: true, microdata: true, rdfa: true, schema_org: true, case_sensitive: false }
+        StructuredChecks { jsonld: true, microdata: true, rdfa: true, schema_org: true, rich_results: true, case_sensitive: false }
     }
 }
 

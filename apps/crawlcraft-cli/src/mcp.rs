@@ -167,7 +167,7 @@ impl Tools for Crawler {
             tool(
                 "structured_data",
                 "One URL's structured data",
-                "The items JSON-LD, microdata and RDFa describe on a crawled page, as a tree in lines (`level` is how deep), each with the problems found, and why a block couldn't be read.",
+                "The items JSON-LD, microdata and RDFa describe on a crawled page, as a tree in lines (`level` is how deep), each with the problems found; the rich result features they ask for and how many items are eligible; and why a block couldn't be read.",
                 object(json!({"url": string("The crawled URL.")}), &["url"]),
                 Effect::ReadOnly,
             ),
@@ -539,9 +539,9 @@ impl Crawler {
                     let r = d.get(url).ok_or_else(|| format!("{url} isn't in the crawl"))?;
                     let lines: Vec<Value> = crawlcraft_core::structured::of_page(r)
                         .into_iter()
-                        .map(|l| json!({"level": l.depth, "format": l.format.label(), "property": l.property, "value": l.value, "id": l.id, "problems": l.problems.iter().map(|p| p.text()).collect::<Vec<_>>()}))
+                        .map(|l| json!({"level": l.depth, "format": l.format.label(), "property": l.property, "value": l.value, "id": l.id, "problems": l.problems.iter().map(|p| format!("{} ({}): {}", p.severity().label(), p.check(), p.text())).collect::<Vec<_>>()}))
                         .collect();
-                    Ok(json!({"url": url, "items": lines, "parse_errors": r.structured.errors}))
+                    Ok(json!({"url": url, "items": lines, "rich_result_features": r.structured.features, "parse_errors": r.structured.errors}))
                 })
             }
             "export_csv" => {

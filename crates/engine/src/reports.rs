@@ -6,6 +6,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crawlcraft_core::crosspage::{HreflangCheck, hreflang_checks};
+use crawlcraft_core::structured::{Finding, Problem, Severity};
 use crawlcraft_core::tabs::Column;
 use crawlcraft_core::{Analysis, FilterId, Indexability, LinkKind, PageRecord, TabId, Thresholds};
 
@@ -35,6 +36,8 @@ pub enum Report {
     StructuredErrors,
     StructuredItems,
     StructuredParseErrors,
+    RichResultsSummary,
+    RichResults,
     Non200OgImages,
     Non200XImages,
     InsecureContent,
@@ -50,7 +53,7 @@ pub enum Report {
 }
 
 impl Report {
-    pub const ALL: [Report; 31] = [
+    pub const ALL: [Report; 33] = [
         Report::AllRedirects,
         Report::RedirectChains,
         Report::RedirectCanonicalChains,
@@ -70,6 +73,8 @@ impl Report {
         Report::StructuredErrors,
         Report::StructuredItems,
         Report::StructuredParseErrors,
+        Report::RichResultsSummary,
+        Report::RichResults,
         Report::Non200OgImages,
         Report::Non200XImages,
         Report::InsecureContent,
@@ -106,6 +111,8 @@ impl Report {
             Report::StructuredErrors => "structured_data_validation",
             Report::StructuredItems => "structured_data_items",
             Report::StructuredParseErrors => "structured_data_parse_errors",
+            Report::RichResultsSummary => "rich_result_features_summary",
+            Report::RichResults => "rich_result_features",
             Report::Non200OgImages => "non_200_og_image_urls",
             Report::Non200XImages => "non_200_x_card_image_urls",
             Report::InsecureContent => "insecure_content",
@@ -147,6 +154,8 @@ impl Report {
             Report::StructuredErrors => "Validation Errors & Warnings",
             Report::StructuredItems => "All Items and Properties",
             Report::StructuredParseErrors => "Parse Errors",
+            Report::RichResultsSummary => "Rich Result Features Summary",
+            Report::RichResults => "Rich Result Features",
             Report::Non200OgImages => "Non-200 OG Image URLs",
             Report::Non200XImages => "Non-200 X Card Image URLs",
             Report::InsecureContent => "Insecure Content",
@@ -199,6 +208,8 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, th: &Thresholds, count
         R::StructuredErrors => structured_errors(d),
         R::StructuredItems => structured_items(d),
         R::StructuredParseErrors => parse_errors(d),
+        R::RichResultsSummary => rich_summary(d),
+        R::RichResults => rich_results(d),
         R::Non200OgImages => social_images(d, |r| r.audit.og_image_url.as_deref()),
         R::Non200XImages => social_images(d, |r| r.audit.x_image_url.as_deref()),
         R::InsecureContent => insecure(d),
@@ -439,10 +450,93 @@ fn structured_errors(d: &CrawlData) -> Table {
     t
 }
 
+/// How many problems of a page stand in the way of a feature: errors, then warnings.
+fn in_the_way(r: &PageRecord, feature: &str) -> (u32, u32) {
+    let of = |severity| {
+        let here = r.structured.findings.iter().filter(|f| f.problem.feature() == Some(feature) && f.problem.severity() == severity);
+        here.map(|f| f.count).sum()
+    };
+    (of(Severity::Error), of(Severity::Warning))
+}
+
+/// Every rich result feature of every page.
+fn rich_results(d: &CrawlData) -> Table {
+    let mut t = Table::new(&["Address", "Feature", "Items", "Eligible Items", "Errors", "Warnings"]);
+    for r in &d.records {
+        for f in &r.structured.features {
+            let (errors, warnings) = in_the_way(r, &f.feature);
+            let counts = [f.items, f.eligible, errors, warnings].map(|n| n.to_string());
+            t.rows.push([r.address.clone(), f.feature.clone()].into_iter().chain(counts).collect());
+        }
+    }
+    t
+}
+
+/// Each rich result feature over the whole crawl; the most used first. A URL is eligible when one
+/// of its items is.
+fn rich_summary(d: &CrawlData) -> Table {
+    #[derive(Default)]
+    struct Sum<'a> {
+        urls: u32,
+        items: u32,
+        eligible: u32,
+        with_errors: u32,
+        with_warnings: u32,
+        errors: u32,
+        warnings: u32,
+        unique: HashSet<(&'a str, &'a Problem)>,
+        first: &'a str,
+    }
+    let mut sums: BTreeMap<&str, Sum> = BTreeMap::new();
+    for r in &d.records {
+        for f in &r.structured.features {
+            let s = sums.entry(&f.feature).or_default();
+            if s.urls == 0 {
+                s.first = &r.address;
+            }
+            let (errors, warnings) = in_the_way(r, &f.feature);
+            s.urls += 1;
+            s.items += f.items;
+            s.eligible += u32::from(f.eligible > 0);
+            s.with_errors += u32::from(errors > 0);
+            s.with_warnings += u32::from(warnings > 0);
+            s.errors += errors;
+            s.warnings += warnings;
+            s.unique.extend(r.structured.findings.iter().filter(|p| p.problem.feature() == Some(&f.feature)).map(|p| (p.item.as_str(), &p.problem)));
+        }
+    }
+    let mut t = Table::new(&[
+        "Feature",
+        "URLs",
+        "Occurrences",
+        "% Eligible",
+        "Eligible URLs",
+        "URLs with Errors",
+        "URLs with Warnings",
+        "Unique Errors",
+        "Unique Warnings",
+        "Total Errors",
+        "Total Warnings",
+        "First Found At",
+    ]);
+    let mut sums: Vec<_> = sums.into_iter().collect();
+    sums.sort_by_key(|(_, s)| std::cmp::Reverse(s.urls));
+    for (feature, s) in sums {
+        let unique_errors = s.unique.iter().filter(|(_, p)| p.severity() == Severity::Error).count() as u32;
+        let share = format!("{:.2}", f64::from(s.eligible) * 100.0 / f64::from(s.urls));
+        let counts = [s.eligible, s.with_errors, s.with_warnings, unique_errors, s.unique.len() as u32 - unique_errors, s.errors, s.warnings];
+        let mut row = vec![feature.to_string(), s.urls.to_string(), s.items.to_string(), share];
+        row.extend(counts.map(|n| n.to_string()));
+        row.push(s.first.to_string());
+        t.rows.push(row);
+    }
+    t
+}
+
 /// Each different problem, with how many URLs have it and the first that does; the most common first.
 fn structured_summary(d: &CrawlData) -> Table {
     let mut at: HashMap<_, usize> = HashMap::new();
-    let mut found: Vec<(&crawlcraft_core::structured::Finding, usize, &str)> = Vec::new();
+    let mut found: Vec<(&Finding, usize, &str)> = Vec::new();
     for r in &d.records {
         for f in &r.structured.findings {
             let i = *at.entry((f.format, &f.item, &f.problem)).or_insert_with(|| {
@@ -473,7 +567,7 @@ fn structured_items(d: &CrawlData) -> Table {
     let mut t = Table::new(&["Address", "Format", "Level", "Item", "Property", "Value", "Value's Address", "Problems"]);
     for r in d.records.iter().filter(|r| r.internal && r.structured.any()) {
         for l in crawlcraft_core::structured::of_page(r) {
-            let problems = l.problems.iter().map(|p| p.text()).collect::<Vec<_>>().join("; ");
+            let problems = l.problems.iter().map(|p| format!("{}: {}", p.check(), p.text())).collect::<Vec<_>>().join("; ");
             t.rows.push(vec![r.address.clone(), l.format.label().into(), l.depth.to_string(), l.item, l.property, l.value, l.id, problems]);
         }
     }

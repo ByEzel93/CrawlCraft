@@ -1,5 +1,6 @@
 //! The lower window: details of the selected URL, with its tabs along the bottom edge.
 
+use crawlcraft_core::structured::{Problem, Severity};
 use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::i18n::tr;
@@ -202,7 +203,7 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
         DetailTab::ChromeConsoleLog => &["Type", "Message"],
         DetailTab::Cookies => &["Cookie Name", "Cookie Value", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite"],
         DetailTab::DuplicateDetails => &["Address", "Similarity", "Type"],
-        DetailTab::StructuredDataDetails => &["Property", "Value", "Problem"],
+        DetailTab::StructuredDataDetails => &["Property", "Value", "Severity", "Problem"],
         DetailTab::AccessibilityDetails => &["Rule", "Level", "Elements"],
         _ => &LINK_HEADERS,
     };
@@ -210,7 +211,7 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
     let widths: Vec<f32> = match names.len() {
         _ if names == LINK_HEADERS => vec![90.0, 300.0, 300.0, 180.0, 140.0, 60.0, 90.0, 110.0],
         2 => vec![260.0, 900.0],
-        _ if shell.detail_tab == DetailTab::StructuredDataDetails => vec![190.0, 230.0, 520.0],
+        _ if shell.detail_tab == DetailTab::StructuredDataDetails => vec![190.0, 190.0, 80.0, 520.0],
         3 => vec![500.0, 160.0, 120.0],
         8 => vec![160.0, 260.0, 160.0, 80.0, 200.0, 70.0, 80.0, 80.0],
         n => vec![160.0; n],
@@ -406,15 +407,34 @@ fn duplicates(shell: &Shell, r: &PageRecord, options: &AnalysisOptions) -> Vec<V
     })
 }
 
+/// A problem, after the rich result feature it stands in the way of.
+fn problem_text(p: &Problem) -> String {
+    let (message, names) = p.message();
+    let text = crate::i18n::tr_args(message, &names.iter().map(String::as_str).collect::<Vec<_>>());
+    p.feature().map_or(text.clone(), |f| format!("{}: {text}", tr(f)))
+}
+
 /// The tree of a page's structured data: what couldn't be read, then each item with its properties
 /// set in under it.
 pub(crate) fn structured(r: &PageRecord) -> TextRows {
-    let unread = r.structured.errors.iter().map(|e| vec!["JSON-LD".to_string(), tr("Can't be read"), crate::i18n::problem(e)]);
-    let items = crawlcraft_core::structured::of_page(r).into_iter().map(|l| {
+    let error = tr("Error");
+    let mut rows: TextRows =
+        r.structured.errors.iter().map(|e| vec!["JSON-LD".to_string(), tr("Can't be read"), error.clone(), crate::i18n::problem(e)]).collect();
+    for l in crawlcraft_core::structured::of_page(r) {
         let name = if l.property.is_empty() { l.format.label() } else { &l.property };
-        let problems: Vec<String> = l.problems.iter().map(|p| crate::i18n::tr_args(p.message().0, &[p.message().1])).collect();
         let value = if l.id.is_empty() { l.value } else { format!("{} · {}", l.value, l.id) };
-        vec![format!("{}{name}", "\u{2003}".repeat(l.depth)), value, problems.join("; ")]
-    });
-    unread.chain(items).collect()
+        let mut line = vec![format!("{}{name}", "\u{2003}".repeat(l.depth)), value];
+        // Each problem has a line of its own, errors first.
+        let mut problems = l.problems;
+        problems.sort_by_key(|p| p.severity() != Severity::Error);
+        for p in &problems {
+            line.extend([tr(p.severity().label()), problem_text(p)]);
+            rows.push(std::mem::replace(&mut line, vec![String::new(); 2]));
+        }
+        if problems.is_empty() {
+            line.resize(4, String::new());
+            rows.push(line);
+        }
+    }
+    rows
 }

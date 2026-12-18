@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Describe the feature in your own words: what you'd do with it and what it should find. Please don't paste text, screenshots or files from other crawlers; CrawlCraft is built clean-room (AGENTS.md).
+        Describe the feature in your own words: what you'd do with it and what it should find. Please don't paste text, screenshots or files from other crawlers; CrawlCraft doesn't copy other programs' work (AGENTS.md).
   - type: textarea
     id: what
     attributes:

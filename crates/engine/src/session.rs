@@ -150,6 +150,9 @@ pub(crate) struct Shared {
     pub(crate) start: Option<Url>,
     pub(crate) mode: CrawlMode,
     pub(crate) config: CrawlConfig,
+    /// The settings the crawl runs with, taken when it starts: a change made meanwhile waits for
+    /// the next crawl, so one crawl never mixes two sets.
+    run: Arc<CrawlConfig>,
     robots: HashMap<String, Arc<Robots>>,
     /// Hosts that sent Strict-Transport-Security; a leading "." covers their subdomains too.
     hsts: HashSet<String>,
@@ -191,6 +194,7 @@ impl Shared {
             start: None,
             mode: CrawlMode::Spider,
             config,
+            run: Arc::default(),
             robots: HashMap::new(),
             hsts: HashSet::new(),
             save_failures: 0,
@@ -420,7 +424,7 @@ impl Session {
     /// Whether the settings' patterns all compile. Asked before a command drops results, so a bad
     /// pattern (as in a loaded profile) doesn't cost the crawl that is open.
     fn check_rules(&self) -> Result<UrlRules, String> {
-        UrlRules::compile(&self.lock().config).map_err(|e| format!("Invalid regular expression: {e}"))
+        compile_rules(&self.lock().config)
     }
 
     /// Starts crawling from `input` (what was typed in the address field).
@@ -506,7 +510,7 @@ impl Session {
     }
 
     fn spawn_workers(&mut self) -> Result<(), String> {
-        let config = self.config();
+        let config = self.lock().run.clone();
         // JavaScript mode needs a browser; without one the crawl doesn't start, and says why.
         let renderer = match config.render.mode {
             Rendering::JavaScript => match Renderer::launch(&config) {
@@ -612,14 +616,15 @@ impl Session {
     /// Crawls the given URLs again, at the depth they were found at, and replaces their results.
     /// Links found on them that weren't seen yet are crawled too. Returns how many were queued.
     pub fn respider(&mut self, addresses: &[String]) -> Result<usize, String> {
-        let rules = self.check_rules()?;
         let (queued, woke) = {
             let mut s = self.lock();
             if s.start.is_none() {
                 return Err("There is no crawl to crawl URLs again in".into());
             }
+            // A crawl still going keeps its own settings; a finished one takes those set now.
             if s.state == SpiderState::Idle {
-                adopt_rules(&mut s, rules);
+                let rules = compile_rules(&s.config)?;
+                adopt_settings(&mut s, rules);
             }
             let jobs: Vec<Job> = addresses
                 .iter()
@@ -669,10 +674,15 @@ impl Drop for Session {
     }
 }
 
-/// Puts the settings' URL rules in force for a finished crawl, which may have been crawled under
+fn compile_rules(config: &CrawlConfig) -> Result<UrlRules, String> {
+    UrlRules::compile(config).map_err(|e| format!("Invalid regular expression: {e}"))
+}
+
+/// Puts the settings and their URL rules in force for a finished crawl, which may have been crawled under
 /// others (or opened from a file whose rules didn't compile), and counts anew what the Limit by
 /// URL Path rules have let through.
-fn adopt_rules(s: &mut Shared, rules: UrlRules) {
+fn adopt_settings(s: &mut Shared, rules: UrlRules) {
+    s.run = Arc::new(s.config.clone());
     s.per_path.clear();
     for r in s.data.records.iter().chain(&s.data.left_out).filter(|r| r.internal) {
         for (i, _) in rules.path_limits_for(&r.address) {
@@ -696,7 +706,8 @@ fn take_out(d: &mut CrawlData, gone: &HashSet<&str>) -> usize {
 /// Marks the crawl as running in `mode` from `start`.
 /// Fails, before anything changes, when an Include, Exclude or rewrite pattern is not a valid regex.
 fn begin(s: &mut Shared, mode: CrawlMode, start: &Url) -> Result<(), String> {
-    s.rules = Arc::new(UrlRules::compile(&s.config).map_err(|e| format!("Invalid regular expression: {e}"))?);
+    s.rules = Arc::new(compile_rules(&s.config)?);
+    s.run = Arc::new(s.config.clone());
     s.start = Some(start.clone());
     s.mode = mode;
     s.stop = false;
@@ -720,7 +731,7 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 }
 
 enum Next {
-    Job(Box<(Job, CrawlConfig, Url)>),
+    Job(Box<(Job, Arc<CrawlConfig>, Url)>),
     Wait,
     Done,
 }
@@ -733,21 +744,21 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
     if s.state == SpiderState::Paused {
         return Next::Wait;
     }
-    let max = s.config.max_urls;
+    let max = s.run.max_urls;
     if max > 0 && s.data.records.len() + s.data.left_out.len() + s.in_flight >= max {
         s.queue.clear();
     }
-    if s.config.limit_rate && !s.queue.is_empty() {
+    if s.run.limit_rate && !s.queue.is_empty() {
         let now = Instant::now();
         if s.next_slot.is_some_and(|t| t > now) {
             return Next::Wait;
         }
-        let rate = f64::from(s.config.max_urls_per_sec.max(0.1));
+        let rate = f64::from(s.run.max_urls_per_sec.max(0.1));
         s.next_slot = Some(now + Duration::from_secs_f64(1.0 / rate));
     }
     if let Some(job) = s.queue.pop_front() {
         s.in_flight += 1;
-        let (config, start) = (s.config.clone(), s.start.clone());
+        let (config, start) = (s.run.clone(), s.start.clone());
         return match start {
             Some(start) => Next::Job(Box::new((job, config, start))),
             None => Next::Done,

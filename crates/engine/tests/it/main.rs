@@ -613,6 +613,27 @@ fn crawl_analysis_fills_its_filters_only_when_it_has_run() {
     assert!(!s.analysis().link_scores.is_empty());
 }
 
+#[test]
+fn a_setting_changed_during_a_crawl_waits_for_the_next_one() {
+    // Each page links to the next, so most of the crawl is still ahead when it's paused.
+    let base = serve_with(|path| {
+        let n: u32 = path.trim_start_matches('/').parse().unwrap_or(0);
+        if n < 30 { format!("<html><body><a href=\"/{}\">next</a></body></html>", n + 1) } else { "<html></html>".into() }
+    });
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.dispatch(Command::Pause).expect("pause");
+    let mut c = s.config();
+    c.max_urls = 1;
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Resume).expect("resume");
+    s.wait(|_| {});
+    assert_eq!(s.with_data(|d| d.records.len()), 31, "the crawl keeps the limit it started with");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start again");
+    s.wait(|_| {});
+    assert_eq!(s.with_data(|d| d.records.len()), 1, "the next one has the new limit");
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

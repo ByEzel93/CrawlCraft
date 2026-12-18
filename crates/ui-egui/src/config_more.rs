@@ -27,6 +27,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         }
         Page::Include => matcher(ui, c, &mut st.test_include, true),
         Page::ExcludeUrls => matcher(ui, c, &mut st.test_exclude, false),
+        Page::ExcludeLinkPaths => link_paths(ui, c, &mut st.test_link_path),
         Page::Speed => speed(ui, c),
         Page::UserAgent => user_agent(ui, c),
         Page::HttpHeader => headers(ui, c, &mut st.row),
@@ -208,6 +209,39 @@ fn matcher(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, include: bool) {
     });
     let list = if include { &c.include } else { &c.exclude };
     section(ui, "Test", None, |ui| matcher_test(ui, list, test, include));
+}
+
+/// Exclude › Link Paths: patterns for where a link sits in the page, and a box to try a path.
+fn link_paths(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
+    section(ui, "Patterns", None, |ui| {
+        let help = tr(
+            "One regular expression a line; it must match the whole path. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.",
+        );
+        ui.label(egui::RichText::new(help).color(Theme::c().text_muted));
+        ui.add_space(6.0);
+        lines(ui, &mut c.exclude_link_paths, 10, f32::INFINITY, ".*/footer.*");
+    });
+    section(ui, "Test", None, |ui| {
+        field(ui, &tr("Test Link Path"), "", |ui| {
+            let edit = ui.add(egui::TextEdit::singleline(test).hint_text("/html/body/footer/a").desired_width(Theme::URL_FIELD));
+            let name = tr("Test Link Path");
+            edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
+        });
+        if test.trim().is_empty() {
+            return;
+        }
+        let probe = CrawlConfig { exclude_link_paths: c.exclude_link_paths.clone(), ..CrawlConfig::default() };
+        let status = match UrlRules::compile(&probe) {
+            Err(e) => e,
+            Ok(r) if !r.has_link_path_excludes() => tr("No Excludes configured"),
+            Ok(r) => match r.link_path_excluded(test.trim()) {
+                Some(p) => tr("Excluded ({0})").replace("{0}", p),
+                None => tr("Not Excluded"),
+            },
+        };
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new(status).strong());
+    });
 }
 
 fn matcher_test(ui: &mut Ui, list: &[String], test: &mut String, include: bool) {

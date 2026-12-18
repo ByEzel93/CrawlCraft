@@ -143,6 +143,9 @@ impl Page {
             P::Include => "Only internal URLs that match one of these regular expressions are crawled. One expression a line; it must match the whole URL.",
             P::Exclude => "Keep URLs out of the crawl.",
             P::ExcludeUrls => "URLs that match one of these regular expressions are not crawled. One expression a line; it must match the whole URL.",
+            P::ExcludeLinkPaths => {
+                "Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it must match the whole path."
+            }
             P::Speed => "How many requests run at once, and how many a second at most.",
             P::UserAgent => "The user-agent sent with each request, and the one robots.txt is read for.",
             P::HttpHeader => "Extra headers sent with each request.",
@@ -167,7 +170,6 @@ impl Page {
                 | P::Spelling
                 | P::Embeddings
                 | P::Markdown
-                | P::ExcludeLinkPaths
                 | P::LinkPositions
                 | P::CustomJavaScript
                 | P::ApiAccess
@@ -227,6 +229,7 @@ impl Page {
             P::Cdns => &["cdns"],
             P::Include => &["include"],
             P::ExcludeUrls => &["exclude"],
+            P::ExcludeLinkPaths => &["exclude_link_paths"],
             P::Speed => &["max_threads", "limit_rate", "max_urls_per_sec"],
             P::UserAgent => &["user_agent", "robots_user_agent"],
             P::HttpHeader => &["http_headers"],
@@ -246,6 +249,7 @@ pub struct State {
     /// Test fields on the Include, Exclude and URL Rewriting pages.
     pub test_include: String,
     pub test_exclude: String,
+    pub test_link_path: String,
     pub test_rewrite: String,
     /// The selected row of the page's table (rewrite rules, headers, credentials).
     pub row: Option<usize>,
@@ -278,6 +282,9 @@ pub fn errors(c: &CrawlConfig) -> Vec<(Page, String)> {
     }
     if let Some(e) = only(&|t| t.exclude = c.exclude.clone()) {
         out.push((P::ExcludeUrls, e));
+    }
+    if let Some(e) = only(&|t| t.exclude_link_paths = c.exclude_link_paths.clone()) {
+        out.push((P::ExcludeLinkPaths, e));
     }
     if let Some(e) = only(&|t| t.rewrite = c.rewrite.clone()) {
         out.push((P::UrlRewriting, e));

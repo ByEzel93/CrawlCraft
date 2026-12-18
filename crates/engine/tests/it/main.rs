@@ -370,6 +370,72 @@ fn archiving_saves_each_page_under_its_host_and_path() {
     assert!(s.archive_problem().is_none(), "and nothing failed");
 }
 
+/// Serves `page(path)` as HTML for every path (robots.txt is 404); returns the base URL.
+fn serve_with(page: fn(&str) -> String) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let (status, body) = if path == "/robots.txt" { ("404 Not Found", String::new()) } else { ("200 OK", page(&path)) };
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn links_in_an_excluded_link_path_are_neither_followed_nor_counted() {
+    let base = serve_with(|path| {
+        if path == "/" {
+            r#"<html><body><nav><a href="/menu">m</a></nav><main><a href="/post">p</a></main><footer class="site"><a href="/legal">l</a></footer></body></html>"#.into()
+        } else {
+            "<html><body>page</body></html>".into()
+        }
+    });
+    let crawl = |paths: &[&str]| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.exclude_link_paths = paths.iter().map(|p| p.to_string()).collect();
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.with_data(|d| {
+            let mut found: Vec<String> = d.records.iter().map(|r| r.address.trim_start_matches(&base).to_string()).collect();
+            found.sort();
+            let outlinks = d.records.iter().find(|r| r.address == format!("{base}/")).map_or(0, |r| r.outlinks);
+            let links = d.links.iter().filter(|l| l.to.ends_with("/legal")).count();
+            (found, outlinks, links)
+        })
+    };
+    assert_eq!(crawl(&[]), (vec!["/".into(), "/legal".into(), "/menu".into(), "/post".into()], 3, 1), "everything by default");
+    assert_eq!(crawl(&[".*/footer.*"]), (vec!["/".into(), "/menu".into(), "/post".into()], 2, 0), "the footer link is left out");
+    assert_eq!(crawl(&[".*class='site'.*", ".*/nav/.*"]), (vec!["/".into(), "/post".into()], 1, 0), "by class too");
+}
+
+#[test]
+fn a_bad_pattern_does_not_cost_the_open_crawl() {
+    let base = serve();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let before = s.with_data(|d| d.records.len());
+    let mut c = s.config();
+    c.exclude_link_paths = vec!["(".into()];
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    assert!(s.dispatch(Command::Start(format!("{base}/"))).is_err(), "the pattern is refused");
+    assert!(s.respider(&[format!("{base}/")]).is_err(), "for Crawl Again too");
+    assert_eq!(s.with_data(|d| d.records.len()), before, "and the results stay");
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

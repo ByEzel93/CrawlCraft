@@ -356,9 +356,16 @@ impl Session {
         self.lock().mode
     }
 
+    /// Whether the settings' patterns all compile. Asked before a command drops results, so a bad
+    /// pattern (as in a loaded profile) doesn't cost the crawl that is open.
+    fn check_rules(&self) -> Result<(), String> {
+        UrlRules::compile(&self.lock().config).map(|_| ()).map_err(|e| format!("Invalid regular expression: {e}"))
+    }
+
     /// Starts crawling from `input` (what was typed in the address field).
     pub fn start(&mut self, input: &str) -> Result<(), String> {
         let start = urls::parse_start(input).ok_or_else(|| format!("\"{input}\" isn't a web address that can be crawled."))?;
+        self.check_rules()?;
         self.clear();
         {
             let mut s = self.lock();
@@ -393,6 +400,7 @@ impl Session {
         let Some(first) = list.urls.first().cloned() else {
             return Err("No valid URLs found".into());
         };
+        self.check_rules()?;
         self.clear();
         let mut summary = ListSummary { duplicates: list.duplicates, invalid: list.invalid.len(), ..Default::default() };
         {
@@ -420,6 +428,7 @@ impl Session {
         let Some(first) = list.urls.first().cloned() else {
             return Err("No valid URLs found".into());
         };
+        self.check_rules()?;
         self.clear();
         {
             let mut s = self.lock();
@@ -521,6 +530,7 @@ impl Session {
     /// Crawls the given URLs again, at the depth they were found at, and replaces their results.
     /// Links found on them that weren't seen yet are crawled too. Returns how many were queued.
     pub fn respider(&mut self, addresses: &[String]) -> Result<usize, String> {
+        self.check_rules()?;
         let (queued, woke) = {
             let mut s = self.lock();
             if s.start.is_none() {
@@ -919,7 +929,8 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         // As served, unless the browser rendered it (the served bytes keep their own encoding).
         let saved = if original.is_some() { text.as_bytes() } else { &f.body };
         archive(shared, config, url, true, f.status, Ok(saved));
-        let s = html::scan(&text);
+        let rules = lock(shared).rules.clone();
+        let s = scan_page(&text, &rules);
         r.titles = s.titles.clone();
         r.meta_descriptions = s.meta_descriptions.clone();
         r.meta_keywords = s.meta_keywords.clone();
@@ -946,7 +957,7 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
             tree_checks(&mut r, &text, &base, config);
         }
         if let Some((raw, rd)) = original {
-            js_audit(&mut r, &raw, rd, &s, &base);
+            js_audit(&mut r, &raw, rd, &s, &base, &rules);
             const CAP: usize = 512 * 1024;
             r.rendered_source = Some(if text.len() > CAP { text.chars().take(CAP).collect() } else { text.clone() });
             r.source = Some(if raw.len() > CAP { raw.chars().take(CAP).collect() } else { raw });
@@ -968,9 +979,15 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
     Outcome { record: r, scanned, sitemap: None }
 }
 
+/// Reads a page, without the links Exclude Link Paths leaves out.
+fn scan_page(html: &str, rules: &UrlRules) -> Scanned {
+    let excluded = |path: &str| rules.link_path_excluded(path).is_some();
+    html::scan_without(html, rules.has_link_path_excludes().then_some(&excluded))
+}
+
 /// Compares the original HTML with the rendered one and keeps what the browser reported.
-fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &Scanned, base: &Url) {
-    let o = html::scan(raw);
+fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &Scanned, base: &Url, rules: &UrlRules) {
+    let o = scan_page(raw, rules);
     let resolve = |v: &[String]| v.iter().filter_map(|h| urls::resolve(base, h)).map(|u| u.to_string()).collect::<Vec<_>>();
     let links = |s: &Scanned| {
         s.links

@@ -883,6 +883,9 @@ Content Area	İçerik Alanı
 Embeddings	Gömmeler (Embeddings)
 Markdown	Markdown
 Link Paths	Bağlantı Yolları
+Test Link Path	Test Bağlantı Yolu
+Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it must match the whole path.	Sayfadaki yeri bu düzenli ifadelerden biriyle eşleşen bağlantılar (ör. menüdeki ya da alt bilgideki bağlantılar) ne izlenir ne de sayılır. Her satıra bir ifade; yolun tamamıyla eşleşmelidir.
+One regular expression a line; it must match the whole path. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.	Her satıra bir düzenli ifade; yolun tamamıyla eşleşmelidir. Bir bağlantının yolu, içinde bulunduğu öğeleri id ve class değerleriyle sıralar: /html/body/footer[@class='site']/a gibi.
 Custom Link Positions	Özel Bağlantı Konumları
 Standards Based	Standartlara Dayalı
 Forms Based	Formlara Dayalı

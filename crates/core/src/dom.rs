@@ -7,7 +7,8 @@
 
 use crate::html::{attributes, decode_entities, find_ci, tag_end, tag_name};
 
-const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"];
+/// Elements that never hold others.
+pub(crate) const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"];
 /// Elements that may appear in `<head>`; any other one ends the head early for a parser.
 pub const HEAD_ELEMENTS: &[&str] = &["title", "meta", "link", "script", "style", "base", "noscript", "template"];
 
@@ -289,6 +290,14 @@ fn escape(s: &str, attr: bool) -> String {
 
 /// Closes an open element that a new `name` element ends implicitly.
 fn implicit_close(dom: &Dom, stack: &mut Vec<usize>, name: &str) {
+    if let Some(i) = implied_end(stack.iter().map(|&n| dom.nodes[n].tag.as_str()), name) {
+        stack.truncate(i);
+    }
+}
+
+/// Which of the `open` elements (outermost first) a new `name` element ends implicitly, along
+/// with everything inside it: the last `li` for an `li`, an open `p` for a block, and so on.
+pub(crate) fn implied_end<'a>(open: impl DoubleEndedIterator<Item = &'a str> + ExactSizeIterator, name: &str) -> Option<usize> {
     const BLOCK: &[&str] = &[
         "address",
         "article",
@@ -327,18 +336,7 @@ fn implicit_close(dom: &Dom, stack: &mut Vec<usize>, name: &str) {
     };
     // Look past inline elements only as far as the nearest scope boundary.
     let stop = |t: &str| matches!(t, "ul" | "ol" | "dl" | "table" | "tbody" | "thead" | "tfoot" | "select" | "div" | "body" | "html" | "#document");
-    let mut k = stack.len();
-    while k > 1 {
-        let t = dom.nodes[stack[k - 1]].tag.as_str();
-        if closes(t) {
-            stack.truncate(k - 1);
-            return;
-        }
-        if stop(t) {
-            return;
-        }
-        k -= 1;
-    }
+    open.enumerate().rev().find(|(_, t)| closes(t) || stop(t)).filter(|(_, t)| closes(t)).map(|(i, _)| i)
 }
 
 mod css {

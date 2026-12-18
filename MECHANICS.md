@@ -431,7 +431,7 @@ and writes one CSV per supported tab, then prints the issues.
     Both scopes are estimated.
   - The tester shows "Included ({pattern})", "Not Included", "No Includes configured", or
     "Input URL invalid" (and the Exclude equivalents).
-  - Exclude › Link Paths is disabled.
+  - Exclude › Link Paths: see "Exclude Link Paths".
 - **CDNs** (layout estimated): listed hosts (or URL prefixes) count as internal.
 - **Speed:** Max Threads; Limit URL/s with Max URL/s (default 2.0, estimated), spaced across all
   threads.
@@ -662,6 +662,7 @@ and writes one CSV per supported tab, then prints the issues.
   clears; Rename... and Delete act on the crawl shown once it is in the library.
 - Crawl Retention: Never (default), 30 Days, 7 Days or Custom (days). It applies at start and as
   soon as the setting changes, by last save time; kept crawls and the one open are never deleted.
+
 ## Graph colours
 
 - Our choice: ring and bar graphs use distinct, saturated hues, each at least 3:1 against the
@@ -697,6 +698,7 @@ and writes one CSV per supported tab, then prints the issues.
   "Blocked by robots.txt" totals. Response Codes › Blocked by Robots.txt keeps to URLs that weren't
   fetched (Respect mode). Stored as `report_robots`, which only counts while `respect_robots` is
   off; the record field is `robots_disallowed`.
+
 ## Percent Encoding Mode
 
 - URL Rewriting › Percent Encoding Mode: None (default, escapes left as found), Uppercase or
@@ -710,6 +712,7 @@ and writes one CSV per supported tab, then prints the issues.
   is blocked by the same rules as before it was rewritten.
 - A URL a sitemap lists counts as listed under its rewritten form, the one that is crawled, so
   URL Rewriting doesn't put a listed page under "URLs not in Sitemap".
+
 ## Respect Self Referencing Meta Refresh
 
 - Spider › Advanced › Respect Self Referencing Meta Refresh, off by default. Off, every meta
@@ -732,6 +735,7 @@ and writes one CSV per supported tab, then prints the issues.
   mode the link is kept but no row is added, as for valid links. Crawl Again leaves such a row as
   it is, since it can't be requested. Links dropped on purpose (empty, `#…`, `javascript:`,
   `mailto:`, `tel:`, `data:`…) stay dropped (estimated).
+
 ## Old AJAX Crawling Scheme
 
 - Spider › Rendering offers Text Only, Old AJAX Crawling Scheme and JavaScript. The middle one is
@@ -763,6 +767,23 @@ and writes one CSV per supported tab, then prints the issues.
   crawl; the status bar shows how many failed and the first reason, after the last command's result.
 - Our choice: the setting works in every rendering mode, so it sits above the JavaScript-only
   settings. The MCP server refuses an archive folder outside its write folders.
+
+## Exclude Link Paths
+
+- Configuration › Exclude › Link Paths: one regex a line, matched against the whole link path,
+  with a box to test a path. A link found in a page whose path matches is dropped as if it weren't
+  there: it isn't followed, stored as a link, counted in the page's outlinks, or read by the page's
+  own checks (mixed content, broken bookmarks…). This works for hyperlinks, images, scripts and
+  stylesheets in every rendering mode. Canonical, pagination, hreflang and AMP `<link>` elements
+  describe the page rather than link from it, and aren't affected.
+- Our choice: a link path lists the open elements from `html` down to the link's own element, each
+  with its `id` and `class` when it has them:
+  `/html/body/nav[@id='top']/ul/li/a`, `/html/body/footer[@class='site']/a/img`. There are no
+  sibling numbers, so a pattern such as `.*/footer.*`, `.*/nav/.*` or `.*class='menu'.*` is
+  stable. The path follows the page's markup by the rules custom extraction uses: void elements
+  (`br`, `img`…) and `<x/>` don't stay open, and a new `li`, `td`, block and so on ends what it
+  ends in a browser. An `id` or `class` is cut at 256 characters, and a path stops growing at 8 KB.
+- A pattern that isn't valid is refused before Start or Crawl Again drops any results.
 
 ## Tree view
 
@@ -805,6 +826,7 @@ and writes one CSV per supported tab, then prints the issues.
 - Preferences › Max Valid Document Size (MB) and Max Valid Resource Size (MB), 15 each by
   default (MiB), set the Validation tab's "HTML Document Over N MB" and "Resource Over N MB"
   filters; the filters' names carry the number.
+
 ## Advanced switches: HSTS, ignoring non-indexable and paginated pages
 
 - Respect HSTS Policy (off by default): once an https:// answer from a host carries
@@ -818,6 +840,7 @@ and writes one CSV per supported tab, then prints the issues.
 - Ignore Paginated URLs for Duplicate Filters (off): pages with a `rel="prev"` (page 2 on) are
   left out of the duplicate filters and counts.
 - Changing either Ignore switch works the analysis out again at once.
+
 ## Certificate checks
 
 - Our choice: a crawl checks a site's certificate with the operating system's own check, as a
@@ -826,6 +849,7 @@ and writes one CSV per supported tab, then prints the issues.
   chain failed as "invalid peer certificate: UnknownIssuer" with the bundled list alone).
   Expired, self-signed and wrong-host certificates are still refused. With certificates added
   under Settings › Trusted Certificates, the bundled web roots plus those are used instead.
+
 ## Cookie Storage
 
 - Do Not Store (our default, as before): cookies are read and shown (URL Details, the cookies
@@ -837,6 +861,7 @@ and writes one CSV per supported tab, then prints the issues.
   it.
 - Persistent: the same, but kept from crawl to crawl (Clear included) while the program runs. Our
   choice: they are not written to disk.
+
 ## Respect noindex, Canonicals, Next/Prev
 
 - Each is off by default. When on, an internal or external HTML page answering 2xx that has a

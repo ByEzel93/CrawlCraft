@@ -137,6 +137,8 @@ const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
         (T::Hreflang, F::MissingXDefault, K::Warning, P::Low),
         (T::Hreflang, F::HreflangOutsideHead, K::Issue, P::High),
         (T::StructuredData, F::Missing, K::Opportunity, P::Low),
+        (T::StructuredData, F::ValidationErrors, K::Issue, P::High),
+        (T::StructuredData, F::ValidationWarnings, K::Warning, P::Low),
         (T::StructuredData, F::ParseErrors, K::Issue, P::High),
         (T::Sitemaps, F::NotInSitemap, K::Issue, P::Medium),
         (T::Sitemaps, F::OrphanUrls, K::Issue, P::Medium),

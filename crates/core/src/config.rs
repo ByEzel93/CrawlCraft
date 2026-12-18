@@ -482,6 +482,7 @@ pub struct CrawlConfig {
     pub assume_html: bool,
     /// Check each page's HTML structure (the Validation tab).
     pub html_validation: bool,
+    pub structured: StructuredChecks,
     /// Non-indexable pages are left out of the on-page filters and duplicate counts.
     pub ignore_non_indexable_issues: bool,
     /// Paginated pages (with `rel="prev"`) are left out of the duplicate filters.
@@ -569,6 +570,25 @@ pub struct CrawlConfig {
     pub custom_searches: Vec<crate::custom::CustomSearch>,
     pub extractors: Vec<crate::custom::Extractor>,
     pub render: RenderConfig,
+}
+
+/// Configuration › Spider › Extraction › Structured Data: which formats are read and checked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StructuredChecks {
+    pub jsonld: bool,
+    pub microdata: bool,
+    pub rdfa: bool,
+    /// Report types and properties schema.org doesn't define.
+    pub schema_org: bool,
+    /// `product` isn't `Product`.
+    pub case_sensitive: bool,
+}
+
+impl Default for StructuredChecks {
+    fn default() -> Self {
+        StructuredChecks { jsonld: true, microdata: true, rdfa: true, schema_org: true, case_sensitive: false }
+    }
 }
 
 /// Configuration › Content › Duplicates: which pages the Content tab reports as duplicates.
@@ -707,6 +727,7 @@ impl Default for CrawlConfig {
             crawl_invalid_links: false,
             assume_html: false,
             html_validation: true,
+            structured: StructuredChecks::default(),
             ignore_non_indexable_issues: false,
             ignore_paginated_duplicates: false,
             respect_hsts: false,

@@ -350,11 +350,12 @@ fn reports_menu() -> Vec<Entry> {
         sub(
             "Structured Data",
             vec![
-                off("Validation Errors & Warnings Summary"),
-                off("Validation Errors & Warnings"),
+                report(R::StructuredErrorsSummary),
+                report(R::StructuredErrors),
+                report(R::StructuredItems),
                 report(R::StructuredParseErrors),
-                off("Google Rich Results Features Summary"),
-                off("Google Rich Results Features"),
+                off("Rich Result Features Summary"),
+                off("Rich Result Features"),
             ],
         ),
         group("Javascript", &[R::ConsoleLogSummary]),

@@ -1,0 +1,2481 @@
+# 30.1
+C 3DModel MediaObject
+C AMRadioChannel RadioChannel
+C APIReference TechArticle
+C AboutPage WebPage
+C AcceptAction AllocateAction
+C Accommodation Place
+C AccountingService FinancialService
+C AchieveAction Action
+C Action Thing
+C ActionAccessSpecification Intangible
+C ActionStatusType StatusEnumeration
+C ActivateAction ControlAction
+C AddAction UpdateAction
+C AdministrativeArea Place
+C AdultEntertainment EntertainmentBusiness
+C AdultOrientedEnumeration Enumeration
+C AdvertiserContentArticle Article
+C AggregateOffer Offer
+C AggregateRating Rating
+C AgreeAction ReactAction
+C Airline Organization
+C Airport CivicStructure
+C AlignmentObject Intangible
+C AllocateAction OrganizeAction
+C AmpStory CreativeWork MediaObject
+C AmusementPark EntertainmentBusiness
+C AnalysisNewsArticle NewsArticle
+C AnatomicalStructure MedicalEntity
+C AnatomicalSystem MedicalEntity
+C AnimalShelter LocalBusiness
+C Answer Comment
+C Apartment Accommodation
+C ApartmentComplex Residence
+C AppendAction InsertAction
+C ApplyAction OrganizeAction
+C ApprovedIndication MedicalIndication
+C Aquarium CivicStructure
+C ArchiveComponent CreativeWork
+C ArchiveOrganization LocalBusiness
+C ArriveAction MoveAction
+C ArtGallery EntertainmentBusiness
+C Artery Vessel
+C Article CreativeWork
+C AskAction CommunicateAction
+C AskPublicNewsArticle NewsArticle
+C AssessAction Action
+C AssignAction AllocateAction
+C Atlas CreativeWork
+C Attorney LegalService
+C Audience Intangible
+C AudioObject MediaObject
+C AudioObjectSnapshot AudioObject
+C Audiobook AudioObject Book
+C AuthenticateAction ControlAction
+C AuthorizeAction AllocateAction
+C AutoBodyShop AutomotiveBusiness
+C AutoDealer AutomotiveBusiness
+C AutoPartsStore AutomotiveBusiness Store
+C AutoRental AutomotiveBusiness
+C AutoRepair AutomotiveBusiness
+C AutoWash AutomotiveBusiness
+C AutomatedTeller FinancialService
+C AutomotiveBusiness LocalBusiness
+C BackgroundNewsArticle NewsArticle
+C Bakery FoodEstablishment
+C BankAccount FinancialProduct
+C BankOrCreditUnion FinancialService
+C BarOrPub FoodEstablishment
+C Barcode ImageObject
+C Beach CivicStructure
+C BeautySalon HealthAndBeautyBusiness
+C BedAndBreakfast LodgingBusiness
+C BedDetails Intangible
+C BedType QualitativeValue
+C BefriendAction InteractAction
+C BikeStore Store
+C BioChemEntity Thing
+C Blog CreativeWork
+C BlogPosting SocialMediaPosting
+C BloodTest MedicalTest
+C BoardingPolicyType Enumeration
+C BoatReservation Reservation
+C BoatTerminal CivicStructure
+C BoatTrip Trip
+C BodyMeasurementTypeEnumeration MeasurementTypeEnumeration
+C BodyOfWater Landform
+C Bone AnatomicalStructure
+C Book CreativeWork
+C BookFormatType Enumeration
+C BookSeries CreativeWorkSeries
+C BookStore Store
+C BookmarkAction OrganizeAction
+C Boolean
+C BorrowAction TransferAction
+C BowlingAlley SportsActivityLocation
+C BrainStructure AnatomicalStructure
+C Brand Intangible
+C BreadcrumbList ItemList
+C Brewery FoodEstablishment
+C Bridge CivicStructure
+C BroadcastChannel Intangible
+C BroadcastEvent PublicationEvent
+C BroadcastFrequencySpecification Intangible
+C BroadcastService Service
+C BrokerageAccount InvestmentOrDeposit
+C BuddhistTemple PlaceOfWorship
+C BusOrCoach Vehicle
+C BusReservation Reservation
+C BusStation CivicStructure
+C BusStop CivicStructure
+C BusTrip Trip
+C BusinessAudience Audience
+C BusinessEntityType Enumeration
+C BusinessEvent Event
+C BusinessFunction Enumeration
+C BuyAction TradeAction
+C CDCPMDRecord StructuredValue
+C CableOrSatelliteService Service
+C CafeOrCoffeeShop FoodEstablishment
+C Campground CivicStructure LodgingBusiness
+C CampingPitch Accommodation
+C Canal BodyOfWater
+C CancelAction PlanAction
+C Car Vehicle
+C CarUsageType Enumeration
+C Casino EntertainmentBusiness
+C CategoryCode DefinedTerm
+C CategoryCodeSet DefinedTermSet
+C CatholicChurch Church
+C Cemetery CivicStructure
+C Certification CreativeWork
+C CertificationStatusEnumeration Enumeration
+C Chapter CreativeWork
+C CheckAction FindAction
+C CheckInAction CommunicateAction
+C CheckOutAction CommunicateAction
+C CheckoutPage WebPage
+C ChemicalSubstance BioChemEntity
+C ChildCare LocalBusiness
+C ChildrensEvent Event
+C ChooseAction AssessAction
+C Church PlaceOfWorship
+C City AdministrativeArea
+C CityHall GovernmentBuilding
+C CivicStructure Place
+C Claim CreativeWork
+C ClaimReview Review
+C Class Intangible
+C Clip CreativeWork
+C ClothingStore Store
+C Code CreativeWork
+C Collection CreativeWork
+C CollectionPage WebPage
+C CollegeOrUniversity EducationalOrganization
+C ComedyClub EntertainmentBusiness
+C ComedyEvent Event
+C ComicCoverArt ComicStory CoverArt
+C ComicIssue PublicationIssue
+C ComicSeries Periodical
+C ComicStory CreativeWork
+C Comment CreativeWork
+C CommentAction CommunicateAction
+C CommunicateAction InteractAction
+C CompleteDataFeed DataFeed
+C CompoundPriceSpecification PriceSpecification
+C ComputerLanguage Intangible
+C ComputerStore Store
+C ConferenceEvent Event
+C ConfirmAction InformAction
+C Consortium Organization
+C ConstraintNode Intangible
+C ConsumeAction Action
+C ContactPage WebPage
+C ContactPoint StructuredValue
+C ContactPointOption Enumeration
+C Continent Landform
+C ControlAction Action
+C ConvenienceStore Store
+C Conversation CreativeWork
+C CookAction CreateAction
+C Cooperative Organization
+C Corporation Organization
+C CorrectionComment Comment
+C Country AdministrativeArea
+C Course CreativeWork LearningResource
+C CourseInstance Event
+C Courthouse GovernmentBuilding
+C CoverArt VisualArtwork
+C CovidTestingFacility MedicalClinic
+C CreateAction Action
+C CreativeWork Thing
+C CreativeWorkSeason CreativeWork
+C CreativeWorkSeries CreativeWork Series
+C Credential CreativeWork
+C CreditCard LoanOrCredit PaymentCard
+C Crematorium CivicStructure
+C CriticReview Review
+C CssSelectorType Text
+C CurrencyConversionService FinancialProduct
+C DDxElement MedicalIntangible
+C DENonprofitType NonprofitType
+C DanceEvent Event
+C DanceGroup PerformingGroup
+C DataCatalog CreativeWork
+C DataDownload MediaObject
+C DataFeed Dataset
+C DataFeedItem Intangible
+C DataType
+C Dataset CreativeWork
+C Date
+C DateTime
+C DatedMoneySpecification StructuredValue
+C DayOfWeek Enumeration
+C DaySpa HealthAndBeautyBusiness
+C DeactivateAction ControlAction
+C DeclarationOfConformity Certification
+C DefenceEstablishment GovernmentBuilding
+C DefinedRegion Place StructuredValue
+C DefinedTerm Intangible
+C DefinedTermSet CreativeWork
+C DeleteAction UpdateAction
+C DeliveryChargeSpecification PriceSpecification
+C DeliveryEvent Event
+C DeliveryMethod Enumeration
+C DeliveryTimeSettings StructuredValue
+C Demand Intangible
+C Dentist LocalBusiness MedicalBusiness MedicalOrganization
+C DepartAction MoveAction
+C DepartmentStore Store
+C DepositAccount BankAccount InvestmentOrDeposit
+C DiagnosticLab MedicalOrganization
+C DiagnosticProcedure MedicalProcedure
+C Diet CreativeWork LifestyleModification
+C DietarySupplement Product Substance
+C DigitalDocument CreativeWork
+C DigitalDocumentPermission Intangible
+C DigitalDocumentPermissionType Enumeration
+C DigitalPlatformEnumeration Enumeration
+C DigitalProductPassport Certification
+C DisagreeAction ReactAction
+C DiscoverAction FindAction
+C DiscussionForumPosting SocialMediaPosting
+C DislikeAction ReactAction
+C Distance Quantity
+C Distillery FoodEstablishment
+C DonateAction TransferAction
+C DoseSchedule MedicalIntangible
+C DownloadAction TransferAction
+C DrawAction CreateAction
+C Drawing CreativeWork
+C DrinkAction ConsumeAction
+C DriveWheelConfigurationValue QualitativeValue
+C Drug Product Substance
+C DrugClass MedicalEntity
+C DrugCost MedicalEntity
+C DrugCostCategory MedicalEnumeration
+C DrugLegalStatus MedicalIntangible
+C DrugPregnancyCategory MedicalEnumeration
+C DrugPrescriptionStatus MedicalEnumeration
+C DrugStrength MedicalIntangible
+C DryCleaningOrLaundry LocalBusiness
+C Duration Quantity
+C EUEnergyEfficiencyEnumeration EnergyEfficiencyEnumeration
+C EatAction ConsumeAction
+C EducationEvent Event
+C EducationalAudience Audience
+C EducationalOccupationalCredential Credential
+C EducationalOccupationalProgram Intangible
+C EducationalOrganization CivicStructure Organization
+C Electrician HomeAndConstructionBusiness
+C ElectronicsStore Store
+C ElementarySchool EducationalOrganization
+C EmailMessage Message
+C Embassy GovernmentBuilding
+C EmergencyService LocalBusiness
+C EmployeeRole OrganizationRole
+C EmployerAggregateRating AggregateRating
+C EmployerReview Review
+C EmploymentAgency LocalBusiness
+C EndorseAction ReactAction
+C EndorsementRating Rating
+C Energy Quantity
+C EnergyConsumptionDetails Intangible
+C EnergyEfficiencyEnumeration Enumeration
+C EnergyStarEnergyEfficiencyEnumeration EnergyEfficiencyEnumeration
+C EngineSpecification StructuredValue
+C EntertainmentBusiness LocalBusiness
+C EntryPoint Intangible
+C Enumeration Intangible
+C EnvironmentalProductDeclaration Certification
+C Episode CreativeWork
+C Error InstantaneousEvent
+C Event Thing
+C EventAttendanceModeEnumeration Enumeration
+C EventReservation Reservation
+C EventSeries Event Series
+C EventStatusType StatusEnumeration
+C EventVenue CivicStructure
+C ExchangeRateSpecification StructuredValue
+C ExerciseAction PlayAction
+C ExerciseGym SportsActivityLocation
+C ExercisePlan CreativeWork PhysicalActivity
+C ExhibitionEvent Event
+C FAQPage WebPage
+C FMRadioChannel RadioChannel
+C FastFoodRestaurant FoodEstablishment
+C Festival Event
+C FilmAction CreateAction
+C FinancialIncentive Intangible
+C FinancialProduct Service
+C FinancialService LocalBusiness
+C FindAction Action
+C FireStation CivicStructure EmergencyService
+C Flight Trip
+C FlightReservation Reservation
+C Float Number
+C FloorPlan Intangible
+C Florist Store
+C FollowAction InteractAction
+C FoodEstablishment LocalBusiness
+C FoodEstablishmentReservation Reservation
+C FoodEvent Event
+C FoodService Service
+C FulfillmentTypeEnumeration Enumeration
+C FundingAgency Project
+C FundingScheme Organization
+C FurnitureStore Store
+C Game CreativeWork
+C GameAvailabilityEnumeration Enumeration
+C GamePlayMode Enumeration
+C GameServer Intangible
+C GameServerStatus StatusEnumeration
+C GardenStore Store
+C GasStation AutomotiveBusiness
+C GatedResidenceCommunity Residence
+C GenderType Enumeration
+C Gene BioChemEntity
+C GeneralContractor HomeAndConstructionBusiness
+C GeoCircle GeoShape
+C GeoCoordinates StructuredValue
+C GeoShape StructuredValue
+C GeospatialGeometry Intangible
+C GiveAction TransferAction
+C GolfCourse SportsActivityLocation
+C GovernmentBenefitsType Enumeration
+C GovernmentBuilding CivicStructure
+C GovernmentOffice LocalBusiness
+C GovernmentOrganization Organization
+C GovernmentPermit Permit
+C GovernmentService Service
+C Grant Intangible
+C GroceryStore Store
+C Guide CreativeWork
+C HVACBusiness HomeAndConstructionBusiness
+C Hackathon Event
+C HairSalon HealthAndBeautyBusiness
+C HardwareStore Store
+C HealthAndBeautyBusiness LocalBusiness
+C HealthAspectEnumeration Enumeration
+C HealthClub HealthAndBeautyBusiness SportsActivityLocation
+C HealthInsurancePlan Intangible
+C HealthPlanCostSharingSpecification Intangible
+C HealthPlanFormulary Intangible
+C HealthPlanNetwork Intangible
+C HealthTopicContent WebContent
+C HighSchool EducationalOrganization
+C HinduTemple PlaceOfWorship
+C HobbyShop Store
+C HomeAndConstructionBusiness LocalBusiness
+C HomeGoodsStore Store
+C Hospital CivicStructure EmergencyService MedicalOrganization
+C Hostel LodgingBusiness
+C Hotel LodgingBusiness
+C HotelRoom Room
+C House Accommodation
+C HousePainter HomeAndConstructionBusiness
+C HowTo CreativeWork
+C HowToDirection CreativeWork ListItem
+C HowToItem ListItem
+C HowToSection CreativeWork ItemList ListItem
+C HowToStep CreativeWork ItemList ListItem
+C HowToSupply HowToItem
+C HowToTip CreativeWork ListItem
+C HowToTool HowToItem
+C HyperToc CreativeWork
+C HyperTocEntry CreativeWork
+C IPTCDigitalSourceEnumeration MediaEnumeration
+C ITNonprofitType NonprofitType
+C IceCreamShop FoodEstablishment
+C IgnoreAction AssessAction
+C ImageGallery MediaGallery
+C ImageObject MediaObject
+C ImageObjectSnapshot ImageObject
+C ImagingTest MedicalTest
+C IncentiveQualifiedExpenseType Enumeration
+C IncentiveStatus Enumeration
+C IncentiveType Enumeration
+C IndividualPhysician Physician
+C IndividualProduct Product
+C InfectiousAgentClass MedicalEnumeration
+C InfectiousDisease MedicalCondition
+C InformAction CommunicateAction
+C InsertAction AddAction
+C InstallAction ConsumeAction
+C InstantaneousEvent StructuredValue
+C InsuranceAgency FinancialService
+C Intangible Thing
+C Integer Number
+C InteractAction Action
+C InteractionCounter StructuredValue
+C InternetCafe LocalBusiness
+C InvestmentFund InvestmentOrDeposit
+C InvestmentOrDeposit FinancialProduct
+C InviteAction CommunicateAction
+C Invoice Intangible
+C ItemAvailability Enumeration
+C ItemList Intangible
+C ItemListOrderType Enumeration
+C ItemPage WebPage
+C JewelryStore Store
+C JobPosting Intangible
+C JoinAction InteractAction
+C Joint AnatomicalStructure
+C LakeBodyOfWater BodyOfWater
+C Landform Place
+C LandmarksOrHistoricalBuildings Place
+C Language Intangible
+C LearningResource CreativeWork
+C LeaveAction InteractAction
+C LegalForceStatus StatusEnumeration
+C LegalService LocalBusiness
+C LegalValueLevel Enumeration
+C Legislation CreativeWork
+C LegislationObject Legislation MediaObject
+C LegislativeBuilding GovernmentBuilding
+C LendAction TransferAction
+C Library LocalBusiness
+C LibrarySystem Organization
+C LifestyleModification MedicalEntity
+C Ligament AnatomicalStructure
+C LikeAction ReactAction
+C LinkRole Role
+C LiquorStore Store
+C ListItem Intangible
+C ListenAction ConsumeAction
+C LiteraryEvent Event
+C LiveBlogPosting BlogPosting
+C LoanOrCredit FinancialProduct
+C LocalBusiness Organization Place
+C LocationFeatureSpecification PropertyValue
+C Locksmith HomeAndConstructionBusiness
+C LodgingBusiness LocalBusiness
+C LodgingReservation Reservation
+C LoginAction ControlAction
+C LoseAction AchieveAction
+C LymphaticVessel Vessel
+C Manuscript CreativeWork
+C Map CreativeWork
+C MapCategoryType Enumeration
+C MarryAction InteractAction
+C Mass Quantity
+C MathSolver CreativeWork
+C MaximumDoseSchedule DoseSchedule
+C MeasurementMethodEnum Enumeration
+C MeasurementTypeEnumeration Enumeration
+C MediaEnumeration Enumeration
+C MediaGallery CollectionPage
+C MediaManipulationRatingEnumeration Enumeration
+C MediaObject CreativeWork
+C MediaReview Review
+C MediaReviewItem CreativeWork
+C MediaSubscription Intangible
+C MedicalAudience Audience PeopleAudience
+C MedicalAudienceType MedicalEnumeration
+C MedicalBusiness LocalBusiness
+C MedicalCause MedicalEntity
+C MedicalClinic MedicalBusiness MedicalOrganization
+C MedicalCode CategoryCode MedicalIntangible
+C MedicalCondition MedicalEntity
+C MedicalConditionStage MedicalIntangible
+C MedicalContraindication MedicalEntity
+C MedicalDevice MedicalEntity
+C MedicalDevicePurpose MedicalEnumeration
+C MedicalEntity Thing
+C MedicalEnumeration Enumeration
+C MedicalEvidenceLevel MedicalEnumeration
+C MedicalGuideline MedicalEntity
+C MedicalGuidelineContraindication MedicalGuideline
+C MedicalGuidelineRecommendation MedicalGuideline
+C MedicalImagingTechnique MedicalEnumeration
+C MedicalIndication MedicalEntity
+C MedicalIntangible MedicalEntity
+C MedicalObservationalStudy MedicalStudy
+C MedicalObservationalStudyDesign MedicalEnumeration
+C MedicalOrganization Organization
+C MedicalProcedure MedicalEntity
+C MedicalProcedureType MedicalEnumeration
+C MedicalRiskCalculator MedicalRiskEstimator
+C MedicalRiskEstimator MedicalEntity
+C MedicalRiskFactor MedicalEntity
+C MedicalRiskScore MedicalRiskEstimator
+C MedicalScholarlyArticle ScholarlyArticle
+C MedicalSign MedicalSignOrSymptom
+C MedicalSignOrSymptom MedicalCondition
+C MedicalSpecialty MedicalEnumeration Specialty
+C MedicalStudy MedicalEntity
+C MedicalStudyStatus MedicalEnumeration
+C MedicalSymptom MedicalSignOrSymptom
+C MedicalTest MedicalEntity
+C MedicalTestPanel MedicalTest
+C MedicalTherapy TherapeuticProcedure
+C MedicalTrial MedicalStudy
+C MedicalTrialDesign MedicalEnumeration
+C MedicalWebPage WebPage
+C MedicineSystem MedicalEnumeration
+C MeetingRoom Room
+C MemberProgram Intangible
+C MemberProgramTier Intangible
+C MensClothingStore Store
+C Menu CreativeWork
+C MenuItem Intangible
+C MenuSection CreativeWork
+C MerchantReturnEnumeration Enumeration
+C MerchantReturnPolicy Intangible
+C MerchantReturnPolicySeasonalOverride Intangible
+C Message CreativeWork
+C MiddleSchool EducationalOrganization
+C MobileApplication SoftwareApplication
+C MobilePhoneStore Store
+C MolecularEntity BioChemEntity
+C MonetaryAmount StructuredValue
+C MonetaryAmountDistribution QuantitativeValueDistribution
+C MonetaryGrant Grant
+C MoneyTransfer TransferAction
+C MortgageLoan LoanOrCredit
+C Mosque PlaceOfWorship
+C Motel LodgingBusiness
+C Motorcycle Vehicle
+C MotorcycleDealer AutomotiveBusiness
+C MotorcycleRepair AutomotiveBusiness
+C MotorizedBicycle Vehicle
+C Mountain Landform
+C MoveAction Action
+C Movie CreativeWork
+C MovieClip Clip
+C MovieRentalStore Store
+C MovieSeries CreativeWorkSeries
+C MovieTheater CivicStructure EntertainmentBusiness
+C MovingCompany HomeAndConstructionBusiness
+C Muscle AnatomicalStructure
+C Museum CivicStructure
+C MusicAlbum MusicPlaylist
+C MusicAlbumProductionType Enumeration
+C MusicAlbumReleaseType Enumeration
+C MusicComposition CreativeWork
+C MusicEvent Event
+C MusicGroup PerformingGroup
+C MusicPlaylist CreativeWork
+C MusicRecording CreativeWork
+C MusicRelease MusicPlaylist
+C MusicReleaseFormatType Enumeration
+C MusicStore Store
+C MusicVenue CivicStructure
+C MusicVideoObject MediaObject
+C NGO Organization
+C NLNonprofitType NonprofitType
+C NailSalon HealthAndBeautyBusiness
+C Nerve AnatomicalStructure
+C NewsArticle Article
+C NewsMediaOrganization Organization
+C Newspaper Periodical
+C NightClub EntertainmentBusiness
+C NonprofitType Enumeration
+C Notary LegalService
+C NoteDigitalDocument DigitalDocument
+C Number
+C NutritionInformation StructuredValue
+C Observation Intangible QuantitativeValue
+C Occupation Intangible
+C OccupationalExperienceRequirements Intangible
+C OccupationalTherapy MedicalTherapy
+C OceanBodyOfWater BodyOfWater
+C Offer Intangible
+C OfferCatalog ItemList
+C OfferForLease Offer
+C OfferForPurchase Offer
+C OfferItemCondition Enumeration
+C OfferShippingDetails StructuredValue
+C OfficeEquipmentStore Store
+C OnDemandEvent PublicationEvent
+C OnlineBusiness Organization
+C OnlineMarketplace OnlineStore
+C OnlineStore OnlineBusiness
+C OpeningHoursSpecification StructuredValue
+C OperatingSystem SoftwareApplication
+C OpinionNewsArticle NewsArticle
+C Optician MedicalBusiness
+C Order Intangible
+C OrderAction TradeAction
+C OrderItem StructuredValue
+C OrderStatus StatusEnumeration
+C Organization Thing
+C OrganizationRole Role
+C OrganizeAction Action
+C OutletStore Store
+C OwnershipInfo StructuredValue
+C PaintAction CreateAction
+C Painting CreativeWork
+C PalliativeProcedure MedicalProcedure MedicalTherapy
+C ParcelDelivery Intangible
+C ParentAudience PeopleAudience
+C Park CivicStructure
+C ParkingFacility CivicStructure
+C PathologyTest MedicalTest
+C Patient MedicalAudience Person
+C PawnShop Store
+C PayAction TradeAction
+C PaymentCard FinancialProduct PaymentMethod
+C PaymentChargeSpecification PriceSpecification
+C PaymentMethod Intangible
+C PaymentMethodType Enumeration
+C PaymentService FinancialProduct PaymentMethod
+C PaymentStatusType StatusEnumeration
+C PeopleAudience Audience
+C PerformAction PlayAction
+C PerformanceRole Role
+C PerformingArtsEvent Event
+C PerformingArtsTheater CivicStructure
+C PerformingGroup Organization
+C Periodical CreativeWorkSeries
+C Permit Intangible
+C Person Thing
+C PetStore Store
+C Pharmacy MedicalBusiness MedicalOrganization
+C Photograph CreativeWork
+C PhotographAction CreateAction
+C PhysicalActivity LifestyleModification
+C PhysicalActivityCategory Enumeration
+C PhysicalExam MedicalEnumeration MedicalProcedure
+C PhysicalTherapy MedicalTherapy
+C Physician MedicalBusiness MedicalOrganization
+C PhysiciansOffice Physician
+C Place Thing
+C PlaceOfWorship CivicStructure
+C PlanAction OrganizeAction
+C Play CreativeWork
+C PlayAction Action
+C PlayGameAction ConsumeAction
+C Playground CivicStructure
+C Plumber HomeAndConstructionBusiness
+C PodcastEpisode Episode
+C PodcastSeason CreativeWorkSeason
+C PodcastSeries CreativeWorkSeries
+C PoliceStation CivicStructure EmergencyService
+C PoliticalParty Organization
+C Pond BodyOfWater
+C PostOffice GovernmentOffice
+C PostalAddress ContactPoint
+C PostalCodeRangeSpecification StructuredValue
+C Poster CreativeWork
+C PreOrderAction TradeAction
+C PrependAction InsertAction
+C Preschool EducationalOrganization
+C PresentationDigitalDocument DigitalDocument
+C PreventionIndication MedicalIndication
+C PriceComponentTypeEnumeration Enumeration
+C PriceSpecification StructuredValue
+C PriceTypeEnumeration Enumeration
+C Product Thing
+C ProductCollection Collection Product
+C ProductGroup Product
+C ProductModel Product
+C ProductReturnEnumeration Enumeration
+C ProductReturnPolicy Intangible
+C ProfessionalService LocalBusiness
+C ProfilePage WebPage
+C ProgramMembership Intangible
+C Project Organization
+C PronounceableText Text
+C Property Intangible
+C PropertyValue StructuredValue
+C PropertyValueSpecification Intangible
+C Protein BioChemEntity
+C PsychologicalTreatment TherapeuticProcedure
+C PublicSwimmingPool SportsActivityLocation
+C PublicToilet CivicStructure
+C PublicationEvent Event
+C PublicationIssue CreativeWork
+C PublicationVolume CreativeWork
+C PurchaseType Enumeration
+C QAPage WebPage
+C QualitativeValue Enumeration
+C QuantitativeValue StructuredValue
+C QuantitativeValueDistribution StructuredValue
+C Quantity
+C Question Comment
+C Quiz LearningResource
+C Quotation CreativeWork
+C QuoteAction TradeAction
+C RVPark CivicStructure
+C RadiationTherapy MedicalTherapy
+C RadioBroadcastService BroadcastService
+C RadioChannel BroadcastChannel
+C RadioClip Clip
+C RadioEpisode Episode
+C RadioSeason CreativeWorkSeason
+C RadioSeries CreativeWorkSeries
+C RadioStation LocalBusiness
+C Rating Intangible
+C ReactAction AssessAction
+C ReadAction ConsumeAction
+C RealEstateAgent LocalBusiness
+C RealEstateListing WebPage
+C ReceiveAction TransferAction
+C Recipe HowTo
+C Recommendation Review
+C RecommendedDoseSchedule DoseSchedule
+C RecyclingCenter LocalBusiness
+C RefundTypeEnumeration Enumeration
+C RegisterAction InteractAction
+C RejectAction AllocateAction
+C RentAction TradeAction
+C RentalCarReservation Reservation
+C RepaymentSpecification StructuredValue
+C ReplaceAction UpdateAction
+C ReplyAction CommunicateAction
+C Report Article
+C ReportageNewsArticle NewsArticle
+C ReportedDoseSchedule DoseSchedule
+C ResearchOrganization Organization
+C ResearchProject Project
+C Researcher Audience
+C Reservation Intangible
+C ReservationPackage Reservation
+C ReservationStatusType StatusEnumeration
+C ReserveAction PlanAction
+C Reservoir BodyOfWater
+C ResetPasswordAction ControlAction
+C Residence Place
+C Resort LodgingBusiness
+C Restaurant FoodEstablishment
+C RestrictedDiet Enumeration
+C ResumeAction ControlAction
+C ReturnAction TransferAction
+C ReturnFeesEnumeration Enumeration
+C ReturnLabelSourceEnumeration Enumeration
+C ReturnMethodEnumeration Enumeration
+C Review CreativeWork
+C ReviewAction AssessAction
+C ReviewNewsArticle CriticReview NewsArticle
+C RiverBodyOfWater BodyOfWater
+C Role Intangible
+C RoofingContractor HomeAndConstructionBusiness
+C Room Accommodation
+C RsvpAction InformAction
+C RsvpResponseType Enumeration
+C RuntimePlatform SoftwareApplication
+C SaleEvent Event
+C SatiricalArticle Article
+C Schedule Intangible
+C ScheduleAction PlanAction
+C ScholarlyArticle Article
+C School EducationalOrganization
+C SchoolDistrict AdministrativeArea
+C ScreeningEvent Event
+C Sculpture CreativeWork
+C SeaBodyOfWater BodyOfWater
+C SearchAction Action
+C SearchRescueOrganization Organization
+C SearchResultsPage WebPage
+C Season CreativeWork
+C Seat Intangible
+C SeekToAction Action
+C SelfStorage LocalBusiness
+C SellAction TradeAction
+C SendAction TransferAction
+C SequentialArt Book VisualArtwork
+C Series Intangible
+C Service Intangible
+C ServiceChannel Intangible
+C ServicePeriod StructuredValue
+C ShareAction CommunicateAction
+C SheetMusic CreativeWork
+C ShippingConditions StructuredValue
+C ShippingDeliveryTime StructuredValue
+C ShippingRateSettings StructuredValue
+C ShippingService StructuredValue
+C ShoeStore Store
+C ShoppingCenter LocalBusiness
+C ShortStory CreativeWork
+C SingleFamilyResidence House
+C SiteNavigationElement WebPageElement
+C SizeGroupEnumeration Enumeration
+C SizeSpecification QualitativeValue
+C SizeSystemEnumeration Enumeration
+C SkiResort Resort SportsActivityLocation
+C SocialEvent Event
+C SocialMediaPosting Article
+C SoftwareApplication CreativeWork
+C SoftwareSourceCode CreativeWork
+C SolveMathAction Action
+C SomeProducts Product
+C SpeakableSpecification Intangible
+C SpecialAnnouncement CreativeWork
+C Specialty Enumeration
+C SportingGoodsStore Store
+C SportsActivityLocation LocalBusiness
+C SportsClub SportsActivityLocation
+C SportsEvent Event
+C SportsOrganization Organization
+C SportsTeam SportsOrganization
+C SpreadsheetDigitalDocument DigitalDocument
+C StadiumOrArena CivicStructure SportsActivityLocation
+C State AdministrativeArea
+C Statement CreativeWork
+C StatisticalPopulation Intangible
+C StatisticalVariable ConstraintNode
+C StatusEnumeration Enumeration
+C SteeringPositionValue QualitativeValue
+C Store LocalBusiness
+C StructuredValue Intangible
+C StupidType Thing
+C SubscribeAction InteractAction
+C Substance MedicalEntity
+C SubwayStation CivicStructure
+C Suite Accommodation
+C SuperficialAnatomy MedicalEntity
+C SurgicalProcedure MedicalProcedure
+C SuspendAction ControlAction
+C Syllabus LearningResource
+C Synagogue PlaceOfWorship
+C TVClip Clip
+C TVEpisode Episode
+C TVSeason CreativeWork CreativeWorkSeason
+C TVSeries CreativeWork CreativeWorkSeries
+C Table WebPageElement
+C TakeAction TransferAction
+C TattooParlor HealthAndBeautyBusiness
+C Taxi Service
+C TaxiReservation Reservation
+C TaxiService Service
+C TaxiStand CivicStructure
+C Taxon Thing
+C TechArticle Article
+C TelevisionChannel BroadcastChannel
+C TelevisionStation LocalBusiness
+C TennisComplex SportsActivityLocation
+C Text
+C TextDigitalDocument DigitalDocument
+C TextObject MediaObject
+C TheaterEvent Event
+C TheaterGroup PerformingGroup
+C TherapeuticProcedure MedicalProcedure
+C Thesis CreativeWork
+C Thing
+C Ticket Intangible
+C TieAction AchieveAction
+C TierBenefitEnumeration Enumeration
+C Time
+C TipAction TradeAction
+C TireShop Store
+C TouristAttraction Place
+C TouristDestination Place
+C TouristInformationCenter LocalBusiness
+C TouristTrip Trip
+C ToyStore Store
+C TrackAction FindAction
+C TradeAction Action
+C TrainReservation Reservation
+C TrainStation CivicStructure
+C TrainTrip Trip
+C TransferAction Action
+C TravelAction MoveAction
+C TravelAgency LocalBusiness
+C TreatmentIndication MedicalIndication
+C Trip Intangible
+C TypeAndQuantityNode StructuredValue
+C UKNonprofitType NonprofitType
+C URL Text
+C USNonprofitType NonprofitType
+C UnRegisterAction InteractAction
+C UnitPriceSpecification PriceSpecification
+C UpdateAction Action
+C UseAction ConsumeAction
+C UserBlocks UserInteraction
+C UserCheckins UserInteraction
+C UserComments UserInteraction
+C UserDownloads UserInteraction
+C UserInteraction Event
+C UserLikes UserInteraction
+C UserPageVisits UserInteraction
+C UserPlays UserInteraction
+C UserPlusOnes UserInteraction
+C UserReview Review
+C UserTweets UserInteraction
+C VacationRental LodgingBusiness
+C Vehicle Product
+C Vein Vessel
+C Vessel AnatomicalStructure
+C VeterinaryCare MedicalOrganization
+C VideoGallery MediaGallery
+C VideoGame Game SoftwareApplication
+C VideoGameClip Clip
+C VideoGameSeries CreativeWorkSeries
+C VideoObject MediaObject
+C VideoObjectSnapshot VideoObject
+C ViewAction ConsumeAction
+C VirtualLocation Intangible
+C VisualArtsEvent Event
+C VisualArtwork CreativeWork
+C VitalSign MedicalSign
+C Volcano Landform
+C VoteAction ChooseAction
+C WPAdBlock WebPageElement
+C WPFooter WebPageElement
+C WPHeader WebPageElement
+C WPSideBar WebPageElement
+C WantAction ReactAction
+C WarrantyPromise StructuredValue
+C WarrantyScope Enumeration
+C WatchAction ConsumeAction
+C Waterfall BodyOfWater
+C WearAction UseAction
+C WearableMeasurementTypeEnumeration MeasurementTypeEnumeration
+C WearableSizeGroupEnumeration SizeGroupEnumeration
+C WearableSizeSystemEnumeration SizeSystemEnumeration
+C WebAPI Service
+C WebApplication SoftwareApplication
+C WebContent CreativeWork
+C WebPage CreativeWork
+C WebPageElement CreativeWork
+C WebSite CreativeWork
+C WholesaleStore Store
+C WinAction AchieveAction
+C Winery FoodEstablishment
+C WorkBasedProgram EducationalOccupationalProgram
+C WorkersUnion Organization
+C WriteAction CreateAction
+C XPathType Text
+C Zoo CivicStructure
+P about
+P abridged
+P abstract
+P accelerationTime
+P acceptedAnswer
+P acceptedOffer
+P acceptedPaymentMethod
+P acceptsReservations
+P accessCode
+P accessMode
+P accessModeSufficient
+P accessibilityAPI
+P accessibilityControl
+P accessibilityFeature
+P accessibilityHazard
+P accessibilitySummary
+P accommodationCategory
+P accommodationFloorPlan
+P accountId
+P accountMinimumInflow
+P accountOverdraftLimit
+P accountablePerson
+P acquireLicensePage
+P acquiredFrom
+P acrissCode
+P actionAccessibilityRequirement
+P actionApplication
+P actionOption
+P actionPlatform
+P actionProcess
+P actionStatus
+P actionableFeedbackPolicy
+P activeIngredient
+P activityDuration
+P activityFrequency
+P actor
+P actors
+P addOn
+P additionalName
+P additionalNumberOfGuests
+P additionalProperty
+P additionalType
+P additionalVariable
+P address
+P addressCountry
+P addressLocality
+P addressRegion
+P administrationRoute
+P advanceBookingRequirement
+P adverseOutcome
+P affectedBy
+P affiliation
+P afterMedia
+P agent
+P agentInteractionStatistic
+P aggregateElement
+P aggregateRating
+P aircraft
+P album
+P albumProductionType
+P albumRelease
+P albumReleaseType
+P albums
+P alcoholWarning
+P algorithm
+P alignmentType
+P alternateName
+P alternativeHeadline
+P alternativeOf
+P alumni
+P alumniOf
+P amenityFeature
+P amount
+P amountOfThisGood
+P announcementLocation
+P annualPercentageRate
+P answerCount
+P answerExplanation
+P antagonist
+P appearance
+P applicableCountry
+P applicableLocation
+P applicantLocationRequirements
+P application
+P applicationCategory
+P applicationContact
+P applicationDeadline
+P applicationStartDate
+P applicationSubCategory
+P applicationSuite
+P appliesToDeliveryMethod
+P appliesToPaymentMethod
+P archiveHeld
+P archivedAt
+P area
+P areaServed
+P arrivalAirport
+P arrivalBoatTerminal
+P arrivalBusStop
+P arrivalGate
+P arrivalPlatform
+P arrivalStation
+P arrivalTerminal
+P arrivalTime
+P artEdition
+P artMedium
+P arterialBranch
+P artform
+P articleBody
+P articleSection
+P artist
+P artworkSurface
+P asin
+P aspect
+P assembly
+P assemblyVersion
+P assesses
+P associatedAnatomy
+P associatedArticle
+P associatedClaimReview
+P associatedDisease
+P associatedMedia
+P associatedMediaReview
+P associatedPathophysiology
+P associatedReview
+P athlete
+P attendee
+P attendees
+P audience
+P audienceType
+P audio
+P auditDate
+P authenticator
+P author
+P authorizedRepresentative
+P availability
+P availabilityEnds
+P availabilityStarts
+P availableAtOrFrom
+P availableChannel
+P availableDeliveryMethod
+P availableFrom
+P availableIn
+P availableLanguage
+P availableOnDevice
+P availableService
+P availableStrength
+P availableTest
+P availableThrough
+P award
+P awards
+P awayTeam
+P backstory
+P bankAccountType
+P baseSalary
+P bccRecipient
+P bed
+P beforeMedia
+P beneficiaryBank
+P benefits
+P benefitsSummaryUrl
+P bestRating
+P billingAddress
+P billingDuration
+P billingIncrement
+P billingPeriod
+P billingStart
+P bioChemInteraction
+P bioChemSimilarity
+P biologicalRole
+P biomechnicalClass
+P birthDate
+P birthPlace
+P bitrate
+P blogPost
+P blogPosts
+P bloodSupply
+P boardingGroup
+P boardingPolicy
+P bodyLocation
+P bodyType
+P bookEdition
+P bookFormat
+P bookingAgent
+P bookingTime
+P borrower
+P box
+P branch
+P branchCode
+P branchOf
+P brand
+P breadcrumb
+P breastfeedingWarning
+P broadcastAffiliateOf
+P broadcastChannelId
+P broadcastDisplayName
+P broadcastFrequency
+P broadcastFrequencyValue
+P broadcastOfEvent
+P broadcastServiceTier
+P broadcastSignalModulation
+P broadcastSubChannel
+P broadcastTimezone
+P broadcaster
+P broker
+P browserRequirements
+P busName
+P busNumber
+P businessDays
+P businessFunction
+P buyer
+P byArtist
+P byDay
+P byMonth
+P byMonthDay
+P byMonthWeek
+P callSign
+P calories
+P candidate
+P caption
+P carbohydrateContent
+P cargoVolume
+P carrier
+P carrierRequirements
+P cashBack
+P catalog
+P catalogNumber
+P category
+P cause
+P causeOf
+P ccRecipient
+P certificationIdentification
+P certificationRating
+P certificationStatus
+P character
+P characterAttribute
+P characterName
+P cheatCode
+P checkinTime
+P checkoutPageURLTemplate
+P checkoutTime
+P chemicalComposition
+P chemicalRole
+P childMaxAge
+P childMinAge
+P childTaxon
+P children
+P cholesterolContent
+P circle
+P citation
+P claimInterpreter
+P claimReviewed
+P clincalPharmacology
+P clinicalPharmacology
+P clipNumber
+P closes
+P coach
+P code
+P codeRepository
+P codeSampleType
+P codeValue
+P codingSystem
+P colleague
+P colleagues
+P collection
+P collectionSize
+P color
+P colorSwatch
+P colorist
+P comment
+P commentCount
+P commentText
+P commentTime
+P companyRegistration
+P competencyRequired
+P competitor
+P composer
+P comprisedOf
+P conditionsOfAccess
+P confirmationNumber
+P connectedTo
+P constraintProperty
+P consumerNotice
+P contactOption
+P contactPoint
+P contactPoints
+P contactType
+P contactlessPayment
+P containedIn
+P containedInPlace
+P containsPlace
+P containsSeason
+P contentLocation
+P contentRating
+P contentReferenceTime
+P contentSize
+P contentType
+P contentUrl
+P contraindication
+P contributor
+P cookTime
+P cookingMethod
+P copyrightHolder
+P copyrightNotice
+P copyrightYear
+P correction
+P correctionsPolicy
+P costCategory
+P costCurrency
+P costOrigin
+P costPerUnit
+P countriesNotSupported
+P countriesSupported
+P countryOfAssembly
+P countryOfLastProcessing
+P countryOfOrigin
+P course
+P courseCode
+P courseMode
+P coursePrerequisites
+P courseSchedule
+P courseWorkload
+P coverageEndTime
+P coverageStartTime
+P creativeWorkStatus
+P creator
+P credentialCategory
+P creditText
+P creditedTo
+P cssSelector
+P currenciesAccepted
+P currency
+P currentExchangeRate
+P customer
+P customerRemorseReturnFees
+P customerRemorseReturnLabelSource
+P customerRemorseReturnShippingFeesAmount
+P cutoffTime
+P cvdCollectionDate
+P cvdFacilityCounty
+P cvdFacilityId
+P cvdNumBeds
+P cvdNumBedsOcc
+P cvdNumC19Died
+P cvdNumC19HOPats
+P cvdNumC19HospPats
+P cvdNumC19MechVentPats
+P cvdNumC19OFMechVentPats
+P cvdNumC19OverflowPats
+P cvdNumICUBeds
+P cvdNumICUBedsOcc
+P cvdNumTotBeds
+P cvdNumVent
+P cvdNumVentUse
+P data
+P dataFeedElement
+P dataset
+P datasetTimeInterval
+P dateCreated
+P dateDeleted
+P dateIssued
+P dateModified
+P datePosted
+P datePublished
+P dateRead
+P dateReceived
+P dateSent
+P dateVehicleFirstRegistered
+P dateline
+P dayOfWeek
+P deathDate
+P deathPlace
+P defaultValue
+P deliveryAddress
+P deliveryLeadTime
+P deliveryMethod
+P deliveryStatus
+P deliveryTime
+P department
+P departureAirport
+P departureBoatTerminal
+P departureBusStop
+P departureGate
+P departurePlatform
+P departureStation
+P departureTerminal
+P departureTime
+P dependencies
+P depth
+P description
+P device
+P diagnosis
+P diagram
+P diet
+P dietFeatures
+P differentialDiagnosis
+P digitalSourceType
+P directApply
+P director
+P directors
+P disambiguatingDescription
+P discount
+P discountCode
+P discountCurrency
+P discusses
+P discussionUrl
+P diseasePreventionInfo
+P diseaseSpreadStatistics
+P displayLocation
+P dissolutionDate
+P distance
+P distinguishingSign
+P distribution
+P diversityPolicy
+P diversityStaffingReport
+P documentation
+P doesNotShip
+P domainIncludes
+P domiciledMortgage
+P doorTime
+P dosageForm
+P doseSchedule
+P doseUnit
+P doseValue
+P downPayment
+P downloadUrl
+P downvoteCount
+P drainsTo
+P driveWheelConfiguration
+P dropoffLocation
+P dropoffTime
+P drug
+P drugClass
+P drugUnit
+P duns
+P duplicateTherapy
+P duration
+P durationOfWarranty
+P duringMedia
+P earlyPrepaymentPenalty
+P editEIDR
+P editor
+P eduQuestionType
+P educationRequirements
+P educationalAlignment
+P educationalCredentialAwarded
+P educationalFramework
+P educationalLevel
+P educationalProgramMode
+P educationalRole
+P educationalUse
+P elevation
+P eligibilityToWorkRequirement
+P eligibleCustomerType
+P eligibleDuration
+P eligibleQuantity
+P eligibleRegion
+P eligibleTransactionVolume
+P eligibleWithSupplier
+P email
+P embedUrl
+P embeddedTextCaption
+P emissionsCO2
+P employee
+P employees
+P employerOverview
+P employmentType
+P employmentUnit
+P encodesBioChemEntity
+P encodesCreativeWork
+P encoding
+P encodingFormat
+P encodingType
+P encodings
+P endDate
+P endOffset
+P endTime
+P endorsee
+P endorsers
+P energyEfficiencyScaleMax
+P energyEfficiencyScaleMin
+P engineDisplacement
+P enginePower
+P engineType
+P entertainmentBusiness
+P epidemiology
+P episode
+P episodeNumber
+P episodes
+P equal
+P error
+P errorCode
+P estimatedCost
+P estimatedFlightDuration
+P estimatedSalary
+P estimatesRiskOf
+P ethicsPolicy
+P event
+P eventAttendanceMode
+P eventSchedule
+P eventStatus
+P events
+P evidenceLevel
+P evidenceOrigin
+P exampleOfWork
+P exceptDate
+P exchangeRateSpread
+P executableLibraryName
+P exerciseCourse
+P exercisePlan
+P exerciseRelatedDiet
+P exerciseType
+P exifData
+P expectedArrivalFrom
+P expectedArrivalUntil
+P expectedPrognosis
+P expectsAcceptanceOf
+P experienceInPlaceOfEducation
+P experienceRequirements
+P expertConsiderations
+P expires
+P expressedIn
+P extendedAddress
+P familyName
+P fatContent
+P faxNumber
+P featureList
+P feesAndCommissionsSpecification
+P fiberContent
+P fileFormat
+P fileSize
+P financialAidEligible
+P firstAppearance
+P firstPerformance
+P flightDistance
+P flightNumber
+P floorLevel
+P floorLimit
+P floorSize
+P followee
+P follows
+P followup
+P foodEstablishment
+P foodEvent
+P foodWarning
+P founder
+P founders
+P foundingDate
+P foundingLocation
+P free
+P freeShippingThreshold
+P frequency
+P fromLocation
+P fuelCapacity
+P fuelConsumption
+P fuelEfficiency
+P fuelType
+P fulfillmentType
+P functionalClass
+P fundedItem
+P funder
+P funding
+P game
+P gameAvailabilityType
+P gameEdition
+P gameItem
+P gameLocation
+P gamePlatform
+P gameServer
+P gameTip
+P gender
+P genre
+P geo
+P geoContains
+P geoCoveredBy
+P geoCovers
+P geoCrosses
+P geoDisjoint
+P geoEquals
+P geoIntersects
+P geoMidpoint
+P geoOverlaps
+P geoRadius
+P geoTouches
+P geoWithin
+P geographicArea
+P gettingTestedInfo
+P givenName
+P globalLocationNumber
+P governmentBenefitsInfo
+P gracePeriod
+P grantee
+P greater
+P greaterOrEqual
+P gtin
+P gtin12
+P gtin13
+P gtin14
+P gtin8
+P guideline
+P guidelineDate
+P guidelineSubject
+P handlingTime
+P hasAdultConsideration
+P hasBioChemEntityPart
+P hasBioPolymerSequence
+P hasBroadcastChannel
+P hasCategoryCode
+P hasCertification
+P hasCourse
+P hasCourseInstance
+P hasCredential
+P hasDefinedTerm
+P hasDeliveryMethod
+P hasDigitalDocumentPermission
+P hasDigitalProductPassport
+P hasDriveThroughService
+P hasEnergyConsumptionDetails
+P hasEnergyEfficiencyCategory
+P hasGS1DigitalLink
+P hasHealthAspect
+P hasMap
+P hasMeasurement
+P hasMemberProgram
+P hasMenu
+P hasMenuItem
+P hasMenuSection
+P hasMerchantReturnPolicy
+P hasMolecularFunction
+P hasOccupation
+P hasOfferCatalog
+P hasPOS
+P hasPart
+P hasParticipationOffer
+P hasProductReturnPolicy
+P hasRepresentation
+P hasShippingService
+P hasSponsorshipOffer
+P hasStore
+P hasTierBenefit
+P hasTierRequirement
+P hasTiers
+P hasVariant
+P headline
+P healthCondition
+P healthPlanCoinsuranceOption
+P healthPlanCoinsuranceRate
+P healthPlanCopay
+P healthPlanCopayOption
+P healthPlanCostSharing
+P healthPlanDrugOption
+P healthPlanDrugTier
+P healthPlanId
+P healthPlanMarketingUrl
+P healthPlanNetworkId
+P healthPlanNetworkTier
+P healthPlanPharmacyCategory
+P healthcareReportingData
+P height
+P highPrice
+P hiringOrganization
+P holdingArchive
+P homeLocation
+P homeTeam
+P honorificPrefix
+P honorificSuffix
+P hospitalAffiliation
+P hostingOrganization
+P hoursAvailable
+P howPerformed
+P httpMethod
+P iataCode
+P icaoCode
+P identifier
+P identifyingExam
+P identifyingTest
+P illustrator
+P image
+P imagingTechnique
+P importer
+P inAlbum
+P inBroadcastLineup
+P inChI
+P inChIKey
+P inCodeSet
+P inDefinedTermSet
+P inLanguage
+P inPlaylist
+P inProductGroupWithID
+P inStoreReturnsOffered
+P inSupportOf
+P incentiveAmount
+P incentiveCompensation
+P incentiveStatus
+P incentiveType
+P incentives
+P incentivizedItem
+P includedComposition
+P includedDataCatalog
+P includedInDataCatalog
+P includedInHealthInsurancePlan
+P includedRiskFactor
+P includesAttraction
+P includesHealthPlanFormulary
+P includesHealthPlanNetwork
+P includesObject
+P incomeLimit
+P increasesRiskOf
+P industry
+P ineligibleRegion
+P infectiousAgent
+P infectiousAgentClass
+P ingredients
+P inker
+P insertion
+P installUrl
+P instructor
+P instrument
+P intensity
+P interactingDrug
+P interactionCount
+P interactionService
+P interactionStatistic
+P interactionType
+P interactivityType
+P interestRate
+P interpretedAsClaim
+P inventoryLevel
+P inverseOf
+P isAcceptingNewPatients
+P isAccessibleForFree
+P isAccessoryOrSparePartFor
+P isAvailableGenerically
+P isBasedOn
+P isBasedOnUrl
+P isConsumableFor
+P isEncodedByBioChemEntity
+P isFamilyFriendly
+P isGift
+P isInvolvedInBiologicalProcess
+P isLiveBroadcast
+P isLocatedInSubcellularLocation
+P isOftenBoughtWith
+P isPartOf
+P isPartOfBioChemEntity
+P isPlanForApartment
+P isProprietary
+P isRelatedTo
+P isResizable
+P isSimilarTo
+P isStoreOn
+P isTierOf
+P isUnlabelledFallback
+P isVariantOf
+P isbn
+P isicV4
+P iso6523Code
+P isrcCode
+P issn
+P issueNumber
+P issuedBy
+P issuedThrough
+P iswcCode
+P item
+P itemCondition
+P itemDefectReturnFees
+P itemDefectReturnLabelSource
+P itemDefectReturnShippingFeesAmount
+P itemListElement
+P itemListOrder
+P itemLocation
+P itemOffered
+P itemPopularity
+P itemReviewed
+P itemShipped
+P itinerary
+P iupacName
+P jobBenefits
+P jobDuration
+P jobImmediateStart
+P jobLocation
+P jobLocationType
+P jobStartDate
+P jobTitle
+P jurisdiction
+P keywords
+P knownVehicleDamages
+P knows
+P knowsAbout
+P knowsLanguage
+P labelDetails
+P landlord
+P language
+P lastReviewed
+P latitude
+P layoutImage
+P learningResourceType
+P leaseLength
+P legalAddress
+P legalName
+P legalRepresentative
+P legalStatus
+P legislationAmends
+P legislationApplies
+P legislationChanges
+P legislationCommences
+P legislationConsolidates
+P legislationCorrects
+P legislationCountersignedBy
+P legislationDate
+P legislationDateOfApplicability
+P legislationDateVersion
+P legislationEnsuresImplementationOf
+P legislationIdentifier
+P legislationJurisdiction
+P legislationLegalForce
+P legislationLegalValue
+P legislationPassedBy
+P legislationRepeals
+P legislationResponsible
+P legislationTransposes
+P legislationType
+P leiCode
+P lender
+P lesser
+P lesserOrEqual
+P letterer
+P license
+P lifeEvent
+P line
+P linkRelationship
+P liveBlogUpdate
+P loanMortgageMandateAmount
+P loanPaymentAmount
+P loanPaymentFrequency
+P loanRepaymentForm
+P loanTerm
+P loanType
+P location
+P locationCreated
+P lodgingUnitDescription
+P lodgingUnitType
+P logo
+P longitude
+P loser
+P lowPrice
+P lyricist
+P lyrics
+P mainContentOfPage
+P mainEntity
+P mainEntityOfPage
+P maintainer
+P makesOffer
+P manufacturer
+P map
+P mapType
+P maps
+P marginOfError
+P masthead
+P material
+P materialExtent
+P mathExpression
+P maxPrice
+P maxValue
+P maximumAttendeeCapacity
+P maximumEnrollment
+P maximumIntake
+P maximumPhysicalAttendeeCapacity
+P maximumVirtualAttendeeCapacity
+P mealService
+P measuredProperty
+P measurementDenominator
+P measurementMethod
+P measurementQualifier
+P measurementTechnique
+P mechanismOfAction
+P mediaAuthenticityCategory
+P mediaItemAppearance
+P median
+P medicalAudience
+P medicalSpecialty
+P medicineSystem
+P meetsEmissionStandard
+P member
+P memberOf
+P members
+P membershipNumber
+P membershipPointsEarned
+P memoryRequirements
+P mentions
+P menu
+P menuAddOn
+P merchant
+P merchantReturnDays
+P merchantReturnLink
+P messageAttachment
+P mileageFromOdometer
+P minPrice
+P minValue
+P minimumOrderValue
+P minimumPaymentDue
+P missionCoveragePrioritiesPolicy
+P mobileUrl
+P model
+P modelDate
+P modifiedTime
+P molecularFormula
+P molecularWeight
+P monoisotopicMolecularWeight
+P monthlyMinimumRepaymentAmount
+P monthsOfExperience
+P mpn
+P multipleValues
+P muscleAction
+P musicArrangement
+P musicBy
+P musicCompositionForm
+P musicGroupMember
+P musicReleaseFormat
+P musicalKey
+P naics
+P name
+P namedPosition
+P nationality
+P naturalProgression
+P negativeNotes
+P nerve
+P nerveMotor
+P netWorth
+P newsUpdatesAndGuidelines
+P nextItem
+P noBylinesPolicy
+P nonEqual
+P nonProprietaryName
+P nonprofitStatus
+P normalRange
+P nsn
+P numAdults
+P numChildren
+P numConstraints
+P numItems
+P numTracks
+P numberOfAccommodationUnits
+P numberOfAirbags
+P numberOfAvailableAccommodationUnits
+P numberOfAxles
+P numberOfBathroomsTotal
+P numberOfBedrooms
+P numberOfBeds
+P numberOfCredits
+P numberOfDoors
+P numberOfEmployees
+P numberOfEpisodes
+P numberOfForwardGears
+P numberOfFullBathrooms
+P numberOfItems
+P numberOfLoanPayments
+P numberOfPages
+P numberOfPartialBathrooms
+P numberOfPlayers
+P numberOfPreviousOwners
+P numberOfRooms
+P numberOfSeasons
+P numberedPosition
+P nutrition
+P object
+P observationAbout
+P observationDate
+P observationPeriod
+P occupancy
+P occupationLocation
+P occupationalCategory
+P occupationalCredentialAwarded
+P offerCount
+P offeredBy
+P offers
+P offersPrescriptionByMail
+P openingHours
+P openingHoursSpecification
+P opens
+P operatingSystem
+P opponent
+P option
+P orderDate
+P orderDelivery
+P orderItemNumber
+P orderItemStatus
+P orderNumber
+P orderPercentage
+P orderQuantity
+P orderStatus
+P orderValue
+P orderedItem
+P organizer
+P originAddress
+P originalMediaContextDescription
+P originalMediaLink
+P originatesFrom
+P overdosage
+P ownedFrom
+P ownedThrough
+P owner
+P ownershipFundingInfo
+P owns
+P pageEnd
+P pageStart
+P pagination
+P parent
+P parentItem
+P parentOrganization
+P parentService
+P parentTaxon
+P parents
+P partOfEpisode
+P partOfInvoice
+P partOfOrder
+P partOfSeason
+P partOfSeries
+P partOfSystem
+P partOfTVSeries
+P partOfTrip
+P participant
+P partySize
+P passengerPriorityStatus
+P passengerSequenceNumber
+P pathophysiology
+P pattern
+P payload
+P paymentAccepted
+P paymentDue
+P paymentDueDate
+P paymentMethod
+P paymentMethodId
+P paymentMethodType
+P paymentStatus
+P paymentUrl
+P penciler
+P percentile10
+P percentile25
+P percentile75
+P percentile90
+P performTime
+P performer
+P performerIn
+P performers
+P permissionType
+P permissions
+P permitAudience
+P permittedUsage
+P petsAllowed
+P phoneticText
+P photo
+P photos
+P physicalRequirement
+P physiologicalBenefits
+P pickupLocation
+P pickupTime
+P playMode
+P playerType
+P playersOnline
+P polygon
+P populationType
+P position
+P positiveNotes
+P possibleComplication
+P possibleTreatment
+P postOfficeBoxNumber
+P postOp
+P postalCode
+P postalCodeBegin
+P postalCodeEnd
+P postalCodePrefix
+P postalCodeRange
+P potentialAction
+P potentialUse
+P practicesAt
+P preOp
+P predecessorOf
+P pregnancyCategory
+P pregnancyWarning
+P prepTime
+P preparation
+P prescribingInfo
+P prescriptionStatus
+P previousItem
+P previousStartDate
+P price
+P priceComponent
+P priceComponentType
+P priceCurrency
+P priceRange
+P priceSpecification
+P priceType
+P priceValidUntil
+P primaryImageOfPage
+P primaryPrevention
+P printColumn
+P printEdition
+P printPage
+P printSection
+P procedure
+P procedureType
+P processingTime
+P processorRequirements
+P producer
+P produces
+P productGroupID
+P productID
+P productReturnDays
+P productReturnLink
+P productSupported
+P productionCompany
+P productionDate
+P proficiencyLevel
+P program
+P programMembershipUsed
+P programName
+P programPrerequisites
+P programType
+P programmingLanguage
+P programmingModel
+P pronouns
+P propertyID
+P proprietaryName
+P proteinContent
+P provider
+P providerMobility
+P providesBroadcastService
+P providesService
+P publicAccess
+P publicTransportClosuresInfo
+P publication
+P publicationType
+P publishedBy
+P publishedOn
+P publisher
+P publisherImprint
+P publishingPrinciples
+P purchaseDate
+P purchasePriceLimit
+P purchaseType
+P qualifications
+P qualifiedExpense
+P quarantineGuidelines
+P query
+P quest
+P question
+P rangeIncludes
+P ratingCount
+P ratingExplanation
+P ratingValue
+P readBy
+P readonlyValue
+P realEstateAgent
+P recipe
+P recipeCategory
+P recipeCuisine
+P recipeIngredient
+P recipeInstructions
+P recipeYield
+P recipient
+P recognizedBy
+P recognizingAuthority
+P recommendationStrength
+P recommendedIntake
+P recordLabel
+P recordedAs
+P recordedAt
+P recordedIn
+P recordingOf
+P recourseLoan
+P recycledContentPercentage
+P referee
+P referenceQuantity
+P referencesOrder
+P refundType
+P regionDrained
+P regionsAllowed
+P relatedAnatomy
+P relatedCondition
+P relatedDrug
+P relatedLink
+P relatedStructure
+P relatedTherapy
+P relatedTo
+P releaseDate
+P releaseNotes
+P releaseOf
+P releasedEvent
+P relevantOccupation
+P relevantSpecialty
+P remainingAttendeeCapacity
+P renegotiableLoan
+P repeatCount
+P repeatFrequency
+P repetitions
+P replacee
+P replacer
+P replyToUrl
+P reportNumber
+P representativeOfPage
+P requiredCollateral
+P requiredGender
+P requiredMaxAge
+P requiredMinAge
+P requiredQuantity
+P requirements
+P requiresSubscription
+P reservationFor
+P reservationId
+P reservationStatus
+P reservedTicket
+P responsibilities
+P restPeriods
+P restockingFee
+P result
+P resultComment
+P resultReview
+P returnFees
+P returnLabelSource
+P returnMethod
+P returnPolicyCategory
+P returnPolicyCountry
+P returnPolicySeasonalOverride
+P returnShippingFeesAmount
+P review
+P reviewAspect
+P reviewBody
+P reviewCount
+P reviewRating
+P reviewedBy
+P reviews
+P riskFactor
+P risks
+P roleName
+P roofLoad
+P rsvpResponse
+P runsTo
+P runtime
+P runtimePlatform
+P rxcui
+P safetyConsideration
+P salaryCurrency
+P salaryUponCompletion
+P sameAs
+P sampleType
+P saturatedFatContent
+P scheduleTimezone
+P scheduledPaymentDate
+P scheduledTime
+P schemaVersion
+P schoolClosuresInfo
+P screenCount
+P screenshot
+P sdDatePublished
+P sdLicense
+P sdPublisher
+P season
+P seasonNumber
+P seasonalOverride
+P seasons
+P seatNumber
+P seatRow
+P seatSection
+P seatingCapacity
+P seatingType
+P secondaryPrevention
+P securityClearanceRequirement
+P securityScreening
+P seeks
+P seller
+P sender
+P sensoryRequirement
+P sensoryUnit
+P serialNumber
+P seriousAdverseOutcome
+P serverStatus
+P servesCuisine
+P serviceArea
+P serviceAudience
+P serviceLocation
+P serviceOperator
+P serviceOutput
+P servicePhone
+P servicePostalAddress
+P serviceSmsNumber
+P serviceType
+P serviceUrl
+P servingSize
+P sha256
+P sharedContent
+P shippingConditions
+P shippingDestination
+P shippingDetails
+P shippingLabel
+P shippingOrigin
+P shippingRate
+P shippingSettingsLink
+P sibling
+P siblings
+P signDetected
+P signOrSymptom
+P significance
+P significantLink
+P significantLinks
+P size
+P sizeGroup
+P sizeSystem
+P skills
+P sku
+P slogan
+P smiles
+P smokingAllowed
+P sodiumContent
+P softwareAddOn
+P softwareHelp
+P softwareRequirements
+P softwareVersion
+P source
+P sourceOrganization
+P sourcedFrom
+P spatial
+P spatialCoverage
+P speakable
+P specialCommitments
+P specialOpeningHoursSpecification
+P specialty
+P specification
+P speechToTextMarkup
+P speed
+P spokenByCharacter
+P sponsor
+P sport
+P sportsActivityLocation
+P sportsEvent
+P sportsTeam
+P spouse
+P stage
+P stageAsNumber
+P starRating
+P startDate
+P startOffset
+P startTime
+P statType
+P status
+P steeringPosition
+P step
+P stepValue
+P steps
+P storageRequirements
+P streetAddress
+P strengthUnit
+P strengthValue
+P structuralClass
+P study
+P studyDesign
+P studyLocation
+P studySubject
+P stupidProperty
+P subEvent
+P subEvents
+P subOrganization
+P subReservation
+P subStageSuffix
+P subStructure
+P subTest
+P subTrip
+P subjectOf
+P substanceOfConcern
+P subtitleLanguage
+P successorOf
+P sugarContent
+P suggestedAge
+P suggestedAnswer
+P suggestedGender
+P suggestedMaxAge
+P suggestedMeasurement
+P suggestedMinAge
+P suitableForDiet
+P superEvent
+P supersededBy
+P supply
+P supplyTo
+P supportingData
+P surface
+P syllabusSections
+P target
+P targetCollection
+P targetDescription
+P targetName
+P targetPlatform
+P targetPopulation
+P targetProduct
+P targetUrl
+P taxID
+P taxonRank
+P taxonomicRange
+P teaches
+P telephone
+P temporal
+P temporalCoverage
+P termCode
+P termDuration
+P termsOfService
+P termsPerYear
+P text
+P textValue
+P thumbnail
+P thumbnailUrl
+P tickerSymbol
+P ticketNumber
+P ticketToken
+P ticketedSeat
+P timeOfDay
+P timeRequired
+P timeToComplete
+P timestamp
+P tissueSample
+P title
+P titleEIDR
+P toLocation
+P toRecipient
+P tocContinuation
+P tocEntry
+P tongueWeight
+P tool
+P torque
+P totalHistoricalEnrollment
+P totalJobOpenings
+P totalPaymentDue
+P totalPrice
+P totalTime
+P tourBookingPage
+P touristType
+P track
+P trackingNumber
+P trackingUrl
+P tracks
+P trailer
+P trailerWeight
+P trainName
+P trainNumber
+P trainingSalary
+P transFatContent
+P transcript
+P transitTime
+P transitTimeLabel
+P translationOfWork
+P translator
+P transmissionMethod
+P travelBans
+P trialDesign
+P tributary
+P tripOrigin
+P typeOfBed
+P typeOfGood
+P typicalAgeRange
+P typicalCreditsPerTerm
+P typicalTest
+P underName
+P unitCode
+P unitText
+P unnamedSourcesPolicy
+P unsaturatedFatContent
+P uploadDate
+P upvoteCount
+P url
+P urlTemplate
+P usNPI
+P usageInfo
+P usedToDiagnose
+P userInteractionCount
+P usesDevice
+P usesHealthPlanIdStandard
+P utterances
+P validFor
+P validForMemberTier
+P validFrom
+P validIn
+P validThrough
+P validUntil
+P value
+P valueAddedTaxIncluded
+P valueGroup
+P valueMaxLength
+P valueMinLength
+P valueName
+P valuePattern
+P valueReference
+P valueRequired
+P variableMeasured
+P variablesMeasured
+P variantCover
+P variesBy
+P vatID
+P vehicleConfiguration
+P vehicleEngine
+P vehicleIdentificationNumber
+P vehicleInteriorColor
+P vehicleInteriorType
+P vehicleModelDate
+P vehicleSeatingCapacity
+P vehicleSpecialUsage
+P vehicleTransmission
+P vendor
+P verificationFactCheckingPolicy
+P version
+P video
+P videoFormat
+P videoFrameSize
+P videoQuality
+P volumeNumber
+P warning
+P warranty
+P warrantyPromise
+P warrantyScope
+P webCheckinTime
+P webFeed
+P weight
+P weightPercentage
+P weightTotal
+P wheelbase
+P width
+P winner
+P wordCount
+P workExample
+P workFeatured
+P workHours
+P workLocation
+P workPerformed
+P workPresented
+P workTranslation
+P workload
+P worksFor
+P worstRating
+P xpath
+P yearBuilt
+P yearlyRevenue
+P yearsInOperation
+P yield

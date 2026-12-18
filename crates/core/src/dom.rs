@@ -209,12 +209,15 @@ impl Dom {
     /// The visible text inside `id`, whitespace collapsed (script and style left out).
     pub fn text_of(&self, id: usize) -> String {
         let mut s = String::new();
-        if self.nodes[id].tag.is_empty() && id != 0 {
-            s.push_str(&self.nodes[id].text);
-        }
-        for d in self.descendants(id) {
-            let n = &self.nodes[d];
-            if n.tag.is_empty() && !self.ancestors(d).any(|a| matches!(self.nodes[a].tag.as_str(), "script" | "style")) {
+        let mut stack = vec![id];
+        while let Some(n) = stack.pop().map(|n| &self.nodes[n]) {
+            if matches!(n.tag.as_str(), "script" | "style") {
+                continue;
+            }
+            for &c in n.children.iter().rev() {
+                stack.push(c);
+            }
+            if n.tag.is_empty() {
                 s.push(' ');
                 s.push_str(&n.text);
             }

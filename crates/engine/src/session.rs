@@ -1052,7 +1052,6 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         r.language = s.lang.clone();
         r.word_count = s.word_count;
         r.hash = s.text_hash;
-        r.structured = structured::read(&s);
         r.empty_hrefs = s.empty_hrefs;
         r.uncrawlable_links = s.uncrawlable_links;
         r.hreflang_outside_head = s.hreflang_outside_head;
@@ -1156,6 +1155,7 @@ fn tree_checks(r: &mut PageRecord, text: &str, base: &Url, config: &CrawlConfig)
     if config.html_validation {
         r.audit.structure = dom.structure.clone();
     }
+    r.structured = structured::items(&dom, base, &config.structured).summary(&config.structured);
     r.audit.a11y = a11y::check(&dom);
     // Applets, and objects or embeds that load Flash, Silverlight or Java.
     let plugin = |n: usize| {

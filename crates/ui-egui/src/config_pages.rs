@@ -14,7 +14,7 @@ use egui::Ui;
 pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page, locked: bool) {
     match page {
         Page::Crawl => crawl(ui, &mut shell.config_draft),
-        Page::Extraction => extraction(ui),
+        Page::Extraction => extraction(ui, &mut shell.config_draft),
         Page::Limits => limits(ui, &mut shell.config_draft),
         Page::Rendering => rendering(ui, &mut shell.config_draft),
         Page::Advanced => advanced(ui, &mut shell.config_draft, locked),
@@ -147,10 +147,10 @@ fn sitemaps(ui: &mut Ui, c: &mut CrawlConfig) {
     });
 }
 
-/// Everything here is read from every page in this version, or not read at all.
-fn extraction(ui: &mut Ui) {
+/// Everything here but the structured data is read from every page in this version, or not read at all.
+fn extraction(ui: &mut Ui, c: &mut CrawlConfig) {
     use crate::pages_dialog::{Cell, table_row};
-    const GROUPS: [(&str, &[(&str, bool)]); 6] = [
+    const GROUPS: [(&str, &[(&str, bool)]); 5] = [
         (
             "Page Details",
             &[
@@ -172,22 +172,21 @@ fn extraction(ui: &mut Ui) {
         ),
         ("URL Details", &[("Response Time", true), ("Last Modified", true), ("HTTP Headers", true), ("Cookies", true)]),
         ("Directives", &[("Meta Robots", true), ("X-Robots-Tag", true)]),
-        (
-            "Structured Data",
-            &[
-                ("JSON-LD", true),
-                ("Microdata", true),
-                ("RDFa", true),
-                ("Schema.org Validation", false),
-                ("Google Rich Result Feature Validation", false),
-                ("Case-Sensitive", false),
-            ],
-        ),
         ("HTML", &[("Store HTML", true), ("Store Rendered HTML", true)]),
         ("PDF", &[("Store PDF", false), ("Extract PDF Properties", false), ("Extract Links", false), ("Extract Link Text", false)]),
     ];
-    stack(ui, GROUPS.len(), |ui, i| {
-        let (title, items) = GROUPS[i];
+    stack(ui, GROUPS.len() + 1, |ui, i| {
+        let Some(&(title, items)) = i.checked_sub(1).and_then(|i| GROUPS.get(i)) else {
+            let s = &mut c.structured;
+            return section(ui, "Structured Data", None, |ui| {
+                table_row(ui, "JSON-LD", vec![Cell::Edit(&mut s.jsonld)]);
+                table_row(ui, "Microdata", vec![Cell::Edit(&mut s.microdata)]);
+                table_row(ui, "RDFa", vec![Cell::Edit(&mut s.rdfa)]);
+                table_row(ui, "Schema.org Validation", vec![Cell::Edit(&mut s.schema_org)]);
+                table_row(ui, "Rich Result Validation", vec![Cell::Never]);
+                table_row(ui, "Case-Sensitive", vec![Cell::Edit(&mut s.case_sensitive)]);
+            });
+        };
         section(ui, title, None, |ui| {
             for (item, on) in items {
                 table_row(ui, item, vec![if *on { Cell::Always } else { Cell::Never }]);

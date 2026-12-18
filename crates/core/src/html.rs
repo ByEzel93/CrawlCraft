@@ -237,14 +237,6 @@ pub struct Scanned {
     /// `<link rel="alternate" hreflang>`: (code, href as written).
     pub hreflang: Vec<(String, String)>,
     pub hreflang_outside_head: bool,
-    /// The text of each `<script type="application/ld+json">`.
-    pub jsonld: Vec<String>,
-    /// Elements with `itemscope`.
-    pub microdata_items: u32,
-    /// Elements with `typeof` (RDFa).
-    pub rdfa_items: u32,
-    /// `itemtype` and `typeof` values, as written.
-    pub item_types: Vec<String>,
     pub empty_hrefs: u32,
     pub uncrawlable_links: u32,
     /// A `<title>` found only after `<head>` ended.
@@ -424,9 +416,6 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
                 }
                 let close_tag = format!("</{name}");
                 let body_end = find_ci(html, i, &close_tag).unwrap_or(b.len());
-                if name == "script" && attr(&attrs, "type").is_some_and(|t| t.trim().eq_ignore_ascii_case("application/ld+json")) {
-                    out.jsonld.push(html[i..body_end].to_string());
-                }
                 i = body_end;
             } else {
                 let before = (out.links.len(), out.protocol_relative, out.empty_hrefs, out.uncrawlable_links);
@@ -567,16 +556,6 @@ fn attr(attrs: &[(String, String)], name: &str) -> Option<String> {
 }
 
 fn open(name: &str, attrs: &[(String, String)], cap: &mut Captures, out: &mut Scanned, in_head: &mut bool) {
-    if attrs.iter().any(|(n, _)| n == "itemscope") {
-        out.microdata_items += 1;
-    }
-    if let Some(t) = attr(attrs, "itemtype") {
-        out.item_types.extend(t.split_whitespace().map(str::to_string));
-    }
-    if let Some(t) = attr(attrs, "typeof") {
-        out.rdfa_items += 1;
-        out.item_types.extend(t.split_whitespace().map(str::to_string));
-    }
     if let Some(id) = attr(attrs, "id").filter(|i| !i.is_empty()) {
         out.ids.push(id);
     }
@@ -1030,19 +1009,17 @@ mod tests {
     }
 
     #[test]
-    fn finds_pagination_hreflang_and_structured_data() {
+    fn finds_pagination_and_hreflang() {
         let s = scan(
             r#"<html><head><link rel="next" href="/p/3"><link rel="prev" href="/p/1">
-            <link rel="alternate" hreflang="en-GB" href="/en/"><script type="application/ld+json">{"@type":"Product"}</script>
-            </head><body><div itemscope itemtype="https://schema.org/Offer"></div><a href="">x</a><a href="javascript:go()">y</a>
+            <link rel="alternate" hreflang="en-GB" href="/en/">
+            </head><body><a href="">x</a><a href="javascript:go()">y</a>
             <link rel="alternate" hreflang="de" href="/de/"></body></html>"#,
         );
         assert_eq!(s.rel_next, vec!["/p/3"]);
         assert_eq!(s.rel_prev, vec!["/p/1"]);
         assert_eq!(s.hreflang.len(), 2);
         assert!(s.hreflang_outside_head);
-        assert!(s.jsonld[0].contains("Product"));
-        assert_eq!(s.microdata_items, 1);
         assert_eq!((s.empty_hrefs, s.uncrawlable_links), (1, 1));
     }
 }

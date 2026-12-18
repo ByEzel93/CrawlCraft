@@ -6,6 +6,7 @@ use crate::config::Thresholds;
 use crate::crawl_analysis::Step;
 use crate::crosspage::{self, PageFlags, SitemapInfo};
 use crate::page::{ContentKind, Indexability, LinkKind, LinkRecord, PageRecord};
+use crate::structured::Severity;
 use crate::{codes, pixels, urls};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -430,7 +431,17 @@ impl TabId {
                 F::UncrawlableOutlinks,
                 F::EmptyAnchorTags,
             ],
-            TabId::StructuredData => vec![F::All, F::ContainsStructuredData, F::Missing, F::ParseErrors, F::MicrodataUrls, F::JsonLdUrls, F::RdfaUrls],
+            TabId::StructuredData => vec![
+                F::All,
+                F::ContainsStructuredData,
+                F::Missing,
+                F::ValidationErrors,
+                F::ValidationWarnings,
+                F::ParseErrors,
+                F::MicrodataUrls,
+                F::JsonLdUrls,
+                F::RdfaUrls,
+            ],
             TabId::Sitemaps => vec![
                 F::All,
                 F::InSitemap,
@@ -601,7 +612,20 @@ impl TabId {
             TabId::Links => {
                 vec![C::Address, C::CrawlDepth, C::Inlinks, C::UniqueInlinks, C::Outlinks, C::ExternalOutlinks, C::Indexability, C::IndexabilityStatus]
             }
-            TabId::StructuredData => vec![C::Address, C::SchemaTypes, C::JsonLd, C::Microdata, C::Rdfa, C::ParseErrors, C::Indexability, C::IndexabilityStatus],
+            TabId::StructuredData => vec![
+                C::Address,
+                C::SchemaTypes,
+                C::TotalTypes,
+                C::UniqueTypes,
+                C::SchemaErrors,
+                C::SchemaWarnings,
+                C::ParseErrors,
+                C::JsonLd,
+                C::Microdata,
+                C::Rdfa,
+                C::Indexability,
+                C::IndexabilityStatus,
+            ],
             TabId::Sitemaps => {
                 vec![C::Address, C::ContentType, C::StatusCode, C::Indexability, C::IndexabilityStatus, C::InSitemaps, C::SitemapEntries, C::Inlinks]
             }
@@ -757,6 +781,8 @@ pub enum FilterId {
     UncrawlableOutlinks,
     EmptyAnchorTags,
     ContainsStructuredData,
+    ValidationErrors,
+    ValidationWarnings,
     ParseErrors,
     MicrodataUrls,
     JsonLdUrls,
@@ -1071,6 +1097,8 @@ impl FilterId {
             F::UncrawlableOutlinks => "Pages With Uncrawlable Internal Outlinks".into(),
             F::EmptyAnchorTags => "Pages With Empty Anchor Tags".into(),
             F::ContainsStructuredData => "Contains Structured Data".into(),
+            F::ValidationErrors => "Validation Errors".into(),
+            F::ValidationWarnings => "Validation Warnings".into(),
             F::ParseErrors => "Parse Errors".into(),
             F::MicrodataUrls => "Microdata URLs".into(),
             F::JsonLdUrls => "JSON-LD URLs".into(),
@@ -1638,6 +1666,8 @@ fn structured(f: FilterId, r: &PageRecord) -> bool {
     match f {
         F::ContainsStructuredData => d.any(),
         F::Missing => !d.any(),
+        F::ValidationErrors => d.count(Severity::Error) > 0,
+        F::ValidationWarnings => d.count(Severity::Warning) > 0,
         F::ParseErrors => d.parse_errors > 0,
         F::MicrodataUrls => d.microdata > 0,
         F::JsonLdUrls => d.jsonld > 0,
@@ -1737,8 +1767,7 @@ fn refreshes_itself(r: &PageRecord) -> bool {
     if target.starts_with('#') {
         return true;
     }
-    let base = r.base_href.as_deref().and_then(|b| urls::resolve(&own, b)).unwrap_or_else(|| own.clone());
-    urls::resolve(&base, target).is_some_and(|t| urls::key(&t) == urls::key(&own))
+    r.base().and_then(|base| urls::resolve(&base, target)).is_some_and(|t| urls::key(&t) == urls::key(&own))
 }
 
 fn response_kind(k: Resp, r: &PageRecord, a: &Analysis) -> bool {
@@ -2211,6 +2240,10 @@ pub enum Column {
     HreflangCode(usize),
     HreflangUrl(usize),
     SchemaTypes,
+    TotalTypes,
+    UniqueTypes,
+    SchemaErrors,
+    SchemaWarnings,
     JsonLd,
     Microdata,
     Rdfa,
@@ -2307,6 +2340,10 @@ impl Column {
             C::HreflangUrl(0) => "HTML hreflang 1 URL",
             C::HreflangUrl(_) => "HTML hreflang 2 URL",
             C::SchemaTypes => "Types",
+            C::TotalTypes => "Total Types",
+            C::UniqueTypes => "Unique Types",
+            C::SchemaErrors => "Errors",
+            C::SchemaWarnings => "Warnings",
             C::JsonLd => "JSON-LD",
             C::Microdata => "Microdata",
             C::Rdfa => "RDFa",
@@ -2394,6 +2431,10 @@ impl Column {
                 | C::ResponseTime
                 | C::UrlLength
                 | C::Occurrences(_)
+                | C::TotalTypes
+                | C::UniqueTypes
+                | C::SchemaErrors
+                | C::SchemaWarnings
                 | C::JsonLd
                 | C::Microdata
                 | C::Rdfa
@@ -2505,6 +2546,10 @@ impl Column {
             C::HreflangCode(i) => r.hreflang.get(i).map(|h| h.code.clone()).unwrap_or_default(),
             C::HreflangUrl(i) => r.hreflang.get(i).map(|h| h.url.clone()).unwrap_or_default(),
             C::SchemaTypes => r.structured.types.join(", "),
+            C::TotalTypes => r.structured.total_types.to_string(),
+            C::UniqueTypes => r.structured.types.len().to_string(),
+            C::SchemaErrors => r.structured.count(Severity::Error).to_string(),
+            C::SchemaWarnings => r.structured.count(Severity::Warning).to_string(),
             C::JsonLd => r.structured.jsonld.to_string(),
             C::Microdata => r.structured.microdata.to_string(),
             C::Rdfa => r.structured.rdfa.to_string(),

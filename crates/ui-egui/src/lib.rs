@@ -183,6 +183,8 @@ pub struct Shell {
     detail_context: Option<(DetailTab, Vec<String>)>,
     /// The link rows the lower table shows, cached by view generation, table and URLs.
     detail_links: Option<(DetailLinksKey, Arc<Vec<crawlcraft_engine::LinkRow>>)>,
+    /// The structured data shown in the lower window, by data generation and address.
+    structured_rows: Option<((u64, String), Arc<details::TextRows>)>,
     /// A double-clicked cell shown whole: (column, value).
     pub cell_popup: Option<(String, String)>,
     pub detail_table: TableState,
@@ -256,6 +258,7 @@ impl Default for Shell {
             detail_selection: widgets::RowSelection::default(),
             detail_context: None,
             detail_links: None,
+            structured_rows: None,
             cell_popup: None,
             detail_tab: DetailTab::UrlDetails,
             detail_table: TableState::default(),
@@ -469,6 +472,19 @@ impl Shell {
         }
         let rows = Arc::new(self.session.with_data(|d| crawlcraft_engine::links::rows(d, table, &key.2, SHOWN)));
         self.detail_links = Some((key, rows.clone()));
+        rows
+    }
+
+    /// The lines of a page's structured data, read from its source again only when they change.
+    fn structured_rows(&mut self, r: &crawlcraft_core::PageRecord) -> Arc<details::TextRows> {
+        let key = (self.session.view_generation(), r.address.clone());
+        if let Some((k, rows)) = &self.structured_rows
+            && *k == key
+        {
+            return rows.clone();
+        }
+        let rows = Arc::new(details::structured(r));
+        self.structured_rows = Some((key, rows.clone()));
         rows
     }
 

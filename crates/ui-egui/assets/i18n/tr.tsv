@@ -936,7 +936,7 @@ Uncrawlable Links	Taranamayan Bağlantılar
 Additionally:	Ayrıca:
 Page Title	Sayfa Başlığı
 Schema.org Validation	Schema.org Doğrulaması
-Google Rich Result Feature Validation	Google Zengin Sonuç Özelliği Doğrulaması
+Rich Result Validation	Zengin Sonuç Doğrulaması
 Case-Sensitive	Büyük/Küçük Harfe Duyarlı
 Extract Links	Bağlantıları Çıkar
 Extract Link Text	Bağlantı Metnini Çıkar
@@ -1063,8 +1063,8 @@ SERP Summary	SERP Özeti
 Orphan Pages	Yetim Sayfalar
 Validation Errors & Warnings Summary	Doğrulama Hataları ve Uyarıları Özeti
 Validation Errors & Warnings	Doğrulama Hataları ve Uyarıları
-Google Rich Results Features Summary	Google Zengin Sonuç Özellikleri Özeti
-Google Rich Results Features	Google Zengin Sonuç Özellikleri
+Rich Result Features Summary	Zengin Sonuç Özellikleri Özeti
+Rich Result Features	Zengin Sonuç Özellikleri
 Javascript	JavaScript
 Javascript Console Log Summary	JavaScript Konsol Günlüğü Özeti
 PageSpeed Opportunities Summary	PageSpeed Fırsatları Özeti
@@ -1512,3 +1512,19 @@ Showing the whole crawl	Taramanın tamamı gösteriliyor
 Showing one segment	Tek segment gösteriliyor
 One Sitemap for Each Segment	Her Segment İçin Ayrı Site Haritası
 Each segment's pages go to a file named after it, the pages in no segment to another, and the sitemap you save lists them all. Without segments it has no effect.	Her segmentin sayfaları onun adını taşıyan bir dosyaya, hiçbir segmentte olmayanlar ayrı bir dosyaya yazılır; kaydettiğin site haritası hepsini listeler. Segment yoksa etkisi olmaz.
+Validation Errors	Doğrulama Hataları
+Validation Warnings	Doğrulama Uyarıları
+Total Types	Toplam Tür
+Unique Types	Benzersiz Tür
+Errors	Hatalar
+All Items and Properties	Tüm Öğeler ve Özellikler
+Property	Özellik
+Problem	Sorun
+Can't be read	Okunamadı
+Schema.org has no type called {0}	Schema.org'da {0} adında bir tür yok
+Schema.org has no property called {0}	Schema.org'da {0} adında bir özellik yok
+{0} is from data-vocabulary.org, which search engines no longer read: use schema.org	{0} data-vocabulary.org'dan; arama motorları bunu artık okumuyor, schema.org kullan
+The JSON-LD block is empty	JSON-LD bloğu boş
+Not valid JSON	Geçerli JSON değil
+There is more text after the JSON ends: check that its braces match	JSON bittikten sonra metin devam ediyor: süslü parantezlerin eşleştiğini kontrol et
+No @context says what the names in this JSON-LD mean	Bu JSON-LD'deki adların ne anlama geldiğini söyleyen bir @context yok

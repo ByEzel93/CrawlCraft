@@ -98,8 +98,11 @@ fn link_table(tab: DetailTab) -> Option<LinkTable> {
 }
 
 /// What the lower table lists: text rows, or the selected URLs' link rows.
+pub(crate) type TextRows = Vec<Vec<String>>;
+
 enum Rows {
     Text(Vec<Vec<String>>),
+    Shared(std::sync::Arc<TextRows>),
     Links(std::sync::Arc<Vec<LinkRow>>),
 }
 
@@ -107,6 +110,7 @@ impl Rows {
     fn len(&self) -> usize {
         match self {
             Rows::Text(r) => r.len(),
+            Rows::Shared(r) => r.len(),
             Rows::Links(r) => r.len(),
         }
     }
@@ -114,6 +118,7 @@ impl Rows {
     fn cell(&self, row: usize, col: usize) -> String {
         match self {
             Rows::Text(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
+            Rows::Shared(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
             Rows::Links(r) => r
                 .get(row)
                 .map(|l| match col {
@@ -168,7 +173,10 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         },
         (DetailTab::Cookies, Some(r)) => cookies(r),
         (DetailTab::DuplicateDetails, Some(r)) => duplicates(shell, r, &a.options),
-        (DetailTab::StructuredDataDetails, Some(r)) => structured(r),
+        (DetailTab::StructuredDataDetails, Some(r)) => {
+            let rows = Rows::Shared(shell.structured_rows(r));
+            return table_of(shell, ui, &rows, true);
+        }
         (DetailTab::AccessibilityDetails, Some(r)) => r
             .audit
             .a11y
@@ -194,7 +202,7 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
         DetailTab::ChromeConsoleLog => &["Type", "Message"],
         DetailTab::Cookies => &["Cookie Name", "Cookie Value", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite"],
         DetailTab::DuplicateDetails => &["Address", "Similarity", "Type"],
-        DetailTab::StructuredDataDetails => &["Format", "Type"],
+        DetailTab::StructuredDataDetails => &["Property", "Value", "Problem"],
         DetailTab::AccessibilityDetails => &["Rule", "Level", "Elements"],
         _ => &LINK_HEADERS,
     };
@@ -202,6 +210,7 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
     let widths: Vec<f32> = match names.len() {
         _ if names == LINK_HEADERS => vec![90.0, 300.0, 300.0, 180.0, 140.0, 60.0, 90.0, 110.0],
         2 => vec![260.0, 900.0],
+        _ if shell.detail_tab == DetailTab::StructuredDataDetails => vec![190.0, 230.0, 520.0],
         3 => vec![500.0, 160.0, 120.0],
         8 => vec![160.0, 260.0, 160.0, 80.0, 200.0, 70.0, 80.0, 80.0],
         n => vec![160.0; n],
@@ -397,17 +406,15 @@ fn duplicates(shell: &Shell, r: &PageRecord, options: &AnalysisOptions) -> Vec<V
     })
 }
 
-fn structured(r: &PageRecord) -> Vec<Vec<String>> {
-    let s = &r.structured;
-    let mut rows: Vec<Vec<String>> = Vec::new();
-    for (format, n) in [("JSON-LD", s.jsonld), ("Microdata", s.microdata), ("RDFa", s.rdfa)] {
-        if n > 0 {
-            rows.push(vec![format.into(), format!("{n} {}", tr("items"))]);
-        }
-    }
-    rows.extend(s.types.iter().map(|t| vec![tr("Type"), t.clone()]));
-    if s.parse_errors > 0 {
-        rows.push(vec![tr("Parse Errors"), s.parse_errors.to_string()]);
-    }
-    rows
+/// The tree of a page's structured data: what couldn't be read, then each item with its properties
+/// set in under it.
+pub(crate) fn structured(r: &PageRecord) -> TextRows {
+    let unread = r.structured.errors.iter().map(|e| vec!["JSON-LD".to_string(), tr("Can't be read"), crate::i18n::problem(e)]);
+    let items = crawlcraft_core::structured::of_page(r).into_iter().map(|l| {
+        let name = if l.property.is_empty() { l.format.label() } else { &l.property };
+        let problems: Vec<String> = l.problems.iter().map(|p| crate::i18n::tr_args(p.message().0, &[p.message().1])).collect();
+        let value = if l.id.is_empty() { l.value } else { format!("{} · {}", l.value, l.id) };
+        vec![format!("{}{name}", "\u{2003}".repeat(l.depth)), value, problems.join("; ")]
+    });
+    unread.chain(items).collect()
 }

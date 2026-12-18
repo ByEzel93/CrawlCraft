@@ -1225,6 +1225,10 @@ pub struct Analysis {
     pub near: HashMap<String, (u32, f32)>,
     /// Link Score per address (see [`crate::link_score`]).
     pub link_scores: HashMap<String, u8>,
+    /// The configured segments, and the positions of those each URL is in (see
+    /// [`Analysis::with_segments`]).
+    pub segments: Vec<crate::segments::Segment>,
+    pub(crate) segments_of: HashMap<String, Vec<u8>>,
     /// Names of the configured custom searches and extractors (see [`Analysis::with_custom`]).
     pub searches: Vec<String>,
     pub extractors: Vec<String>,
@@ -1994,9 +1998,12 @@ impl TabId {
         v
     }
 
-    /// [`TabId::columns`] plus the columns of the configured custom searches and extractors.
+    /// [`TabId::columns`] plus the Segments column and those of the custom searches and extractors.
     pub fn columns_in(self, a: &Analysis) -> Vec<Column> {
         let mut v = self.columns();
+        if !a.segments.is_empty() && !v.is_empty() {
+            v.push(Column::Segments);
+        }
         let n = |len: usize| 0..len.min(usize::from(u8::MAX)) as u8;
         match self {
             TabId::CustomSearch => v.extend(n(a.searches.len()).map(Column::SearchHits)),
@@ -2203,6 +2210,8 @@ pub enum Column {
     ParseErrors,
     InSitemaps,
     SitemapEntries,
+    /// The names of the segments the URL is in.
+    Segments,
     /// The first value of an Open Graph or card tag, by its name (`og:title`).
     SocialTag(&'static str),
     ReadingEase,
@@ -2241,6 +2250,7 @@ impl Column {
         use Column as C;
         match self {
             C::Address => "Address",
+            C::Segments => "Segments",
             C::ContentType => "Content Type",
             C::StatusCode => "Status Code",
             C::Status => "Status",
@@ -2345,7 +2355,7 @@ impl Column {
             C::SchemaTypes => 220.0,
             C::Title1 | C::Meta1 | C::Keywords1 | C::H1First | C::H1Second | C::H2First | C::H2Second | C::AltText => 220.0,
             C::ContentType => 200.0,
-            C::IndexabilityStatus | C::MetaRobots1 | C::XRobotsTag1 | C::MetaRefresh1 | C::LastModified => 150.0,
+            C::Segments | C::IndexabilityStatus | C::MetaRobots1 | C::XRobotsTag1 | C::MetaRefresh1 | C::LastModified => 150.0,
             C::Hash => 140.0,
             C::Status | C::Indexability => 110.0,
             _ => 100.0,
@@ -2405,6 +2415,7 @@ impl Column {
         let fetched = r.status_code > 0;
         match self {
             C::Address => r.address.clone(),
+            C::Segments => a.segment_names(&r.address),
             C::ContentType => r.content_type.clone(),
             C::StatusCode => r.status_code.to_string(),
             C::Status => r.status.clone(),

@@ -327,7 +327,7 @@ fn reports_menu() -> Vec<Entry> {
     vec![
         act("Crawl Overview", MenuAction::CrawlOverview),
         sub("Issues Overview", vec![act("Found in Crawl", MenuAction::IssuesOverview), report(R::AllIssues)]),
-        off("Segments Overview"),
+        report(R::Segments),
         group("Redirects", &[R::AllRedirects, R::RedirectChains, R::RedirectCanonicalChains, R::RedirectsToError]),
         group("Canonicals", &[R::CanonicalChains, R::NonIndexableCanonicals]),
         group("Pagination", &[R::Non200Pagination, R::UnlinkedPagination]),

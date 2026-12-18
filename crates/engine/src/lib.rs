@@ -14,6 +14,7 @@ pub mod render;
 pub mod reports;
 pub mod robots;
 pub mod saved;
+pub mod segments;
 pub mod session;
 pub mod sitemap_export;
 

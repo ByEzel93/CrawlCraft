@@ -7,8 +7,10 @@ use std::time::{Duration, Instant};
 
 use craft_mcp::roots::{Access, Roots};
 use craft_mcp_server::{Effect, Info, Options, Server, Tools, object, string, text_result, tool};
-use crawlcraft_core::{CrawlConfig, FilterId, TabId};
+use crawlcraft_core::query::{Field, Op};
+use crawlcraft_core::{CrawlConfig, FilterId, TabId, segments};
 use crawlcraft_engine::reports::Report;
+use crawlcraft_engine::segments::View;
 use crawlcraft_engine::{Command, LinkTable, Session, SpiderState, export, issues};
 use serde_json::{Value, json};
 
@@ -50,6 +52,10 @@ fn integer(desc: &str) -> Value {
 fn tab_prop() -> Value {
     let ids: Vec<&str> = TabId::ALL.into_iter().filter(|t| t.supported()).map(|t| t.id()).collect();
     json!({"type": "string", "enum": ids, "description": "The tab, by id (the `overview` tool lists them with their filters)."})
+}
+
+fn segment_views() -> Vec<&'static str> {
+    View::ALL.into_iter().map(View::id).collect()
 }
 
 fn filter_prop() -> Value {
@@ -158,11 +164,25 @@ impl Tools for Crawler {
                 ),
                 Effect::Files,
             ),
+            tool(
+                "segments",
+                "Counts for each segment",
+                "How many URLs and issues each segment of the site holds, under one view. Set segments up with `config_set`: a list of {name, colour: [r, g, b], groups}, where a URL belongs to a segment when all rules of one group hold, and a rule is {field, op, not, value, case_sensitive}.",
+                object(json!({"view": {"type": "string", "enum": segment_views(), "description": "What to count (default overview)."}}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "segment_fields",
+                "What segment rules can be about",
+                "The fields and operators of a segment's rules. A `tab:Filter` field only takes `is_empty`; with `not` it means the URL is in that filter.",
+                none(),
+                Effect::ReadOnly,
+            ),
             tool("config_get", "Read the configuration", "Every crawl setting, as JSON (passwords are never included).", none(), Effect::ReadOnly),
             tool(
                 "config_set",
                 "Change the configuration",
-                "Change crawl settings: give the keys to change, with the names and shapes `config_get` shows. Crawl settings take effect on the next crawl; report settings (thresholds, the ignore switches, the non-descriptive anchor list, the duplicate checks) re-run the analysis of the loaded results at once.",
+                "Change crawl settings: give the keys to change, with the names and shapes `config_get` shows. Crawl settings take effect on the next crawl; report settings (thresholds, the ignore switches, the non-descriptive anchor list, the duplicate checks, the segments) re-run the analysis of the loaded results at once.",
                 object(json!({"settings": {"type": "object", "description": "The settings to change."}}), &["settings"]),
                 Effect::Edits,
             ),
@@ -403,6 +423,9 @@ impl Crawler {
                 let old = s.config();
                 c.auth = old.auth;
                 c.system = old.system;
+                if let Some((i, e)) = segments::problem(&c.segments, &segments::basis(&c)) {
+                    return Err(format!("Segment {} can't be used: {e}. `segment_fields` lists what rules can be about.", i + 1));
+                }
                 self.saving_allowed(&c)?;
                 command(&mut self.session, Command::SetConfig(Box::new(c)))
             }
@@ -432,6 +455,24 @@ impl Crawler {
                     "internal_indexable": counts.internal_indexable, "internal_non_indexable": counts.internal_non_indexable,
                     "filters": lines,
                 }))
+            }
+            "segments" => {
+                let view = match str_arg(args, "view") {
+                    Some(v) => View::ALL.into_iter().find(|x| x.id() == v).ok_or_else(|| format!("There is no view `{v}`"))?,
+                    None => View::default(),
+                };
+                let th = s.config().thresholds;
+                let a = s.analysis();
+                if a.segments.is_empty() {
+                    return Err("There are no segments; add them with `config_set`.".into());
+                }
+                let t = s.with_data(|d| crawlcraft_engine::segments::table(&d.records, &a, &th, view));
+                Ok(json!({"columns": t.headers, "rows": t.rows}))
+            }
+            "segment_fields" => {
+                let a = segments::basis(&s.config());
+                let fields: Vec<String> = Field::all(&a).into_iter().map(|f| f.id(&a)).collect();
+                Ok(json!({"fields": fields, "operators": Op::ALL}))
             }
             "issues" => {
                 let th = s.config().thresholds;

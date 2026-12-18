@@ -1,0 +1,224 @@
+//! What each segment holds: the Segments side tab's tables and the Segments Overview report.
+
+use crawlcraft_core::{Analysis, Indexability, PageRecord, Thresholds, tabs::matches};
+
+use crate::issues::{self, IssueKind, Priority};
+
+/// What the table counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum View {
+    /// How much of the site it is, and how many kinds of issues it has.
+    #[default]
+    Overview,
+    /// How many of its URLs have issues.
+    Issues,
+    IndexabilityStatus,
+    ResponseCodes,
+    CrawlDepth,
+}
+
+const ISSUE_COLUMNS: [&str; 6] = ["Issues", "Warnings", "Opportunities", "High", "Medium", "Low"];
+const STATUSES: [&str; 7] = ["Canonicalised", "noindex", "Blocked by robots.txt", "No Response", "Redirected", "Client Error", "Server Error"];
+const RESPONSES: [&str; 6] = ["Success (2xx)", "Redirection (3xx)", "Client Error (4xx)", "Server Error (5xx)", "No Response", "Blocked by robots.txt"];
+const DEPTHS: [&str; 11] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10+"];
+
+impl View {
+    pub const ALL: [View; 5] = [View::Overview, View::Issues, View::IndexabilityStatus, View::ResponseCodes, View::CrawlDepth];
+
+    /// The id automation and file names use.
+    pub fn id(self) -> &'static str {
+        match self {
+            View::Overview => "overview",
+            View::Issues => "issues",
+            View::IndexabilityStatus => "indexability_status",
+            View::ResponseCodes => "response_codes",
+            View::CrawlDepth => "crawl_depth",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            View::Overview => "Overview",
+            View::Issues => "Issues",
+            View::IndexabilityStatus => "Indexability Status",
+            View::ResponseCodes => "Response Codes",
+            View::CrawlDepth => "Crawl Depth",
+        }
+    }
+
+    /// The columns after the segment's name and its URLs.
+    pub fn columns(self) -> Vec<&'static str> {
+        match self {
+            View::Overview => ["% Segmented", "Indexable", "Non-Indexable"].into_iter().chain(ISSUE_COLUMNS).collect(),
+            View::Issues => ISSUE_COLUMNS.to_vec(),
+            View::IndexabilityStatus => STATUSES.to_vec(),
+            View::ResponseCodes => RESPONSES.to_vec(),
+            View::CrawlDepth => DEPTHS.to_vec(),
+        }
+    }
+}
+
+/// One segment's counts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Row {
+    pub name: String,
+    /// None for the rows of all internal URLs and of those in no segment.
+    pub colour: Option<[u8; 3]>,
+    pub urls: usize,
+    /// Its share of the internal URLs, 0 to 100.
+    pub percent: f64,
+    pub indexable: usize,
+    pub non_indexable: usize,
+    /// Kinds of issues found, and URLs that have one: issues, warnings, opportunities, then high,
+    /// medium and low priority.
+    pub kinds: [usize; 6],
+    pub affected: [usize; 6],
+    pub statuses: [usize; 7],
+    pub responses: [usize; 6],
+    pub depths: [usize; 11],
+}
+
+impl Row {
+    /// The counts `view` shows, without the share of the site.
+    pub fn counts(&self, view: View) -> Vec<usize> {
+        match view {
+            View::Overview => [self.indexable, self.non_indexable].into_iter().chain(self.kinds).collect(),
+            View::Issues => self.affected.to_vec(),
+            View::IndexabilityStatus => self.statuses.to_vec(),
+            View::ResponseCodes => self.responses.to_vec(),
+            View::CrawlDepth => self.depths.to_vec(),
+        }
+    }
+
+    /// The row's cells: its name, its URLs and [`View::columns`].
+    pub fn cells(&self, view: View) -> Vec<String> {
+        let mut v = vec![self.name.clone(), self.urls.to_string()];
+        if view == View::Overview {
+            v.push(format!("{:.2}", self.percent));
+        }
+        v.extend(self.counts(view).iter().map(usize::to_string));
+        v
+    }
+
+    fn add(&mut self, r: &PageRecord, found: &[usize], rules: &[(IssueKind, Priority)]) {
+        self.urls += 1;
+        match r.indexability {
+            Indexability::Indexable => self.indexable += 1,
+            Indexability::NonIndexable => self.non_indexable += 1,
+            Indexability::Unknown => {}
+        }
+        if let Some(i) = STATUSES.iter().position(|s| *s == r.indexability_status) {
+            self.statuses[i] += 1;
+        }
+        let response = match r.status_code {
+            _ if r.blocked_by_robots || r.robots_disallowed => Some(5),
+            0 => Some(4),
+            200..=299 => Some(0),
+            300..=399 => Some(1),
+            400..=499 => Some(2),
+            500.. => Some(3),
+            _ => None,
+        };
+        if let Some(i) = response {
+            self.responses[i] += 1;
+        }
+        self.depths[(r.crawl_depth as usize).min(10)] += 1;
+        let mut has = [false; 6];
+        for (kind, priority) in found.iter().filter_map(|&i| rules.get(i)) {
+            for i in slots(*kind, *priority) {
+                has[i] = true;
+            }
+        }
+        for (n, _) in self.affected.iter_mut().zip(has).filter(|(_, h)| *h) {
+            *n += 1;
+        }
+    }
+}
+
+/// Where an issue counts among [`ISSUE_COLUMNS`].
+fn slots(kind: IssueKind, priority: Priority) -> [usize; 2] {
+    let kind = match kind {
+        IssueKind::Issue => 0,
+        IssueKind::Warning => 1,
+        IssueKind::Opportunity => 2,
+    };
+    let priority = match priority {
+        Priority::High => 3,
+        Priority::Medium => 4,
+        Priority::Low => 5,
+    };
+    [kind, priority]
+}
+
+/// A row for all internal URLs, one for those in no segment, then one for each segment; nothing
+/// when no segments are set up.
+pub fn rows(records: &[PageRecord], a: &Analysis, th: &Thresholds) -> Vec<Row> {
+    if a.segments.is_empty() {
+        return Vec::new();
+    }
+    let rules: Vec<_> = issues::rules().collect();
+    let kinds: Vec<(IssueKind, Priority)> = rules.iter().map(|r| (r.2, r.3)).collect();
+    let named = |name: &str| Row { name: name.into(), ..Row::default() };
+    let mut rows = vec![named("All Segments"), named("Unsegmented")];
+    rows.extend(a.segments.iter().map(|s| Row { colour: Some(s.colour), ..named(&s.name) }));
+    let mut seen = vec![vec![false; rules.len()]; rows.len()];
+    for r in records.iter().filter(|r| r.internal) {
+        let found: Vec<usize> = (0..rules.len()).filter(|&i| matches(rules[i].0, rules[i].1, r, a, th)).collect();
+        let of = a.segments_of(&r.address);
+        let own = if of.is_empty() { vec![1] } else { of.iter().map(|&i| usize::from(i) + 2).collect() };
+        for i in std::iter::once(0).chain(own) {
+            rows[i].add(r, &found, &kinds);
+            for &f in &found {
+                seen[i][f] = true;
+            }
+        }
+    }
+    let total = rows[0].urls;
+    for (row, seen) in rows.iter_mut().zip(seen) {
+        row.percent = if total == 0 { 0.0 } else { row.urls as f64 * 100.0 / total as f64 };
+        for ((kind, priority), _) in kinds.iter().zip(seen).filter(|(_, s)| *s) {
+            for i in slots(*kind, *priority) {
+                row.kinds[i] += 1;
+            }
+        }
+    }
+    rows
+}
+
+/// The table `view` shows, as the report writes it.
+pub fn table(records: &[PageRecord], a: &Analysis, th: &Thresholds, view: View) -> crate::reports::Table {
+    crate::reports::Table {
+        headers: ["Segment", "URLs"].into_iter().chain(view.columns()).map(str::to_string).collect(),
+        rows: rows(records, a, th).iter().map(|r| r.cells(view)).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crawlcraft_core::query::Rule;
+    use crawlcraft_core::segments::Segment;
+
+    #[test]
+    fn each_segment_counts_its_own_urls_and_issues() {
+        let page = |path: &str, title: &str| PageRecord {
+            status_code: 200,
+            content_type: "text/html".into(),
+            titles: vec![title.into()],
+            indexability: Indexability::Indexable,
+            ..PageRecord::new(format!("https://s/{path}"), true, 1)
+        };
+        let records = [page("blog/a", ""), page("blog/b", ""), page("about", "A fine title for this page")];
+        let blog = Segment { groups: vec![vec![Rule { value: "/blog/".into(), ..Rule::default() }]], ..Segment::new("Blog".into(), 0) };
+        let a = Analysis::default().with_segments(&records, &[blog], &Thresholds::default());
+        let rows = rows(&records, &a, &Thresholds::default());
+        let urls: Vec<usize> = rows.iter().map(|r| r.urls).collect();
+        assert_eq!(urls, [3, 1, 2], "all, unsegmented, the blog");
+        assert_eq!(rows[2].affected[0], 2, "both blog pages miss a title");
+        assert!(rows[2].kinds[0] >= 1 && rows[2].kinds[0] > rows[1].kinds[0]);
+        for view in View::ALL {
+            let t = table(&records, &a, &Thresholds::default(), view);
+            assert!(t.rows.iter().all(|r| r.len() == t.headers.len()), "{view:?}");
+        }
+    }
+}

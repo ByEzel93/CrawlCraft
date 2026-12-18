@@ -23,7 +23,7 @@ impl FilterCounts {
         for r in records {
             if r.internal {
                 c.internal += 1;
-                if r.blocked_by_robots {
+                if r.blocked_by_robots || r.robots_disallowed {
                     c.blocked_internal += 1;
                 }
                 // Every internal URL counts, whatever its type: an image that answers 200 is
@@ -35,7 +35,7 @@ impl FilterCounts {
                 }
             } else {
                 c.external += 1;
-                if r.blocked_by_robots {
+                if r.blocked_by_robots || r.robots_disallowed {
                     c.blocked_external += 1;
                 }
             }

@@ -739,17 +739,22 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &Cr
         }
     }
     // Every host's robots.txt is honoured, external ones too, so a blocked external link is
-    // reported as blocked rather than fetched.
-    if config.respect_robots && job.role != Role::Sitemap {
+    // reported as blocked rather than fetched. When it's ignored but reported, a disallowed URL
+    // is marked and crawled all the same.
+    if (config.respect_robots || config.report_robots) && job.role != Role::Sitemap {
         let robots = robots_for(shared, agent, &url, config);
         let pq = &url[url::Position::BeforePath..];
         if !robots.allowed(pq) {
-            r.blocked_by_robots = true;
-            r.status = "Blocked by robots.txt".into();
-            let (i, s) = indexability_of(&r);
-            r.indexability = i;
-            r.indexability_status = s;
-            return Outcome { record: r, scanned: None, sitemap: None };
+            if !config.respect_robots {
+                r.robots_disallowed = true;
+            } else {
+                r.blocked_by_robots = true;
+                r.status = "Blocked by robots.txt".into();
+                let (i, s) = indexability_of(&r);
+                r.indexability = i;
+                r.indexability_status = s;
+                return Outcome { record: r, scanned: None, sitemap: None };
+            }
         }
     }
     let keep = config.cookie_storage != crawlcraft_core::CookieStorage::DoNotStore;

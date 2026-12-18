@@ -45,15 +45,23 @@ fn robots(ui: &mut Ui, c: &mut CrawlConfig) {
 
 fn robots_choice(ui: &mut Ui, c: &mut CrawlConfig) {
     field(ui, &tr("robots.txt Settings"), &tr("Whether the crawl keeps out of what a site's robots.txt disallows."), |ui| {
-        let label = if c.respect_robots { "Respect robots.txt" } else { "Ignore robots.txt" };
-        egui::ComboBox::from_id_salt("cfg_robots").selected_text(tr(label)).width(240.0).show_ui(ui, |ui| {
-            if crate::widgets::dropdown_item(ui, c.respect_robots, &tr("Respect robots.txt"), None).clicked() {
-                c.respect_robots = true;
+        // (respect, report) for each choice; reporting only matters while robots.txt is ignored.
+        let choices = [("Respect robots.txt", true, false), ("Ignore robots.txt", false, false), ("Ignore robots.txt but report status", false, true)];
+        let label = choices[if c.respect_robots {
+            0
+        } else if c.report_robots {
+            2
+        } else {
+            1
+        }]
+        .0;
+        egui::ComboBox::from_id_salt("cfg_robots").selected_text(tr(label)).width(260.0).show_ui(ui, |ui| {
+            for (l, respect, report) in choices {
+                if crate::widgets::dropdown_item(ui, l == label, &tr(l), None).clicked() {
+                    c.respect_robots = respect;
+                    c.report_robots = report;
+                }
             }
-            if crate::widgets::dropdown_item(ui, !c.respect_robots, &tr("Ignore robots.txt"), None).clicked() {
-                c.respect_robots = false;
-            }
-            crate::widgets::not_yet(ui, egui::Button::selectable(false, tr("Ignore robots.txt but report status")));
         });
     });
 }

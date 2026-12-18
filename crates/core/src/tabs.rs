@@ -2426,7 +2426,7 @@ impl Column {
 
 /// Indexability of a fetched page from its status, directives and canonical.
 pub fn indexability_of(r: &PageRecord) -> (Indexability, String) {
-    if r.blocked_by_robots {
+    if r.blocked_by_robots || r.robots_disallowed {
         return (Indexability::NonIndexable, "Blocked by robots.txt".into());
     }
     match r.status_code {

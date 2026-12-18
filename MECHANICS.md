@@ -688,6 +688,17 @@ and writes one CSV per supported tab, then prints the issues.
   window it's set before a crawl (the configuration is locked while results are loaded); through
   automation (`config_set`) a change re-runs the analysis of the loaded results at once.
 
+## robots.txt: ignore but report
+
+- Spider › robots.txt offers Respect, Ignore, and Ignore robots.txt but report status. The third
+  still reads each host's robots.txt but crawls what it disallows, and its links are followed as
+  usual. Such a URL's response is reported as usual (its HTTP status class, or No Response when
+  the request fails), so the Response Codes classes stay one partition; the robots verdict shows
+  as Non-Indexable with Indexability Status "Blocked by robots.txt", and in the overview's
+  "Blocked by robots.txt" totals. Response Codes › Blocked by Robots.txt keeps to URLs that weren't
+  fetched (Respect mode). Stored as `report_robots`, which only counts while `respect_robots` is
+  off; the record field is `robots_disallowed`.
+
 ## Tree view
 
 - The main table's second view button shows the tab's URLs (with its filter and search) as a

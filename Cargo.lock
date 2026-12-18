@@ -949,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "crawlcraft"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "clap",
  "crawlcraft-core",
@@ -967,7 +967,7 @@ dependencies = [
 
 [[package]]
 name = "crawlcraft-cli"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "clap",
  "craft-mcp",
@@ -979,7 +979,7 @@ dependencies = [
 
 [[package]]
 name = "crawlcraft-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "chrono",
  "regex",
@@ -990,7 +990,7 @@ dependencies = [
 
 [[package]]
 name = "crawlcraft-engine"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64",
  "chrono",
@@ -1009,7 +1009,7 @@ dependencies = [
 
 [[package]]
 name = "crawlcraft-ui-egui"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "arboard",
  "base64",

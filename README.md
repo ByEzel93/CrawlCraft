@@ -1,91 +1,51 @@
 <div align="center">
 
-# CrawlCraft
+<img src="docs/images/banner.png" alt="CrawlCraft: the open-source website crawler and SEO audit tool, written from scratch in Rust. An engraved toad swallows web addresses marked 200, 301, 404 and noindex.">
 
-<img src="assets/app-icon/hicolor/128x128/apps/crawlcraft.png" width="96" alt="The CrawlCraft icon: an engraved toad on a green tile">
-
-**An open-source website crawler and SEO audit tool, written from scratch in Rust.**
-
-**[Download for macOS and Windows](https://github.com/ByEzel93/CrawlCraft/releases/latest)**
+<br>
 
 [![Latest release](https://img.shields.io/github/v/release/ByEzel93/CrawlCraft?include_prereleases&sort=semver)](https://github.com/ByEzel93/CrawlCraft/releases)
 [![CI](https://github.com/ByEzel93/CrawlCraft/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ByEzel93/CrawlCraft/actions/workflows/ci.yml)
-[![Release build](https://github.com/ByEzel93/CrawlCraft/actions/workflows/release.yml/badge.svg)](https://github.com/ByEzel93/CrawlCraft/actions/workflows/release.yml)
-[![Rust 1.95+](https://img.shields.io/badge/rust-1.95%2B-orange?logo=rust)](https://www.rust-lang.org)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#license)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-lightgrey)](#download)
-[![Status: early alpha](https://img.shields.io/badge/status-early%20alpha-d69e2e)](#not-yet)
+[![Status: early alpha](https://img.shields.io/badge/status-early%20alpha-d69e2e)](https://github.com/ByEzel93/CrawlCraft/issues)
 
-CrawlCraft is a clean-room reimplementation of the desktop SEO crawler people already know how to use. You enter a site, start the crawl, and every URL it finds goes into tabs: response codes, titles, meta descriptions, headings, canonicals, directives, hreflang, images, structured data and more. Each tab has filters for the problems worth fixing. It is a native, GPU-rendered app (no Electron, no web view), and every action in it is a command that the command-line tool and scripts can run too.
+### [Download for macOS, Windows and Linux](https://github.com/ByEzel93/CrawlCraft/releases/latest)
 
-CrawlCraft follows the architecture and conventions of the [Crafting Apps](https://github.com/storytold/photocraft#the-crafting-apps): the same layered crates, the same "everything is a command" engine, and the same egui front end with design tokens.
+CrawlCraft crawls a website the way a search engine does and shows what needs fixing: broken links, redirects, duplicate titles, missing descriptions, indexing problems and more. It is a fast, native desktop app for macOS, Windows and Linux, with a command-line tool for everything that should run by itself.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/issues-dark.png"><img src="docs/images/issues-light.png" alt="CrawlCraft after a crawl: the list of URLs on the left, and the issues it found, ranked by priority, on the right"></picture>
 
 </div>
 
-## What works today
+## Features
 
-- **Crawling:** Spider mode from a start address, inside its folder or across the whole subdomain. List mode takes a file, typed or pasted URLs, or an XML sitemap.
-  - Several requests run at once.
-  - robots.txt is respected (the longest rule wins), and redirect chains are followed.
-  - Linked XML sitemaps, pagination and hreflang links can be crawled.
-  - Pause, resume and stop.
-- **Tabs and filters:** Internal, External, Security, Response Codes, URL, Page Titles, Meta Description, Meta Keywords, H1, H2, Content, Images, Canonicals, Pagination, Directives, Hreflang, JavaScript, Links, Structured Data, Sitemaps, AMP, Social, Mobile, Accessibility, Validation, Custom Search and Custom Extraction.
-  - Each tab has the filters you'd expect: missing, duplicate, over and under length, multiple, non-indexable, and so on. Their thresholds can be changed.
-  - The table sorts, searches, picks its columns, and switches between a list and a folder tree.
-  - Rows are picked with click, shift-click, command-click, the arrow keys and Command+A; Command+C copies them as tab-separated text, and a double-click shows a cell's whole value.
-  - A right-click opens a menu to copy, open in the browser, crawl again, remove, export the URLs' details and links, check whether a search engine has the page, run public validators, open archived copies, run a page speed test or open robots.txt.
-  - Response Codes splits its filters into internal and external URLs, both in the Overview tree and with a scope list next to the filter list.
-- **Overview:** a tree with the count and share of every tab and filter, with a chart for the one you pick. It follows the tab you're on.
-  - **Issues:** every problem the crawl found, ranked by priority.
-  - **Site Structure:** URLs by crawl depth.
-  - **Response Times:** how fast the pages answered.
-- **Per-URL detail:** the URL's details, inlinks, outlinks, image details, resources, a SERP snippet preview, the rendered page, the browser console log and the raw source.
-  - With several URLs selected, the link tabs list all their links together. Export writes them to CSV, and a right-click opens a link's source or target, or crawls it again.
-- **JavaScript rendering:** pages can be rendered in an installed Chrome or Chromium.
-  - Window size presets, scale, touch emulation and resize to content.
-  - A wait for network idle or a fixed time.
-  - The JavaScript tab compares the raw HTML with the rendered page.
-- **Configuration:** one dialog, with a searchable page tree. Invalid settings are marked on their page, and OK stays off until they're fixed. Its pages:
-  - **Spider:** crawl, extraction, limits, rendering, advanced settings and preferences.
-  - **Include / Exclude:** whole-URL regular expressions, each with a tester.
-  - **URL Rewriting:** www and trailing-slash normalisation, HTTP to HTTPS, lower case, removed parameters and ordered regex replacements.
-  - **CDNs, Speed and User-Agent:** CDN hosts counted as internal, a URLs-per-second limit, and 43 preset user-agents.
-  - **Extra HTTP headers:** sent with every request.
-  - **Custom Search and Extraction:** text and regex searches; CSS, XPath and regex extractors.
-  - **HTTP Basic authentication:** credentials are kept in memory only, never in a file.
-  - **Profiles:** settings saved and loaded as JSON, with an optional default profile loaded at start.
-- **Exports:** CSV for any tab and filter, the selected URLs' rows, their inlinks, outlinks, images and resources, the issues list, the crawl overview, and XML sitemaps of the pages and of their images.
-  - A window sets what a sitemap lists: which kinds of pages and response codes, dates, priorities, change frequencies, images and language versions. A large one is split into several files with an index.
-- **Look:** the familiar layout of the program it models: the dark top bar, the tab strips, the overview pane and the detail pane below, all drawn from theme tokens. The app has its own icon, an engraved toad.
-  - It comes in English and Turkish (Settings › Language: in the CrawlCraft menu on macOS, in File elsewhere), or follows the computer's language.
-- **Settings:** light and dark themes (or follow the computer), a desktop notification when a crawl finishes, an accent colour, a proxy server (with optional user name and password, never saved), IPv4-only connections, trusted certificates for intranet sites (`--trust-cert` on the command line), the export file name pattern (date, domain, crawl and report name tokens) and the browser used for JavaScript rendering.
-- **Saved crawls:** File › Export... saves a crawl to a `.crawlcraft` file and File › Import... opens it again, with recent files and recently crawled URLs in the File menu.
-- **Command line:** `crawlcraft-cli crawl` crawls without a window and writes one CSV per tab, then prints the issues. With `--links` it also writes every URL's inlinks, outlinks, images and resources.
-- **AI assistants (MCP):** `crawlcraft-cli mcp` lets an assistant that speaks the Model Context Protocol start crawls, read the overview, issues and rows, and export files, only inside the folders you allow. Settings › MCP Server gives the configuration to paste.
+<table>
+<tr>
+<td width="25%" valign="top"><img src="docs/images/icons/crawl.svg" width="48" alt=""><br><br><b>Crawl anything</b><br>A whole site, a list of URLs or an XML sitemap, at the speed you set and within robots.txt.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/issues.svg" width="48" alt=""><br><br><b>Find what’s broken</b><br>Broken links, redirects, duplicates and missing tags, ranked by priority.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/inspect.svg" width="48" alt=""><br><br><b>Inspect every URL</b><br>Its links, images, headers, search snippet, rendered page and source.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/render.svg" width="48" alt=""><br><br><b>Render JavaScript</b><br>Open pages in Chrome and compare the result with the raw HTML.</td>
+</tr>
+<tr>
+<td width="25%" valign="top"><img src="docs/images/icons/extract.svg" width="48" alt=""><br><br><b>Extract your data</b><br>Search and extract with text, regex, CSS and XPath rules.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/export.svg" width="48" alt=""><br><br><b>Export and report</b><br>CSV files, reports, XML sitemaps and Markdown.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/automate.svg" width="48" alt=""><br><br><b>Automate it</b><br>Run it from the command line, or let an AI assistant crawl over MCP.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/private.svg" width="48" alt=""><br><br><b>Keep it private</b><br>It runs on your computer, and passwords stay in memory.</td>
+</tr>
+</table>
 
-## What it looks like
+<table>
+<tr>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png"><img src="docs/images/overview-light.png" alt="The Overview: how many URLs each tab and filter holds, with a chart"></picture></td>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/config-dark.png"><img src="docs/images/config-light.png" alt="The Crawl Config dialog on its Spider › Crawl page"></picture></td>
+</tr>
+<tr>
+<td align="center">The whole site at a glance</td>
+<td align="center">Every crawl setting in one searchable place</td>
+</tr>
+</table>
 
-| | |
-|---|---|
-| ![A crawl in progress: the Internal tab, and the Overview tree with its chart](docs/images/crawlcraft-crawl.png) | ![The Crawl Config dialog on its Spider › Crawl page](docs/images/crawlcraft-config.png) |
-
-## Not yet
-
-CrawlCraft is in early alpha. These parts of the menus are shown but disabled, with a note saying they're not available yet:
-
-- saving and opening crawls;
-- scheduling;
-- most reports (redirect and canonical chains, hreflang, insecure content, orphan pages);
-- crawl analysis;
-- visualisations;
-- segments;
-- PageSpeed and other API integrations;
-- forms-based login;
-- spelling and grammar;
-- near-duplicate content settings;
-- an MCP server.
-
-Where a rule or a value couldn't be read from the original program, it is marked "estimated" in [MECHANICS.md](MECHANICS.md).
+CrawlCraft is in early alpha. Features still being built are shown but disabled in the menus; the [issues](https://github.com/ByEzel93/CrawlCraft/issues) track them.
 
 ## Download
 
@@ -110,36 +70,16 @@ The builds are not signed yet, so macOS and Windows ask before running them the 
   Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/CrawlCraft.app`.
 - **Windows:** on the "Windows protected your PC" screen, choose **More info**, then **Run anyway**.
 
-**Updates:** CrawlCraft checks for a new release when it starts (Help › Auto Check for Updates turns that off), and Help › Check for Updates checks at once.
-- When there is one, it shows what's new and offers **Install and Restart**.
-- That downloads the release's file for your system from this repository only, and checks it against the release's `SHA256SUMS.txt`.
-- Then it puts the new version in place of the old one and starts it.
-- Where CrawlCraft can't replace itself (for example, its folder isn't writable), it opens the downloaded file for you to install by hand.
-- On Linux, an AppImage replaces itself. A `.deb`, `.rpm` or `.tar.gz` install downloads the same kind of file for you to install with your package manager.
+CrawlCraft checks for new releases when it starts and can install them (with a `.deb`, `.rpm` or `.tar.gz`, it downloads the file for you); every download is checked against the release's checksums. Help › Auto Check for Updates turns this off.
 
-JavaScript rendering uses an installed Chrome or Chromium (or the one at the path in `CRAWLCRAFT_CHROME`); everything else works without it.
+JavaScript rendering needs an installed Chrome or Chromium; everything else works without it. The Linux builds need glibc 2.28 or later. CrawlCraft is developed on macOS, so the Windows and Linux builds have had less testing.
 
-macOS is where CrawlCraft is developed and tested. The Windows and Linux builds come from the same code and are built on every release, but they have had less testing; please report what you find. The Linux builds need glibc 2.28 or later (2018 and later distributions) and use the desktop portal for file dialogs.
-
-## Build and run
-
-```sh
-git clone https://github.com/ByEzel93/CrawlCraft
-cd CrawlCraft
-cargo run --release -p crawlcraft                      # the desktop app
-cargo run --release -p crawlcraft -- --lang tr         # in Turkish
-```
-
-On macOS, `scripts/macos-bundle.sh release` wraps the built binary in `target/release/CrawlCraft.app`, so the Dock shows the app's name and icon.
-
-**Command line:**
+## Command line
 
 ```sh
 crawlcraft-cli crawl https://example.com/ --output report
-crawlcraft-cli crawl https://example.com/ --exclude '.*\.(css|js)(\?.*)?' --user-agent "MyBot/1.0"
 crawlcraft-cli crawl --list urls.txt --always-follow-redirects
 crawlcraft-cli crawl https://example.com/ --config profile.json --javascript
-crawlcraft-cli crawl https://example.com/ --search 'Price=re:\d+ TL' --extract 'H1=css:h1'
 ```
 
 `crawlcraft-cli crawl --help` lists every option.
@@ -157,17 +97,17 @@ crawlcraft-cli crawl https://example.com/ --search 'Price=re:\d+ TL' --extract '
 }
 ```
 
-**Checks:**
+The assistant can read and write files only inside the two folders you give it.
+
+## Build from source
 
 ```sh
-cargo build
-cargo test
-cargo clippy --all-targets -- -D warnings
+git clone https://github.com/ByEzel93/CrawlCraft
+cd CrawlCraft
+cargo run --release -p crawlcraft
 ```
 
-The desktop app can also draw itself without taking focus and save the window as a picture (`crawlcraft --screenshot shot.png`, with `--url`, `--crawl`, `--tab` and `--config-page`). The pictures above were made that way.
-
-## How it is put together
+## Architecture
 
 | Layer | Crate | Job |
 |---|---|---|
@@ -176,24 +116,19 @@ The desktop app can also draw itself without taking focus and save the window as
 | L2 | `ui-egui` | The front end: theme tokens, translations (English is the key), panels. Panels dispatch command ids and never change the session directly. |
 | Apps | `crawlcraft`, `crawlcraft-cli` | The desktop app (with the native macOS menu bar), and the headless crawler. |
 
-## Principles
+The menus, the toolbar, the command line and MCP all run the same registered commands. CrawlCraft follows the conventions of the [Crafting Apps](https://github.com/storytold/photocraft#the-crafting-apps).
 
-- **Clean room:** built from public web standards (HTTP, HTML, robots.txt, the sitemaps protocol) and from watching how the program it models behaves, never from its code or assets.
-  - Values taken from that program are written down, with where each came from, in [MECHANICS.md](MECHANICS.md) and `mechanics.json`.
-  - The app icon is our own work; how it was made is in [assets/app-icon/README.md](assets/app-icon/README.md).
-- **Everything is a command:** one registry behind the menus, the toolbar and the command-line tool.
-- **Never crash:** no panics in non-test code, and every page, header and file is treated as hostile.
-- **Your data stays yours:** passwords are held in memory only, and nothing about you is sent with a crawl except what you configure.
+The code is our own, written from public web standards and from studying how the program it is an alternative to behaves, its installed files included; that program's code, assets and wording are not copied. [MECHANICS.md](MECHANICS.md) lists what was learned and where it came from.
+
+Passwords are kept in memory only, and nothing about you is sent with a crawl except what you configure.
 
 ## The Craft family
 
-CrawlCraft is an independent community project, built by volunteers for the Craft family of apps. It is not made by the ArtCraft team, and the ArtCraft team is not responsible for it, so please report problems with CrawlCraft [here](https://github.com/ByEzel93/CrawlCraft/issues), not to them. We follow the Craft family's conventions because we like them, and we're glad to support the ArtCraft team and their work.
+CrawlCraft is an independent community project that follows the Craft family's conventions. It is not made by the ArtCraft team, so please report problems [here](https://github.com/ByEzel93/CrawlCraft/issues), not to them.
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) first (it is for people as much as for agents): the clean-room rules, the licence policy and the checks are short and not negotiable. [DESIGN.md](DESIGN.md) has the layout measurements, and [MECHANICS.md](MECHANICS.md) has the crawl rules. Found a bug and fixed it? Open the [report](https://github.com/ByEzel93/CrawlCraft/issues) and the pull request together.
-
-Maintainers: pushing a tag such as `v0.1.0` runs [the release workflow](.github/workflows/release.yml), which builds the macOS and Windows files and puts them in a draft release to read and publish.
+Bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md); [DESIGN.md](DESIGN.md) covers the layout and [MECHANICS.md](MECHANICS.md) the crawl rules.
 
 ## Security
 

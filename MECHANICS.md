@@ -727,9 +727,12 @@ and writes one CSV per supported tab, then prints the issues.
   valid URL (an illegal host character, a broken IPv6 address, a bad port…) is dropped silently.
   On, it is listed as a URL of its own, written as in the page, with no request made: Status
   "Invalid URL (<reason>)", status code 0, so it shows under Response Codes › No Response and as
-  Non-Indexable. It is internal when relative or on the start host, counts toward the crawl total
-  limit, and the link to it is kept, so its inlinks show where it was found. Links dropped on
-  purpose (empty, `#…`, `javascript:`, `mailto:`, `tel:`, `data:`…) stay dropped (estimated).
+  Non-Indexable. It is internal when relative or on the start host (its host read without user
+  info or port, so `http://site:bad/` is still the site), counts toward the crawl total limit and
+  the page's outlinks, and the link to it is kept, so its inlinks show where it was found. In List
+  mode the link is kept but no row is added, as for valid links. Crawl Again leaves such a row as
+  it is, since it can't be requested. Links dropped on purpose (empty, `#…`, `javascript:`,
+  `mailto:`, `tel:`, `data:`…) stay dropped (estimated).
 
 ## Tree view
 

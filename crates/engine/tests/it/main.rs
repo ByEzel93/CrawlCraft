@@ -239,7 +239,7 @@ fn serve_invalid() -> String {
             }
             let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
             let body = if path == "/" {
-                r#"<html><body><a href="http://exa mple.test/">a</a><a href="http://[broken/">b</a><a href="/ok">c</a></body></html>"#
+                r#"<html><body><a href="http://exa mple.test/">a</a><a href="http://[broken/">b</a><a href="http://127.0.0.1:bad/x">d</a><a href="/ok">c</a></body></html>"#
             } else {
                 "<html><body>ok</body></html>"
             };
@@ -254,19 +254,31 @@ fn serve_invalid() -> String {
 #[test]
 fn invalid_links_are_listed_with_the_reason_only_when_asked() {
     let base = serve_invalid();
-    let invalid = |on: bool| {
+    let crawl = |on: bool| {
         let mut s = Session::default();
         let mut c = s.config();
         c.crawl_invalid_links = on;
         s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
         s.dispatch(Command::Start(format!("{base}/"))).expect("start");
         s.wait(|_| {});
-        s.with_data(|d| d.records.iter().filter(|r| r.status.starts_with("Invalid URL")).map(|r| r.address.clone()).collect::<Vec<_>>())
+        s
     };
-    assert!(invalid(false).is_empty(), "skipped by default");
-    let listed = invalid(true);
-    assert_eq!(listed.len(), 2, "both invalid links are listed: {listed:?}");
-    assert!(listed.iter().any(|u| u.contains("exa mple")), "as written: {listed:?}");
+    let invalid = |s: &Session| {
+        s.with_data(|d| d.records.iter().filter(|r| r.status.starts_with("Invalid URL")).map(|r| (r.address.clone(), r.internal)).collect::<Vec<_>>())
+    };
+    let outlinks = |s: &Session| s.with_data(|d| d.records.iter().find(|r| r.address == format!("{base}/")).map(|r| (r.outlinks, r.external_outlinks)));
+    let off = crawl(false);
+    assert!(invalid(&off).is_empty(), "skipped by default");
+    assert_eq!(outlinks(&off), Some((1, 0)), "only the valid link counts");
+    let mut on = crawl(true);
+    let listed = invalid(&on);
+    assert_eq!(listed.len(), 3, "every invalid link is listed: {listed:?}");
+    assert!(listed.iter().any(|(u, internal)| u.contains("exa mple") && !internal), "as written, on another host: {listed:?}");
+    assert!(listed.iter().any(|(u, internal)| u.contains(":bad") && *internal), "a bad port is still the start host: {listed:?}");
+    assert_eq!(outlinks(&on), Some((2, 2)), "the invalid links count as outlinks too");
+    let addresses: Vec<String> = listed.iter().map(|(u, _)| u.clone()).collect();
+    assert_eq!(on.respider(&addresses), Ok(0), "a malformed address isn't crawled again");
+    assert_eq!(invalid(&on).len(), 3, "and its row stays");
 }
 
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and

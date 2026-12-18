@@ -198,6 +198,7 @@ impl Page {
                 "follow_nofollow",
                 "follow_external_nofollow",
                 "check_external",
+                "crawl_invalid_links",
                 "crawl_pagination",
                 "crawl_hreflang",
                 "crawl_amp",

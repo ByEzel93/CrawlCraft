@@ -222,6 +222,29 @@ impl Normalise {
     }
 }
 
+/// How URL Rewriting writes percent-escapes (`%2f`) in a URL's path, query and fragment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PercentEncoding {
+    /// Left as found.
+    #[default]
+    None,
+    /// Hex digits upper-case (`%2F`), and escapes of letters, digits and `-._~` decoded.
+    Uppercase,
+    /// Hex digits lower-case (`%2f`), and escapes of letters, digits and `-._~` decoded.
+    Lowercase,
+}
+
+impl PercentEncoding {
+    pub const ALL: [PercentEncoding; 3] = [PercentEncoding::None, PercentEncoding::Uppercase, PercentEncoding::Lowercase];
+    pub fn label(self) -> &'static str {
+        match self {
+            PercentEncoding::None => "None",
+            PercentEncoding::Uppercase => "Uppercase",
+            PercentEncoding::Lowercase => "Lowercase",
+        }
+    }
+}
+
 /// Configuration > URL Rewriting: changes made to every discovered URL before it's queued.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -230,6 +253,7 @@ pub struct UrlRewrite {
     pub trailing_slash: Normalise,
     pub https: bool,
     pub lowercase: bool,
+    pub percent_encoding: PercentEncoding,
     /// Query parameter names to drop.
     pub remove_params: Vec<String>,
     /// Regex and replacement pairs, applied in order.

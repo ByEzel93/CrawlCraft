@@ -1284,7 +1284,8 @@ fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, confi
                 s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0 });
             }
         } else {
-            *s.data.sitemaps.listed.entry(key).or_default() += 1;
+            // Listed under the URL as it is crawled, after URL Rewriting.
+            *s.data.sitemaps.listed.entry(urls::key(&rules.rewrite(&u))).or_default() += 1;
             enqueue(s, Found { url: &u, kind: LinkKind::Sitemap, follow: true, depth: 1, hops: 0 }, config, start);
         }
     }

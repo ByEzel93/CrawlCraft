@@ -818,61 +818,17 @@ fn sentence_count(text: &str) -> usize {
     n.max(1)
 }
 
-/// Collapses runs of whitespace into single spaces and trims the ends.
+/// Collapses runs of whitespace into single spaces and trims the ends. Characters that only say
+/// where a word may break (soft hyphen, zero-width space) aren't shown, so they're left out.
 pub fn collapse(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+    let shown = s.replace(['\u{ad}', '\u{200b}'], "");
+    shown.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Decodes the common named entities and numeric character references.
+/// Decodes the named and numeric character references that end with `;`. One HTML doesn't have
+/// stays as written, and so does the `&copy=` of an address.
 pub fn decode_entities(s: &str) -> String {
-    if !s.contains('&') {
-        return s.to_string();
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(p) = rest.find('&') {
-        out.push_str(&rest[..p]);
-        let after = &rest[p + 1..];
-        let semi = after.find(';').filter(|&k| k <= 10);
-        let decoded = semi.and_then(|k| entity(&after[..k]).map(|c| (c, k)));
-        match decoded {
-            Some((c, k)) => {
-                out.push(c);
-                rest = &after[k + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = after;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-fn entity(name: &str) -> Option<char> {
-    if let Some(num) = name.strip_prefix('#') {
-        let v = if let Some(hex) = num.strip_prefix('x').or_else(|| num.strip_prefix('X')) { u32::from_str_radix(hex, 16).ok()? } else { num.parse().ok()? };
-        return char::from_u32(v);
-    }
-    Some(match name {
-        "amp" => '&',
-        "lt" => '<',
-        "gt" => '>',
-        "quot" => '"',
-        "apos" => '\'',
-        "nbsp" => ' ',
-        "ndash" => '–',
-        "mdash" => '—',
-        "hellip" => '…',
-        "copy" => '©',
-        "reg" => '®',
-        "rsquo" => '’',
-        "lsquo" => '‘',
-        "ldquo" => '“',
-        "rdquo" => '”',
-        _ => return None,
-    })
+    html_escape::decode_html_entities(s).into_owned()
 }
 
 /// 64-bit FNV-1a, used to spot exact duplicate content.
@@ -898,6 +854,13 @@ mod tests {
         };
         let s = scan_with(html, ScanRules { excluded: Some(&test), position: None, content: None });
         (s.links.into_iter().map(|l| l.href).collect(), asked.into_inner())
+    }
+
+    #[test]
+    fn character_references_are_decoded_and_unknown_ones_kept() {
+        assert_eq!(decode_entities("caf&eacute; &#x2019; &rarr; R&D &nosuch; ?a=1&copy=2"), "café ’ → R&D &nosuch; ?a=1&copy=2");
+        assert_eq!(decode_entities("&CounterClockwiseContourIntegral;"), "∳", "long names too");
+        assert_eq!(collapse(&decode_entities("Web&shy;Assembly&nbsp; 2")), "WebAssembly 2");
     }
 
     #[test]

@@ -30,7 +30,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
             }
         }
     });
-    if shell.overview_tab != OverviewTab::Issues {
+    if !matches!(shell.overview_tab, OverviewTab::Issues | OverviewTab::Segments) {
         search_row(shell, ui);
     }
     match shell.overview_tab {
@@ -38,7 +38,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         OverviewTab::Issues => crate::issues_pane::show(shell, ui),
         OverviewTab::SiteStructure => depth(shell, ui),
         OverviewTab::ResponseTimes => response_times(shell, ui),
-        OverviewTab::Segments | OverviewTab::Api | OverviewTab::Spelling | OverviewTab::SemanticSearch => placeholder(ui, &tr(crate::widgets::NOT_YET)),
+        OverviewTab::Segments => crate::segments_pane::show(shell, ui),
+        OverviewTab::Api | OverviewTab::Spelling | OverviewTab::SemanticSearch => placeholder(ui, &tr(crate::widgets::NOT_YET)),
     }
 }
 

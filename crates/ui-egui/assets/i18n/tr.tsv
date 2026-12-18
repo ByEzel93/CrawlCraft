@@ -1454,3 +1454,56 @@ Crawl analysis finished: {} steps	Tarama analizi bitti: {} adım
 There is no crawl to analyse	Analiz edilecek bir tarama yok
 Pause or stop the crawl before analysing it	Analiz etmeden önce taramayı duraklat ya da durdur
 This report needs Crawl Analysis: run it first	Bu rapor Tarama Analizi'ni gerektiriyor: önce onu çalıştır
+No segments yet.	Henüz segment yok.
+(no name)	(adsız)
+Sort by Name	Ada Göre Sırala
+New Segment	Yeni Segment
+Segment Name	Segment Adı
+Colour	Renk
+Marks the segment in lists and graphs.	Segmenti listelerde ve grafiklerde belirtir.
+Rules	Kurallar
+A URL is in the segment when every rule of one group holds.	Bir grubun bütün kuralları tutan URL segmente girer.
+or	veya
+and	ve
++ Rule	+ Kural
++ Group	+ Grup
+Remove Group	Grubu Kaldır
+Remove Rule	Kuralı Kaldır
+holds the URL	filtresinde
+doesn't hold the URL	filtresinde değil
+contains	içerir
+doesn't contain	içermez
+is	eşittir
+isn't	eşit değildir
+starts with	ile başlar
+doesn't start with	ile başlamaz
+ends with	ile biter
+doesn't end with	ile bitmez
+matches regex	regex'e uyar
+doesn't match regex	regex'e uymaz
+is greater than	büyüktür
+isn't greater than	büyük değildir
+is less than	küçüktür
+isn't less than	küçük değildir
+is empty	boş
+isn't empty	boş değil
+Test on This Crawl	Bu Taramada Dene
+Crawl a site or open a saved crawl first.	Önce bir site tara ya da kayıtlı bir tarama aç.
+{0} of {1} internal URLs are in this segment.	{1} dahili URL'nin {0} tanesi bu segmentte.
+Group the site's URLs by section, template or anything else the tables show, to see each group's issues on its own. A change applies to the results at once, without a new crawl.	Sitenin URL'lerini bölüme, şablona ya da tablolarda görünen herhangi bir şeye göre grupla; her grubun sorunlarını ayrı gör. Değişiklik, yeniden taramaya gerek kalmadan sonuçlara hemen uygulanır.
+Add a rule	Bir kural ekle
+Enter a value to compare with	Karşılaştırılacak bir değer gir
+Enter a name	Bir ad gir
+Another segment has this name	Bu adda başka bir segment var
+There is no column or filter	Böyle bir sütun ya da filtre yok
+A filter only takes "is_empty"	Bir filtre yalnızca "is_empty" alır
+At most {} rules	En fazla {} kural
+At most {} segments	En fazla {} segment
+This segment needs Crawl Analysis: run it first	Bu segment Tarama Analizi'ni gerektiriyor: önce onu çalıştır
+There are no segments: add them under Configuration, Segments	Segment yok: Yapılandırma, Segmentler altından ekle
+Export this table to a CSV file in Downloads	Bu tabloyu İndirilenler'e CSV olarak aktar
+All Segments	Tüm Segmentler
+Unsegmented	Segmentsiz
+Segment	Segment
+% Segmented	Segment %'si
+Make a Copy	Kopyala

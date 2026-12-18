@@ -43,10 +43,11 @@ pub enum Report {
     AccessibilitySummary,
     HttpHeaderSummary,
     CookieSummary,
+    Segments,
 }
 
 impl Report {
-    pub const ALL: [Report; 27] = [
+    pub const ALL: [Report; 28] = [
         Report::AllRedirects,
         Report::RedirectChains,
         Report::RedirectCanonicalChains,
@@ -74,6 +75,7 @@ impl Report {
         Report::AccessibilitySummary,
         Report::HttpHeaderSummary,
         Report::CookieSummary,
+        Report::Segments,
     ];
 
     /// The id used by the CLI, command ids and file names.
@@ -106,6 +108,7 @@ impl Report {
             Report::AccessibilitySummary => "accessibility_violations_summary",
             Report::HttpHeaderSummary => "http_header_summary",
             Report::CookieSummary => "cookie_summary",
+            Report::Segments => "segments_overview",
         }
     }
 
@@ -143,6 +146,7 @@ impl Report {
             Report::AccessibilitySummary => "Accessibility Violations Summary",
             Report::HttpHeaderSummary => "HTTP Header Summary",
             Report::CookieSummary => "Cookie Summary",
+            Report::Segments => "Segments Overview",
         }
     }
 }
@@ -191,6 +195,7 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, th: &Thresholds, count
         R::AccessibilitySummary => accessibility(d),
         R::HttpHeaderSummary => headers(d),
         R::CookieSummary => cookies(d),
+        R::Segments => crate::segments::table(&d.records, a, th, crate::segments::View::Overview),
     }
 }
 

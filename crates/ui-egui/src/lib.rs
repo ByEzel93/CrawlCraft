@@ -22,6 +22,8 @@ pub mod notify;
 pub mod overview;
 pub mod pages_dialog;
 pub mod recent;
+pub mod segments_pane;
+pub mod segments_window;
 pub mod settings_window;
 pub mod sitemap_window;
 pub mod status_bar;
@@ -194,6 +196,7 @@ pub struct Shell {
     pub screenshot: Option<(String, egui::TextureHandle)>,
     pub config_draft: CrawlConfig,
     pub config_ui: config_window::State,
+    pub segments_view: segments_pane::SegmentsView,
     pub settings: settings_window::SettingsState,
     /// The Sitemaps menu's export window, when open.
     pub sitemap: Option<sitemap_window::SitemapWindow>,
@@ -265,6 +268,7 @@ impl Default for Shell {
             screenshot: None,
             config_draft,
             config_ui: config_window::State::default(),
+            segments_view: Default::default(),
             settings: settings_window::SettingsState::default(),
             sitemap: None,
             updates: updates::Updates::default(),

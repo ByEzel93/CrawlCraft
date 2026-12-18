@@ -43,6 +43,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "export.list", description: "List mode: export the uploaded URLs in upload order" },
     CommandInfo { id: "export.issues", description: "Write the Issues list to a CSV file" },
     CommandInfo { id: "export.overview", description: "Write every tab and filter count (the crawl overview) to a CSV file" },
+    CommandInfo { id: "export.segments", description: "Write one view of the Segments tab to a CSV file" },
     CommandInfo { id: "export.report", description: "Write one of the Reports menu's reports (chains, pagination, summaries...) to a CSV file" },
     CommandInfo { id: "library.save", description: "Save the crawl to the crawl library under an id" },
     CommandInfo { id: "library.open", description: "Open a crawl from the crawl library" },
@@ -94,6 +95,8 @@ pub enum Command {
     ExportIssues(PathBuf),
     ExportOverview(PathBuf),
     ExportReport(crate::reports::Report, PathBuf),
+    /// Writes one view of the Segments tab.
+    ExportSegments(crate::segments::View, PathBuf),
     LibrarySave {
         dir: PathBuf,
         id: String,
@@ -155,6 +158,7 @@ impl Command {
             Command::ExportIssues(_) => "export.issues",
             Command::ExportOverview(_) => "export.overview",
             Command::ExportReport(..) => "export.report",
+            Command::ExportSegments(..) => "export.segments",
             Command::LibrarySave { .. } => "library.save",
             Command::LibraryOpen { .. } => "library.open",
             Command::LibraryRename { .. } => "library.rename",
@@ -164,6 +168,8 @@ impl Command {
         }
     }
 }
+
+const NO_SEGMENTS: &str = "There are no segments: add them under Configuration, Segments";
 
 impl Session {
     /// Runs one command. `Ok` carries a short message for the person.
@@ -280,12 +286,25 @@ impl Session {
                 let n = export::overview_csv(&counts, &self.analysis(), &th, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
+            Command::ExportSegments(view, path) => {
+                let th = self.config().thresholds;
+                let a = self.analysis();
+                if a.segments.is_empty() {
+                    return Err(NO_SEGMENTS.into());
+                }
+                let table = self.with_data(|d| crate::segments::table(&d.records, &a, &th, view));
+                let n = crate::reports::csv(&table, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("Exported {n} rows to {}", path.display()))
+            }
             Command::ExportReport(report, path) => {
                 let th = self.config().thresholds;
                 let counts = self.filter_counts();
                 let a = self.analysis();
                 if report == crate::reports::Report::OrphanPages && a.waits_for(TabId::Sitemaps, FilterId::OrphanUrls).is_some() {
                     return Err("This report needs Crawl Analysis: run it first".into());
+                }
+                if report == crate::reports::Report::Segments && a.segments.is_empty() {
+                    return Err(NO_SEGMENTS.into());
                 }
                 let table = self.with_data(|d| crate::reports::build(report, d, &a, &th, &counts));
                 let n = crate::reports::csv(&table, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;

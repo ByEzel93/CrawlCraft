@@ -211,6 +211,15 @@ pub fn tr(english: &str) -> String {
     tr_in(language(), english)
 }
 
+/// A problem's explanation followed by what it is about: "Invalid regular expression: (".
+pub fn problem(msg: &str) -> String {
+    let whole = tr(msg);
+    match msg.split_once(": ") {
+        Some((why, what)) if whole == msg => format!("{}: {what}", tr(why)),
+        _ => whole,
+    }
+}
+
 /// A status message from the engine: the words before the first address or path are translated
 /// (numbers kept), the address or path is shown as it is.
 pub fn message(msg: &str) -> String {

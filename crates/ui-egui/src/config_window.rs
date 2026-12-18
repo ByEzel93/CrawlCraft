@@ -145,6 +145,9 @@ impl Page {
             P::ExcludeUrls => "URLs that match one of these regular expressions are not crawled. One expression a line; it must match the whole URL.",
             P::ContentArea => "Choose which parts of a page count as its content. The word count, readability and near duplicates read only those.",
             P::Duplicates => "Choose what the Content tab reports as duplicate content. A change applies to the results at once, without a new crawl.",
+            P::Segments => {
+                "Group the site's URLs by section, template or anything else the tables show, to see each group's issues on its own. A change applies to the results at once, without a new crawl."
+            }
             P::CrawlAnalysis => {
                 "Some checks need the whole crawl, so they run when it ends or is paused. Crawl Analysis › Start runs them again; crawling on clears what they found."
             }
@@ -172,14 +175,14 @@ impl Page {
 
     /// Whether this version has the page.
     pub fn available(self) -> bool {
-        !matches!(self, P::Spelling | P::Embeddings | P::CustomJavaScript | P::ApiAccess | P::FormsAuth | P::Segments)
+        !matches!(self, P::Spelling | P::Embeddings | P::CustomJavaScript | P::ApiAccess | P::FormsAuth)
     }
 
     /// What of the page can be changed while a crawl is running or loaded: how fast it goes on, and
     /// how its results are read.
     fn while_loaded(self) -> Editable {
         match self {
-            P::Speed | P::Duplicates | P::CrawlAnalysis => Editable::All,
+            P::Speed | P::Duplicates | P::Segments | P::CrawlAnalysis => Editable::All,
             P::Preferences | P::Advanced => Editable::Some,
             _ => Editable::None,
         }
@@ -238,6 +241,7 @@ impl Page {
             P::ContentArea => &["content_area"],
             P::Duplicates => &["duplicates"],
             P::CrawlAnalysis => &["crawl_analysis"],
+            P::Segments => &["segments"],
             P::Markdown => &["markdown"],
             P::ExcludeLinkPaths => &["exclude_link_paths"],
             P::LinkPositions => &["link_positions"],
@@ -276,6 +280,9 @@ pub struct State {
     /// The Add Authentication form, when open: (URL or host, username, password, error).
     pub credential: Option<(String, String, String, String)>,
     pub confirm_clear: bool,
+    /// The Segments page: the search in a rule's list of fields, and the last test's result.
+    pub field_search: String,
+    pub segment_test: Option<Result<(usize, usize), String>>,
 }
 
 /// Opens the dialog at `page`, editing a copy of the current configuration.
@@ -283,6 +290,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_draft = shell.session.config();
     shell.config_ui.page = page;
     shell.config_ui.row = None;
+    shell.config_ui.segment_test = None;
     if let Some(parent) = page.parent() {
         shell.config_ui.collapsed.remove(&parent);
     }
@@ -311,6 +319,10 @@ pub fn errors(c: &CrawlConfig) -> Vec<(Page, String)> {
     }
     if let Some(e) = only(&|t| t.rewrite = c.rewrite.clone()) {
         out.push((P::UrlRewriting, e));
+    }
+    if let Some((i, e)) = crawlcraft_core::segments::problem(&c.segments, &crawlcraft_core::segments::basis(c)) {
+        let name = c.segments.get(i).map(|s| s.name.trim()).unwrap_or_default();
+        out.push((P::Segments, format!("{name}: {}", crate::i18n::problem(&e))));
     }
     if c.crawl_sitemaps && c.crawl_these_sitemaps {
         for line in c.sitemap_urls.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {

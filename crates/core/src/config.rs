@@ -564,6 +564,8 @@ pub struct CrawlConfig {
     pub thresholds: Thresholds,
     /// Anchor text the Links tab counts as non-descriptive (one phrase an entry).
     pub non_descriptive_anchors: Vec<String>,
+    /// Named groups of URLs (see [`crate::segments`]).
+    pub segments: Vec<crate::segments::Segment>,
     pub custom_searches: Vec<crate::custom::CustomSearch>,
     pub extractors: Vec<crate::custom::Extractor>,
     pub render: RenderConfig,
@@ -751,6 +753,7 @@ impl Default for CrawlConfig {
             soft_404_phrases: ["404", "not found", "page cannot be found", "sayfa bulunamadı"].map(String::from).to_vec(),
             thresholds: Thresholds::default(),
             non_descriptive_anchors: crate::crosspage::default_non_descriptive_anchors(),
+            segments: Vec::new(),
             custom_searches: Vec::new(),
             extractors: Vec::new(),
             render: RenderConfig::default(),

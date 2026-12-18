@@ -25,7 +25,7 @@ those are left out for now.
 | Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
 
 Not available yet: the JavaScript tab (needs a page renderer) and PageSpeed (needs an outside speed service); Rendered
-Page; Segments, API and Spelling & Grammar; List, SERP and Compare modes; Visualisations and Crawl Analysis. Each shows a
+Page; API and Spelling & Grammar; List, SERP and Compare modes; Visualisations and Crawl Analysis. Each shows a
 plain note or a greyed-out item saying it isn't available.
 
 ## Theme
@@ -946,6 +946,42 @@ crawling. Source: jar (`seo.spider.config.CrawlAnalysisConfig`, the filter list
    all are equal, all are 100.
 - Redirects are HTTP and HSTS ones. The original also counts meta refresh and JavaScript redirects,
   which ours doesn't keep as links yet.
+
+## Segments
+
+Named, coloured groups of a site's internal URLs. Source: jar (`SegmentInfo`,
+`SpiderSegmentsConfig`, the query and side tab classes), unless marked as ours.
+
+- At most 250 segments with unique names, and at most 500 rules in each. New ones take the next
+  colour of a fixed list (the colours are ours).
+- A URL is in a segment when every rule of one of its groups holds. It is in every segment it
+  matches; where one colour is needed, the first in the list gives it. External URLs are in none.
+- A rule is about a table column or one of the tabs' filters. Operators: contains, is, starts with,
+  ends with, matches regex (anywhere in the value), is greater than, is less than, is empty, and the
+  opposite of each. Greater and less compare numbers when both sides are numbers, text otherwise.
+  Letter case counts only when asked.
+- A rule that needs a Crawl Analysis step which hasn't run leaves its segment empty until it has.
+- Changing the segments sorts a loaded crawl again at once (ours; the original asks first).
+- The original keeps a segment's rules as one line of query text. Ours keeps them as a list in the
+  configuration: `field` (a column's English heading, or `tab:Filter`), `op`, `not`, `value`,
+  `case_sensitive`.
+- Test on This Crawl counts the loaded crawl's URLs in the segment (ours; the original fetches one
+  URL and tries the segment on it).
+
+**Where they show**
+- A Segments column at the end of every tab's table, once there are segments.
+- The Segments side tab: rows for all internal URLs, those in no segment, and each segment, with a
+  graph and a CSV export. Its views:
+
+| View | Columns after the URLs |
+|---|---|
+| Overview | share of the internal URLs, indexable, non-indexable, then the kinds of issues found by type and by priority |
+| Issues | URLs with at least one issue, by type and by priority (ours; the original counts kinds here too) |
+| Indexability Status | one for each reason a URL isn't indexable |
+| Response Codes | 2xx, 3xx, 4xx, 5xx, no response, blocked by robots.txt |
+| Crawl Depth | 0 to 9, 10 and more |
+
+- Reports › Segments Overview writes the Overview view; it needs segments.
 
 ## Tree view
 

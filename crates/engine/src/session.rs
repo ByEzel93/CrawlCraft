@@ -276,7 +276,9 @@ impl Session {
     pub fn set_config(&mut self, config: CrawlConfig) {
         let mut s = self.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // Settings the reports read: a change makes the views work them out again.
-        let reread = s.config.thresholds != config.thresholds || AnalysisOptions::from(&s.config) != AnalysisOptions::from(&config);
+        let reread = s.config.thresholds != config.thresholds
+            || s.config.segments != config.segments
+            || AnalysisOptions::from(&s.config) != AnalysisOptions::from(&config);
         s.config = config;
         if reread {
             s.data.generation += 1;
@@ -319,9 +321,11 @@ impl Session {
             let config = self.config();
             let steps = self.lock().analysed.clone().unwrap_or_default();
             let options = AnalysisOptions { steps, ..AnalysisOptions::from(&config) };
-            let a = self
-                .with_data(|d| Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options))
-                .with_custom(&config.custom_searches, &config.extractors);
+            let a = self.with_data(|d| {
+                Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options)
+                    .with_custom(&config.custom_searches, &config.extractors)
+                    .with_segments(&d.records, &config.segments, &config.thresholds)
+            });
             self.analysis = (g, Arc::new(a));
             self.analysed_at = Some(Instant::now());
         }

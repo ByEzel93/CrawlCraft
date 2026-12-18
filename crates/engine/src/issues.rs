@@ -268,6 +268,11 @@ const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
     ]
 };
 
+/// Every check that counts as an issue: its tab, filter, kind and priority.
+pub(crate) fn rules() -> impl Iterator<Item = &'static (TabId, FilterId, IssueKind, Priority)> {
+    RULES.iter()
+}
+
 /// The issues found so far, issues first, then by priority and size.
 pub fn list(counts: &FilterCounts, th: &Thresholds) -> Vec<Issue> {
     build(counts, th, false)

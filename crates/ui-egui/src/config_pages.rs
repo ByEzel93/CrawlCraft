@@ -263,6 +263,40 @@ fn path_limits(ui: &mut Ui, list: &mut Vec<(String, u32)>) {
     });
 }
 
+/// Archive Website: whether to save each response, and the folder it goes to.
+fn archive_website(ui: &mut Ui, r: &mut crawlcraft_core::RenderConfig) {
+    use crate::pages_dialog::field;
+    let help = tr("Save each page (as rendered, in JavaScript mode) and file the crawl fetches to a folder, laid out by site and path, to browse offline.");
+    field(ui, &tr("Archive Website"), &help, |ui| {
+        let label = if r.archive { "Archive" } else { "Do Not Archive" };
+        let shown = egui::ComboBox::from_id_salt("cfg_archive").selected_text(tr(label)).width(220.0).show_ui(ui, |ui| {
+            for (l, on) in [("Do Not Archive", false), ("Archive", true)] {
+                if crate::widgets::dropdown_item(ui, r.archive == on, &tr(l), None).clicked() {
+                    r.archive = on;
+                }
+            }
+        });
+        let name = format!("{}: {}", tr("Archive Website"), tr(label));
+        shown.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &name));
+    });
+    if !r.archive {
+        return;
+    }
+    field(ui, &tr("Archive Folder"), "", |ui| {
+        let edit = ui.add(egui::TextEdit::singleline(&mut r.archive_folder).desired_width(Theme::URL_FIELD).hint_text(tr("Choose a folder")));
+        let name = tr("Archive Folder");
+        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
+        if ui.button(tr("Choose...")).clicked()
+            && let Some(p) = rfd::FileDialog::new().set_title(tr("Archive Folder")).pick_folder()
+        {
+            r.archive_folder = p.display().to_string();
+        }
+    });
+    if r.archive_folder.trim().is_empty() {
+        crate::pages_dialog::note(ui, crate::pages_dialog::Note::Warning, &tr("Nothing is archived until a folder is chosen."), |_| {});
+    }
+}
+
 fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
     use crate::pages_dialog::{field, spin, switch, switch_fixed};
     let r = &mut c.render;
@@ -277,6 +311,7 @@ fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
             });
         });
     });
+    section(ui, "Archive Website", None, |ui| archive_website(ui, r));
     if r.mode != Rendering::JavaScript {
         return;
     }
@@ -286,9 +321,6 @@ fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
         switch(ui, &mut r.console_log, &tr("Enable JavaScript Error Reporting"), "");
         switch_fixed(ui, false, &tr("Flatten Shadow DOM"));
         switch_fixed(ui, false, &tr("Flatten iframes"));
-        field(ui, &tr("Archive Website"), "", |ui| {
-            crate::widgets::not_yet_combo(ui, "cfg_archive", "Do Not Archive");
-        });
         field(ui, &tr("Render Wait"), "", |ui| {
             egui::ComboBox::from_id_salt("cfg_render_wait").selected_text(tr(r.wait.label())).width(220.0).show_ui(ui, |ui| {
                 for w in RenderWait::ALL {

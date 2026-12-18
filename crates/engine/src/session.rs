@@ -150,6 +150,9 @@ pub(crate) struct Shared {
     robots: HashMap<String, Arc<Robots>>,
     /// Hosts that sent Strict-Transport-Security; a leading "." covers their subdomains too.
     hsts: HashSet<String>,
+    /// Archive Website: responses that couldn't be saved, and the first reason.
+    archive_failures: usize,
+    archive_error: Option<String>,
     /// The cookies kept and sent back (Cookie Storage).
     cookies: crawlcraft_core::cookies::Jar,
     pub(crate) started: Option<Instant>,
@@ -185,6 +188,8 @@ impl Shared {
             config,
             robots: HashMap::new(),
             hsts: HashSet::new(),
+            archive_failures: 0,
+            archive_error: None,
             cookies: crawlcraft_core::cookies::Jar::default(),
             started: None,
             started_at: None,
@@ -338,6 +343,12 @@ impl Session {
             current_rate: if active { s.finished.len() as f64 / 5.0 } else { 0.0 },
             elapsed_secs: elapsed.as_secs(),
         }
+    }
+
+    /// Archive Website: how many responses couldn't be saved in this crawl, and the first reason.
+    pub fn archive_problem(&self) -> Option<(usize, String)> {
+        let s = self.lock();
+        s.archive_error.clone().map(|e| (s.archive_failures, e))
     }
 
     /// The mode of the current (or last) crawl.
@@ -804,7 +815,7 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &Cr
             Outcome { record: r, scanned: None, sitemap: None }
         }
         Ok(f) if job.role == Role::Sitemap => sitemap_outcome(r, f, &url),
-        Ok(f) => fill(r, f, job, &url, config, renderer),
+        Ok(f) => fill(shared, r, f, job, &url, config, renderer),
     }
 }
 
@@ -876,10 +887,13 @@ fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url) -> Outcome {
     Outcome { record: r, scanned: None, sitemap: parsed }
 }
 
-fn fill(mut r: PageRecord, mut f: Fetched, job: &Job, url: &Url, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
+fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, url: &Url, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
     basics(&mut r, &mut f);
     if config.assume_html && r.content_type.trim().is_empty() {
         r.kind = ContentKind::Html;
+    }
+    if !r.is_html() {
+        archive(shared, config, url, false, r.status_code, &f.body);
     }
     r.x_robots_tag = r.header("x-robots-tag").map(str::to_string);
     r.last_modified = r.header("last-modified").map(str::to_string);
@@ -899,6 +913,7 @@ fn fill(mut r: PageRecord, mut f: Fetched, job: &Job, url: &Url, config: &CrawlC
             }
             None => (raw, None),
         };
+        archive(shared, config, url, true, r.status_code, text.as_bytes());
         let s = html::scan(&text);
         r.titles = s.titles.clone();
         r.meta_descriptions = s.meta_descriptions.clone();
@@ -1350,6 +1365,22 @@ fn learn(shared: &Mutex<Shared>, config: &CrawlConfig, u: &Url, f: &Fetched) {
         if policy.contains("includesubdomains") {
             s.hsts.insert(format!(".{}", host.to_ascii_lowercase()));
         }
+    }
+}
+
+/// Archive Website: saves a 2xx response's bytes under the archive folder. A failure is counted
+/// and its first reason kept, for the window to show; the crawl goes on.
+fn archive(shared: &Mutex<Shared>, config: &CrawlConfig, url: &Url, html: bool, status: u16, bytes: &[u8]) {
+    let folder = config.render.archive_folder.trim();
+    if !config.render.archive || folder.is_empty() || !(200..300).contains(&status) || bytes.is_empty() {
+        return;
+    }
+    let path = std::path::Path::new(folder).join(crawlcraft_core::archive::path_for(url, html));
+    let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, bytes));
+    if let Err(e) = written {
+        let mut s = lock(shared);
+        s.archive_failures += 1;
+        s.archive_error.get_or_insert_with(|| format!("Couldn't archive {url}: {e}"));
     }
 }
 

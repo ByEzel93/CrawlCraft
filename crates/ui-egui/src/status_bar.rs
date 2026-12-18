@@ -36,7 +36,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let frac = if p.total == 0 { 0.0 } else { p.completed as f32 / p.total as f32 };
     let label = tr(&format!("Completed {} of {} ({:.0}%) {} Remaining", p.completed, p.total, p.percent(), p.remaining()));
     crate::widgets::paint_progress(painter, bar, frac, &label, [Theme::c().header, Theme::accent_alpha(), Theme::c().text]);
-    if let Some((msg, err)) = &shell.message {
+    let archive = shell.session.archive_problem().map(|(n, first)| (format!("{} {n}: {}", tr("Archive failures:"), crate::i18n::message(&first)), true));
+    if let Some((msg, err)) = archive.as_ref().or(shell.message.as_ref()) {
         let color = if *err { Theme::c().danger } else { Theme::c().text_muted };
         painter.with_clip_rect(Rect::from_min_max(pos2(rect.center().x + 110.0, rect.top()), pos2(bar.left() - 10.0, rect.bottom()))).text(
             pos2(bar.left() - 10.0, y),

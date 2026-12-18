@@ -349,6 +349,27 @@ fn the_old_ajax_scheme_fetches_escaped_fragment_snapshots() {
     assert!(plain.contains(&("/meta".into(), "meta".into())), "and reads the page as served: {plain:?}");
 }
 
+#[test]
+fn archiving_saves_each_page_under_its_host_and_path() {
+    let base = serve_blog();
+    let dir = std::env::temp_dir().join(format!("crawlcraft-archive-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.render.archive = true;
+    c.render.archive_folder = dir.display().to_string();
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let host = base.trim_start_matches("http://").replace(':', "_");
+    let home = std::fs::read_to_string(dir.join(&host).join("index.html")).unwrap_or_default();
+    let post = std::fs::read_to_string(dir.join(&host).join("blog").join("1.html")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(home.contains("/blog/1"), "the home page is saved as index.html: {home:?}");
+    assert_eq!(post, "page", "a post is saved under its path");
+    assert!(s.archive_problem().is_none(), "and nothing failed");
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

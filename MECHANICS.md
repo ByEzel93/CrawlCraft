@@ -746,6 +746,19 @@ and writes one CSV per supported tab, then prints the issues.
   snapshot isn't fetched (the page is kept). Cookies and HSTS policy are learnt from both answers,
   and the snapshot is sent the cookies the page just set. Sitemaps aren't affected.
 
+## Archive Website
+
+- Spider › Rendering › Archive Website: Do Not Archive (default) or Archive, with an Archive Folder
+  (nothing is saved until one is chosen; the page warns). Each 2xx response with a body is saved
+  under `<folder>/<host>[_port]/<path>`: a page as its HTML (as rendered, in JavaScript mode),
+  `index.html` for a path ending in `/`, `.html` added to a page name without an extension; other
+  files under their own name. A query becomes a short hash in the name (`list_q1a2b3c4d.html`),
+  so each query keeps its own file. Every path part keeps only letters, digits and `.-_`, and `.`
+  or `..` parts are dropped, so nothing is written outside the folder. Links in the saved pages
+  aren't rewritten. Our choice: the setting works in every rendering mode, so it sits above the
+  JavaScript-only settings. A file that can't be written doesn't stop the crawl; the status bar
+  shows how many failed and the first reason.
+
 ## Tree view
 
 - The main table's second view button shows the tab's URLs (with its filter and search) as a

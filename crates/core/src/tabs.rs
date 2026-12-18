@@ -1242,6 +1242,8 @@ pub struct AnalysisOptions {
     pub non_descriptive_anchors: Vec<String>,
     /// A meta refresh to the page itself is a reload, not a Redirection (Meta Refresh).
     pub respect_self_refresh: bool,
+    /// What counts as a duplicate in the Content tab.
+    pub duplicates: crate::config::DuplicateChecks,
 }
 
 impl Default for AnalysisOptions {
@@ -1251,15 +1253,56 @@ impl Default for AnalysisOptions {
             ignore_paginated: false,
             non_descriptive_anchors: crosspage::default_non_descriptive_anchors(),
             respect_self_refresh: false,
+            duplicates: Default::default(),
         }
     }
 }
 
 impl AnalysisOptions {
+    /// Whether `r` is checked for duplicate content.
+    fn checks_content(&self, r: &PageRecord) -> bool {
+        r.internal
+            && r.is_html()
+            && (200..300).contains(&r.status_code)
+            && !self.skips_duplicate(r)
+            && !(self.duplicates.indexable_only && r.indexability == Indexability::NonIndexable)
+    }
+
+    /// How many of their [`MINHASH_LEN`](crate::html::MINHASH_LEN) values near duplicates share
+    /// at least.
+    fn near_needs(&self) -> usize {
+        (usize::from(self.duplicates.near_threshold.clamp(1, 100)) * crate::html::MINHASH_LEN).div_ceil(100)
+    }
+
+    /// How two pages' content duplicates each other, if it does.
+    pub fn duplicate(&self, a: &PageRecord, b: &PageRecord) -> Option<Duplicate> {
+        if !self.checks_content(a) || !self.checks_content(b) {
+            return None;
+        }
+        if a.hash != 0 && a.hash == b.hash {
+            return Some(Duplicate::Exact);
+        }
+        let (x, y) = (&a.audit.minhash, &b.audit.minhash);
+        if !self.duplicates.near || x.len() != crate::html::MINHASH_LEN || y.len() != x.len() {
+            return None;
+        }
+        let same = x.iter().zip(y).filter(|(x, y)| x == y).count();
+        (same >= self.near_needs()).then(|| Duplicate::Near(same as f32 / x.len() as f32))
+    }
+
     /// Whether `r` is left out of the duplicate counts.
     fn skips_duplicate(&self, r: &PageRecord) -> bool {
         (self.ignore_non_indexable && r.indexability == Indexability::NonIndexable) || (self.ignore_paginated && !r.rel_prev.is_empty())
     }
+}
+
+/// How one page's content duplicates another's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Duplicate {
+    /// The same text.
+    Exact,
+    /// Nearly the same text: how much of it is shared, 0 to 1.
+    Near(f32),
 }
 
 /// Alt text and size attributes across every `<img>` that shows an image.
@@ -1299,7 +1342,7 @@ impl Analysis {
             if let Some(t) = r.h2.first() {
                 *a.h2s.entry(t.clone()).or_default() += 1;
             }
-            if r.hash != 0 {
+            if r.hash != 0 && options.checks_content(r) {
                 *a.hashes.entry(r.hash).or_default() += 1;
             }
             let au = &r.audit;
@@ -1314,11 +1357,7 @@ impl Analysis {
                 }
             }
         }
-        a.near = if !options.ignore_non_indexable && !options.ignore_paginated {
-            near_duplicates(records)
-        } else {
-            near_duplicates(&records.iter().filter(|r| !options.skips_duplicate(r)).cloned().collect::<Vec<_>>())
-        };
+        a.near = near_duplicates(records, &options);
         for r in records {
             for (i, v) in r.audit.extracted.iter().enumerate() {
                 if a.extract_width.len() <= i {
@@ -1454,7 +1493,7 @@ pub fn matches(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &T
         TabId::H2 => text_element(filter, &r.h2, &a.h2s, t.h2_over_chars, 0, (u32::MAX, 0, false), r),
         TabId::Content => match filter {
             FilterId::NearDuplicates => a.near.get(&r.address).is_some_and(|n| n.0 > 0),
-            FilterId::ExactDuplicates => r.hash != 0 && a.hashes.get(&r.hash).copied().unwrap_or(0) > 1,
+            FilterId::ExactDuplicates => r.hash != 0 && a.options.checks_content(r) && a.hashes.get(&r.hash).copied().unwrap_or(0) > 1,
             FilterId::LowContentPages => r.word_count < t.low_content_words,
             // Flesch bands: 30 to 49 is difficult, under 30 very difficult.
             FilterId::ReadabilityDifficult => r.audit.reading_ease.is_some_and(|s| (30.0..50.0).contains(&s)),
@@ -2013,42 +2052,45 @@ fn js_value(c: Column, r: &PageRecord) -> String {
     }
 }
 
-/// Similarity from which two pages count as near duplicates (the modelled program's default).
-pub const NEAR_DUPLICATE_THRESHOLD: f32 = 0.9;
-
-/// Pages whose MinHash signatures agree on at least [`NEAR_DUPLICATE_THRESHOLD`] of their values.
-/// Candidate pairs come from banding (16 bands of 4 values), so not every pair is compared.
-fn near_duplicates(records: &[PageRecord]) -> HashMap<String, (u32, f32)> {
+/// The pages that are near duplicates of others ([`AnalysisOptions::duplicate`]).
+///
+/// Only pages that share a band of their MinHash values are compared. The bands are short enough
+/// that two pages alike enough always share one, except that a band shared by 500 pages or more
+/// is passed over.
+fn near_duplicates(records: &[PageRecord], options: &AnalysisOptions) -> HashMap<String, (u32, f32)> {
     use crate::html::MINHASH_LEN;
-    const ROWS: usize = 4;
-    let pages: Vec<&PageRecord> =
-        records.iter().filter(|r| r.internal && r.is_html() && (200..300).contains(&r.status_code) && r.audit.minhash.len() == MINHASH_LEN).collect();
+    let mut out: HashMap<String, (u32, f32)> = HashMap::new();
+    if !options.duplicates.near {
+        return out;
+    }
+    let pages: Vec<&PageRecord> = records.iter().filter(|r| options.checks_content(r) && r.audit.minhash.len() == MINHASH_LEN).collect();
+    // With more bands than values that may differ, one band at least has no difference.
+    let may_differ = MINHASH_LEN - options.near_needs();
+    let rows = [4, 2].into_iter().find(|rows| MINHASH_LEN / rows > may_differ).unwrap_or(1);
     let mut buckets: HashMap<(usize, &[u32]), Vec<usize>> = HashMap::new();
     for (i, p) in pages.iter().enumerate() {
-        for (b, band) in p.audit.minhash.chunks(ROWS).enumerate() {
-            buckets.entry((b, band)).or_default().push(i);
+        for band in p.audit.minhash.chunks(rows).enumerate() {
+            buckets.entry(band).or_default().push(i);
         }
     }
-    let mut pairs: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
-    for group in buckets.values().filter(|g| g.len() > 1 && g.len() < 500) {
-        for (k, &i) in group.iter().enumerate() {
-            for &j in &group[k + 1..] {
-                pairs.insert((i.min(j), i.max(j)));
+    // The last page each page was compared with, so no pair is compared twice.
+    let mut compared = vec![usize::MAX; pages.len()];
+    for (i, p) in pages.iter().enumerate() {
+        for band in p.audit.minhash.chunks(rows).enumerate() {
+            let Some(group) = buckets.get(&band).filter(|g| g.len() < 500) else { continue };
+            for &j in group.iter().filter(|&&j| j > i) {
+                if std::mem::replace(&mut compared[j], i) == i {
+                    continue;
+                }
+                // Exact duplicates are listed under their own filter.
+                if let Some(Duplicate::Near(alike)) = options.duplicate(p, pages[j]) {
+                    for p in [i, j] {
+                        let e = out.entry(pages[p].address.clone()).or_insert((0, 0.0));
+                        e.0 += 1;
+                        e.1 = e.1.max(alike);
+                    }
+                }
             }
-        }
-    }
-    let mut out: HashMap<String, (u32, f32)> = HashMap::new();
-    for (i, j) in pairs {
-        let (a, b) = (&pages[i].audit.minhash, &pages[j].audit.minhash);
-        let sim = a.iter().zip(b).filter(|(x, y)| x == y).count() as f32 / MINHASH_LEN as f32;
-        // Exact duplicates are listed under their own filter.
-        if sim < NEAR_DUPLICATE_THRESHOLD || pages[i].hash == pages[j].hash {
-            continue;
-        }
-        for p in [i, j] {
-            let e = out.entry(pages[p].address.clone()).or_insert((0, 0.0));
-            e.0 += 1;
-            e.1 = e.1.max(sim);
         }
     }
     out
@@ -2445,6 +2487,7 @@ impl Column {
             C::SearchHits(i) => r.audit.search_hits.get(usize::from(i)).copied().unwrap_or(0).to_string(),
             C::Extracted(i, k) => r.audit.extracted.get(usize::from(i)).and_then(|v| v.get(usize::from(k))).cloned().unwrap_or_default(),
             C::ClosestSimilarity => a.near.get(&r.address).map(|n| format!("{:.0}%", n.1 * 100.0)).unwrap_or_default(),
+            C::NearDuplicateCount if !a.options.duplicates.near => String::new(),
             C::NearDuplicateCount => a.near.get(&r.address).map(|n| n.0).unwrap_or(0).to_string(),
             C::Readability => r.audit.reading_ease.map(|s| readability_band(s).to_string()).unwrap_or_default(),
         }
@@ -2569,9 +2612,56 @@ mod tests {
         let changed = text.replace("word150", "other");
         let different: String = (0..300).map(|i| format!("thing{i} ")).collect();
         let recs = vec![with_body("https://a.test/1", &text), with_body("https://a.test/2", &changed), with_body("https://a.test/3", &different)];
-        let near = near_duplicates(&recs);
+        let near = near_duplicates(&recs, &AnalysisOptions::default());
         assert!(near.contains_key("https://a.test/1") && near.contains_key("https://a.test/2"));
         assert!(!near.contains_key("https://a.test/3"));
+    }
+
+    #[test]
+    fn the_duplicate_settings_decide_what_the_content_filters_show() {
+        use crate::config::DuplicateChecks;
+        // About half of the two texts' five-word runs are shared.
+        let text = |other: usize| (0..300).map(|i| if i < other { format!("other{i} ") } else { format!("word{i} ") }).collect::<String>();
+        let mut recs = vec![with_body("https://a.test/1", &text(0)), with_body("https://a.test/2", &text(100)), with_body("https://a.test/copy", &text(0))];
+        recs[2].indexability = Indexability::NonIndexable;
+        let shown = |filter, duplicates: DuplicateChecks| {
+            let a = Analysis::compute_with(&recs, &[], &[], &SitemapInfo::default(), AnalysisOptions { duplicates, ..AnalysisOptions::default() });
+            let t = Thresholds::default();
+            recs.iter().filter(|r| matches(TabId::Content, filter, r, &a, &t)).map(|r| r.address.trim_start_matches("https://a.test/")).collect::<Vec<_>>()
+        };
+        let (near, exact) = (FilterId::NearDuplicates, FilterId::ExactDuplicates);
+        let checks = DuplicateChecks::default();
+        let at = |near_threshold| DuplicateChecks { near_threshold, ..DuplicateChecks::default() };
+        assert_eq!(shown(near, checks.clone()), [""; 0], "too different for 90%");
+        assert_eq!(shown(near, at(30)), ["1", "2", "copy"], "but not for 30%");
+        assert_eq!(shown(near, DuplicateChecks { near: false, ..at(30) }), [""; 0], "switched off");
+        assert_eq!(shown(near, DuplicateChecks { indexable_only: true, ..at(30) }), ["1", "2"]);
+        assert_eq!(shown(exact, checks.clone()), ["1", "copy"]);
+        assert_eq!(shown(exact, DuplicateChecks { indexable_only: true, ..checks }), [""; 0], "the copy isn't indexable");
+    }
+
+    #[test]
+    fn no_near_duplicate_is_missed_at_any_threshold() {
+        use crate::html::MINHASH_LEN;
+        for near_threshold in 1..=100 {
+            let duplicates = crate::config::DuplicateChecks { near_threshold, ..Default::default() };
+            let options = AnalysisOptions { duplicates, ..AnalysisOptions::default() };
+            let mut recs = [page("https://a.test/1", "a"), page("https://a.test/2", "b")];
+            for (n, r) in recs.iter_mut().enumerate() {
+                r.hash = n as u64 + 1;
+                r.audit.minhash = vec![7; MINHASH_LEN];
+            }
+            // As many different values as allowed, spread over as many bands as they can be.
+            let spread = (0..4).flat_map(|first| (first..MINHASH_LEN).step_by(4));
+            for k in spread.take(MINHASH_LEN - options.near_needs()) {
+                recs[1].audit.minhash[k] = 8;
+            }
+            assert_eq!(near_duplicates(&recs, &options).len(), 2, "at {near_threshold}%");
+            if let Some(v) = recs[1].audit.minhash.iter_mut().find(|v| **v == 7) {
+                *v = 8;
+            }
+            assert!(near_duplicates(&recs, &options).is_empty(), "one value more at {near_threshold}%");
+        }
     }
 
     #[test]

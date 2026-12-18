@@ -251,7 +251,8 @@ impl Session {
         let reread = s.config.ignore_non_indexable_issues != config.ignore_non_indexable_issues
             || s.config.ignore_paginated_duplicates != config.ignore_paginated_duplicates
             || s.config.non_descriptive_anchors != config.non_descriptive_anchors
-            || s.config.respect_self_refresh != config.respect_self_refresh;
+            || s.config.respect_self_refresh != config.respect_self_refresh
+            || s.config.duplicates != config.duplicates;
         s.config = config;
         if reread {
             s.data.generation += 1;
@@ -295,6 +296,7 @@ impl Session {
                 ignore_paginated: config.ignore_paginated_duplicates,
                 non_descriptive_anchors: config.non_descriptive_anchors.clone(),
                 respect_self_refresh: config.respect_self_refresh,
+                duplicates: config.duplicates.clone(),
             };
             let a = self
                 .with_data(|d| Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options))

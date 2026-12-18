@@ -155,7 +155,7 @@ impl Tools for Crawler {
             tool(
                 "config_set",
                 "Change the configuration",
-                "Change crawl settings: give the keys to change, with the names and shapes `config_get` shows. Crawl settings take effect on the next crawl; report settings (thresholds, the ignore switches, the non-descriptive anchor list) re-run the analysis of the loaded results at once.",
+                "Change crawl settings: give the keys to change, with the names and shapes `config_get` shows. Crawl settings take effect on the next crawl; report settings (thresholds, the ignore switches, the non-descriptive anchor list, the duplicate checks) re-run the analysis of the loaded results at once.",
                 object(json!({"settings": {"type": "object", "description": "The settings to change."}}), &["settings"]),
                 Effect::Edits,
             ),

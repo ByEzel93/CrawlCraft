@@ -233,8 +233,8 @@ and writes one CSV per supported tab, then prints the issues.
 - Content area: word count, readability and near duplicates read the body without `<nav>` and
   `<footer>` (the original's default content area) unless Content › Content Area says otherwise;
   the exact-duplicate hash keeps the whole body.
-- Near duplicates: MinHash (64 values) of five-word shingles, 90% threshold (the original's
-  default, from its issue text), exact duplicates excluded; candidates come from 16 bands of 4.
+- Near duplicates: MinHash (64 values) of five-word shingles, 90% threshold by default (the
+  original's, from its issue text), exact duplicates excluded; see Duplicates for the settings.
 - Broken Bookmark: a same-site link `#fragment` whose target (crawled as 200 HTML) has no such
   `id` or `<a name>`; `#!`, `#/` routes and `#top` are left out (estimated). The page holding the
   link is the one flagged.
@@ -816,6 +816,22 @@ and writes one CSV per supported tab, then prints the issues.
   pages leaves the others as they were read, so near duplicates then compare pages read with
   different areas; crawl the site again to compare like with like.
 - An area ends with its element; an unclosed one ends with the element around it.
+
+## Duplicates
+
+- Configuration › Content › Duplicates covers the Content tab's Exact Duplicates and Near
+  Duplicates filters, the near-duplicate columns and the Duplicate Details tab. The Duplicate
+  filters of titles, descriptions and headings don't read it.
+- Only Check Indexable Pages for Duplicates: non-indexable pages are no one's duplicate. Our
+  choice: off by default, as results were before the setting existed.
+- Enable Near Duplicates (on by default, our choice): off, the filter and its columns are empty.
+- Near Duplicate Similarity Threshold: 1 to 100%, 90% by default. Similarity is the share of the 64
+  MinHash values two pages have in common, so it moves in steps of about 1.6% and is an estimate.
+- Only internal HTML pages answered with a 2xx are compared, and only pairs sharing a band of
+  values. Bands are 4 values long, or 2 or 1 at lower thresholds, so a pair alike enough always
+  shares one. A band shared by 500 pages or more is passed over: large sets of nearly identical
+  pages can be missed.
+- A change works the analysis out again at once, without a new crawl.
 
 ## Tree view
 

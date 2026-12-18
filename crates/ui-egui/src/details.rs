@@ -6,7 +6,7 @@ use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{DataTable, Glyph, TabSpec, TableState, light_button, overflow_button, placeholder, search_field, tab_strip};
 use crate::{DetailTab, Shell};
-use crawlcraft_core::{PageRecord, TabId, Thresholds, pixels};
+use crawlcraft_core::{AnalysisOptions, Duplicate, PageRecord, TabId, Thresholds, pixels};
 use crawlcraft_engine::{Command, LINK_HEADERS, LinkRow, LinkTable};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
@@ -167,7 +167,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             }
         },
         (DetailTab::Cookies, Some(r)) => cookies(r),
-        (DetailTab::DuplicateDetails, Some(r)) => duplicates(shell, r),
+        (DetailTab::DuplicateDetails, Some(r)) => duplicates(shell, r, &a.options),
         (DetailTab::StructuredDataDetails, Some(r)) => structured(r),
         (DetailTab::AccessibilityDetails, Some(r)) => r
             .audit
@@ -380,19 +380,15 @@ fn cookies(r: &PageRecord) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// Pages with the same content (exact) or nearly the same (90% of the MinHash agrees).
-fn duplicates(shell: &Shell, r: &PageRecord) -> Vec<Vec<String>> {
-    let mine = &r.audit.minhash;
+/// Pages with the same content or nearly the same, as the Content filters count them.
+fn duplicates(shell: &Shell, r: &PageRecord, options: &AnalysisOptions) -> Vec<Vec<String>> {
     shell.session.with_data(|d| {
         let mut out: Vec<(f32, Vec<String>)> = Vec::new();
-        for o in d.records.iter().filter(|o| o.address != r.address && o.internal && o.is_html()) {
-            if r.hash != 0 && o.hash == r.hash {
-                out.push((1.1, vec![o.address.clone(), "100%".into(), tr("Exact Duplicates")]));
-            } else if !mine.is_empty() && o.audit.minhash.len() == mine.len() {
-                let same = mine.iter().zip(&o.audit.minhash).filter(|(a, b)| a == b).count() as f32 / mine.len() as f32;
-                if same >= crawlcraft_core::tabs::NEAR_DUPLICATE_THRESHOLD {
-                    out.push((same, vec![o.address.clone(), format!("{:.0}%", same * 100.0), tr("Near Duplicates")]));
-                }
+        for o in d.records.iter().filter(|o| o.address != r.address) {
+            match options.duplicate(r, o) {
+                Some(Duplicate::Exact) => out.push((1.1, vec![o.address.clone(), "100%".into(), tr("Exact Duplicates")])),
+                Some(Duplicate::Near(alike)) => out.push((alike, vec![o.address.clone(), format!("{:.0}%", alike * 100.0), tr("Near Duplicates")])),
+                None => {}
             }
         }
         out.sort_by(|a, b| b.0.total_cmp(&a.0));

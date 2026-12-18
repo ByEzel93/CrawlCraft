@@ -174,6 +174,9 @@ pub struct PageRecord {
     pub meta_robots: Vec<String>,
     pub x_robots_tag: Option<String>,
     pub meta_refresh: Option<String>,
+    /// The page's `<base href>`, against which its relative URLs resolve.
+    #[serde(default)]
+    pub base_href: Option<String>,
     pub canonicals: Vec<String>,
     pub redirect_url: Option<String>,
     pub size_bytes: u64,
@@ -341,6 +344,7 @@ impl PageRecord {
             meta_robots: Vec::new(),
             x_robots_tag: None,
             meta_refresh: None,
+            base_href: None,
             canonicals: Vec::new(),
             redirect_url: None,
             size_bytes: 0,

@@ -471,6 +471,9 @@ pub struct CrawlConfig {
     /// After a host sends Strict-Transport-Security, its http:// links are reported as a 307
     /// to https:// (as a browser goes) instead of being fetched over http.
     pub respect_hsts: bool,
+    /// A meta refresh that reloads the page itself (no URL, or its own URL) is taken as a reload,
+    /// not listed as a redirect.
+    pub respect_self_refresh: bool,
     /// Whether cookies are kept and sent back.
     pub cookie_storage: CookieStorage,
     /// Pages with a noindex directive are crawled (their links followed) but not reported.
@@ -563,6 +566,7 @@ impl Default for CrawlConfig {
             ignore_non_indexable_issues: false,
             ignore_paginated_duplicates: false,
             respect_hsts: false,
+            respect_self_refresh: false,
             cookie_storage: CookieStorage::DoNotStore,
             respect_noindex: false,
             respect_canonicals: false,

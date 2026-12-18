@@ -711,6 +711,15 @@ and writes one CSV per supported tab, then prints the issues.
   is blocked by the same rules as before it was rewritten.
 - A URL a sitemap lists counts as listed under its rewritten form, the one that is crawled, so
   URL Rewriting doesn't put a listed page under "URLs not in Sitemap".
+## Respect Self Referencing Meta Refresh
+
+- Spider › Advanced › Respect Self Referencing Meta Refresh, off by default. Off, every meta
+  refresh that names a URL is listed under Response Codes › Redirection (Meta Refresh). On, a
+  refresh that reloads the page itself (no URL, a `#fragment`, or a URL that resolves, against
+  the page's `<base href>` when it has one, to the page's own) is taken
+  as a reload and left out of that filter; a refresh to another page still counts. Directives ›
+  Refresh lists both either way. A meta refresh doesn't change indexability in either mode.
+  The switch only changes the analysis, so it applies to loaded results at once (estimated).
 
 ## Tree view
 

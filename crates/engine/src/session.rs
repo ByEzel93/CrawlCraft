@@ -245,7 +245,8 @@ impl Session {
         // Options the analysis reads: a change makes the views work it out again.
         let reread = s.config.ignore_non_indexable_issues != config.ignore_non_indexable_issues
             || s.config.ignore_paginated_duplicates != config.ignore_paginated_duplicates
-            || s.config.non_descriptive_anchors != config.non_descriptive_anchors;
+            || s.config.non_descriptive_anchors != config.non_descriptive_anchors
+            || s.config.respect_self_refresh != config.respect_self_refresh;
         s.config = config;
         if reread {
             s.data.generation += 1;
@@ -288,6 +289,7 @@ impl Session {
                 ignore_non_indexable: config.ignore_non_indexable_issues,
                 ignore_paginated: config.ignore_paginated_duplicates,
                 non_descriptive_anchors: config.non_descriptive_anchors.clone(),
+                respect_self_refresh: config.respect_self_refresh,
             };
             let a = self
                 .with_data(|d| Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options))
@@ -885,6 +887,7 @@ fn fill(mut r: PageRecord, mut f: Fetched, job: &Job, url: &Url, config: &CrawlC
         r.meta_keywords = s.meta_keywords.clone();
         r.meta_robots = s.meta_robots.clone();
         r.meta_refresh = s.meta_refresh.clone();
+        r.base_href = s.base_href.clone();
         r.h1 = s.h1.clone();
         r.h2 = s.h2.clone();
         r.language = s.lang.clone();

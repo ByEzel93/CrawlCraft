@@ -781,6 +781,7 @@ Respect noindex	noindex'e Uy
 Respect Canonicals	Kanoniklere Uy
 Respect HSTS Policy	HSTS Politikasına Uy
 Respect Self Referencing Meta Refresh	Kendine Referans Veren Meta Yenilemeye Uy
+Take a meta refresh that reloads the page itself as a reload, and leave it out of Redirection (Meta Refresh).	Sayfanın kendisini yeniden yükleyen meta yenilemeyi yeniden yükleme say ve Yönlendirme (Meta Yenileme) filtresine alma.
 Extract Images from srcset Attribute	Görselleri srcset Özniteliğinden Çıkar
 Crawl Fragment Identifiers	Parça Tanımlayıcılarını Tara
 Perform HTML Validation	HTML Doğrulaması Yap

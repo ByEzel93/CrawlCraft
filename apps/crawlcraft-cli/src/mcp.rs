@@ -217,6 +217,13 @@ impl Tools for Crawler {
                 Effect::Files,
             ),
             tool(
+                "export_images_sitemap",
+                "Export an images sitemap",
+                "Write an XML sitemap of the images on the indexable internal pages.",
+                object(json!({"path": path_prop(Access::Write)}), &["path"]),
+                Effect::Files,
+            ),
+            tool(
                 "export_issues",
                 "Export the issues",
                 "Write the issues list to a CSV file.",
@@ -473,6 +480,10 @@ impl Crawler {
             "export_sitemap" => {
                 let path = self.path(args, Access::Write)?;
                 command(&mut self.session, Command::ExportSitemap(path))
+            }
+            "export_images_sitemap" => {
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportImagesSitemap(path))
             }
             "export_issues" => {
                 let path = self.path(args, Access::Write)?;

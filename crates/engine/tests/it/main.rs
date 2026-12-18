@@ -370,7 +370,7 @@ fn archiving_saves_each_page_under_its_host_and_path() {
     assert!(s.save_problem().is_none(), "and nothing failed");
 }
 
-/// Serves `page(path)` as HTML for every path (robots.txt is 404); returns the base URL.
+/// Serves `page(path)` as HTML for every path (robots.txt and empty pages are 404); returns the base URL.
 fn serve_with(page: fn(&str) -> String) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
@@ -384,7 +384,8 @@ fn serve_with(page: fn(&str) -> String) -> String {
                 line.clear();
             }
             let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
-            let (status, body) = if path == "/robots.txt" { ("404 Not Found", String::new()) } else { ("200 OK", page(&path)) };
+            let body = if path == "/robots.txt" { String::new() } else { page(&path) };
+            let status = if body.is_empty() { "404 Not Found" } else { "200 OK" };
             let mut s = &stream;
             let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         }
@@ -545,6 +546,31 @@ fn pages_are_saved_as_markdown_of_their_content_area() {
     assert!(post.ends_with("---\n\nBody\n"), "the excluded class is left out: {post:?}");
     assert!(!menu, "a page without content gets no file");
     assert!(s.save_problem().is_none(), "and nothing failed");
+}
+
+#[test]
+fn the_images_sitemap_lists_each_pages_working_images() {
+    let base = serve_with(|path| {
+        match path {
+        "/" => r#"<html><body><img src="/b.png?x=1&amp;y=2"><img src="/b.png?x=1&amp;y=2"><img src="/missing.png"><img src="data:image/gif;base64,R0"><img src="https://cdn.invalid/a.png"><a href="/plain">plain</a><a href="/hidden">hidden</a></body></html>"#.into(),
+        "/hidden" => r#"<html><head><meta name="robots" content="noindex"></head><body><img src="/b.png?x=1&amp;y=2"></body></html>"#.into(),
+        "/missing.png" => String::new(),
+        _ => "<html><body>no images</body></html>".into(),
+    }
+    });
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.check_external = false;
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let path = std::env::temp_dir().join(format!("crawlcraft-images-{}.xml", std::process::id()));
+    s.dispatch(Command::ExportImagesSitemap(path.clone())).expect("export");
+    let xml = std::fs::read_to_string(&path).unwrap_or_default();
+    let _ = std::fs::remove_file(&path);
+    let locs: Vec<&str> = xml.lines().map(str::trim).filter(|l| l.contains("loc>")).collect();
+    let image = |u: &str| format!("<image:loc>{u}</image:loc>");
+    assert_eq!(locs, [format!("<loc>{base}/</loc>"), image(&format!("{base}/b.png?x=1&amp;y=2")), image("https://cdn.invalid/a.png")], "{xml}");
 }
 
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and

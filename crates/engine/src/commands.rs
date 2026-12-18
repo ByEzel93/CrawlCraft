@@ -85,6 +85,7 @@ pub enum Command {
         path: PathBuf,
     },
     ExportSitemap(PathBuf),
+    ExportImagesSitemap(PathBuf),
     ExportList(PathBuf),
     ExportIssues(PathBuf),
     ExportOverview(PathBuf),
@@ -144,6 +145,7 @@ impl Command {
             Command::ExportRows { .. } => "export.rows",
             Command::ExportLinks { .. } => "export.links",
             Command::ExportSitemap(_) => "export.sitemap",
+            Command::ExportImagesSitemap(_) => "export.images_sitemap",
             Command::ExportList(_) => "export.list",
             Command::ExportIssues(_) => "export.issues",
             Command::ExportOverview(_) => "export.overview",
@@ -237,6 +239,10 @@ impl Session {
             Command::ExportSitemap(path) => {
                 let n = self.with_data(|d| export::xml_sitemap(d, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Wrote an XML sitemap of {n} URLs to {}", path.display()))
+            }
+            Command::ExportImagesSitemap(path) => {
+                let n = self.with_data(|d| export::images_sitemap(d, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("Wrote an images sitemap of {n} pages to {}", path.display()))
             }
             Command::ExportList(path) => {
                 if self.mode() != crate::session::CrawlMode::List {

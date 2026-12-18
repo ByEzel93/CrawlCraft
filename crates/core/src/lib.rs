@@ -31,6 +31,7 @@ pub mod page;
 pub mod pixels;
 pub mod query;
 pub mod rules;
+pub mod schema_org;
 pub mod segments;
 pub mod sitemap;
 pub mod sitemap_export;

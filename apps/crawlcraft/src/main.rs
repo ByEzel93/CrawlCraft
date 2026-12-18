@@ -52,6 +52,12 @@ struct Args {
     /// Open the right-hand panel on this tab, by its English title (`Issues`, `Site Structure`...).
     #[arg(long)]
     right_tab: Option<String>,
+    /// Open the lower panel on this tab, by its English title (`Inlinks`, `Structured Data Details`...).
+    #[arg(long)]
+    lower_tab: Option<String>,
+    /// Select this URL of the crawl opened with `--open`.
+    #[arg(long, requires = "open")]
+    select: Option<String>,
     /// Show only this segment of the crawl opened with `--open`, by its name.
     #[arg(long, requires = "open")]
     segment: Option<String>,
@@ -204,6 +210,8 @@ fn main() -> eframe::Result<()> {
     let screenshot = args.screenshot.clone();
     let check_updates = args.check_updates;
     let right_tab = args.right_tab.as_deref().and_then(|t| crawlcraft_ui_egui::OverviewTab::ALL.into_iter().find(|o| o.title().eq_ignore_ascii_case(t)));
+    let lower_tab = args.lower_tab.as_deref().and_then(|t| crawlcraft_ui_egui::DetailTab::ALL.into_iter().find(|o| o.title().eq_ignore_ascii_case(t)));
+    let select = args.select.clone();
     let segment = args.segment.clone();
     let menu_action = match args.menu.as_deref() {
         Some(id) => match crawlcraft_ui_egui::menu::MenuAction::from_id(id) {
@@ -263,6 +271,12 @@ fn main() -> eframe::Result<()> {
             }
             if let Some(file) = open {
                 shell.run(crawlcraft_engine::Command::OpenCrawl(file));
+            }
+            if let Some(t) = lower_tab {
+                shell.detail_tab = t;
+            }
+            if select.is_some() {
+                shell.selected_url = select;
             }
             if let Some(name) = segment {
                 let choices = crawlcraft_core::segments::Pick::choices(&shell.session.config().segments);

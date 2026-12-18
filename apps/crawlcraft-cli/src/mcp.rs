@@ -165,6 +165,13 @@ impl Tools for Crawler {
                 Effect::Files,
             ),
             tool(
+                "structured_data",
+                "One URL's structured data",
+                "The items JSON-LD, microdata and RDFa describe on a crawled page, as a tree in lines (`level` is how deep), each with the problems found, and why a block couldn't be read.",
+                object(json!({"url": string("The crawled URL.")}), &["url"]),
+                Effect::ReadOnly,
+            ),
+            tool(
                 "segments",
                 "Counts for each segment",
                 "How many URLs and issues each segment of the site holds, under one view. Set segments up with `config_set`: a list of {name, colour: [r, g, b], groups}, where a URL belongs to a segment when all rules of one group hold, and a rule is {field, op, not, value, case_sensitive}.",
@@ -524,6 +531,17 @@ impl Crawler {
                     let fields: Vec<Value> =
                         export::headers(tab, &a).into_iter().zip(export::cells(r, tab, &a)).map(|(h, v)| json!({"column": h, "value": v})).collect();
                     Ok(json!({"url": url, "tab": tab.id(), "fields": fields}))
+                })
+            }
+            "structured_data" => {
+                let url = str_arg(args, "url").unwrap_or_default();
+                s.with_data(|d| {
+                    let r = d.get(url).ok_or_else(|| format!("{url} isn't in the crawl"))?;
+                    let lines: Vec<Value> = crawlcraft_core::structured::of_page(r)
+                        .into_iter()
+                        .map(|l| json!({"level": l.depth, "format": l.format.label(), "property": l.property, "value": l.value, "id": l.id, "problems": l.problems.iter().map(|p| p.text()).collect::<Vec<_>>()}))
+                        .collect();
+                    Ok(json!({"url": url, "items": lines, "parse_errors": r.structured.errors}))
                 })
             }
             "export_csv" => {

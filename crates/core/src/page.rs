@@ -1,5 +1,7 @@
 //! The record kept for every URL the crawl meets.
 
+use crate::structured::{Finding, Severity};
+
 /// What kind of file a URL turned out to be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ContentKind {
@@ -163,15 +165,29 @@ pub struct StructuredData {
     pub jsonld: u32,
     pub microdata: u32,
     pub rdfa: u32,
-    /// JSON-LD blocks that aren't valid JSON.
+    /// JSON-LD blocks that can't be read.
     pub parse_errors: u32,
     /// Distinct types named (`Product`, `Organization`...), in order of appearance.
     pub types: Vec<String>,
+    /// Types named, repeats included.
+    #[serde(default)]
+    pub total_types: u32,
+    /// Why each of `parse_errors` can't be read.
+    #[serde(default)]
+    pub errors: Vec<String>,
+    /// What the checks found.
+    #[serde(default)]
+    pub findings: Vec<Finding>,
 }
 
 impl StructuredData {
     pub fn any(&self) -> bool {
         self.jsonld + self.microdata + self.rdfa > 0
+    }
+
+    /// How many problems of this severity the checks found.
+    pub fn count(&self, severity: Severity) -> u32 {
+        self.findings.iter().filter(|f| f.problem.severity() == severity).map(|f| f.count).sum()
     }
 }
 
@@ -347,6 +363,12 @@ impl PageAudit {
 }
 
 impl PageRecord {
+    /// What the page's relative addresses are resolved against: its `<base href>`, else its own address.
+    pub fn base(&self) -> Option<url::Url> {
+        let own = url::Url::parse(&self.address).ok()?;
+        Some(self.base_href.as_deref().and_then(|b| crate::urls::resolve(&own, b)).unwrap_or(own))
+    }
+
     pub fn new(address: String, internal: bool, crawl_depth: u32) -> PageRecord {
         PageRecord {
             kind: ContentKind::from_extension(&address),

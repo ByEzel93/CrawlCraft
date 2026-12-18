@@ -31,6 +31,9 @@ pub enum Report {
     InconsistentReturnLinks,
     NonCanonicalReturnLinks,
     NoindexReturnLinks,
+    StructuredErrorsSummary,
+    StructuredErrors,
+    StructuredItems,
     StructuredParseErrors,
     Non200OgImages,
     Non200XImages,
@@ -47,7 +50,7 @@ pub enum Report {
 }
 
 impl Report {
-    pub const ALL: [Report; 28] = [
+    pub const ALL: [Report; 31] = [
         Report::AllRedirects,
         Report::RedirectChains,
         Report::RedirectCanonicalChains,
@@ -63,6 +66,9 @@ impl Report {
         Report::InconsistentReturnLinks,
         Report::NonCanonicalReturnLinks,
         Report::NoindexReturnLinks,
+        Report::StructuredErrorsSummary,
+        Report::StructuredErrors,
+        Report::StructuredItems,
         Report::StructuredParseErrors,
         Report::Non200OgImages,
         Report::Non200XImages,
@@ -96,6 +102,9 @@ impl Report {
             Report::InconsistentReturnLinks => "hreflang_inconsistent_language_return_links",
             Report::NonCanonicalReturnLinks => "hreflang_non_canonical_return_links",
             Report::NoindexReturnLinks => "hreflang_noindex_return_links",
+            Report::StructuredErrorsSummary => "structured_data_validation_summary",
+            Report::StructuredErrors => "structured_data_validation",
+            Report::StructuredItems => "structured_data_items",
             Report::StructuredParseErrors => "structured_data_parse_errors",
             Report::Non200OgImages => "non_200_og_image_urls",
             Report::Non200XImages => "non_200_x_card_image_urls",
@@ -134,6 +143,9 @@ impl Report {
             Report::InconsistentReturnLinks => "Inconsistent Language & Region Return Links",
             Report::NonCanonicalReturnLinks => "Non Canonical Return Links",
             Report::NoindexReturnLinks => "Noindex Return Links",
+            Report::StructuredErrorsSummary => "Validation Errors & Warnings Summary",
+            Report::StructuredErrors => "Validation Errors & Warnings",
+            Report::StructuredItems => "All Items and Properties",
             Report::StructuredParseErrors => "Parse Errors",
             Report::Non200OgImages => "Non-200 OG Image URLs",
             Report::Non200XImages => "Non-200 X Card Image URLs",
@@ -183,6 +195,9 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, th: &Thresholds, count
         R::InconsistentReturnLinks => hreflang(d, |c| c.inconsistent_return),
         R::NonCanonicalReturnLinks => hreflang(d, |c| c.non_canonical_return),
         R::NoindexReturnLinks => hreflang(d, |c| c.noindex_return),
+        R::StructuredErrorsSummary => structured_summary(d),
+        R::StructuredErrors => structured_errors(d),
+        R::StructuredItems => structured_items(d),
         R::StructuredParseErrors => parse_errors(d),
         R::Non200OgImages => social_images(d, |r| r.audit.og_image_url.as_deref()),
         R::Non200XImages => social_images(d, |r| r.audit.x_image_url.as_deref()),
@@ -393,11 +408,74 @@ fn hreflang(d: &CrawlData, keep: impl Fn(&HreflangCheck) -> bool) -> Table {
     t
 }
 
-/// Pages whose structured data couldn't be read.
+/// Structured data that couldn't be read, with the reason.
 fn parse_errors(d: &CrawlData) -> Table {
-    let mut t = Table::new(&["Address", "Parse Errors"]);
+    let mut t = Table::new(&["Address", "Parse Error"]);
     for r in d.records.iter().filter(|r| r.structured.parse_errors > 0) {
-        t.rows.push(vec![r.address.clone(), r.structured.parse_errors.to_string()]);
+        // A crawl saved by an older version has only their number.
+        let unknown = [String::new()];
+        let reasons = if r.structured.errors.is_empty() { &unknown } else { r.structured.errors.as_slice() };
+        t.rows.extend(reasons.iter().map(|e| vec![r.address.clone(), e.clone()]));
+    }
+    t
+}
+
+/// Every problem the structured data checks found.
+fn structured_errors(d: &CrawlData) -> Table {
+    let mut t = Table::new(&["Address", "Item", "Format", "Severity", "Check", "Problem", "Occurrences"]);
+    for r in &d.records {
+        for f in &r.structured.findings {
+            t.rows.push(vec![
+                r.address.clone(),
+                f.item.clone(),
+                f.format.label().into(),
+                f.problem.severity().label().into(),
+                f.problem.check().into(),
+                f.problem.text(),
+                f.count.to_string(),
+            ]);
+        }
+    }
+    t
+}
+
+/// Each different problem, with how many URLs have it and the first that does; the most common first.
+fn structured_summary(d: &CrawlData) -> Table {
+    let mut at: HashMap<_, usize> = HashMap::new();
+    let mut found: Vec<(&crawlcraft_core::structured::Finding, usize, &str)> = Vec::new();
+    for r in &d.records {
+        for f in &r.structured.findings {
+            let i = *at.entry((f.format, &f.item, &f.problem)).or_insert_with(|| {
+                found.push((f, 0, &r.address));
+                found.len() - 1
+            });
+            found[i].1 += 1;
+        }
+    }
+    found.sort_by_key(|(_, urls, _)| std::cmp::Reverse(*urls));
+    let mut t = Table::new(&["Item", "Format", "Check", "Severity", "Problem", "URLs", "First Found At"]);
+    for (f, urls, first) in found {
+        t.rows.push(vec![
+            f.item.clone(),
+            f.format.label().into(),
+            f.problem.check().into(),
+            f.problem.severity().label().into(),
+            f.problem.text(),
+            urls.to_string(),
+            first.to_string(),
+        ]);
+    }
+    t
+}
+
+/// Every item of every page with its properties, read again from the pages' kept source.
+fn structured_items(d: &CrawlData) -> Table {
+    let mut t = Table::new(&["Address", "Format", "Level", "Item", "Property", "Value", "Value's Address", "Problems"]);
+    for r in d.records.iter().filter(|r| r.internal && r.structured.any()) {
+        for l in crawlcraft_core::structured::of_page(r) {
+            let problems = l.problems.iter().map(|p| p.text()).collect::<Vec<_>>().join("; ");
+            t.rows.push(vec![r.address.clone(), l.format.label().into(), l.depth.to_string(), l.item, l.property, l.value, l.id, problems]);
+        }
     }
     t
 }

@@ -132,7 +132,7 @@ cross-page filter decides is ours, written from the filter names, except where a
 | Pagination | Contains Pagination; First Page (next, no prev); Paginated 2+ Pages (has prev); Not in Anchor Tag (a next/prev URL the page doesn't also link with `<a>`); Non-200 (a next/prev URL that was crawled and didn't answer 200); Unlinked (no `<a>` anywhere links to it); Non-Indexable; Multiple (more than one next or prev); Loop (points at itself, or next's next points back); Sequence Error (next's prev, or prev's next, isn't this page) | names: jar; rules estimated |
 | Hreflang | Contains hreflang; Non-200 and Unlinked hreflang URLs; Missing Return Links (a crawled 200 alternate doesn't list this page back); Inconsistent Language & Region Return Links (the code it lists this page under differs from this page's own); Non-Canonical and Noindex Return Links (the alternate is canonicalised / noindex); Incorrect Language & Region Codes (not ISO 639-1, optional four-letter script, optional ISO 3166-1 alpha-2 region, joined by `-`, or `x-default`); Multiple Entries (a code twice); Missing Self Reference; Self Reference Only; Mismatch with HTML Lang Attribute; Not Using Canonical (the page's canonical isn't among its hreflang URLs); Missing X-Default; Missing; Outside `<head>`. Read from `<link>` tags only, not HTTP headers or sitemaps. | names: jar; rules estimated |
 | Links | Pages Without Internal Outlinks; Internal Nofollow Outlinks; Internal Outlinks With No Anchor Text (alt text counts as anchor text); Non-Descriptive Anchor Text (the whole anchor, ignoring case, surrounding spaces and `" ' ! .`, equals one of: click here, click this, find out more, go, here, learn more, more, over here, read here, read more, right here, start, this; internal outlinks only, self links skipped); High External / Internal Outlinks; Follow & Nofollow Internal Inlinks; Internal Nofollow Inlinks Only; High Crawl Depth; Outlinks To Localhost; Non-Indexable Page Inlinks Only; Uncrawlable Internal Outlinks (`javascript:` links); Empty Anchor Tags (`href=""`) | word list and matching rule: `seo.spider.config.LinksFilterConfig.<clinit>`; others estimated |
-| Structured Data | Contains Structured Data; Missing; Parse Errors (a JSON-LD block that isn't valid JSON); Microdata URLs (`itemscope`); JSON-LD URLs; RDFa URLs (`typeof`). Types are named from `@type`, `itemtype` and `typeof`. The original's schema and rich-result validation filters are left out. | names: jar; rules estimated |
+| Structured Data | Contains Structured Data; Missing; Validation Errors; Validation Warnings; Parse Errors; Microdata URLs (`itemscope`); JSON-LD URLs; RDFa URLs (`typeof`). See Structured data. The original's rich-result filters are left out. | names: jar; rules estimated |
 | Sitemaps | URLs in Sitemap; URLs not in Sitemap (indexable 200 pages no sitemap lists); Orphan URLs (listed, crawled, no internal hyperlink to them); Non-Indexable URLs in Sitemap; URLs in Multiple Sitemaps; XML Sitemap with over 50k URLs; XML Sitemap over 50MB (52,428,800 bytes). Empty until a sitemap has been read. | names: jar; rules estimated |
 
 ## Issues
@@ -359,7 +359,7 @@ and writes one CSV per supported tab, then prints the issues.
   - Internal doughnut 1,13,8,8; Response Codes doughnut 10,13,8,8;
   - Issue List 19,5,17,16 (all types and priorities, top 50);
   - Crawl Depth 1,22,35,10.
-- **Widget kinds**, in add-menu order with keys 1–9, 0, -: Chart, Counter, Percentage, Overview Tables, Crawl Total, Crawl Progress, Issue Count, Issue List, Crawl Audit, Segments Chart, Non-Indexable Status. Segments Chart is listed disabled: segments aren't there yet.
+- **Widget kinds**, in add-menu order with keys 1–9, 0, -: Chart, Counter, Percentage, Overview Tables, Crawl Total, Crawl Progress, Issue Count, Issue List, Crawl Audit, Segments Chart, Non-Indexable Status. Segments Chart draws any of the Segments tab's views.
   - Overview Tables: a chart or a table. Summary is a table only.
   - Non-Indexable Status: a doughnut or bars in the original's per-reason colours: Canonicalised #6d7bba, noindex #abb7d8, robots.txt #848484, No Response #ff8d8d, Redirected #fcbb31, 4xx #c92d2d, 5xx #7c1414.
 - **Settings:** Title, then per kind:
@@ -663,8 +663,7 @@ and writes one CSV per supported tab, then prints the issues.
 - Our choice: summaries (console, accessibility, headers, cookies) count a URL once per message,
   rule or header; a cookie is told apart by its name, domain (the page's host when it sets none)
   and path, and counts every Set-Cookie of it.
-- Structured data validation and rich result reports, PageSpeed reports and Segments Overview
-  stay disabled until those features exist.
+- Rich result and PageSpeed reports stay disabled until those features exist.
 
 ## Crawl library (File › Crawls, Storage Mode, Crawl Retention)
 
@@ -995,6 +994,30 @@ Named, coloured groups of a site's internal URLs. Source: jar (`SegmentInfo`,
   in none, named after the sitemap and the segment (`sitemap-blog.xml`), with the index at the chosen
   path. A page in two segments is in both files. Off by default. The original puts the segment's name
   first and calls the index `segments-sitemapindex.xml`.
+
+## Structured data
+
+From the original's settings class, validator classes and texts; the reading rules are from the public
+standards (JSON-LD 1.1, the HTML standard's microdata, RDFa 1.1 Lite with `about`, `content` and
+`datetime`).
+
+- Configuration › Spider › Extraction: JSON-LD, Microdata, RDFa, Schema.org Validation, Case-Sensitive
+  (off: `product` passes as `Product`). In the original all are off at first; ours has all but
+  Case-Sensitive on. A change applies to the next crawl.
+- All three formats become items: types, an address, properties whose value is a text or another item.
+- JSON-LD: names are explained by `@context`. schema.org's is built in (with `schema:`, `type` and
+  `id`); a context at another address isn't fetched, and its names stay apart. `@graph`, `@list`,
+  `@set`, `@value`, `@reverse` and contexts inside items are followed.
+- Parse errors: invalid JSON, an empty block, more text after the JSON's end (mismatched braces), and
+  (ours) names no `@context` explains. Such a block isn't read at all.
+- Schema.org Validation, as in the original, reports only a type or property in schema.org's namespace
+  that the vocabulary (release 30.1) doesn't have: an error. It doesn't judge whether a property fits
+  the type. Names from data-vocabulary.org are a warning, "Outdated Format".
+- The page's record keeps the counts, the type names and the problems. Structured Data Details and the
+  All Items and Properties report read the items again from the kept source (the first 512 KB), so a
+  long page's may be cut short. One value keeps 2,000 characters, one page 5,000 lines.
+- An item another item holds isn't listed on its own. Of items that hold each other, the first is.
+- Left out: RDFa's `rel`/`rev` and Open Graph tags as RDFa.
 
 ## Tree view
 

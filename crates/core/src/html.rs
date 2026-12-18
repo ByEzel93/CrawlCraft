@@ -61,6 +61,8 @@ pub struct Scanned {
     pub meta_keywords: Vec<String>,
     pub meta_robots: Vec<String>,
     pub meta_refresh: Option<String>,
+    /// `<meta name="fragment" content="!">`: the page has an escaped-fragment snapshot.
+    pub meta_fragment: bool,
     pub h1: Vec<String>,
     pub h2: Vec<String>,
     pub canonicals: Vec<String>,
@@ -489,6 +491,7 @@ fn meta(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
             }
             "keywords" => out.meta_keywords.push(collapse(&content)),
             "robots" => out.meta_robots.push(collapse(&content)),
+            "fragment" => out.meta_fragment |= content.trim() == "!",
             _ => {}
         }
     }

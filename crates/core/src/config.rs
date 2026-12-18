@@ -52,14 +52,18 @@ impl Scope {
 pub enum Rendering {
     #[default]
     TextOnly,
+    /// Text only, but `#!` URLs and pages with `<meta name="fragment" content="!">` are fetched in
+    /// their `?_escaped_fragment_=` form, as the retired AJAX crawling scheme asked.
+    OldAjax,
     JavaScript,
 }
 
 impl Rendering {
-    pub const ALL: [Rendering; 2] = [Rendering::TextOnly, Rendering::JavaScript];
+    pub const ALL: [Rendering; 3] = [Rendering::TextOnly, Rendering::OldAjax, Rendering::JavaScript];
     pub fn label(self) -> &'static str {
         match self {
             Rendering::TextOnly => "Text Only",
+            Rendering::OldAjax => "Old AJAX Crawling Scheme",
             Rendering::JavaScript => "JavaScript",
         }
     }

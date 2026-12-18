@@ -269,12 +269,10 @@ fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
     section(ui, "", None, |ui| {
         field(ui, &tr("Rendering"), &tr("See your site as a crawler that reads only the HTML sees it, or as one that runs JavaScript does."), |ui| {
             egui::ComboBox::from_id_salt("cfg_render_mode").selected_text(tr(r.mode.label())).width(220.0).show_ui(ui, |ui| {
-                if crate::widgets::dropdown_item(ui, r.mode == Rendering::TextOnly, &tr(Rendering::TextOnly.label()), None).clicked() {
-                    r.mode = Rendering::TextOnly;
-                }
-                crate::widgets::not_yet(ui, egui::Button::selectable(false, tr("Old AJAX Crawling Scheme")));
-                if crate::widgets::dropdown_item(ui, r.mode == Rendering::JavaScript, &tr(Rendering::JavaScript.label()), None).clicked() {
-                    r.mode = Rendering::JavaScript;
+                for m in Rendering::ALL {
+                    if crate::widgets::dropdown_item(ui, r.mode == m, &tr(m.label()), None).clicked() {
+                        r.mode = m;
+                    }
                 }
             });
         });

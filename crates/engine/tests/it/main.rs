@@ -281,6 +281,74 @@ fn invalid_links_are_listed_with_the_reason_only_when_asked() {
     assert_eq!(invalid(&on).len(), 3, "and its row stays");
 }
 
+/// Serves an AJAX-style site: `/app` links to its `#!state` and has an escaped-fragment snapshot
+/// of it; `/meta` says it has one with `<meta name="fragment" content="!">`.
+fn serve_ajax() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            let mut has_cookie = false;
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                has_cookie |= line.to_ascii_lowercase().starts_with("cookie:") && line.contains("shell=1");
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let title = match path.as_str() {
+                "/" => "home",
+                "/app?_escaped_fragment_=state" => "state snapshot",
+                "/meta?_escaped_fragment_=" => "meta snapshot",
+                "/cookie?_escaped_fragment_=" if has_cookie => "cookie snapshot",
+                "/meta" | "/broken" | "/blocked" | "/cookie" => &path[1..],
+                _ => "shell",
+            };
+            let extra = if ["/meta", "/broken", "/blocked", "/cookie"].contains(&path.as_str()) { r#"<meta name="fragment" content="!">"# } else { "" };
+            let body = if path == "/robots.txt" {
+                "User-agent: *\nDisallow: /blocked?_escaped_fragment_=\n".to_string()
+            } else {
+                format!(
+                    r#"<html><head><title>{title}</title>{extra}</head><body><a href="/app#!state">s</a><a href="/meta">m</a><a href="/broken">b</a><a href="/blocked">x</a><a href="/cookie">c</a></body></html>"#
+                )
+            };
+            let status = if path == "/broken?_escaped_fragment_=" { "404 Not Found" } else { "200 OK" };
+            let set = if path == "/cookie" { "Set-Cookie: shell=1; Path=/\r\n" } else { "" };
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\n{set}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn the_old_ajax_scheme_fetches_escaped_fragment_snapshots() {
+    let base = serve_ajax();
+    let titles = |mode| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.render.mode = mode;
+        c.cookie_storage = crawlcraft_core::CookieStorage::SessionOnly;
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.with_data(|d| {
+            d.records.iter().map(|r| (r.address.trim_start_matches(&base).to_string(), r.titles.first().cloned().unwrap_or_default())).collect::<Vec<_>>()
+        })
+    };
+    let ajax = titles(crawlcraft_core::Rendering::OldAjax);
+    assert!(ajax.contains(&("/app#!state".into(), "state snapshot".into())), "a #! state is its own URL, read from its snapshot: {ajax:?}");
+    assert!(ajax.contains(&("/meta".into(), "meta snapshot".into())), "a page that has a snapshot is read from it: {ajax:?}");
+    assert!(ajax.contains(&("/broken".into(), "broken".into())), "a failed snapshot keeps the page: {ajax:?}");
+    assert!(ajax.contains(&("/blocked".into(), "blocked".into())), "a snapshot robots.txt disallows isn't fetched: {ajax:?}");
+    assert!(ajax.contains(&("/cookie".into(), "cookie snapshot".into())), "the snapshot gets the page's cookies: {ajax:?}");
+    let plain = titles(crawlcraft_core::Rendering::TextOnly);
+    assert!(!plain.iter().any(|(u, _)| u.contains("#!")), "text only drops the fragment: {plain:?}");
+    assert!(plain.contains(&("/meta".into(), "meta".into())), "and reads the page as served: {plain:?}");
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

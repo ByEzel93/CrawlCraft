@@ -212,14 +212,14 @@ impl Tools for Crawler {
             tool(
                 "export_sitemap",
                 "Export an XML sitemap",
-                "Write an XML sitemap of the indexable internal pages.",
+                "Write an XML sitemap of the internal pages. The configuration's `sitemap_export` says which are listed and with what. One over 50,000 URLs or 50 MB is split, with an index at `path`.",
                 object(json!({"path": path_prop(Access::Write)}), &["path"]),
                 Effect::Files,
             ),
             tool(
                 "export_images_sitemap",
                 "Export an images sitemap",
-                "Write an XML sitemap of the images on the indexable internal pages.",
+                "Write an XML sitemap of the images on the internal pages, as the configuration's `images_sitemap_export` says. One over 50,000 URLs or 50 MB is split, with an index at `path`.",
                 object(json!({"path": path_prop(Access::Write)}), &["path"]),
                 Effect::Files,
             ),

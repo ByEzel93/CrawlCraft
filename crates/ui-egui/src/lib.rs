@@ -23,6 +23,7 @@ pub mod overview;
 pub mod pages_dialog;
 pub mod recent;
 pub mod settings_window;
+pub mod sitemap_window;
 pub mod status_bar;
 pub mod theme;
 pub mod toolbar;
@@ -194,6 +195,8 @@ pub struct Shell {
     pub config_draft: CrawlConfig,
     pub config_ui: config_window::State,
     pub settings: settings_window::SettingsState,
+    /// The Sitemaps menu's export window, when open.
+    pub sitemap: Option<sitemap_window::SitemapWindow>,
     pub updates: updates::Updates,
     pub dashboard: dashboard::Board,
     pub show_about: bool,
@@ -263,6 +266,7 @@ impl Default for Shell {
             config_draft,
             config_ui: config_window::State::default(),
             settings: settings_window::SettingsState::default(),
+            sitemap: None,
             updates: updates::Updates::default(),
             dashboard: dashboard::Board::load(),
             show_about: false,
@@ -534,6 +538,7 @@ impl Shell {
         egui::CentralPanel::no_frame().show(ui, |ui| main_table::show(self, ui));
         config_window::show(self, ui.ctx());
         settings_window::show(self, ui.ctx());
+        sitemap_window::show(self, ui.ctx());
         update_window::show(self, ui.ctx());
         menu::about(self, ui.ctx());
         crawls::tick(self, ui.ctx());

@@ -54,7 +54,8 @@ CrawlCraft follows the architecture and conventions of the [Crafting Apps](https
   - **Custom Search and Extraction:** text and regex searches; CSS, XPath and regex extractors.
   - **HTTP Basic authentication:** credentials are kept in memory only, never in a file.
   - **Profiles:** settings saved and loaded as JSON, with an optional default profile loaded at start.
-- **Exports:** CSV for any tab and filter, the selected URLs' rows, their inlinks, outlinks, images and resources, the issues list, the crawl overview, and XML sitemaps of the crawled pages and of their images.
+- **Exports:** CSV for any tab and filter, the selected URLs' rows, their inlinks, outlinks, images and resources, the issues list, the crawl overview, and XML sitemaps of the pages and of their images.
+  - A window sets what a sitemap lists: which kinds of pages and response codes, dates, priorities, change frequencies, images and language versions. A large one is split into several files with an index.
 - **Look:** the familiar layout of the program it models: the dark top bar, the tab strips, the overview pane and the detail pane below, all drawn from theme tokens. The app has its own icon, an engraved toad.
   - It comes in English and Turkish (Settings › Language: in the CrawlCraft menu on macOS, in File elsewhere), or follows the computer's language.
 - **Settings:** light and dark themes (or follow the computer), a desktop notification when a crawl finishes, an accent colour, a proxy server (with optional user name and password, never saved), IPv4-only connections, trusted certificates for intranet sites (`--trust-cert` on the command line), the export file name pattern (date, domain, crawl and report name tokens) and the browser used for JavaScript rendering.

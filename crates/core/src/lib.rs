@@ -29,6 +29,7 @@ pub mod page;
 pub mod pixels;
 pub mod rules;
 pub mod sitemap;
+pub mod sitemap_export;
 pub mod structured;
 pub mod tabs;
 pub mod urls;

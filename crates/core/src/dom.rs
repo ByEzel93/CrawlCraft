@@ -9,6 +9,13 @@ use crate::html::{attributes, decode_entities, find_ci, tag_end, tag_name};
 
 /// Elements that never hold others.
 pub(crate) const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"];
+
+/// Whether a start tag leaves its element open. As in a browser, a closing slash (`<div/>`) only
+/// counts in SVG and MathML (`foreign`: one of them is open).
+pub(crate) fn stays_open(name: &str, slash: bool, foreign: bool) -> bool {
+    !VOID.contains(&name) && !(slash && (foreign || matches!(name, "svg" | "math")))
+}
+
 /// Elements that may appear in `<head>`; any other one ends the head early for a parser.
 pub const HEAD_ELEMENTS: &[&str] = &["title", "meta", "link", "script", "style", "base", "noscript", "template"];
 
@@ -47,6 +54,8 @@ impl Dom {
     pub fn parse(html: &str) -> Dom {
         let mut dom = Dom { nodes: vec![Node { tag: "#document".into(), ..Node::default() }], structure: Structure::default() };
         let mut stack: Vec<usize> = vec![0];
+        // Where on the stack the outermost open `svg` or `math` is.
+        let mut foreign: Option<usize> = None;
         let mut in_head = false;
         let mut seen_html = false;
         let mut seen_head = false;
@@ -122,8 +131,15 @@ impl Dom {
                         dom.text(id, raw);
                     }
                     i = html[body_end..].find('>').map(|e| body_end + e + 1).unwrap_or(b.len());
-                } else if !VOID.contains(&name.as_str()) && !inner.trim_end().ends_with('/') {
-                    stack.push(id);
+                } else {
+                    // Forgotten once the stack is back below it.
+                    foreign = foreign.filter(|&at| at < stack.len());
+                    if stays_open(&name, inner.ends_with('/'), foreign.is_some()) {
+                        if foreign.is_none() && matches!(name.as_str(), "svg" | "math") {
+                            foreign = Some(stack.len());
+                        }
+                        stack.push(id);
+                    }
                 }
             } else {
                 i += 1;
@@ -892,6 +908,17 @@ mod tests {
         assert_eq!(text("li:first-child, a[href^='/']"), vec!["One", "A"]);
         assert_eq!(d.select("div.wrap.big > p").unwrap().len(), 2);
         assert!(d.select("a[").is_none());
+    }
+
+    #[test]
+    fn a_closing_slash_only_counts_in_svg() {
+        let d = Dom::parse("<div/>text</div><p>out</p><a href=/blog/>link</a><svg><g/><path/>drawn</svg><span/>after</span>");
+        let text = |sel: &str| d.select(sel).unwrap().iter().map(|&n| d.text_of(n)).collect::<Vec<_>>();
+        assert_eq!(text("div"), ["text"]);
+        assert_eq!(text("a"), ["link"], "the slash ends an address, not the link");
+        assert_eq!(text("g"), [""]);
+        assert_eq!(text("svg"), ["drawn"]);
+        assert_eq!(text("span"), ["after"], "and not after the svg");
     }
 
     #[test]

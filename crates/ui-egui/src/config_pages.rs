@@ -9,7 +9,6 @@ use crawlcraft_core::config::{Limit, WINDOW_PRESETS};
 use crawlcraft_core::{CrawlConfig, RenderWait, Rendering, Scope};
 use egui::Ui;
 
-/// Draws a page's content.
 /// Draws `page`. `locked`: a crawl is running or loaded, so a page with both kinds of settings greys
 /// out those that only a new crawl would follow.
 pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page, locked: bool) {

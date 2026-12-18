@@ -13,6 +13,10 @@ use url::Url;
 /// Elements whose text HTML keeps as it is.
 const RAW_TEXT: &[&str] = &["script", "style", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext"];
 
+/// Elements that speak for a whole document, so a part of the page that has one isn't read for it:
+/// an iframe's `noindex` or `<base>` isn't the page's.
+const DOCUMENT_WIDE: &[&str] = &["base", "meta", "title"];
+
 /// One node of a document.
 #[derive(Default)]
 struct Node {
@@ -78,7 +82,7 @@ pub fn flatten(snapshot: &Value, shadow: bool, iframes: bool) -> Option<String> 
             escape(&node.text, false, &mut out);
             continue;
         }
-        if node.kind != 1 {
+        if node.kind != 1 || ((node.shadow || d != 0) && DOCUMENT_WIDE.contains(&node.name.as_str())) || (d != 0 && node.name == "link") {
             continue;
         }
         let base = docs[d].base.as_ref().filter(|_| d != 0);
@@ -287,6 +291,15 @@ mod tests {
         assert!(!flat.contains("theirs") && !flat.contains("Inner"), "another site's page and an iframe's title stay out: {flat}");
         assert!(flat.contains("<img") && flat.ends_with("<p></p></body></html>"), "{flat}");
         assert!(flatten(&snap, true, false).is_none());
+    }
+
+    #[test]
+    fn directives_inside_a_flattened_part_are_not_the_pages() {
+        let frame = [(0, "HTML"), (1, "BODY"), (2, "META name=robots content=noindex"), (2, "BASE href=/b/"), (2, "LINK rel=canonical href=/c"), (2, "P")];
+        let page =
+            [(0, "HTML"), (1, "HEAD"), (2, "META name=robots content=index"), (1, "BODY"), (4, "X-Y"), (5, "^META name=robots content=none"), (4, "IFRAME")];
+        let flat = flatten(&snapshot(&[(PAGE, &page), ("about:srcdoc", &frame)], &[(0, 7, 1)]), true, true).expect("an iframe");
+        assert_eq!(flat, "<html><head><meta name=\"robots\" content=\"index\"></head><body><x-y></x-y><iframe></iframe><div><p></p></div></body></html>");
     }
 
     #[test]

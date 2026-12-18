@@ -301,8 +301,9 @@ and writes one CSV per supported tab, then prints the issues.
     slot shows isn't read, as the page doesn't show it either. On such pages `<template>` content
     isn't read either.
   - The body of an iframe from the page's own origin (or without an address, `srcdoc`) follows the
-    iframe, its links resolved against the iframe's address. Its head is left out, so its title and
-    directives aren't the page's. Other origins' iframes are left out.
+    iframe, its links resolved against the iframe's address. Its head is left out, and so
+    are `meta`, `base`, `title` and `link` in its body: they aren't the page's. A shadow root's
+    `meta`, `base` and `title` are left out for the same reason. Other origins' iframes are left out.
   - The content then counts everywhere: links, headings, word count, custom extraction, the saved
     archive. The JavaScript tab counts it as added by JavaScript.
   - Without a browser snapshot the page is read as before.

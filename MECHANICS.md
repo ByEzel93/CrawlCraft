@@ -801,7 +801,10 @@ and writes one CSV per supported tab, then prints the issues.
   (`br`, `img`…) and `<x/>` don't stay open, and a new `li`, `td`, block and so on ends what it
   ends in a browser. An `id` or `class` is cut at 256 characters, and a path stops growing at 8 KB.
 - A pattern that isn't valid is refused before Start or Crawl Again drops any results. Crawl Again
-  on a finished crawl uses the URL rules as they are set now; during a crawl, those it began with.
+  on a finished crawl uses the settings as they are now.
+- A crawl keeps the settings it started with, also while paused (ours). A change made meanwhile, as
+  automation can, waits for the next crawl; report settings (thresholds, segments and so on) apply
+  to the results at once.
 
 ## Custom Link Positions
 

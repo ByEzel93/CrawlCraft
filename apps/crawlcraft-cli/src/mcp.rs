@@ -431,8 +431,8 @@ impl Crawler {
             }
             "config_load" => {
                 let path = self.path(args, Access::Read)?;
-                // Checked before it's loaded, as a running crawl uses new settings at once. A file
-                // that isn't a profile is left to the command to report.
+                // Checked before it's loaded. A file that isn't a profile is left to the command to
+                // report.
                 if let Some(c) = std::fs::read_to_string(&path).ok().and_then(|t| CrawlConfig::from_json(&t).ok()) {
                     self.saving_allowed(&c)?;
                 }

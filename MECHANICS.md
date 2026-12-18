@@ -132,7 +132,7 @@ cross-page filter decides is ours, written from the filter names, except where a
 | Pagination | Contains Pagination; First Page (next, no prev); Paginated 2+ Pages (has prev); Not in Anchor Tag (a next/prev URL the page doesn't also link with `<a>`); Non-200 (a next/prev URL that was crawled and didn't answer 200); Unlinked (no `<a>` anywhere links to it); Non-Indexable; Multiple (more than one next or prev); Loop (points at itself, or next's next points back); Sequence Error (next's prev, or prev's next, isn't this page) | names: jar; rules estimated |
 | Hreflang | Contains hreflang; Non-200 and Unlinked hreflang URLs; Missing Return Links (a crawled 200 alternate doesn't list this page back); Inconsistent Language & Region Return Links (the code it lists this page under differs from this page's own); Non-Canonical and Noindex Return Links (the alternate is canonicalised / noindex); Incorrect Language & Region Codes (not ISO 639-1, optional four-letter script, optional ISO 3166-1 alpha-2 region, joined by `-`, or `x-default`); Multiple Entries (a code twice); Missing Self Reference; Self Reference Only; Mismatch with HTML Lang Attribute; Not Using Canonical (the page's canonical isn't among its hreflang URLs); Missing X-Default; Missing; Outside `<head>`. Read from `<link>` tags only, not HTTP headers or sitemaps. | names: jar; rules estimated |
 | Links | Pages Without Internal Outlinks; Internal Nofollow Outlinks; Internal Outlinks With No Anchor Text (alt text counts as anchor text); Non-Descriptive Anchor Text (the whole anchor, ignoring case, surrounding spaces and `" ' ! .`, equals one of: click here, click this, find out more, go, here, learn more, more, over here, read here, read more, right here, start, this; internal outlinks only, self links skipped); High External / Internal Outlinks; Follow & Nofollow Internal Inlinks; Internal Nofollow Inlinks Only; High Crawl Depth; Outlinks To Localhost; Non-Indexable Page Inlinks Only; Uncrawlable Internal Outlinks (`javascript:` links); Empty Anchor Tags (`href=""`) | word list and matching rule: `seo.spider.config.LinksFilterConfig.<clinit>`; others estimated |
-| Structured Data | Contains Structured Data; Missing; Validation Errors; Validation Warnings; Parse Errors; Microdata URLs (`itemscope`); JSON-LD URLs; RDFa URLs (`typeof`). See Structured data. The original's rich-result filters are left out. | names: jar; rules estimated |
+| Structured Data | Contains Structured Data; Missing; Validation Errors; Validation Warnings; Parse Errors; Microdata URLs (`itemscope`); JSON-LD URLs; RDFa URLs (`typeof`). Rich Result Validation Errors; Rich Result Validation Warnings; Rich Result Feature Detected. See Structured data. | names: jar; rules estimated |
 | Sitemaps | URLs in Sitemap; URLs not in Sitemap (indexable 200 pages no sitemap lists); Orphan URLs (listed, crawled, no internal hyperlink to them); Non-Indexable URLs in Sitemap; URLs in Multiple Sitemaps; XML Sitemap with over 50k URLs; XML Sitemap over 50MB (52,428,800 bytes). Empty until a sitemap has been read. | names: jar; rules estimated |
 
 ## Issues
@@ -663,7 +663,7 @@ and writes one CSV per supported tab, then prints the issues.
 - Our choice: summaries (console, accessibility, headers, cookies) count a URL once per message,
   rule or header; a cookie is told apart by its name, domain (the page's host when it sets none)
   and path, and counts every Set-Cookie of it.
-- Rich result and PageSpeed reports stay disabled until those features exist.
+- PageSpeed reports stay disabled until that feature exists.
 
 ## Crawl library (File › Crawls, Storage Mode, Crawl Retention)
 
@@ -1003,7 +1003,7 @@ standards (JSON-LD 1.1, the HTML standard's microdata, RDFa 1.1 Lite with `about
 
 - Configuration › Spider › Extraction: JSON-LD, Microdata, RDFa, Schema.org Validation, Case-Sensitive
   (off: `product` passes as `Product`). In the original all are off at first; ours has all but
-  Case-Sensitive on. A change applies to the next crawl.
+  Case-Sensitive on, with Rich Result Validation too. A change applies to the next crawl.
 - All three formats become items: types, an address, properties whose value is a text or another item.
 - JSON-LD: names are explained by `@context`. schema.org's is built in (with `schema:`, `type` and
   `id`); a context at another address isn't fetched, and its names stay apart. `@graph`, `@list`,
@@ -1018,6 +1018,24 @@ standards (JSON-LD 1.1, the HTML standard's microdata, RDFa 1.1 Lite with `about
   long page's may be cut short. One value keeps 2,000 characters, one page 5,000 lines.
 - An item another item holds isn't listed on its own. Of items that hold each other, the first is.
 - Left out: RDFa's `rel`/`rev` and Open Graph tags as RDFa.
+
+Rich results. The original's own rule files are encrypted and weren't opened. Ours,
+`crates/core/data/rich-results.txt`, is written from Google's public documentation (read 2026-12-19) and
+names the page of each feature; a new requirement is a line there.
+
+- 33 features. Not checked because they were withdrawn: FAQ, how-to, practice problems, course info,
+  estimated salary, learning video, special announcement, vehicle listing, sitelinks search box.
+- An item asks for a feature by its type or one under it. Some need more: Merchant Listing an `Offer`,
+  Book an edition, Image Metadata a licence or credit, Organization and Carousel to be more than a part
+  of another item.
+- A missing or wrong required property is an error, a recommended one a warning. What a recommended part
+  lacks is a warning too. Properties the documentation calls "if applicable" are only checked when given.
+- Values: addresses, ISO 8601 dates, times and durations, numbers with a decimal point, ISO 4217 and 3166
+  codes by their form only, lists of allowed words, types. Warnings (ours): an end date before the day of
+  the crawl, a video's or article's date without a time zone.
+- JSON-LD items with the same `@id` are one thing. One that isn't described on the page is taken as fine.
+- Eligible: an item with no errors for the feature. Whether a search engine shows it is its own decision;
+  content rules (image sizes, page text) aren't checked.
 
 ## Tree view
 

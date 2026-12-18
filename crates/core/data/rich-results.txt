@@ -1,0 +1,700 @@
+# What search results need of structured data before they show a page in a richer form.
+#
+# The facts (which properties, which values) are from Google's public documentation, read on
+# 2026-12-19; each feature names its page under
+# https://developers.google.com/search/docs/appearance/structured-data/. The wording is ours.
+# Not here, because they were withdrawn: FAQ, how-to, practice problems, course info, estimated
+# salary, learning video, special announcement, vehicle listing, sitelinks search box.
+#
+# feature NAME = PAGE     starts a feature
+# on TYPE...              items of these types (or a type under them) are checked; -TYPE leaves one out
+# when CONDITION          ...only if this holds (several lines: all of them)
+# shape NAME              rules for an item that is another's value; any feature can use it
+# set NAME VALUE...       a list to use as $NAME
+#
+# A rule:  MARK PROPERTY[|OTHER...][{LEAST}] [VALUE...] [if CONDITION | unless CONDITION]
+#   !  has to be there (an error if not)      ?  should be there (a warning if not)
+#   ~  only its value is checked              ^  an item holding this one through PROPERTY has to be
+#                                                of these types and have a name
+# A value: TYPE, TYPE:SHAPE, =WORD,WORD, or text url date datetime zoned future time duration number
+# whole positive rating boolean currency country. None given: anything.
+# A condition: PROPERTY (is there), PROPERTY=WORD, ^PROPERTY (held through it), @top (not just a part
+# of another item), @last (the last in its list).
+
+set Reviewed Book Course CreativeWorkSeason CreativeWorkSeries Episode Event Game HowTo LocalBusiness MediaObject Movie MusicPlaylist MusicRecording Organization Product Recipe SoftwareApplication
+set Availability =BackOrder,Discontinued,InStock,InStoreOnly,LimitedAvailability,OnlineOnly,OutOfStock,PreOrder,PreSale,SoldOut,MadeToOrder,Reserved
+set Condition =NewCondition,RefurbishedCondition,UsedCondition,DamagedCondition
+set ReturnPolicy =MerchantReturnFiniteReturnWindow,MerchantReturnNotPermitted,MerchantReturnUnlimitedWindow
+set ReturnFees =FreeReturn,ReturnFeesCustomerResponsibility,ReturnShippingFees
+set ReturnMethod =ReturnAtKiosk,ReturnByMail,ReturnInStore
+set ReturnLabel =ReturnLabelCustomerResponsibility,ReturnLabelDownloadAndPrint,ReturnLabelInBox
+set Days =Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,PublicHolidays
+
+shape named
+! name text
+
+shape writer
+! name text
+? url|sameAs url
+
+shape interaction
+! userInteractionCount whole
+! interactionType
+
+shape money
+! currency currency
+! value|minValue|maxValue
+
+# ---- Articles and talk ----
+
+feature Article = article
+on Article NewsArticle BlogPosting -SocialMediaPosting
+? headline text
+? image url ImageObject
+? datePublished zoned
+? dateModified zoned
+? author Person:writer Organization:writer
+
+feature Discussion = discussion-forum
+on DiscussionForumPosting SocialMediaPosting -BlogPosting
+! author Person:writer Organization:writer
+! datePublished datetime
+! text|image|video|sharedContent unless creativeWorkStatus=Deleted
+? headline text
+? url url
+~ dateModified datetime
+~ commentCount whole
+~ comment Comment:reply
+~ interactionStatistic InteractionCounter:interaction
+~ image url ImageObject
+~ video VideoObject
+
+shape reply
+! author Person:writer Organization:writer
+! datePublished datetime
+! text|image|video|sharedContent unless creativeWorkStatus=Deleted
+~ dateModified datetime
+~ commentCount whole
+~ interactionStatistic InteractionCounter:interaction
+
+feature Q&A = qapage
+on QAPage
+! mainEntity Question:question
+
+shape question
+! name text
+! answerCount whole
+! acceptedAnswer|suggestedAnswer Answer:answer
+? text text
+? author Person:writer Organization:writer
+? datePublished datetime
+? upvoteCount whole
+~ dateModified datetime
+~ commentCount whole
+~ comment Comment:remark
+~ video VideoObject
+
+shape answer
+! text text
+? url url
+? upvoteCount whole
+? author Person:writer Organization:writer
+? datePublished datetime
+~ dateModified datetime
+~ commentCount whole
+~ comment Comment:remark
+
+shape remark
+! text text
+? author Person:writer Organization:writer
+? datePublished datetime
+
+feature Profile Page = profile-page
+on ProfilePage
+! mainEntity Person:profile Organization:profile
+~ dateCreated datetime
+~ dateModified datetime
+
+shape profile
+! name text
+~ image url ImageObject
+~ sameAs url
+~ interactionStatistic InteractionCounter:interaction
+~ agentInteractionStatistic InteractionCounter:interaction
+
+feature Education Q&A = education-qa
+on Quiz
+! hasPart Question:flashcard
+? about Thing:named
+? educationalAlignment AlignmentObject:alignment
+
+shape flashcard
+! text text
+! eduQuestionType =Flashcard
+! acceptedAnswer Answer:remark
+
+shape alignment
+? alignmentType =educationalSubject,educationalLevel
+? targetName text
+
+feature Fact Check = factcheck
+on ClaimReview
+! claimReviewed text
+! url url
+! reviewRating Rating:verdict
+? author Person Organization
+? itemReviewed Claim:claim CreativeWork
+
+shape verdict
+! alternateName|name text
+? ratingValue number
+? bestRating number
+? worstRating number
+
+shape claim
+? appearance|firstAppearance url CreativeWork
+? author Person:named Organization:named
+? datePublished datetime
+
+feature Speakable = speakable
+on SpeakableSpecification
+! cssSelector|xPath|xpath text
+
+feature Paywalled Content = paywalled-content
+on CreativeWork
+when isAccessibleForFree=False
+! isAccessibleForFree boolean
+? hasPart WebPageElement:section
+
+shape section
+! cssSelector text
+! isAccessibleForFree boolean
+
+# ---- Finding one's way ----
+
+feature Breadcrumb = breadcrumb
+on BreadcrumbList
+! itemListElement ListItem:crumb
+? itemListElement{2}
+
+shape crumb
+! name|item.name text
+! item url unless @last
+! position whole
+
+feature Carousel = carousel
+on ItemList -BreadcrumbList -HowToSection -HowToStep -OfferCatalog
+when @top
+when itemListElement=ListItem
+? itemListElement{2}
+! itemListElement ListItem:entry
+
+shape entry
+! position whole
+! url|item.url url
+! item.name text if item
+
+# ---- Ratings ----
+
+feature Review Snippet = review-snippet
+on Review -ClaimReview
+^ review|reviews $Reviewed
+! itemReviewed $Reviewed:named unless ^review|reviews
+! author Person:named Organization:named
+! reviewRating Rating:stars
+? datePublished date
+
+shape stars
+! ratingValue rating
+~ bestRating number
+~ worstRating number
+
+feature Rating Snippet = review-snippet
+on AggregateRating -EmployerAggregateRating
+^ aggregateRating $Reviewed
+! itemReviewed $Reviewed:named unless ^aggregateRating
+! ratingValue rating
+! ratingCount|reviewCount positive
+~ bestRating number
+~ worstRating number
+
+feature Employer Rating = employer-rating
+on EmployerAggregateRating
+! itemReviewed Organization:employer
+! ratingValue rating
+! ratingCount|reviewCount positive
+~ bestRating number
+~ worstRating number
+
+shape employer
+! name text
+? sameAs url
+
+# ---- Shops ----
+
+feature Product Snippet = product-snippet
+on Product -ProductGroup
+! name text
+! review|aggregateRating|offers
+! offers AggregateOffer:range Offer:offer if offers
+? offers
+? review Review
+? aggregateRating AggregateRating
+
+shape offer
+! price|priceSpecification.price number
+? priceCurrency|priceSpecification.priceCurrency currency
+? availability $Availability
+~ priceValidUntil future
+
+shape range
+! lowPrice number
+! priceCurrency currency
+? highPrice number
+? offerCount whole
+
+feature Merchant Listing = merchant-listing
+on Product -ProductGroup
+when offers=Offer
+! name text
+! image url ImageObject
+! offers Offer:sale
+? description text
+? brand Brand:named Organization:named text
+? gtin|gtin8|gtin12|gtin13|gtin14|isbn|mpn|sku text
+~ aggregateRating AggregateRating
+~ review Review
+~ audience PeopleAudience
+~ hasCertification Certification:certificate
+~ isVariantOf ProductGroup
+~ subjectOf 3DModel:model CreativeWork Event
+
+shape sale
+! price|priceSpecification.price positive
+! priceCurrency|priceSpecification.priceCurrency currency
+? availability $Availability
+? itemCondition $Condition
+? shippingDetails OfferShippingDetails:shipping
+? hasMerchantReturnPolicy MerchantReturnPolicy
+~ priceValidUntil future
+~ validFrom date
+~ validThrough future
+~ url url
+
+shape certificate
+! issuedBy Organization:named
+? certificationIdentification text
+
+shape model
+! encoding MediaObject:file
+
+shape file
+! contentUrl url
+
+shape shipping
+! shippingRate MonetaryAmount:rate
+! shippingDestination DefinedRegion:region
+! deliveryTime ShippingDeliveryTime:delivery
+
+shape rate
+! currency currency
+! value|maxValue number
+
+shape region
+! addressCountry country
+~ addressRegion text
+~ postalCode text
+
+shape delivery
+? handlingTime QuantitativeValue:days
+? transitTime QuantitativeValue:days
+
+shape days
+! minValue whole
+! maxValue whole
+! unitCode =DAY,d
+
+feature Product Variants = product-variants
+on ProductGroup
+! name text
+? hasVariant Product
+? productGroupID text
+? variesBy
+~ brand Brand:named Organization:named text
+~ description text
+~ url url
+
+feature Return Policy = return-policy
+on MerchantReturnPolicy
+! applicableCountry|merchantReturnLink
+! returnPolicyCategory $ReturnPolicy unless merchantReturnLink
+~ applicableCountry country
+~ merchantReturnLink url
+! merchantReturnDays if returnPolicyCategory=MerchantReturnFiniteReturnWindow
+? returnMethod $ReturnMethod unless returnPolicyCategory=MerchantReturnNotPermitted
+? returnFees $ReturnFees unless returnPolicyCategory=MerchantReturnNotPermitted
+! returnShippingFeesAmount MonetaryAmount:money if returnFees=ReturnShippingFees
+~ customerRemorseReturnFees $ReturnFees
+~ itemDefectReturnFees $ReturnFees
+~ returnLabelSource $ReturnLabel
+~ customerRemorseReturnLabelSource $ReturnLabel
+~ itemDefectReturnLabelSource $ReturnLabel
+~ itemCondition $Condition
+~ refundType =ExchangeRefund,FullRefund,StoreCreditRefund
+~ returnPolicyCountry country
+~ restockingFee MonetaryAmount:money number
+~ returnPolicySeasonalOverride MerchantReturnPolicySeasonalOverride:season
+
+shape season
+! returnPolicyCategory $ReturnPolicy
+? startDate date
+? endDate date
+~ merchantReturnDays
+
+feature Shipping Policy = shipping-policy
+on ShippingService
+! shippingConditions ShippingConditions:conditions
+~ name text
+~ description text
+~ fulfillmentType =FulfillmentTypeDelivery,FulfillmentTypeCollectionPoint
+~ handlingTime ServicePeriod:period
+
+shape period
+~ businessDays $Days
+~ cutoffTime time
+~ duration QuantitativeValue:length
+
+shape length
+! value|maxValue whole
+? unitCode =DAY,d
+
+shape conditions
+~ doesNotShip boolean
+~ shippingDestination DefinedRegion:region
+~ shippingOrigin DefinedRegion:region
+~ shippingRate MonetaryAmount:rate ShippingRateSettings
+~ orderValue MonetaryAmount:money
+~ transitTime ServicePeriod:period
+~ numItems QuantitativeValue
+~ weight QuantitativeValue
+~ seasonalOverride OpeningHoursSpecification:dates
+
+shape dates
+? validFrom date
+? validThrough date
+
+feature Loyalty Program = loyalty-program
+on MemberProgram
+! name text
+! description text
+! hasTiers MemberProgramTier:tier
+~ url url
+
+shape tier
+! name text
+! hasTierBenefit =TierBenefitLoyaltyPoints,TierBenefitLoyaltyPrice
+! membershipPointsEarned if hasTierBenefit=TierBenefitLoyaltyPoints
+~ url url
+
+# ---- Organizations and places ----
+
+feature Organization = organization
+on Organization -LocalBusiness
+when @top
+? name text
+? url url
+? logo url ImageObject
+~ sameAs url
+~ address PostalAddress
+~ contactPoint ContactPoint:contact
+~ foundingDate date
+~ numberOfEmployees QuantitativeValue
+~ hasMerchantReturnPolicy MerchantReturnPolicy
+~ hasMemberProgram MemberProgram
+~ hasShippingService ShippingService
+
+shape contact
+? telephone|email text
+
+feature Local Business = local-business
+on LocalBusiness -VacationRental
+! name text
+! address PostalAddress
+? url url
+? telephone text
+? openingHoursSpecification OpeningHoursSpecification:hours
+? geo GeoCoordinates:point
+? priceRange text
+~ department LocalBusiness:named
+~ aggregateRating AggregateRating
+~ review Review
+~ menu url Menu
+
+shape hours
+? opens time
+? closes time
+? dayOfWeek $Days DayOfWeek
+~ validFrom date
+~ validThrough date
+
+shape point
+! latitude number
+! longitude number
+
+feature Vacation Rental = vacation-rental
+on VacationRental
+! name text
+! identifier
+! image{8} url ImageObject
+! latitude|geo.latitude number
+! longitude|geo.longitude number
+! containsPlace Accommodation:unit
+? address PostalAddress
+? description text
+? checkinTime time
+? checkoutTime time
+? aggregateRating AggregateRating
+~ review Review
+~ brand Brand
+
+shape unit
+! occupancy QuantitativeValue:guests
+? bed BedDetails:bed
+? numberOfBathroomsTotal number
+? numberOfBedrooms whole
+~ numberOfRooms whole
+~ floorSize QuantitativeValue
+
+shape guests
+! value|maxValue whole
+
+shape bed
+? numberOfBeds whole
+? typeOfBed text
+
+# ---- Work, learning, going out ----
+
+feature Job Posting = job-posting
+on JobPosting
+! title text
+! description text
+! datePosted date
+! hiringOrganization Organization:named text
+! jobLocation Place:workplace unless jobLocationType=TELECOMMUTE
+! jobLocation|applicantLocationRequirements
+~ jobLocation Place:workplace
+~ applicantLocationRequirements AdministrativeArea:named
+~ jobLocationType =TELECOMMUTE
+? baseSalary MonetaryAmount:salary
+? employmentType =FULL_TIME,PART_TIME,CONTRACTOR,TEMPORARY,INTERN,VOLUNTEER,PER_DIEM,OTHER
+? validThrough future
+? identifier PropertyValue text
+~ directApply boolean
+~ educationRequirements EducationalOccupationalCredential text
+~ experienceRequirements OccupationalExperienceRequirements text
+~ experienceInPlaceOfEducation boolean
+
+shape workplace
+! address PostalAddress:country
+
+shape country
+! addressCountry
+
+shape salary
+! currency currency
+! value QuantitativeValue:pay number
+
+shape pay
+! value|minValue|maxValue number
+! unitText =HOUR,DAY,WEEK,MONTH,YEAR
+
+feature Course = course
+on Course
+! name text
+! description text
+? provider Organization:named
+
+feature Dataset = dataset
+on Dataset
+! name text
+! description text
+? creator Person:named Organization:named
+? license url CreativeWork
+? distribution DataDownload:download
+~ funder Person Organization
+~ isAccessibleForFree boolean
+~ sameAs url
+~ url url
+~ includedInDataCatalog DataCatalog
+
+shape download
+! contentUrl url
+? encodingFormat
+
+feature Event = event
+on Event -CourseInstance
+! name text
+! startDate datetime
+! location Place:venue VirtualLocation:online
+? location.name
+? description text
+? endDate datetime
+? image url ImageObject
+~ eventStatus =EventCancelled,EventPostponed,EventRescheduled,EventScheduled
+? offers AggregateOffer Offer:ticket
+? organizer Person:writer Organization:writer
+? performer Person:named Organization:named
+~ previousStartDate datetime
+
+shape venue
+! address PostalAddress text
+
+shape online
+! url url
+
+shape ticket
+? price number
+? priceCurrency currency
+? availability $Availability
+? url url
+~ validFrom datetime
+
+feature Math Solver = math-solvers
+on MathSolver
+! potentialAction SolveMathAction:solve
+? url url
+? usageInfo url
+
+shape solve
+! target
+! mathExpression-input text
+? eduQuestionType text
+
+# ---- Things to read, watch and make ----
+
+feature Book = book
+on Book
+when workExample
+! name text
+! author Person:named Organization:named
+! url url
+! workExample Book:edition
+~ sameAs url
+
+shape edition
+! bookFormat =AudiobookFormat,EBook,Hardcover,Paperback
+! inLanguage text
+! isbn|identifier
+! potentialAction ReadAction:read BorrowAction:borrow
+~ datePublished date
+~ url url
+
+shape read
+! target EntryPoint:link
+! expectsAcceptanceOf Offer:access
+
+shape access
+! category =nologinrequired,free,subscription,purchase,rental
+! eligibleRegion
+! price number if category=purchase
+! price number if category=rental
+~ priceCurrency currency
+~ availabilityStarts datetime
+~ availabilityEnds datetime
+
+shape link
+! urlTemplate text
+! actionPlatform =DesktopWebPlatform,MobileWebPlatform,AndroidPlatform,IOSPlatform
+
+shape borrow
+! target EntryPoint:link
+! lender LibrarySystem
+
+feature Movie = movie
+on Movie
+! name text
+! image url ImageObject
+? director Person:named
+? dateCreated date
+? aggregateRating AggregateRating
+~ review Review
+
+feature Recipe = recipe
+on Recipe
+! name text
+! image url ImageObject
+? author Person:writer Organization:writer
+? datePublished date
+? description text
+? recipeIngredient text
+? recipeInstructions text HowToSection:steps HowToStep:step ItemList CreativeWork
+? recipeYield
+? totalTime|cookTime duration
+? cookTime duration if prepTime
+? prepTime duration if cookTime
+? recipeCategory text
+? recipeCuisine text
+? keywords text
+? nutrition.calories
+? aggregateRating AggregateRating
+? video VideoObject Clip
+~ totalTime duration
+
+shape steps
+! name text
+! itemListElement HowToStep:step text
+
+shape step
+! text|itemListElement
+~ image url ImageObject
+~ url url
+
+feature Software App = software-app
+on SoftwareApplication
+! name text
+! offers.price number
+! aggregateRating|review
+? applicationCategory text
+? operatingSystem text
+
+feature Image Metadata = image-license-metadata
+on ImageObject
+when license|acquireLicensePage|creator|creditText|copyrightNotice
+! contentUrl|url url
+! license|creator|creditText|copyrightNotice
+? license url CreativeWork
+? acquireLicensePage url
+? creator Person:named Organization:named
+? creditText text
+? copyrightNotice text
+
+feature Video = video
+on VideoObject
+! name text
+! thumbnailUrl|thumbnail url ImageObject
+! uploadDate zoned
+? contentUrl|embedUrl url
+? description text
+? duration duration
+~ expires future
+~ interactionStatistic InteractionCounter:interaction
+~ publication BroadcastEvent:broadcast
+~ hasPart Clip:clip CreativeWork
+~ potentialAction SeekToAction:seek Action
+~ regionsAllowed Place text
+~ ineligibleRegion Place text
+
+shape broadcast
+! isLiveBroadcast boolean
+! startDate zoned
+! endDate zoned
+
+shape clip
+! name text
+! startOffset number
+! url url
+? endOffset number
+
+shape seek
+! startOffset-input text
+! target

@@ -437,10 +437,13 @@ impl TabId {
                 F::Missing,
                 F::ValidationErrors,
                 F::ValidationWarnings,
+                F::RichResultErrors,
+                F::RichResultWarnings,
                 F::ParseErrors,
                 F::MicrodataUrls,
                 F::JsonLdUrls,
                 F::RdfaUrls,
+                F::RichResultFeatures,
             ],
             TabId::Sitemaps => vec![
                 F::All,
@@ -619,6 +622,9 @@ impl TabId {
                 C::UniqueTypes,
                 C::SchemaErrors,
                 C::SchemaWarnings,
+                C::RichErrors,
+                C::RichWarnings,
+                C::RichFeatures,
                 C::ParseErrors,
                 C::JsonLd,
                 C::Microdata,
@@ -783,6 +789,10 @@ pub enum FilterId {
     ContainsStructuredData,
     ValidationErrors,
     ValidationWarnings,
+    RichResultErrors,
+    RichResultWarnings,
+    /// Some item asks for a rich result feature, eligible or not.
+    RichResultFeatures,
     ParseErrors,
     MicrodataUrls,
     JsonLdUrls,
@@ -1099,6 +1109,9 @@ impl FilterId {
             F::ContainsStructuredData => "Contains Structured Data".into(),
             F::ValidationErrors => "Validation Errors".into(),
             F::ValidationWarnings => "Validation Warnings".into(),
+            F::RichResultErrors => "Rich Result Validation Errors".into(),
+            F::RichResultWarnings => "Rich Result Validation Warnings".into(),
+            F::RichResultFeatures => "Rich Result Feature Detected".into(),
             F::ParseErrors => "Parse Errors".into(),
             F::MicrodataUrls => "Microdata URLs".into(),
             F::JsonLdUrls => "JSON-LD URLs".into(),
@@ -1666,8 +1679,11 @@ fn structured(f: FilterId, r: &PageRecord) -> bool {
     match f {
         F::ContainsStructuredData => d.any(),
         F::Missing => !d.any(),
-        F::ValidationErrors => d.count(Severity::Error) > 0,
-        F::ValidationWarnings => d.count(Severity::Warning) > 0,
+        F::ValidationErrors => d.count(Severity::Error, false) > 0,
+        F::ValidationWarnings => d.count(Severity::Warning, false) > 0,
+        F::RichResultErrors => d.count(Severity::Error, true) > 0,
+        F::RichResultWarnings => d.count(Severity::Warning, true) > 0,
+        F::RichResultFeatures => !d.features.is_empty(),
         F::ParseErrors => d.parse_errors > 0,
         F::MicrodataUrls => d.microdata > 0,
         F::JsonLdUrls => d.jsonld > 0,
@@ -2244,6 +2260,9 @@ pub enum Column {
     UniqueTypes,
     SchemaErrors,
     SchemaWarnings,
+    RichErrors,
+    RichWarnings,
+    RichFeatures,
     JsonLd,
     Microdata,
     Rdfa,
@@ -2344,6 +2363,9 @@ impl Column {
             C::UniqueTypes => "Unique Types",
             C::SchemaErrors => "Errors",
             C::SchemaWarnings => "Warnings",
+            C::RichErrors => "Rich Result Errors",
+            C::RichWarnings => "Rich Result Warnings",
+            C::RichFeatures => "Rich Result Features",
             C::JsonLd => "JSON-LD",
             C::Microdata => "Microdata",
             C::Rdfa => "RDFa",
@@ -2435,6 +2457,8 @@ impl Column {
                 | C::UniqueTypes
                 | C::SchemaErrors
                 | C::SchemaWarnings
+                | C::RichErrors
+                | C::RichWarnings
                 | C::JsonLd
                 | C::Microdata
                 | C::Rdfa
@@ -2548,8 +2572,11 @@ impl Column {
             C::SchemaTypes => r.structured.types.join(", "),
             C::TotalTypes => r.structured.total_types.to_string(),
             C::UniqueTypes => r.structured.types.len().to_string(),
-            C::SchemaErrors => r.structured.count(Severity::Error).to_string(),
-            C::SchemaWarnings => r.structured.count(Severity::Warning).to_string(),
+            C::SchemaErrors => r.structured.count(Severity::Error, false).to_string(),
+            C::SchemaWarnings => r.structured.count(Severity::Warning, false).to_string(),
+            C::RichErrors => r.structured.count(Severity::Error, true).to_string(),
+            C::RichWarnings => r.structured.count(Severity::Warning, true).to_string(),
+            C::RichFeatures => r.structured.features.iter().map(|f| f.feature.as_str()).collect::<Vec<_>>().join(", "),
             C::JsonLd => r.structured.jsonld.to_string(),
             C::Microdata => r.structured.microdata.to_string(),
             C::Rdfa => r.structured.rdfa.to_string(),

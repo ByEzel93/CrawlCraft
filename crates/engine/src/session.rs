@@ -1155,7 +1155,7 @@ fn tree_checks(r: &mut PageRecord, text: &str, base: &Url, config: &CrawlConfig)
     if config.html_validation {
         r.audit.structure = dom.structure.clone();
     }
-    r.structured = structured::items(&dom, base, &config.structured).summary(&config.structured);
+    r.structured = structured::items(&dom, base, &config.structured).summary(&config.structured, chrono::Local::now().date_naive());
     r.audit.a11y = a11y::check(&dom);
     // Applets, and objects or embeds that load Flash, Silverlight or Java.
     let plugin = |n: usize| {

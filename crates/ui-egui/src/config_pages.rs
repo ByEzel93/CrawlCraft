@@ -183,7 +183,7 @@ fn extraction(ui: &mut Ui, c: &mut CrawlConfig) {
                 table_row(ui, "Microdata", vec![Cell::Edit(&mut s.microdata)]);
                 table_row(ui, "RDFa", vec![Cell::Edit(&mut s.rdfa)]);
                 table_row(ui, "Schema.org Validation", vec![Cell::Edit(&mut s.schema_org)]);
-                table_row(ui, "Rich Result Validation", vec![Cell::Never]);
+                table_row(ui, "Rich Result Validation", vec![Cell::Edit(&mut s.rich_results)]);
                 table_row(ui, "Case-Sensitive", vec![Cell::Edit(&mut s.case_sensitive)]);
             });
         };

@@ -9,6 +9,7 @@ Every asset in this repository, where it came from and its licence.
 | Roboto Regular and Bold | `crates/ui-egui/assets/fonts/` | Google Fonts ([provenance](crates/ui-egui/assets/fonts/PROVENANCE.md)) | Apache-2.0 ([licence](crates/ui-egui/assets/fonts/LICENSE)) |
 | README screenshots | `docs/images/*-light.png`, `docs/images/*-dark.png` | Our own: the app drawing itself (`crawlcraft --screenshot`), crawling rust-lang.org | MIT OR Apache-2.0, as CrawlCraft |
 | Names of schema.org's types and properties | `crates/core/data/schema-org.txt` | Extracted by `crates/core/data/make-schema-org.sh` from release 30.1 in the [schema.org repository](https://github.com/schemaorg/schemaorg) (`data/releases/30.1/schemaorg-all-https.nt`); only names and which type is under which are kept | Apache-2.0 ([licence](https://github.com/schemaorg/schemaorg/blob/main/LICENSE)) |
+| Rich result requirements | `crates/core/data/rich-results.txt` | Written by us from the facts (property names, allowed values) in Google's [structured data documentation](https://developers.google.com/search/docs/appearance/structured-data/search-gallery), read 2026-12-19; no text copied | Our own work; the documentation is CC BY 4.0 |
 | README banner | `docs/images/banner.png` | Our own work: drawn by `docs/images/source/make-banner.sh` from the app icon and Roboto | MIT OR Apache-2.0, as CrawlCraft |
 | README icons | `docs/images/icons/` | Our own work, drawn by hand as SVG | MIT OR Apache-2.0, as CrawlCraft |
 

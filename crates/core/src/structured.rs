@@ -7,12 +7,14 @@
 
 use std::collections::{HashMap, HashSet};
 
+use chrono::NaiveDate;
 use serde_json::Value as Json;
 use url::Url;
 
 use crate::config::StructuredChecks;
 use crate::dom::Dom;
 use crate::page::{PageRecord, StructuredData};
+use crate::rich;
 use crate::schema_org;
 
 const SCHEMA: &str = "https://schema.org/";
@@ -92,36 +94,102 @@ pub enum Problem {
     UnknownType(String),
     UnknownProperty(String),
     Outdated(String),
+    /// A rich result feature needs the property, or would like it.
+    Missing {
+        feature: String,
+        property: String,
+        required: bool,
+    },
+    /// Its value isn't of a kind the feature takes.
+    Wrong {
+        feature: String,
+        property: String,
+        expected: String,
+        required: bool,
+    },
+    TooFew {
+        feature: String,
+        property: String,
+        least: u32,
+        required: bool,
+    },
+    OutOfRange {
+        feature: String,
+        property: String,
+        least: String,
+        most: String,
+        required: bool,
+    },
+    NoTimeZone {
+        feature: String,
+        property: String,
+    },
+    /// A day that is over.
+    Past {
+        feature: String,
+        property: String,
+    },
+    /// It belongs to something the feature doesn't cover.
+    NotFor {
+        feature: String,
+        holder: String,
+    },
 }
 
 impl Problem {
     pub fn severity(&self) -> Severity {
         match self {
-            Problem::UnknownType(_) | Problem::UnknownProperty(_) => Severity::Error,
-            Problem::Outdated(_) => Severity::Warning,
+            Problem::UnknownType(_) | Problem::UnknownProperty(_) | Problem::NotFor { .. } => Severity::Error,
+            Problem::Outdated(_) | Problem::NoTimeZone { .. } | Problem::Past { .. } => Severity::Warning,
+            Problem::Missing { required, .. } | Problem::Wrong { required, .. } | Problem::TooFew { required, .. } | Problem::OutOfRange { required, .. } => {
+                if *required {
+                    Severity::Error
+                } else {
+                    Severity::Warning
+                }
+            }
         }
     }
 
     /// Which check found it.
-    pub fn check(&self) -> &'static str {
+    pub fn check(&self) -> &str {
+        self.feature().unwrap_or(if matches!(self, Problem::Outdated(_)) { "Outdated Format" } else { "Schema.org" })
+    }
+
+    /// The rich result feature it stands in the way of.
+    pub fn feature(&self) -> Option<&str> {
         match self {
-            Problem::UnknownType(_) | Problem::UnknownProperty(_) => "Schema.org",
-            Problem::Outdated(_) => "Outdated Format",
+            Problem::UnknownType(_) | Problem::UnknownProperty(_) | Problem::Outdated(_) => None,
+            Problem::Missing { feature, .. }
+            | Problem::Wrong { feature, .. }
+            | Problem::TooFew { feature, .. }
+            | Problem::OutOfRange { feature, .. }
+            | Problem::NoTimeZone { feature, .. }
+            | Problem::Past { feature, .. }
+            | Problem::NotFor { feature, .. } => Some(feature),
         }
     }
 
-    /// The message with `{0}` where the name goes, and the name.
-    pub fn message(&self) -> (&'static str, &str) {
+    /// The message with `{0}`, `{1}`... where the names go, and the names.
+    pub fn message(&self) -> (&'static str, Vec<String>) {
         match self {
-            Problem::UnknownType(n) => ("Schema.org has no type called {0}", n),
-            Problem::UnknownProperty(n) => ("Schema.org has no property called {0}", n),
-            Problem::Outdated(n) => ("{0} is from data-vocabulary.org, which search engines no longer read: use schema.org", n),
+            Problem::UnknownType(n) => ("Schema.org has no type called {0}", vec![n.clone()]),
+            Problem::UnknownProperty(n) => ("Schema.org has no property called {0}", vec![n.clone()]),
+            Problem::Outdated(n) => ("{0} is from data-vocabulary.org, which search engines no longer read: use schema.org", vec![n.clone()]),
+            Problem::Missing { property, required: true, .. } => ("{0} is missing and required", vec![property.clone()]),
+            Problem::Missing { property, .. } => ("{0} is missing; it's recommended", vec![property.clone()]),
+            Problem::Wrong { property, expected, .. } => ("{0} should be: {1}", vec![property.clone(), expected.clone()]),
+            Problem::TooFew { property, least, .. } => ("There should be at least {1} of {0}", vec![property.clone(), least.to_string()]),
+            Problem::OutOfRange { property, least, most, .. } => ("{0} should be from {1} to {2}", vec![property.clone(), least.clone(), most.clone()]),
+            Problem::NoTimeZone { property, .. } => ("{0} should say the time and its time zone", vec![property.clone()]),
+            Problem::Past { property, .. } => ("{0} is a day that has passed", vec![property.clone()]),
+            Problem::NotFor { holder, .. } => ("{0} isn't something whose reviews and ratings are shown", vec![holder.clone()]),
         }
     }
 
     pub fn text(&self) -> String {
-        let (message, name) = self.message();
-        message.replace("{0}", name)
+        let (message, names) = self.message();
+        names.iter().enumerate().fold(message.to_string(), |s, (i, n)| s.replace(&format!("{{{i}}}"), n))
     }
 }
 
@@ -192,7 +260,11 @@ pub fn of_page(r: &PageRecord) -> Vec<Row> {
     }
     // A format that was switched off counted nothing.
     let c = StructuredChecks { jsonld: d.jsonld > 0, microdata: d.microdata > 0, rdfa: d.rdfa > 0, ..StructuredChecks::default() };
-    items(&Dom::parse(source), &base, &c).rows(&d.findings)
+    let all = items(&Dom::parse(source), &base, &c);
+    // Against the day it was crawled, as then.
+    let day = r.crawl_timestamp.get(..10).and_then(|d| d.parse().ok()).unwrap_or(NaiveDate::MIN);
+    let rich = if d.features.is_empty() { Vec::new() } else { rich::check(&all, d.case_sensitive, day).1 };
+    all.rows(&d.findings, rich)
 }
 
 /// A line still to be written.
@@ -206,8 +278,15 @@ struct Line {
 
 impl Items {
     /// The items as lines, each with what `findings` say about it.
-    fn rows(&self, findings: &[Finding]) -> Vec<Row> {
+    fn rows(&self, findings: &[Finding], rich: Vec<rich::Spot>) -> Vec<Row> {
         let found: HashSet<(Format, &str, &Problem)> = findings.iter().map(|f| (f.format, f.item.as_str(), &f.problem)).collect();
+        let mut spots: HashMap<(usize, Option<usize>), Vec<Problem>> = HashMap::new();
+        for s in rich {
+            if found.contains(&(self.items[s.item].format, self.items[s.item].name().as_str(), &s.problem)) {
+                spots.entry(s.at).or_default().push(s.problem);
+            }
+        }
+        let spots = |at| spots.get(&at).into_iter().flatten().cloned();
         let mut out = Vec::new();
         for root in self.roots() {
             let mut stack = vec![Line { depth: 0, from: None, item: Some(root) }];
@@ -226,8 +305,8 @@ impl Items {
                     id: String::new(),
                     problems: Vec::new(),
                 };
-                if let Some((owner, at)) = from {
-                    let owner = &self.items[owner];
+                if let Some((holder, at)) = from {
+                    let owner = &self.items[holder];
                     let (property, value) = &owner.props[at];
                     row.item = owner.name();
                     row.property = property.clone();
@@ -235,12 +314,14 @@ impl Items {
                         row.value = t.clone();
                     }
                     row.problems = property_problem(property).into_iter().filter(|p| found.contains(&(owner.format, owner.name().as_str(), p))).collect();
+                    row.problems.extend(spots((holder, Some(at))));
                 }
                 if let Some(i) = item {
                     let it = &self.items[i];
                     row.value = it.name();
                     row.id = it.id.clone().filter(|_| !it.types.is_empty()).unwrap_or_default();
                     row.problems.extend(it.types.iter().flat_map(|t| type_problems(t)).filter(|p| found.contains(&(it.format, it.name().as_str(), p))));
+                    row.problems.extend(spots((i, None)));
                     // An item inside itself is named, not written out again.
                     if !inside.contains(&i) {
                         inside.push(i);
@@ -285,11 +366,26 @@ impl Items {
     }
 
     /// The counts, names and problems kept with the page.
-    pub fn summary(self, c: &StructuredChecks) -> StructuredData {
+    /// `today` tells which dates have passed.
+    pub fn summary(self, c: &StructuredChecks, today: NaiveDate) -> StructuredData {
         let [jsonld, microdata, rdfa] = self.blocks;
-        let mut d = StructuredData { jsonld, microdata, rdfa, parse_errors: self.parse_errors.len() as u32, ..StructuredData::default() };
+        let mut d = StructuredData {
+            jsonld,
+            microdata,
+            rdfa,
+            parse_errors: self.parse_errors.len() as u32,
+            case_sensitive: c.case_sensitive,
+            ..StructuredData::default()
+        };
         let mut known = HashSet::new();
         let mut at: HashMap<(Format, String, Problem), usize> = HashMap::new();
+        let mut tell = |d: &mut StructuredData, item: &Item, problem: Problem| {
+            let i = *at.entry((item.format, item.name(), problem.clone())).or_insert_with(|| {
+                d.findings.push(Finding { format: item.format, item: item.name(), problem, count: 0 });
+                d.findings.len() - 1
+            });
+            d.findings[i].count += 1;
+        };
         for item in &self.items {
             d.total_types += item.types.len() as u32;
             for t in &item.types {
@@ -300,15 +396,12 @@ impl Items {
             if !c.schema_org {
                 continue;
             }
-            for problem in problems(item, c.case_sensitive) {
-                let key = (item.format, item.name(), problem.clone());
-                if let Some(&i) = at.get(&key) {
-                    d.findings[i].count += 1;
-                } else {
-                    at.insert(key, d.findings.len());
-                    d.findings.push(Finding { format: item.format, item: item.name(), problem, count: 1 });
-                }
-            }
+            problems(item, c.case_sensitive).into_iter().for_each(|p| tell(&mut d, item, p));
+        }
+        if c.rich_results {
+            let (features, spots) = rich::check(&self, c.case_sensitive, today);
+            d.features = features;
+            spots.into_iter().for_each(|s| tell(&mut d, &self.items[s.item], s.problem));
         }
         d.errors = self.parse_errors;
         d
@@ -800,7 +893,7 @@ mod tests {
             <i id="b" itemprop="hasPart" itemscope itemtype="https://schema.org/Book" itemref="a"></i>"#,
         );
         assert_eq!(ring.roots().len(), 1);
-        let rows = ring.rows(&[]);
+        let rows = ring.rows(&[], Vec::new());
         assert_eq!(rows.iter().map(|r| r.depth).collect::<Vec<_>>(), [0, 1, 2], "each book once, then the first one's name again");
     }
 
@@ -808,25 +901,29 @@ mod tests {
     fn names_schema_org_does_not_have_are_reported() {
         let page = r#"{"@context":"https://schema.org","@type":"product","colour":"red","color":"red","offers":[{"@type":"Ofer"},{"@type":"Ofer"}]}"#;
         let found = |case_sensitive| {
-            let c = StructuredChecks { case_sensitive, ..StructuredChecks::default() };
-            json(page).summary(&c).findings.into_iter().map(|f| (f.problem, f.count)).collect::<Vec<_>>()
+            let c = StructuredChecks { case_sensitive, rich_results: false, ..StructuredChecks::default() };
+            json(page).summary(&c, NaiveDate::MIN).findings.into_iter().map(|f| (f.problem, f.count)).collect::<Vec<_>>()
         };
         let colour = (Problem::UnknownProperty("colour".into()), 1);
         let offer = (Problem::UnknownType("Ofer".into()), 2);
         assert_eq!(found(false), [colour.clone(), offer.clone()]);
         assert_eq!(found(true), [(Problem::UnknownType("product".into()), 1), colour, offer]);
-        let old = read(r#"<div itemscope itemtype="http://data-vocabulary.org/Breadcrumb"></div>"#).summary(&StructuredChecks::default());
-        assert_eq!((old.count(Severity::Error), old.count(Severity::Warning)), (0, 1));
+        let old = read(r#"<div itemscope itemtype="http://data-vocabulary.org/Breadcrumb"></div>"#).summary(&StructuredChecks::default(), NaiveDate::MIN);
+        assert_eq!((old.count(Severity::Error, false), old.count(Severity::Warning, false)), (0, 1));
     }
 
     #[test]
     fn a_crawled_pages_tree_shows_what_the_crawl_found() {
         let html = r#"<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","offers":{"@type":"Ofer","prize":5}}</script>"#;
         let mut r = PageRecord::new("https://site.test/".into(), true, 0);
-        r.structured = read(html).summary(&StructuredChecks::default());
+        r.structured = read(html).summary(&StructuredChecks { rich_results: false, ..StructuredChecks::default() }, NaiveDate::MIN);
         r.source = Some(html.into());
         let lines: Vec<String> = of_page(&r).iter().map(|l| format!("{} {}:{} {}", l.depth, l.property, l.value, l.problems.len())).collect();
         assert_eq!(lines, ["0 :Product 0", "1 offers:Ofer 1", "2 prize:5 1"]);
+        r.structured = read(html).summary(&StructuredChecks::default(), NaiveDate::MIN);
+        let rows = of_page(&r);
+        let rich = |l: &Row| l.problems.iter().filter(|p| p.feature().is_some()).count();
+        assert!(rich(&rows[0]) > 0 && rich(&rows[1]) > 0 && rich(&rows[2]) == 0, "the name is missing, the offer isn't one: {rows:?}");
         r.structured.findings.clear();
         assert!(of_page(&r).iter().all(|l| l.problems.is_empty()), "nothing is checked anew");
     }
@@ -846,8 +943,8 @@ mod tests {
             r#"<script type="application/ld+json">{"@context":{"a":"a:b","é":"@type"},"a":{"@id":5},"é":[1,"é"],"@graph":3}</script>"#.into(),
         ] {
             let all = read(&html);
-            assert!(all.rows(&[]).len() <= MAX_ROWS);
-            all.summary(&StructuredChecks::default());
+            assert!(all.rows(&[], Vec::new()).len() <= MAX_ROWS);
+            all.summary(&StructuredChecks::default(), NaiveDate::MIN);
         }
     }
 }

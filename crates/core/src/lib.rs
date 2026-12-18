@@ -30,6 +30,7 @@ pub mod markdown;
 pub mod page;
 pub mod pixels;
 pub mod query;
+pub mod rich;
 pub mod rules;
 pub mod schema_org;
 pub mod segments;

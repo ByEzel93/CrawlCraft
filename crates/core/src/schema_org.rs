@@ -10,17 +10,18 @@ struct Names {
     /// Each type with the types right above it.
     types: HashMap<&'static str, Vec<&'static str>>,
     properties: HashSet<&'static str>,
-    lower_types: HashSet<String>,
+    /// How a type is really written.
+    lower_types: HashMap<String, &'static str>,
     lower_properties: HashSet<String>,
 }
 
 static NAMES: LazyLock<Names> = LazyLock::new(|| {
-    let mut n = Names { types: HashMap::new(), properties: HashSet::new(), lower_types: HashSet::new(), lower_properties: HashSet::new() };
+    let mut n = Names { types: HashMap::new(), properties: HashSet::new(), lower_types: HashMap::new(), lower_properties: HashSet::new() };
     for line in DATA.lines() {
         let mut words = line.split(' ');
         match (words.next(), words.next()) {
             (Some("C"), Some(name)) => {
-                n.lower_types.insert(name.to_lowercase());
+                n.lower_types.insert(name.to_lowercase(), name);
                 n.types.insert(name, words.collect());
             }
             (Some("P"), Some(name)) => {
@@ -34,7 +35,25 @@ static NAMES: LazyLock<Names> = LazyLock::new(|| {
 });
 
 pub fn is_type(name: &str, case_sensitive: bool) -> bool {
-    if case_sensitive { NAMES.types.contains_key(name) } else { NAMES.lower_types.contains(&name.to_lowercase()) }
+    type_named(name, case_sensitive).is_some()
+}
+
+fn type_named(name: &str, case_sensitive: bool) -> Option<&'static str> {
+    if case_sensitive { NAMES.types.get_key_value(name).map(|(n, _)| *n) } else { NAMES.lower_types.get(&name.to_lowercase()).copied() }
+}
+
+/// Whether a type is one of `on` or under one, without passing one of `not` on the way up.
+pub fn is_under(name: &str, on: &[&str], not: &[&str], case_sensitive: bool) -> bool {
+    let mut above: Vec<&str> = type_named(name, case_sensitive).into_iter().collect();
+    while let Some(t) = above.pop() {
+        if on.contains(&t) {
+            return true;
+        }
+        if !not.contains(&t) {
+            above.extend(NAMES.types.get(t).into_iter().flatten());
+        }
+    }
+    false
 }
 
 /// Also an action's `-input` and `-output` notes on a property.

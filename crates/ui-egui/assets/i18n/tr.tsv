@@ -1528,3 +1528,50 @@ The JSON-LD block is empty	JSON-LD bloğu boş
 Not valid JSON	Geçerli JSON değil
 There is more text after the JSON ends: check that its braces match	JSON bittikten sonra metin devam ediyor: süslü parantezlerin eşleştiğini kontrol et
 No @context says what the names in this JSON-LD mean	Bu JSON-LD'deki adların ne anlama geldiğini söyleyen bir @context yok
+Rich Result Validation Errors	Zengin Sonuç Doğrulama Hataları
+Rich Result Validation Warnings	Zengin Sonuç Doğrulama Uyarıları
+Rich Result Feature Detected	Zengin Sonuç Özelliği Bulundu
+Rich Result Errors	Zengin Sonuç Hataları
+Rich Result Warnings	Zengin Sonuç Uyarıları
+{0} is missing and required	{0} eksik ve zorunlu
+{0} is missing; it's recommended	{0} eksik, eklenmesi öneriliyor
+{0} should be: {1}	{0} şu olmalı: {1}
+There should be at least {1} of {0}	{0} en az {1} tane olmalı
+{0} should be from {1} to {2}	{0}, {1} ile {2} arasında olmalı
+{0} should say the time and its time zone	{0} saati ve saat dilimini de belirtmeli
+{0} is a day that has passed	{0} geçmiş bir gün
+{0} isn't something whose reviews and ratings are shown	{0} türünün yorum ve puanları sonuçlarda gösterilmiyor
+Discussion	Tartışma
+Q&A	Soru-Cevap
+Profile Page	Profil Sayfası
+Education Q&A	Eğitim Soru-Cevap
+Fact Check	Doğruluk Kontrolü
+Speakable	Sesli Okunabilir
+Paywalled Content	Ücretli İçerik
+Breadcrumb	İçerik Haritası
+Carousel	Liste (Carousel)
+Review Snippet	Yorum Özeti
+Rating Snippet	Puan Özeti
+Employer Rating	İşveren Puanı
+Product Snippet	Ürün Özeti
+Merchant Listing	Satıcı Listelemesi
+Product Variants	Ürün Varyantları
+Return Policy	İade Politikası
+Shipping Policy	Kargo Politikası
+Loyalty Program	Sadakat Programı
+Organization	Kuruluş
+Local Business	Yerel İşletme
+Vacation Rental	Tatil Evi
+Job Posting	İş İlanı
+Course	Kurs
+Dataset	Veri Kümesi
+Event	Etkinlik
+Math Solver	Matematik Çözücü
+Article	Makale
+Book	Kitap
+Movie	Film
+Recipe	Tarif
+Software App	Yazılım Uygulaması
+Image Metadata	Görsel Bilgileri
+Video	Video
+Severity	Önem

@@ -27,6 +27,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         }
         Page::Include => matcher(ui, c, &mut st.test_include, true),
         Page::ExcludeUrls => matcher(ui, c, &mut st.test_exclude, false),
+        Page::LinkPositions => link_positions(ui, c, &mut st.test_link_path),
         Page::ExcludeLinkPaths => link_paths(ui, c, &mut st.test_link_path),
         Page::Speed => speed(ui, c),
         Page::UserAgent => user_agent(ui, c),
@@ -221,26 +222,92 @@ fn link_paths(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
         ui.add_space(6.0);
         lines(ui, &mut c.exclude_link_paths, 10, f32::INFINITY, ".*/footer.*");
     });
-    section(ui, "Test", None, |ui| {
-        field(ui, &tr("Test Link Path"), "", |ui| {
-            let edit = ui.add(egui::TextEdit::singleline(test).hint_text("/html/body/footer/a").desired_width(Theme::URL_FIELD));
-            let name = tr("Test Link Path");
-            edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
-        });
-        if test.trim().is_empty() {
-            return;
-        }
+    link_path_test(ui, test, |path| {
         let probe = CrawlConfig { exclude_link_paths: c.exclude_link_paths.clone(), ..CrawlConfig::default() };
-        let status = match UrlRules::compile(&probe) {
+        match UrlRules::compile(&probe) {
             Err(e) => e,
             Ok(r) if !r.has_link_path_excludes() => tr("No Excludes configured"),
-            Ok(r) => match r.link_path_excluded(test.trim()) {
+            Ok(r) => match r.link_path_excluded(path) {
                 Some(p) => tr("Excluded ({0})").replace("{0}", p),
                 None => tr("Not Excluded"),
             },
-        };
-        ui.add_space(6.0);
-        ui.label(egui::RichText::new(status).strong());
+        }
+    });
+}
+
+/// A box to try a link path in, with what `status` says of it.
+fn link_path_test(ui: &mut Ui, test: &mut String, status: impl Fn(&str) -> String) {
+    section(ui, "Test", None, |ui| {
+        field(ui, &tr("Test Link Path"), "", |ui| {
+            let edit = ui.add(egui::TextEdit::singleline(test).hint_text("/html/body/footer/a").desired_width(Theme::URL_FIELD));
+            named(&edit, &tr("Test Link Path"));
+        });
+        if !test.trim().is_empty() {
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(status(test.trim())).strong());
+        }
+    });
+}
+
+/// Gives a text field its name for assistive technology.
+fn named(edit: &egui::Response, name: &str) {
+    edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, name));
+}
+
+/// Custom › Link Positions: the page areas and the pattern for each, tried from the top.
+fn link_positions(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
+    section(ui, "Positions", None, |ui| {
+        let help = tr(
+            "The first pattern that matches a link's whole path names its position. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.",
+        );
+        ui.label(egui::RichText::new(help).color(Theme::c().text_muted));
+        ui.add_space(8.0);
+        let list = &mut c.link_positions;
+        let (mut up, mut gone) = (None, None);
+        egui::Grid::new("cfg_link_positions").num_columns(4).spacing([8.0, 4.0]).show(ui, |ui| {
+            ui.label(egui::RichText::new(tr("Name")).strong());
+            ui.label(egui::RichText::new(tr("Regular Expression")).strong());
+            ui.end_row();
+            for (i, (name, pattern)) in list.iter_mut().enumerate() {
+                named(&ui.add_sized([130.0, 22.0], egui::TextEdit::singleline(name).hint_text(tr("Enter name"))), &tr("Name"));
+                named(&ui.add_sized([300.0, 22.0], egui::TextEdit::singleline(pattern).hint_text(".*/footer.*")), &tr("Regular Expression"));
+                if ui.add_enabled(i > 0, egui::Button::new(tr("Move Up"))).clicked() {
+                    up = Some(i);
+                }
+                if ui.button(tr("Remove")).clicked() {
+                    gone = Some(i);
+                }
+                ui.end_row();
+                if let Err(e) = Some(pattern.trim()).filter(|p| !p.is_empty()).map_or(Ok(()), crawlcraft_core::rules::check_pattern) {
+                    ui.label("");
+                    ui.label(egui::RichText::new(format!("{} {e}", tr("Not a valid regular expression:"))).color(Theme::c().danger));
+                    ui.end_row();
+                }
+            }
+        });
+        if let Some(i) = up {
+            list.swap(i - 1, i);
+        }
+        if let Some(i) = gone {
+            list.remove(i);
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button(tr("Add")).clicked() {
+                // Above the last one, which by default takes whatever is left.
+                list.insert(list.len().saturating_sub(1), (String::new(), String::new()));
+            }
+            if ui.button(tr("Restore Defaults")).clicked() {
+                *list = crawlcraft_core::config::default_link_positions();
+            }
+        });
+    });
+    link_path_test(ui, test, |path| {
+        let probe = CrawlConfig { link_positions: c.link_positions.clone(), ..CrawlConfig::default() };
+        match UrlRules::compile(&probe) {
+            Err(e) => e,
+            Ok(r) => Some(tr(&r.link_position(path))).filter(|p| !p.is_empty()).unwrap_or_else(|| tr("No position")),
+        }
     });
 }
 

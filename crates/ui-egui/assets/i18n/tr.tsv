@@ -887,6 +887,17 @@ Test Link Path	Test Bağlantı Yolu
 Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it must match the whole path.	Sayfadaki yeri bu düzenli ifadelerden biriyle eşleşen bağlantılar (ör. menüdeki ya da alt bilgideki bağlantılar) ne izlenir ne de sayılır. Her satıra bir ifade; yolun tamamıyla eşleşmelidir.
 One regular expression a line; it must match the whole path. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.	Her satıra bir düzenli ifade; yolun tamamıyla eşleşmelidir. Bir bağlantının yolu, içinde bulunduğu öğeleri id ve class değerleriyle sıralar: /html/body/footer[@class='site']/a gibi.
 Custom Link Positions	Özel Bağlantı Konumları
+Positions	Konumlar
+Restore Defaults	Varsayılanlara Dön
+No position	Konum yok
+Link Position	Bağlantı Konumu
+Head	Head
+Navigation	Gezinme
+Footer	Alt Bilgi
+Sidebar	Kenar Çubuğu
+Header	Üst Bilgi
+Name the areas of a page, such as its navigation or footer. The Inlinks and Outlinks tables show which one each link is in.	Sayfanın bölümlerini adlandırın (ör. gezinme ya da alt bilgi). Gelen ve Giden Bağlantılar tabloları her bağlantının hangisinde olduğunu gösterir.
+The first pattern that matches a link's whole path names its position. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.	Bağlantının yolunun tamamıyla eşleşen ilk desen, konumunun adını verir. Bir bağlantının yolu, içinde bulunduğu öğeleri id ve class değerleriyle sıralar: /html/body/footer[@class='site']/a gibi.
 Standards Based	Standartlara Dayalı
 Forms Based	Formlara Dayalı
 Profiles	Profiller

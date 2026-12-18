@@ -422,6 +422,20 @@ fn links_in_an_excluded_link_path_are_neither_followed_nor_counted() {
 }
 
 #[test]
+fn the_link_tables_show_where_each_link_sits() {
+    let base = serve_with(|_| r#"<html><body><nav><a href="/menu">m</a></nav><div class="promo"><a href="/sale">s</a></div></body></html>"#.into());
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.link_positions.insert(0, ("Promo".into(), ".*class='promo'.*".into()));
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let rows = s.with_data(|d| crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Outlinks, &[format!("{base}/")], usize::MAX));
+    let got: Vec<(&str, &str)> = rows.iter().map(|r| (r.to.trim_start_matches(&base), &*r.position)).collect();
+    assert_eq!(got, [("/menu", "Navigation"), ("/sale", "Promo")]);
+}
+
+#[test]
 fn a_bad_pattern_does_not_cost_the_open_crawl() {
     let base = serve();
     let mut s = Session::default();

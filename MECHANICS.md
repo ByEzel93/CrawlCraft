@@ -785,6 +785,21 @@ and writes one CSV per supported tab, then prints the issues.
   ends in a browser. An `id` or `class` is cut at 256 characters, and a path stops growing at 8 KB.
 - A pattern that isn't valid is refused before Start or Crawl Again drops any results.
 
+## Custom Link Positions
+
+- Configuration › Custom › Link Positions names the areas of a page: a name and a regex each,
+  matched against the whole link path (see "Exclude Link Paths" for what a path is). The first
+  that matches names the link's position; a link none matches has none. The page can add, remove
+  and move rows, restore the defaults and test a path.
+- Our defaults, in order: Head (`/html/head/.*`), Navigation (in a `nav`), Footer (in a
+  `footer`), Sidebar (in an `aside`, or "sidebar" in an id or class), Header (in a `header`),
+  Content (anything else). A `nav` in a `header` is therefore Navigation.
+- The Inlinks, Outlinks, Image Details and Resources tables and their CSV files end with a Link
+  Position column. Redirects, canonicals, pagination and hreflang have no position. The position
+  is worked out as a page is crawled, so a change applies to the next crawl; a crawl saved before
+  this existed shows none. Nesting beyond 512 elements counts as level 512, and links after a
+  page's first 50,000 get no position.
+
 ## Tree view
 
 - The main table's second view button shows the tab's URLs (with its filter and search) as a

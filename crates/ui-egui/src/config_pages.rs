@@ -236,7 +236,7 @@ fn path_limits(ui: &mut Ui, list: &mut Vec<(String, u32)>) {
             ui.label("");
             ui.end_row();
             for (i, (pattern, most)) in list.iter_mut().enumerate() {
-                ui.add(egui::TextEdit::singleline(pattern).hint_text("https://www.example.com/blog/.*").desired_width(320.0));
+                ui.add_sized([320.0, 22.0], egui::TextEdit::singleline(pattern).hint_text("https://www.example.com/blog/.*"));
                 crate::pages_dialog::spin(ui, most, 1..=u32::MAX);
                 if ui.button("×").on_hover_text(tr("Remove this limit")).clicked() {
                     gone = Some(i);

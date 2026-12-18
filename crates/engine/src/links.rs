@@ -64,10 +64,12 @@ pub struct LinkRow {
     pub follow: bool,
     /// The target's status code, empty when it wasn't crawled.
     pub status: String,
+    /// The page area the link is in, such as Navigation or Footer.
+    pub position: std::sync::Arc<str>,
 }
 
 /// The column names of a link table, in English.
-pub const LINK_HEADERS: [&str; 7] = ["Type", "From", "To", "Anchor Text", "Alt Text", "Follow", "Status Code"];
+pub const LINK_HEADERS: [&str; 8] = ["Type", "From", "To", "Anchor Text", "Alt Text", "Follow", "Status Code", "Link Position"];
 
 /// The rows of `table` for each of `urls` in turn, at most `limit` in all. Rows of different URLs
 /// are put together as they are, without dropping repeats.
@@ -86,6 +88,7 @@ pub fn rows(d: &CrawlData, table: LinkTable, urls: &[String], limit: usize) -> V
                 alt: l.alt.clone().unwrap_or_default(),
                 follow: l.follow,
                 status: d.get(&l.to).map(|t| t.status_code.to_string()).unwrap_or_default(),
+                position: l.position.clone(),
             });
         }
     }
@@ -99,7 +102,7 @@ pub fn csv(d: &CrawlData, table: LinkTable, urls: &[String], path: &Path) -> std
     writeln!(f, "{}", LINK_HEADERS.join(","))?;
     for r in &list {
         let follow = if r.follow { "True" } else { "False" };
-        let cells = [r.kind.label(), &r.from, &r.to, &r.anchor, &r.alt, follow, &r.status];
+        let cells = [r.kind.label(), &r.from, &r.to, &r.anchor, &r.alt, follow, &r.status, &r.position];
         writeln!(f, "{}", cells.iter().map(|c| crate::export::field(c)).collect::<Vec<_>>().join(","))?;
     }
     f.flush()?;

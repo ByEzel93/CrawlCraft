@@ -123,7 +123,8 @@ impl Rows {
                     3 => l.anchor.clone(),
                     4 => l.alt.clone(),
                     5 => tr(if l.follow { "True" } else { "False" }),
-                    _ => l.status.clone(),
+                    6 => l.status.clone(),
+                    _ => tr(&l.position),
                 })
                 .unwrap_or_default(),
         }
@@ -199,10 +200,11 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
     };
     let headers: Vec<String> = names.iter().map(|h| tr(h)).collect();
     let widths: Vec<f32> = match names.len() {
+        _ if names == LINK_HEADERS => vec![90.0, 300.0, 300.0, 180.0, 140.0, 60.0, 90.0, 110.0],
         2 => vec![260.0, 900.0],
         3 => vec![500.0, 160.0, 120.0],
         8 => vec![160.0, 260.0, 160.0, 80.0, 200.0, 70.0, 80.0, 80.0],
-        _ => vec![90.0, 300.0, 300.0, 180.0, 140.0, 60.0, 90.0],
+        n => vec![160.0; n],
     };
     let numeric: Vec<bool> = names.iter().map(|h| matches!(*h, "Status Code" | "Elements")).collect();
     let mut state: TableState = std::mem::take(&mut shell.detail_table);

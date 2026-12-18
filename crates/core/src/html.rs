@@ -119,6 +119,17 @@ impl OpenElements<'_> {
         self.rules.excluded.is_some() || self.rules.position.is_some()
     }
 
+    fn is_open(&self, tag: &str) -> bool {
+        self.tags.get(tag).is_some_and(|n| *n > 0)
+    }
+
+    /// Whether a start tag leaves its element open. As in a browser, a closing slash (`<div/>`)
+    /// only counts in SVG and MathML.
+    fn stays_open(&self, name: &str, slash: bool) -> bool {
+        let foreign = || matches!(name, "svg" | "math") || self.is_open("svg") || self.is_open("math");
+        !crate::dom::VOID.contains(&name) && !(slash && foreign())
+    }
+
     /// Whether text here counts as the page's content.
     fn in_content(&self) -> bool {
         self.excluded == 0 && (self.included > 0 || self.content.include.is_empty())
@@ -139,6 +150,10 @@ impl OpenElements<'_> {
 
     /// Ends what a new `name` element ends implicitly.
     fn implied_end(&mut self, name: &str) {
+        // Without one of them open there's nothing to look for, however deep the page is.
+        if !crate::dom::ended_by(name).iter().any(|t| self.is_open(t)) {
+            return;
+        }
         if let Some(i) = crate::dom::implied_end(self.open.iter().map(|e| e.tag.as_str()), name) {
             self.truncate(i);
         }
@@ -436,7 +451,7 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
                         l.position = placed.position.clone();
                     }
                 }
-                if !crate::dom::VOID.contains(&name.as_str()) && !inner.trim_end().ends_with('/') {
+                if place.stays_open(&name, inner.ends_with('/')) {
                     place.open(&name, &attrs, label.as_deref());
                 }
             }
@@ -944,6 +959,13 @@ mod tests {
         assert_eq!(read(&a, &everything).word_count, 2 + 8 + 7 + 1);
         let upper = ContentArea { include: ElementList { elements: list(&["NAV"]), ..ElementList::default() }, ..everything };
         assert_eq!(read(&a, &upper).word_count, 2, "tags ignore case");
+
+        let words = |body: &str, area: &ContentArea| read(&format!("<html><body>{body}</body></html>"), area).word_count;
+        assert_eq!(words("<nav/>menu</nav>main", &default), 1, "a slash doesn't close an HTML element");
+        assert_eq!(words("<div><nav>menu</div>main", &default), 1, "an unclosed element ends with the one around it");
+        let icons = ContentArea { exclude: ElementList { classes: list(&["icon"]), ..ElementList::default() }, ..ContentArea::default() };
+        assert_eq!(words(r#"<svg><g class="icon"/><text>label</text></svg>main"#, &icons), 2, "but it closes an SVG one");
+        assert_eq!(words("<div class='icon\u{a0}set'>a</div><div class='big\ticon'>b</div>main", &icons), 2, "classes split as HTML splits them");
     }
 
     #[test]

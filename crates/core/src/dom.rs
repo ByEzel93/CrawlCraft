@@ -295,45 +295,28 @@ fn implicit_close(dom: &Dom, stack: &mut Vec<usize>, name: &str) {
     }
 }
 
+/// The open elements a new `name` element can end implicitly: an `li` ends an `li`, a block a `p`.
+pub(crate) fn ended_by(name: &str) -> &'static [&'static str] {
+    match name {
+        "li" => &["li"],
+        "dt" | "dd" => &["dt", "dd"],
+        "tr" => &["tr", "td", "th"],
+        "td" | "th" => &["td", "th"],
+        "option" => &["option"],
+        "address" | "article" | "aside" | "blockquote" | "div" | "dl" | "fieldset" | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header"
+        | "hr" | "main" | "nav" | "ol" | "p" | "pre" | "section" | "table" | "ul" => &["p"],
+        _ => &[],
+    }
+}
+
 /// Which of the `open` elements (outermost first) a new `name` element ends implicitly, along
 /// with everything inside it: the last `li` for an `li`, an open `p` for a block, and so on.
 pub(crate) fn implied_end<'a>(open: impl DoubleEndedIterator<Item = &'a str> + ExactSizeIterator, name: &str) -> Option<usize> {
-    const BLOCK: &[&str] = &[
-        "address",
-        "article",
-        "aside",
-        "blockquote",
-        "div",
-        "dl",
-        "fieldset",
-        "footer",
-        "form",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-        "header",
-        "hr",
-        "main",
-        "nav",
-        "ol",
-        "p",
-        "pre",
-        "section",
-        "table",
-        "ul",
-    ];
-    let closes = |open: &str| match name {
-        "li" => open == "li",
-        "dt" | "dd" => open == "dt" || open == "dd",
-        "tr" => matches!(open, "tr" | "td" | "th"),
-        "td" | "th" => matches!(open, "td" | "th"),
-        "option" => open == "option",
-        n if BLOCK.contains(&n) => open == "p",
-        _ => false,
-    };
+    let ends = ended_by(name);
+    if ends.is_empty() {
+        return None;
+    }
+    let closes = |open: &str| ends.contains(&open);
     // Look past inline elements only as far as the nearest scope boundary.
     let stop = |t: &str| matches!(t, "ul" | "ol" | "dl" | "table" | "tbody" | "thead" | "tfoot" | "select" | "div" | "body" | "html" | "#document");
     open.enumerate().rev().find(|(_, t)| closes(t) || stop(t)).filter(|(_, t)| closes(t)).map(|(i, _)| i)

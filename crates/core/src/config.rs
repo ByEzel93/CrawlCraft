@@ -586,8 +586,8 @@ impl ElementList {
     /// Whether a [cleaned](ElementList::cleaned) list picks this element.
     pub fn picks(&self, tag: &str, class: Option<&str>, id: Option<&str>) -> bool {
         self.elements.iter().any(|e| e == tag)
-            || class.is_some_and(|c| c.split_whitespace().any(|c| self.classes.iter().any(|k| k == c)))
-            || id.is_some_and(|i| self.ids.iter().any(|k| k == i.trim()))
+            || class.is_some_and(|c| c.split_ascii_whitespace().any(|c| self.classes.iter().any(|k| k == c)))
+            || id.is_some_and(|i| self.ids.iter().any(|k| k == i.trim_ascii()))
     }
 }
 

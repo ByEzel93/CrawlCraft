@@ -812,7 +812,9 @@ and writes one CSV per supported tab, then prints the issues.
   be written with their `.` or `#`.
 - Read by the word count, Low Content Pages, readability, near duplicates and the JavaScript tab's
   word counts. Exact duplicates, Lorem Ipsum, custom search and extraction read the whole page. It
-  applies as pages are crawled, so a change needs a new crawl or Crawl Again.
+  applies as pages are crawled, so a change needs a new crawl or Crawl Again. Crawl Again on some
+  pages leaves the others as they were read, so near duplicates then compare pages read with
+  different areas; crawl the site again to compare like with like.
 - An area ends with its element; an unclosed one ends with the element around it.
 
 ## Tree view

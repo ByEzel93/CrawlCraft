@@ -235,6 +235,74 @@ fn a_crawl_whose_host_wants_a_long_wait_pauses_and_goes_on_when_resumed() {
     assert!(s.unavailable().is_empty());
 }
 
+/// Serves `page(base)` as the body of every path, with `kind` as its Content-Type; returns the base URL.
+fn serve_bytes(kind: &'static str, page: fn(&str) -> Vec<u8>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("addr"));
+    let served = base.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let body = page(&served);
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = s.write_all(&body);
+        }
+    });
+    base
+}
+
+#[test]
+fn a_page_is_read_in_the_charset_its_header_names() {
+    let base = serve_bytes("text/html; charset=windows-1252", |_| b"<html><head><title>Caf\xE9</title></head><body>Caf\xE9</body></html>".to_vec());
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let titles = s.with_data(|d| d.records.iter().find(|r| r.address == format!("{base}/")).map(|r| r.titles.clone()));
+    assert_eq!(titles, Some(vec!["Café".to_string()]));
+}
+
+#[test]
+fn a_page_names_its_charset_in_a_meta_tag_when_its_header_does_not() {
+    let base = serve_bytes("text/html", |_| {
+        b"<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=Shift_JIS\"><title>\x93\xFA\x96\x7B</title></head></html>".to_vec()
+    });
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let titles = s.with_data(|d| d.records.iter().find(|r| r.address == format!("{base}/")).map(|r| r.titles.clone()));
+    assert_eq!(titles, Some(vec!["日本".to_string()]));
+}
+
+#[test]
+fn robots_txt_is_read_in_the_charset_its_header_names() {
+    let base = serve_bytes("text/plain; charset=windows-1252", |_| b"User-agent: *\nDisallow: /caf\xE9\n".to_vec());
+    let config = crawlcraft_core::CrawlConfig::default();
+    let text = crawlcraft_engine::robots::download(&crawlcraft_engine::fetch::agent(&config), &base, &config).expect("downloaded");
+    assert!(text.contains("Disallow: /café"), "{text:?}");
+}
+
+#[test]
+fn a_sitemap_in_a_legacy_charset_lists_the_urls_as_written() {
+    let base = serve_bytes("text/xml; charset=windows-1252", |base| {
+        let mut xml = format!("<urlset><url><loc>{base}/caf").into_bytes();
+        xml.push(0xE9);
+        xml.extend_from_slice(b"</loc></url></urlset>");
+        xml
+    });
+    let mut s = Session::default();
+    s.start_sitemap_list(&format!("{base}/sitemap.xml")).expect("start");
+    s.wait(|_| {});
+    let found = s.with_data(|d| d.records.iter().any(|r| r.address.ends_with("/caf%C3%A9")));
+    assert!(found, "the é of the sitemap is kept, not replaced");
+}
+
 /// Serves a robots.txt, behind a redirect, disallowing `/private`, and a home page linking there.
 fn serve_robots() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -1029,6 +1097,48 @@ fn a_compressed_page_counts_as_what_came_over_the_network() {
         assert_eq!((f.transferred, f.body.len() as u64), (size, plain), "the last answer's bytes aren't counted again");
         assert!(f.headers.iter().any(|(k, v)| k == "content-encoding" && v == "gzip"), "the header ureq drops is back");
     }
+}
+
+#[test]
+fn a_gzipped_sitemap_is_read_without_content_encoding() {
+    let urls: String = (1..=3).map(|i| format!("<url><loc>https://a.test/{i}</loc></url>")).collect();
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(format!("<urlset>{urls}</urlset>").as_bytes()).expect("compress");
+    let packed = gz.finish().expect("compress");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("addr"));
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let mut reader = BufReader::new(s.try_clone().expect("clone"));
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/");
+            // The sitemap is served as application/gzip, with no Content-Encoding for the client to undo.
+            let (kind, body): (&str, &[u8]) = match path {
+                "/sitemap.xml.gz" => ("application/gzip", packed.as_slice()),
+                "/" => ("text/html", "<html><head><title>home</title></head><body>home</body></html>".as_bytes()),
+                _ => ("text/html", &[]),
+            };
+            let status = if body.is_empty() { "404 Not Found" } else { "200 OK" };
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = s.write_all(body);
+        }
+    });
+    let sitemap = format!("{base}/sitemap.xml.gz");
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.crawl_sitemaps = true;
+    c.crawl_these_sitemaps = true;
+    c.sitemap_urls = vec![sitemap.clone()];
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let entries = s.with_data(|d| d.records.iter().find(|r| r.address == sitemap).and_then(|r| r.sitemap_entries));
+    assert_eq!(entries, Some(3), "every <loc> in the compressed sitemap is read");
 }
 
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and

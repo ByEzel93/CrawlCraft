@@ -25,6 +25,8 @@ md-5 = { workspace = true }
 sha2 = { workspace = true }
 serde_json = { workspace = true }
 serde = { workspace = true }
+# Pages in legacy charsets (Windows-1252, Shift_JIS, and others) are decoded by their WHATWG labels (MIT OR Apache-2.0); already in the tree through craft-font-catalog.
+encoding_rs = "0.8.44"
 # Saved crawls are gzip-compressed JSON (MIT OR Apache-2.0); already in the tree through png.
 flate2 = "1.1"
 webpki-root-certs = "1.0.12"

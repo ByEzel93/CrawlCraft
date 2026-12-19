@@ -67,7 +67,7 @@ use std::sync::Arc;
 
 use crawlcraft_core::extraction::Item;
 use crawlcraft_core::tabs::matches;
-use crawlcraft_core::{Analysis, Column, CrawlConfig, FilterId, Scope, TabId};
+use crawlcraft_core::{Analysis, CrawlConfig, FilterId, Scope, TabId};
 use crawlcraft_engine::{Command, CrawlMode, FilterCounts, Session, SpiderState, export_name};
 
 pub use theme::Theme;
@@ -515,7 +515,7 @@ impl Shell {
             if let Some((_, asc)) = sort
                 && let Some(col) = cols.iter().copied().find(|c| heading.as_ref().is_some_and(|h| *h == i18n::tr(&c.header_in(&a))))
             {
-                sort_rows(&mut v, col, asc, &d.records, &a);
+                widgets::sort_by_column(&mut v, Some((0, asc)), |&i, _| col.value(&d.records[i], &a));
             }
             v
         });
@@ -757,21 +757,6 @@ fn cell_popup(shell: &mut Shell, ctx: &egui::Context) {
     });
     if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         shell.cell_popup = None;
-    }
-}
-
-fn sort_rows(v: &mut [usize], col: Column, asc: bool, records: &[crawlcraft_core::PageRecord], a: &Analysis) {
-    if col.numeric() {
-        v.sort_by(|&x, &y| {
-            let fx: f64 = col.value(&records[x], a).parse().unwrap_or(0.0);
-            let fy: f64 = col.value(&records[y], a).parse().unwrap_or(0.0);
-            fx.partial_cmp(&fy).unwrap_or(std::cmp::Ordering::Equal)
-        });
-    } else {
-        v.sort_by_cached_key(|&x| col.value(&records[x], a).to_lowercase());
-    }
-    if !asc {
-        v.reverse();
     }
 }
 

@@ -226,6 +226,12 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let headers: Vec<String> = cols.iter().map(|c| tr(&c.header_in(&a))).collect();
     let numeric: Vec<bool> = cols.iter().map(|c| c.numeric()).collect();
     let widths: Vec<f32> = shown.iter().map(|s| s.width).collect();
+    if !shell.tree_view {
+        let usual = tab.usual_sort(shell.filter()).and_then(|(column, up)| Some((cols.iter().position(|c| *c == column)?, up)));
+        let state = shell.tables.entry(tab).or_default();
+        state.follow(&headers, &widths);
+        state.open_sorted(usual);
+    }
     let rows = shell.visible_rows();
     // The tree view: a Path column (the tree) and a URLs column before the tab's own; each line
     // is a record, or a folder that wasn't crawled itself.

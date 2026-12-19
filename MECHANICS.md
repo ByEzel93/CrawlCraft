@@ -642,8 +642,8 @@ and writes one CSV per supported tab, then prints the issues.
     side doesn't have (redirect chains outside the site) falls back to that side's All.
   - Changing the tab, filter or search keeps only the selected rows still shown.
   - The lower window shows at most 5,000 link rows; its Export writes all of them.
-  - Its tables sort by the column that is clicked, the other way round on the next click: numbers by
-    value, then texts. Of a longer list of links the first 5,000 in that order are shown. An export
+  - Its tables sort by the column that is clicked, the other way round on the next click: empty cells,
+    numbers by value, then texts. Of a longer list of links the first 5,000 in that order are shown. An export
     keeps the crawl's order.
   - During a crawl the cross-page analysis, the filter counts and the table rows are worked out
     again at most once a second (on a 1,389-URL test crawl one recount took about 18 ms). They
@@ -657,6 +657,9 @@ and writes one CSV per supported tab, then prints the issues.
 - What a page can have several of gets as many columns as the crawl's pages need, at most: 2 titles, H1s, H2s,
   canonicals, pagination links and meta refreshes; 20 descriptions, keywords and robots tags; 30 structured data types
   and features; 500 hreflang entries. A width and the sort stay with their column when the others change.
+- Filters for duplicates open sorted, so that equal ones stand together: by the first title, description, keywords, H1
+  or H2, by the card's title or description, Exact Duplicates by hash and Near Duplicates by the closest match, the
+  highest first (jar). A sort the user picked stays instead while its column does.
 - % of Total: the unique inlinks over the site's HTML pages that answered 200. Folder Depth: the folders in the path.
   Text Ratio: the body text's characters over all of the HTML's. The unique JS counts are links only the rendered page has.
 - Redirect URL and Redirect Type are of what sends the visitor on first: HTTP, HSTS, an HTTP refresh or a meta refresh.

@@ -48,78 +48,6 @@ impl Robots {
         let mut groups: Vec<Option<Vec<Rule>>> = vec![None; wanted.len()];
         let mut current: Vec<usize> = Vec::new();
         let mut in_rules = false;
-===PATCH===
-FILE: crates/engine/src/robots.rs
----OLD---
-                "user-agent" => {
-                    if std::mem::take(&mut in_rules) {
-                        current.clear();
-                    }
-                    let name = v.to_ascii_lowercase();
-                    let at = groups.iter().position(|(n, _)| *n == name).unwrap_or_else(|| {
-                        groups.push((name, Vec::new()));
-                        groups.len() - 1
-                    });
-                    current.push(at);
-                }
----NEW---
-                "user-agent" => {
-                    if std::mem::take(&mut in_rules) {
-                        current.clear();
-                    }
-                    let name = v.to_ascii_lowercase();
-                    if let Some(at) = wanted.iter().position(|w| *w == name) {
-                        if groups[at].is_none() {
-                            groups[at] = Some(Vec::new());
-                        }
-                        if !current.contains(&at) {
-                            current.push(at);
-                        }
-                    }
-                }
-===PATCH===
-FILE: crates/engine/src/robots.rs
----OLD---
-                    for g in &current {
-                        groups[*g].1.push(rule.clone());
-                    }
----NEW---
-                    for g in &current {
-                        if let Some(rules) = &mut groups[*g] {
-                            rules.push(rule.clone());
-                        }
-                    }
-===PATCH===
-FILE: crates/engine/src/robots.rs
----OLD---
-        let agent = agent.trim().to_ascii_lowercase();
-        // Few sites name us, so a crawl under our own name goes by what Googlebot is told.
-        let fallback = (agent == crawlcraft_core::config::ROBOTS_AGENT.to_ascii_lowercase()).then_some("googlebot");
-        let rules = [Some(agent.as_str()), fallback, Some("*")].into_iter().flatten().find_map(|a| groups.iter().find(|(n, _)| n == a));
-        Robots { rules: rules.map(|(_, r)| r.clone()).unwrap_or_default(), sitemaps }
----NEW---
-        Robots { rules: groups.into_iter().flatten().next().unwrap_or_default(), sitemaps }
-===PATCH===
-FILE: crates/engine/src/robots.rs
----OLD---
-        assert!(r.allowed("/caf%2Fe"), "a different character still differs");
-    }
-}
----NEW---
-        assert!(r.allowed("/caf%2Fe"), "a different character still differs");
-    }
-
-    #[test]
-    fn repeated_agent_lines_do_not_multiply_rules() {
-        let body = format!("{}{}", "User-agent: *\n".repeat(1000), "Disallow: /a\n".repeat(1000));
-        let r = Robots::parse(&body, "crawlcraft");
-        assert_eq!(r.rules.len(), 1000, "each rule is kept once, not once per repeated agent line");
-        let agents: String = (0..1000).map(|i| format!("User-agent: bot{i}\n")).collect();
-        let disallows = "Disallow: /a\n".repeat(1000);
-        let r = Robots::parse(&format!("{agents}{disallows}"), "crawlcraft");
-        assert!(r.rules.is_empty(), "groups for other agents aren't kept");
-    }
-}
         let mut sitemaps = Vec::new();
         for (i, raw) in body.trim_start_matches('\u{feff}').lines().enumerate() {
             let line = raw.split('#').next().unwrap_or("").trim();
@@ -132,11 +60,12 @@ FILE: crates/engine/src/robots.rs
                         current.clear();
                     }
                     let name = v.to_ascii_lowercase();
-                    let at = groups.iter().position(|(n, _)| *n == name).unwrap_or_else(|| {
-                        groups.push((name, Vec::new()));
-                        groups.len() - 1
-                    });
-                    current.push(at);
+                    if let Some(at) = wanted.iter().position(|w| *w == name) {
+                        groups[at].get_or_insert_default();
+                        if !current.contains(&at) {
+                            current.push(at);
+                        }
+                    }
                 }
                 key @ ("allow" | "disallow") => {
                     in_rules = true;
@@ -150,18 +79,16 @@ FILE: crates/engine/src/robots.rs
                         text: format!("{k}: {v}"),
                     };
                     for g in &current {
-                        groups[*g].1.push(rule.clone());
+                        if let Some(rules) = &mut groups[*g] {
+                            rules.push(rule.clone());
+                        }
                     }
                 }
                 "sitemap" if !v.is_empty() => sitemaps.push(v.to_string()),
                 _ => in_rules = true,
             }
         }
-        let agent = agent.trim().to_ascii_lowercase();
-        // Few sites name us, so a crawl under our own name goes by what Googlebot is told.
-        let fallback = (agent == crawlcraft_core::config::ROBOTS_AGENT.to_ascii_lowercase()).then_some("googlebot");
-        let rules = [Some(agent.as_str()), fallback, Some("*")].into_iter().flatten().find_map(|a| groups.iter().find(|(n, _)| n == a));
-        Robots { rules: rules.map(|(_, r)| r.clone()).unwrap_or_default(), sitemaps }
+        Robots { rules: groups.into_iter().flatten().next().unwrap_or_default(), sitemaps }
     }
 
     /// What the rules say about `path_and_query`.
@@ -276,5 +203,16 @@ mod tests {
         assert!(!r.allowed("/~user/page"), "an escaped unreserved character matches the plain one");
         assert!(!r.allowed("/caf%C3%A9"), "hex case doesn't matter");
         assert!(r.allowed("/caf%2Fe"), "a different character still differs");
+    }
+
+    #[test]
+    fn repeated_agent_lines_do_not_multiply_rules() {
+        let body = format!("{}{}", "User-agent: *\n".repeat(1000), "Disallow: /a\n".repeat(1000));
+        let r = Robots::parse(&body, "crawlcraft");
+        assert_eq!(r.rules.len(), 1000, "each rule is kept once, not once per repeated agent line");
+        let agents: String = (0..1000).map(|i| format!("User-agent: bot{i}\n")).collect();
+        let disallows = "Disallow: /a\n".repeat(1000);
+        let r = Robots::parse(&format!("{agents}{disallows}"), "crawlcraft");
+        assert!(r.rules.is_empty(), "groups for other agents aren't kept");
     }
 }

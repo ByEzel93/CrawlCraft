@@ -201,6 +201,14 @@ pub fn check_menu(button: &Response, items: &[(String, bool)]) -> Option<usize> 
     clicked
 }
 
+/// The most characters a cell can show; the rest isn't worth measuring.
+const LONGEST_LINE: usize = 2000;
+
+/// `text` on one line, for a cell: an answer or a list may hold several, or thousands of numbers.
+fn one_line(text: &str) -> String {
+    text.chars().take(LONGEST_LINE).map(|c| if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c }).collect()
+}
+
 /// `text` cut to fit `max_w` points at the body font, ending in "..." when it was cut.
 pub fn elide(painter: &egui::Painter, text: String, max_w: f32) -> String {
     elide_in(painter, text, max_w, &Theme::font(Theme::FONT))
@@ -799,7 +807,7 @@ impl DataTable<'_> {
                     }
                     for (c, w) in widths.iter().enumerate() {
                         let cell_rect = Rect::from_min_size(pos2(x, y), vec2(*w, rh));
-                        let text = cell(row, c);
+                        let text = one_line(&cell(row, c));
                         let inner = self.cell_signs(&painter, cell_rect.shrink2(vec2(Theme::CELL_PAD, 0.0)), row, c, color);
                         if !text.is_empty() {
                             let p = painter.with_clip_rect(inner);
@@ -1003,6 +1011,9 @@ pub enum Glyph {
     Globe,
     /// A cloud with an up arrow cut out (Upload).
     Cloud,
+    /// A cloud with a down arrow cut out, on an accent button.
+    CloudDown,
+    Gear,
     Scope,
     Play,
     Pause,
@@ -1070,14 +1081,25 @@ pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
                 p.rect_filled(Rect::from_center_size(c + vec2(dx, 4.5), vec2(3.5, 3.5)), 0.5, color);
             }
         }
-        Glyph::Cloud => {
+        Glyph::Gear => {
+            p.circle_stroke(c, 3.6, Stroke::new(2.4, color));
+            for k in 0..8 {
+                let a = k as f32 * std::f32::consts::TAU / 8.0;
+                let d = vec2(a.cos(), a.sin());
+                p.line_segment([c + d * 4.5, c + d * 7.2], Stroke::new(2.4, color));
+            }
+        }
+        Glyph::Cloud | Glyph::CloudDown => {
             for (dx, dy, r) in [(-4.0, 1.5, 4.0), (1.0, -1.5, 5.0), (5.0, 1.5, 3.5)] {
                 p.circle_filled(c + vec2(dx, dy), r, color);
             }
             p.rect_filled(Rect::from_min_max(c + vec2(-4.0, 1.0), c + vec2(5.0, 5.0)), 0.0, color);
-            let cut = Theme::c().toolbar_control;
-            p.add(egui::Shape::convex_polygon(vec![c + vec2(0.5, -2.5), c + vec2(3.5, 0.5), c + vec2(-2.5, 0.5)], cut, Stroke::NONE));
-            p.rect_filled(Rect::from_min_max(c + vec2(-0.5, 0.0), c + vec2(1.5, 4.0)), 0.0, cut);
+            let down = g == Glyph::CloudDown;
+            let cut = if down { Theme::accent() } else { Theme::c().toolbar_control };
+            // The arrow's tip, its wings and its tail.
+            let (tip, wing, tail) = if down { (4.0, 1.0, -2.5) } else { (-2.5, 0.5, 4.0) };
+            p.add(egui::Shape::convex_polygon(vec![c + vec2(0.5, tip), c + vec2(3.5, wing), c + vec2(-2.5, wing)], cut, Stroke::NONE));
+            p.rect_filled(Rect::from_two_pos(c + vec2(-0.5, wing), c + vec2(1.5, tail)), 0.0, cut);
         }
         Glyph::Upload => {
             p.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -7.0), c + vec2(4.5, -2.5), c + vec2(-4.5, -2.5)], color, Stroke::NONE));

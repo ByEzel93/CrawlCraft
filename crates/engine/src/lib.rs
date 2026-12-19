@@ -1,6 +1,7 @@
 //! CrawlCraft's engine: one crawl [`Session`] and the [`commands`] that drive it. The desktop app,
 //! the CLI and any automation all go through [`Session::dispatch`].
 
+pub mod ai;
 pub mod auth;
 pub mod bulk;
 mod cdp;
@@ -22,6 +23,7 @@ pub mod private_temp;
 pub mod proofing;
 pub mod render;
 pub mod reports;
+pub mod requests;
 pub mod robots;
 pub mod saved;
 pub mod segments;
@@ -37,3 +39,12 @@ pub use issues::{Issue, IssueKind, Priority};
 pub use links::{AnchorRow, LINK_HEADERS, LinkGroup, LinkRow, LinkTable, LinkView};
 pub use overview::FilterCounts;
 pub use session::{CrawlData, CrawlMode, ListSummary, Progress, Session, SpiderState};
+
+/// Runs `job` in a thread of its own; its result comes through the channel.
+pub fn in_background<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> std::sync::mpsc::Receiver<T> {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(job());
+    });
+    receive
+}

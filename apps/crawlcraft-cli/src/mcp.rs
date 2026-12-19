@@ -132,6 +132,13 @@ impl Tools for Crawler {
                 Effect::Edits,
             ),
             tool(
+                "ai_request",
+                "Run the AI prompts",
+                "Run the configuration's `ai.prompts` on crawled pages (the content they name is sent to their providers, which may charge for it): on those in `urls`, or on every page without an answer yet. `crawl_status` shows the progress and the ai tab the answers. A prompt has a `name`, `provider` (OpenAi, Gemini, Anthropic, Ollama), `kind` (Text, Embeddings, Moderation), `model`, `text` and the `targets` to send, such as PageText. Only providers with `enabled` set, such as `ai.ollama.enabled`, are asked. Keys come from the environment variables CRAWLCRAFT_OPENAI_KEY, CRAWLCRAFT_GEMINI_KEY and CRAWLCRAFT_ANTHROPIC_KEY of this server, and are sent only to the providers' own servers.",
+                object(json!({"urls": {"type": "array", "items": {"type": "string"}, "description": "Crawled URLs (default: all without an answer)."}}), &[]),
+                Effect::Edits,
+            ),
+            tool(
                 "snippet_try",
                 "Try Custom JavaScript on one URL",
                 "Open a URL in the browser, run your JavaScript on it and return what it gave, with the page's console. Nothing is saved. `code` is the body of a function: `return` a text, number or list, or a promise of one; `return crawl.error(message)` reports an error, `crawl.save(name, text, append)` a text file, `crawl.download(urls)` files from the web, and `crawl.load(url)` is a promise that loads a script. To run it on every page of a crawl, add it to the configuration's `snippets` and set `render.mode` to \"JavaScript\"; results are in the custom_javascript tab, files in `snippet_folder`.",
@@ -486,6 +493,7 @@ impl Crawler {
             "crawl_resume" => command(s, Command::Resume),
             "crawl_stop" => command(s, Command::Stop),
             "crawl_analyse" => command(s, Command::Analyse),
+            "ai_request" => command(s, Command::RequestAi(urls_arg(args))),
             "pagespeed_request" => command(s, Command::RequestPageSpeed(urls_arg(args))),
             "snippet_try" => {
                 let text = |k: &str| str_arg(args, k).unwrap_or_default();
@@ -556,6 +564,9 @@ impl Crawler {
                 }
                 if let Some((i, e)) = snippets::problem(&c.snippets) {
                     return Err(format!("Snippet {}: {e}", i + 1));
+                }
+                if let Some((i, e)) = crawlcraft_core::ai::problem(&c) {
+                    return Err(format!("AI prompt {}: {e}", i + 1));
                 }
                 if !c.snippets.is_empty() && c.render.mode != crawlcraft_core::Rendering::JavaScript {
                     return Err("`snippets` run only while pages are rendered: set `render.mode` to \"JavaScript\" too.".into());
@@ -833,9 +844,11 @@ fn language_errors(s: &Session, args: &Value) -> Result<Value, String> {
 
 fn progress(s: &mut Session) -> Value {
     let p = s.progress();
-    let api = s.pagespeed_progress();
+    let api = |p: &crawlcraft_engine::requests::Progress| json!({"answered": p.done, "failed": p.failed, "being_asked": p.running, "waiting": p.waiting, "not_asked": p.skipped, "stopped_because": p.halted});
+    let pagespeed = s.pagespeed_progress();
     json!({
-        "pagespeed": (api.total() > 0 || api.halted.is_some()).then(|| json!({"answered": api.done, "failed": api.failed, "being_tested": api.running, "waiting": api.waiting, "not_asked": api.skipped, "stopped_because": api.halted})),
+        "ai": s.ai_progress().iter().map(|(p, n)| (p.label().to_string(), api(n))).collect::<serde_json::Map<_, _>>(),
+        "pagespeed": (pagespeed.total() > 0 || pagespeed.halted.is_some()).then(|| api(&pagespeed)),
         "state": match s.state() {
             SpiderState::Idle if p.total == 0 => "idle",
             SpiderState::Idle => "finished",

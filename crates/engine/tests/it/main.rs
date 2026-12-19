@@ -977,7 +977,7 @@ fn pages_are_tested_by_pagespeed_before_the_crawl_ends() {
     let mut c = s.config();
     c.pagespeed.enabled = true;
     c.pagespeed.per_minute = 6000;
-    c.apis = ApiAccess { pagespeed_key: Secret("bad".into()), pagespeed_endpoint: Some(api) };
+    c.apis = ApiAccess { pagespeed_key: Secret("bad".into()), pagespeed_endpoint: Some(api), ..ApiAccess::default() };
     s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
     s.wait(|_| {});
@@ -1677,4 +1677,73 @@ fn pages_rendered_with_javascript_come_through_the_proxy() {
     s.dispatch(Command::Start("http://only-by-proxy.test/".into())).expect("start");
     s.wait(|_| {});
     assert_eq!(title_of(&s, "only-by-proxy.test/"), "rendered");
+}
+
+/// A stand-in for an AI provider: wants the key "good", repeats the prompt it got in capitals, fails
+/// prompts about "Broken" and places texts by their length. Returns its address.
+fn serve_ai() -> String {
+    use std::io::Read;
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let head: Vec<String> = (&mut reader).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
+            let value = |name: &str| head.iter().find_map(|l| l.to_ascii_lowercase().strip_prefix(name).map(|v| v.trim().to_string()));
+            let mut body = vec![0; value("content-length:").and_then(|n| n.parse().ok()).unwrap_or(0)];
+            let _ = reader.read_exact(&mut body);
+            let asked: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let (status, answer) = if value("authorization:").as_deref() != Some("bearer good") {
+                ("401 Unauthorized", serde_json::json!({"error": {"message": "Incorrect API key"}}))
+            } else if let Some(text) = asked["input"].as_str() {
+                ("200 OK", serde_json::json!({"data": [{"embedding": [text.len(), 1]}]}))
+            } else {
+                let said = asked["messages"][0]["content"].as_str().unwrap_or_default();
+                match said.contains("Broken") {
+                    true => ("400 Bad Request", serde_json::json!({"error": {"message": "I can't"}})),
+                    false => ("200 OK", serde_json::json!({"choices": [{"message": {"content": said.to_uppercase()}, "finish_reason": "stop"}]})),
+                }
+            };
+            let (mut s, answer) = (&stream, answer.to_string());
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn prompts_run_on_every_page_before_the_crawl_ends() {
+    use crawlcraft_core::ai::{Answer, Kind, Prompt, Provider, Target};
+    use crawlcraft_core::config::Secret;
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><title>Home</title></head><body><a href="/broken">b</a></body></html>"#.into(),
+        _ => "<html><head><title>Broken</title></head><body>x</body></html>".into(),
+    });
+    let mut s = Session::default();
+    let mut c = s.config();
+    let title = Prompt { name: "Title".into(), text: "Say".into(), targets: vec![Target::Title], ..Prompt::default() };
+    let mut place = Prompt { name: "Place".into(), targets: vec![Target::Title], ..Prompt::default() };
+    place.set(Provider::OpenAi, Kind::Embeddings);
+    c.ai.prompts = vec![title.clone(), place];
+    (c.ai.openai.enabled, c.ai.openai.per_minute, c.ai.openai.server) = (true, 6000, serve_ai());
+    c.apis.ai_keys.insert(Provider::OpenAi, Secret("bad".into()));
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let (_, p) = s.ai_progress().remove(0);
+    assert_eq!((p.halted.as_deref(), p.done, p.total()), (Some("Incorrect API key"), 0, 4), "a key nobody knows ends the requests, not the crawl");
+
+    c.apis.ai_keys.insert(Provider::OpenAi, Secret("good".into()));
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::RequestAi(Vec::new())).expect("request");
+    s.wait(|_| {});
+    let of = |path: &str, prompt: &str| s.with_data(|d| d.get(&format!("{base}{path}")).and_then(|r| r.ai.get(prompt).cloned()));
+    assert_eq!(of("/", "Title"), Some(Answer::Text("SAY\n\nHOME".into())));
+    assert_eq!(of("/", "Place"), Some(Answer::Embedding(vec![4.0, 1.0])));
+    assert_eq!(of("/broken", "Title"), Some(Answer::Failed("I can't".into())));
+    assert_eq!(s.dispatch(Command::RequestAi(Vec::new())).expect("again"), "AI requests to send: 1", "only what failed is asked again");
+    s.wait(|_| {});
+
+    let trial = crawlcraft_engine::ai::try_prompt(&c, &title, &format!("{base}/")).expect("a trial");
+    assert_eq!((trial.sent.as_str(), trial.answer), ("Say\n\nHome", Answer::Text("SAY\n\nHOME".into())));
 }

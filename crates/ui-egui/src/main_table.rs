@@ -54,6 +54,10 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         placeholder(ui, &tr("Connect to Google in Configuration › API Access › PageSpeed to fill this tab."));
         return;
     }
+    if shell.tab == TabId::Ai && shell.session.config().ai.prompts.is_empty() {
+        placeholder(ui, &tr("Write prompts in Configuration › API Access › AI to fill this tab."));
+        return;
+    }
     table(shell, ui);
 }
 
@@ -389,7 +393,7 @@ fn row_menu(shell: &mut Shell, ui: &mut Ui, cell: &str) {
         crate::widgets::open_in_browser(ui.ctx(), &urls);
     }
     if ui.button(tr("Request API Data")).clicked() {
-        shell.run(Command::RequestPageSpeed(urls.clone()));
+        shell.request_api(urls.clone());
         ui.close();
     }
     if ui.button(tr("Crawl Again")).clicked() {

@@ -500,14 +500,7 @@ fn press(b: &mut Board, w: &Widget, btn: Button) {
 fn icon(p: &egui::Painter, btn: Button, c: Pos2, colour: Color32, locked: bool) {
     let s = Stroke::new(1.4, colour);
     match btn {
-        Button::Configure => {
-            p.circle_stroke(c, 3.0, s);
-            for k in 0..8 {
-                let a = k as f32 * std::f32::consts::TAU / 8.0;
-                let d = vec2(a.cos(), a.sin());
-                p.line_segment([c + d * 4.5, c + d * 7.0], Stroke::new(2.0, colour));
-            }
-        }
+        Button::Configure => crate::widgets::glyph(p, crate::widgets::Glyph::Gear, c, colour),
         Button::Duplicate => {
             p.rect_stroke(Rect::from_min_size(c + vec2(-6.0, -6.0), vec2(8.0, 8.0)), 1.0, s, egui::StrokeKind::Middle);
             p.rect_stroke(Rect::from_min_size(c + vec2(-2.0, -2.0), vec2(8.0, 8.0)), 1.0, s, egui::StrokeKind::Middle);

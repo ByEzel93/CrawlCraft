@@ -1689,19 +1689,12 @@ Mobile tests with a slower phone and network, as Google ranks pages.	Mobil, daha
 Max Requests a Minute	Dakikada En Fazla İstek
 Select All	Tümünü Seç
 Select None	Hiçbirini Seçme
-PageSpeed: {0} of {1} pages	PageSpeed: {1} sayfadan {0} tanesi
-PageSpeed requests stopped:	PageSpeed istekleri durdu:
 No PageSpeed API key is set	PageSpeed API anahtarı girilmemiş
 The PageSpeed API's quota for today is used up	PageSpeed API'sinin bugünkü kotası doldu
 There are no crawled pages to ask the PageSpeed API about	PageSpeed API'sine sorulacak taranmış sayfa yok
 Asking the PageSpeed API: {}	PageSpeed API'sine soruluyor: {}
-Every page will be asked about as it's crawled.	Her sayfa tarandıkça sorulacak.
-Not connected.	Bağlı değil.
-Answered	Yanıtlandı
 Failed	Başarısız
-Being Tested	Test Ediliyor
 Waiting	Bekliyor
-Not Asked	Sorulmadı
 Connect to Google in Configuration › API Access › PageSpeed to fill this tab.	Bu sekmeyi doldurmak için Yapılandırma › API Erişimi › PageSpeed sayfasından Google'a bağlanın.
 Add what other services know about the crawled pages.	Taranan sayfalar hakkında başka hizmetlerin bildiklerini ekleyin.
 Have Google's PageSpeed Insights API test the crawled pages. Results show in the PageSpeed tab.	Taranan sayfaları Google'ın PageSpeed Insights API'sine test ettirin. Sonuçlar PageSpeed sekmesinde görünür.
@@ -2063,3 +2056,103 @@ That isn't a web address.	Bu bir web adresi değil.
 This needs Google Chrome or Chromium, and neither was found on this computer.	Bunun için Google Chrome ya da Chromium gerekir, bu bilgisayarda ikisi de bulunamadı.
 Answer a site's sign-in request (HTTP Basic or Digest) with the credentials entered here. Passwords are kept only while the app is open.	Bir sitenin giriş isteğini (HTTP Basic ya da Digest) burada girilen bilgilerle yanıtlar. Parolalar yalnızca uygulama açıkken saklanır.
 Log in to a site in a browser window, and crawl it as you see it there.	Bir siteye tarayıcı penceresinde giriş yapın ve siteyi orada gördüğünüz haliyle tarayın.
+{0}: {1} of {2} requests	{0}: {2} istekten {1} tanesi
+{0} requests stopped:	{0} istekleri durdu:
+AI Status	Yapay Zeka Durumu
+Prompt	İstem
+Configure {0}	{0} Ayarları
+Write prompts in Configuration › API Access › AI to fill this tab.	Bu sekmenin dolması için Yapılandırma › API Erişimi › Yapay Zeka sayfasında istem yazın.
+Have a language model read the crawled pages and answer your own prompts about them. Answers show in the AI tab.	Taranan sayfaları bir dil modeline okutun ve onlar hakkındaki istemlerinizi cevaplatın. Cevaplar Yapay Zeka sekmesinde görünür.
+Get Ollama	Ollama'yı indirin
+Get a key from {0}	{0} üzerinden anahtar alın
++ Add Prompt	+ İstem Ekle
+No prompts yet. Each one becomes a column of the AI tab.	Henüz istem yok. Her istem Yapay Zeka sekmesinde bir sütun olur.
+An answer in words.	Yazılı bir cevap.
+Numbers that place the content's meaning, to find pages that are alike.	Benzer sayfaları bulmak için içeriğin anlamını gösteren sayılar.
+Whether the content is harmful, and how.	İçeriğin zararlı olup olmadığı ve nedeni.
+Moderation	Denetim
+Model	Model
+What to do with the content	İçerikle ne yapılacağı
+Place the Content in the Prompt	İçeriği İstemin İçine Yerleştir
+Write its names in braces where they belong, such as {page_title}.	İçeriğin adlarını ait oldukları yere süslü parantezle yazın, örneğin {page_title}.
+Insert...	Ekle...
+Prefix	Önek
+Written in front of the content, for models that expect it. Optional.	Bekleyen modeller için içeriğin önüne yazılır. İsteğe bağlı.
+What is sent of each page.	Her sayfadan ne gönderileceği.
+Run it only on pages in one segment.	Yalnızca bir segmentteki sayfalarda çalıştırın.
+All Pages	Tüm Sayfalar
+Extra Parameters	Ek Parametreler
+Added to the request under the names the provider's API gives them.	Sağlayıcının API'sindeki adlarıyla isteğe eklenir.
+Number	Sayı
+An embedding of {0} numbers	{0} sayılık bir gömme
+What was sent	Gönderilen metin
+System Prompt	Sistem İstemi
+Goes with every prompt that is answered in words	Yazılı cevap istenen her istemle birlikte gider
+Limit Page Content	Sayfa İçeriğini Sınırla
+Send only a part of the page text and the HTML, for models that can't take it all.	Tamamını alamayan modeller için sayfa metninin ve HTML'nin yalnızca bir bölümünü gönderin.
+Characters to Skip	Atlanacak Karakter
+Most Characters to Send	Gönderilecek En Fazla Karakter
+Send Prompts With Content Missing	İçerik Eksik Olsa da İstemi Gönder
+Otherwise a page that lacks what a prompt names is left out.	Kapalıyken istemin adını verdiği içeriği olmayan sayfa atlanır.
+Write Instead	Yerine Yazılacak
+Request Timeout (secs)	İstek Zaman Aşımı (sn)
+Adjust the Pace on Its Own	Hızı Kendiliğinden Ayarla
+Goes as fast as the provider's answers say your account may.	Sağlayıcının cevaplarında hesabınız için belirttiği hızda gider.
+Longest Answer (Tokens)	En Uzun Cevap (Token)
+Server	Sunucu
+Another address that answers as the provider does. The API key is sent there.	Sağlayıcı gibi cevap veren başka bir adres. API anahtarı oraya gönderilir.
+Text Path	Metin Yolu
+Embeddings Path	Gömme Yolu
+Moderation Path	Denetim Yolu
+Models Path	Model Listesi Yolu
+Sent instead of the API key. Those with a key or password aren't saved with a profile or a crawl.	API anahtarının yerine gönderilir. Anahtar ya da parola içerenler profille veya taramayla kaydedilmez.
+No API key is set	API anahtarı girilmemiş
+Missing on the page	Sayfada yok
+There is nothing to send	Gönderilecek bir şey yok
+The answer was cut off at the most tokens allowed	Cevap izin verilen en fazla token sayısında kesildi
+The answer is empty	Cevap boş
+The model refused	Model reddetti
+The answer holds no embedding	Cevapta gömme yok
+The answer holds no result	Cevapta sonuç yok
+The answer holds no list of models	Cevapta model listesi yok
+The page didn't load	Sayfa açılmadı
+The page couldn't be read	Sayfa okunamadı
+The page was removed	Sayfa kaldırılmış
+The prompt was removed	İstem kaldırılmış
+Another prompt has this name	Bu adda başka bir istem var
+The provider has no such models	Sağlayıcıda böyle modeller yok
+Enter a model's name	Bir model adı girin
+Enter a prompt	Bir istem girin
+Name at least one part of the page in the prompt, such as {page_text}	İstemde sayfanın en az bir parçasının adını verin, örneğin {page_text}
+No part of a page has this name	Sayfanın bu adda bir parçası yok
+Choose what to send of the page	Sayfadan ne gönderileceğini seçin
+There is no segment of this name	Bu adda bir segment yok
+A parameter has no name, or its value is no number	Bir parametrenin adı yok ya da değeri sayı değil
+No AI prompts are set up	Hiç yapay zeka istemi yazılmamış
+There are no crawled pages to run the AI prompts on	Yapay zeka istemlerinin çalıştırılacağı taranmış sayfa yok
+AI requests to send: {}	Gönderilecek yapay zeka isteği: {}
+Run the AI prompts on crawled pages	Yapay zeka istemlerini taranan sayfalarda çalıştır
+At most {} prompts	En fazla {} istem
+Extractor {}	Çıkarıcı {}
+JavaScript {}	JavaScript {}
+Progress: {0}%	İlerleme: %{0}
+Progress: {0}% ({1} of {2})	İlerleme: %{0} ({2} içinden {1})
+Errors: {0}	Hatalar: {0}
+Last error: {0}	Son hata: {0}
+Connected	Bağlı
+Not Connected	Bağlı Değil
+Not Available Yet	Henüz Yok
+Stopped	Durdu
+Asks the connected APIs about every crawled page that has no answer yet.	Bağlı API'lere, cevabı henüz olmayan her taranmış sayfayı sorar.
+Account	Hesap
+Prompts	İstemler
+Connect	Bağlan
+Disconnect	Bağlantıyı Kes
+Connect anyway	Yine de bağlan
+Not connected: these prompts don't run during a crawl.	Bağlı değil: bu istemler tarama sırasında çalışmaz.
+Runs your prompts on each internal HTML page as it's crawled, on your own computer.	İstemlerinizi her dahili HTML sayfasında tarama sırasında, kendi bilgisayarınızda çalıştırır.
+Runs your prompts on each internal HTML page as it's crawled. The content they name is sent to {0}, which may charge for it.	İstemlerinizi her dahili HTML sayfasında tarama sırasında çalıştırır. İstemlerin adını verdiği içerik {0} hizmetine gönderilir ve ücretli olabilir.
+Prefix (optional)	Önek (isteğe bağlı)
+Edit and Test	Düzenle ve Dene
+List the Models	Modelleri Listele
+Not connected	Bağlı değil

@@ -83,11 +83,7 @@ pub fn install(tag: &str) -> Result<(), String> {
 
 /// [`install`] on a thread of its own; the result arrives on the channel.
 pub fn install_in_background(tag: String) -> mpsc::Receiver<Result<(), String>> {
-    let (send, receive) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = send.send(install(&tag));
-    });
-    receive
+    crate::in_background(move || install(&tag))
 }
 
 /// Deletes a downloaded language.

@@ -110,6 +110,12 @@ pub fn count(records: &[PageRecord], s: &Segment, a: &Analysis, t: &Thresholds) 
     Ok((internal().filter(|r| q.holds(r, a, t)).count(), internal().count()))
 }
 
+/// Whether `s` holds a page, told from the page alone; `None` when that takes Crawl Analysis.
+pub fn holds(s: &Segment, r: &PageRecord, a: &Analysis, t: &Thresholds) -> Option<bool> {
+    let q = Query::compile(&s.groups, a).ok().filter(|q| q.waits_for(a).is_none())?;
+    Some(q.holds(r, a, t))
+}
+
 impl Analysis {
     /// Sorts the internal URLs into `segments`. One that can't be read, or that waits for a Crawl
     /// Analysis step, holds no URLs.

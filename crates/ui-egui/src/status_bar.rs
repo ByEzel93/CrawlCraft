@@ -49,17 +49,17 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let bar = Rect::from_min_max(pos2(rect.right() - 330.0, rect.top() + 5.0), pos2(rect.right() - 8.0, rect.bottom() - 5.0));
     let frac = if p.total == 0 { 0.0 } else { p.completed as f32 / p.total as f32 };
     let label = tr(&format!("Completed {} of {} ({:.0}%) {} Remaining", p.completed, p.total, p.percent(), p.remaining()));
-    let api = shell.session.pagespeed_progress();
-    // Nothing was crawled for some seconds, but PageSpeed tests still run.
-    let testing = p.current_rate == 0.0 && api.running + api.waiting > 0;
-    let (label, frac) = match shell.session.language_progress() {
-        Some(p) => crate::proofing_panes::progress_text(p),
-        None if testing => crate::pagespeed::progress_text(&api),
-        None => (label, frac),
+    let apis = crate::api_pane::in_use(shell);
+    // Nothing was crawled for some seconds, but API requests still run.
+    let asking = apis.iter().find(|(_, api)| p.current_rate == 0.0 && api.running + api.waiting > 0);
+    let (label, frac) = match (shell.session.language_progress(), asking) {
+        (Some(p), _) => crate::proofing_panes::progress_text(p),
+        (None, Some((name, api))) => crate::api_pane::progress_text(name, api),
+        (None, None) => (label, frac),
     };
     crate::widgets::paint_progress(painter, bar, frac, &label, [Theme::c().header, Theme::accent_alpha(), Theme::c().text]);
     let archive = shell.session.save_problem().map(|(n, first)| (format!("{} {n}: {}", tr("Files not saved:"), crate::i18n::message(&first)), true));
-    let stopped = api.halted.as_ref().map(|why| (crate::pagespeed::stopped_text(why), true));
+    let stopped = apis.iter().filter_map(|(name, api)| Some((crate::api_pane::stopped_text(name, api.halted.as_ref()?), true)));
     // All show: the last command's result first, so an old archive failure never hides it.
     let shown: Vec<(String, bool)> = shell.message.iter().map(|(m, e)| (crate::i18n::message(m), *e)).chain(archive).chain(stopped).collect();
     let text = shown.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>().join("  ·  ");

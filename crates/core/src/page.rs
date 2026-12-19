@@ -413,6 +413,8 @@ pub struct PageRecord {
     pub rendered_source: Option<String>,
     /// What the PageSpeed API said, for pages it was asked about.
     pub pagespeed: Option<Box<crate::pagespeed::PageSpeed>>,
+    /// What AI providers answered about the page.
+    pub ai: crate::ai::Answers,
 }
 
 /// What one page's HTML says about the checks that need no other page.
@@ -590,6 +592,7 @@ impl PageRecord {
             sitemap_entries: None,
             source: None,
             pagespeed: None,
+            ai: Default::default(),
             js: None,
             rendered_source: None,
             audit: PageAudit::default(),

@@ -1254,6 +1254,48 @@ PageSpeed Details (lower tab) and the reports (Reports › PageSpeed):
   none of a file when 99.95% or more goes unused, ours). Lighthouse names only files with some waste.
 - One report per audit, and Request Errors for pages without numbers.
 
+## AI
+
+Configuration › API Access › AI and the AI tab: prompts a person writes run on each internal HTML page
+that answered 2xx, through OpenAI, Gemini, Anthropic or Ollama. The providers, kinds of model, parts of
+a page, limits and their defaults follow the original (jar); the wording, names and requests are ours.
+
+- A prompt has a name (its column's heading, unique), a provider, a kind, a model, a text, what to send
+  of the page, an optional segment and extra parameters that are added to the request as they are. At
+  most 100.
+- Kinds: Text; Embeddings (the text is a prefix of the content); Moderation (OpenAI; the content alone,
+  the answer names what was flagged).
+- What can be sent: the content area's text, HTML, titles, descriptions, headings, the page's facts, and
+  what custom extractors and JavaScript extractions found. It goes after the text, or, with Place the
+  Content in the Prompt, where its name stands in braces (`{page_text}`). Other braces are text (ours).
+- A page without the content isn't asked about, and the AI Status column says what is missing, unless
+  the settings give a text to write instead. The page text and the HTML can be limited (off; 5,000
+  characters).
+- Ten requests at once for each provider, as many a minute as set: 60 (OpenAI), 10 (Gemini), 50
+  (Anthropic), 600 (Ollama). OpenAI and Anthropic say in their answers how many are allowed; that is
+  followed unless switched off. Too many: wait as long as the answer says, or 20 seconds (ours).
+- A refused key, no right or no money left stops that provider's requests; other errors are tried as
+  PageSpeed's are. An answer cut off at the token limit or refused by the model counts as failed (ours).
+- Anthropic's longest answer is 16,000 tokens (the original: 1,024, which a model that thinks first
+  can use up before it answers).
+- Request API Data asks about pages without an answer, or the selected ones again. Test runs a prompt
+  on one page and shows what was sent.
+- With a segment, only pages it holds are asked about; one that needs Crawl Analysis holds none yet.
+
+- Connect asks the provider for its list of models, which needs a key that works and costs nothing (ours).
+  Crawled pages are asked about only while connected.
+
+The API tab on the right lists every API: a picture, a progress bar with a button for its settings,
+and how far it is, its errors (the last one on hover) and whether it is connected (jar). Ours: an API
+that gave up says Stopped and why; Universal Analytics is left out, as Google switched it off; the
+pictures are our own, not the companies' logos.
+
+Keys are kept in memory only and sent in headers. They can come from `CRAWLCRAFT_OPENAI_KEY`,
+`CRAWLCRAFT_GEMINI_KEY` and `CRAWLCRAFT_ANTHROPIC_KEY`, but then go only to the provider's own server,
+so a profile that names another one doesn't get them.
+
+Not there yet: PDFs and images as content, and making images and speech.
+
 ## Custom JavaScript
 
 Configuration › Custom › Custom JavaScript and the Custom JavaScript tab. Runs only with JavaScript

@@ -27,6 +27,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "crawl.respider", description: "Crawl the given URLs again and replace their results" },
     CommandInfo { id: "crawl.remove", description: "Take the given URLs out of the results" },
     CommandInfo { id: "pagespeed.request", description: "Ask the PageSpeed API about crawled pages" },
+    CommandInfo { id: "ai.request", description: "Run the AI prompts on crawled pages" },
     CommandInfo { id: "spelling.check", description: "Check the spelling and grammar of crawled pages again, with the settings as they are now" },
     CommandInfo { id: "spelling.accept", description: "Accept a word, with this configuration or in every crawl, and take it off the errors found" },
     CommandInfo { id: "spelling.ignore_rule", description: "Switch a grammar rule off and take what it found off the errors" },
@@ -78,6 +79,8 @@ pub enum Command {
     Remove(Vec<String>),
     /// Asks the PageSpeed API about these crawled pages; none means every one without an answer.
     RequestPageSpeed(Vec<String>),
+    /// Runs the AI prompts on these crawled pages; none means every one without an answer.
+    RequestAi(Vec<String>),
     /// Checks the spelling and grammar of these crawled pages again; none means every page.
     CheckLanguage(Vec<String>),
     /// Accepts a word in a language, in every crawl or only with this configuration.
@@ -179,6 +182,7 @@ impl Command {
             Command::Respider(_) => "crawl.respider",
             Command::Remove(_) => "crawl.remove",
             Command::RequestPageSpeed(_) => "pagespeed.request",
+            Command::RequestAi(_) => "ai.request",
             Command::CheckLanguage(_) => "spelling.check",
             Command::AcceptWord { .. } => "spelling.accept",
             Command::IgnoreRule { .. } => "spelling.ignore_rule",
@@ -255,6 +259,7 @@ impl Session {
             }
             Command::Respider(urls) => self.respider(&urls).map(|n| format!("Crawling again: {n}")),
             Command::Remove(urls) => self.remove(&urls).map(|n| format!("Removed: {n}")),
+            Command::RequestAi(urls) => self.request_ai(&urls).map(|n| format!("AI requests to send: {n}")),
             Command::RequestPageSpeed(urls) => self.request_pagespeed(&urls).map(|n| format!("Asking the PageSpeed API: {n}")),
             Command::CheckLanguage(urls) => self.check_language(&urls).map(|n| format!("Checking pages again: {n}")),
             Command::AcceptWord { word, language, everywhere } => {

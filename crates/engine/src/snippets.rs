@@ -186,9 +186,5 @@ pub fn try_snippet(config: &CrawlConfig, snippet: &Snippet, url: &str) -> Trial 
 
 /// [`try_snippet`] on a thread of its own; the answer arrives on the channel.
 pub fn try_in_background(config: CrawlConfig, snippet: Snippet, url: String) -> mpsc::Receiver<Trial> {
-    let (send, receive) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = send.send(try_snippet(&config, &snippet, &url));
-    });
-    receive
+    crate::in_background(move || try_snippet(&config, &snippet, &url))
 }

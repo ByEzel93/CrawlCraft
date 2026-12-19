@@ -175,7 +175,11 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         (DetailTab::Cookies, Some(r)) => cookies(r),
         (DetailTab::DuplicateDetails, Some(r)) => duplicates(shell, r, &a.options),
         (DetailTab::StructuredDataDetails, Some(r)) => {
-            let rows = Rows::Shared(shell.structured_rows(r));
+            let rows = Rows::Shared(shell.page_rows(r, structured));
+            return table_of(shell, ui, &rows, true);
+        }
+        (DetailTab::PageSpeedDetails, Some(r)) => {
+            let rows = Rows::Shared(shell.page_rows(r, crate::pagespeed::details));
             return table_of(shell, ui, &rows, true);
         }
         (DetailTab::AccessibilityDetails, Some(r)) => r
@@ -204,6 +208,7 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
         DetailTab::Cookies => &["Cookie Name", "Cookie Value", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite"],
         DetailTab::DuplicateDetails => &["Address", "Similarity", "Type"],
         DetailTab::StructuredDataDetails => &["Property", "Value", "Severity", "Problem"],
+        DetailTab::PageSpeedDetails => &crate::pagespeed::DETAILS,
         DetailTab::AccessibilityDetails => &["Rule", "Level", "Elements"],
         _ => &LINK_HEADERS,
     };
@@ -212,11 +217,13 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
         _ if names == LINK_HEADERS => vec![90.0, 300.0, 300.0, 180.0, 140.0, 60.0, 90.0, 110.0],
         2 => vec![260.0, 900.0],
         _ if shell.detail_tab == DetailTab::StructuredDataDetails => vec![190.0, 190.0, 80.0, 520.0],
+        _ if shell.detail_tab == DetailTab::PageSpeedDetails => vec![170.0, 330.0, 90.0, 110.0, 100.0, 80.0, 300.0],
         3 => vec![500.0, 160.0, 120.0],
         8 => vec![160.0, 260.0, 160.0, 80.0, 200.0, 70.0, 80.0, 80.0],
         n => vec![160.0; n],
     };
-    let numeric: Vec<bool> = names.iter().map(|h| matches!(*h, "Status Code" | "Elements")).collect();
+    let numeric: Vec<bool> =
+        names.iter().map(|h| matches!(*h, "Status Code" | "Elements" | "Size (Bytes)" | "Savings (Bytes)" | "Savings (ms)" | "Time (ms)")).collect();
     let mut state: TableState = std::mem::take(&mut shell.detail_table);
     state.ensure(&widths);
     let id = format!("detail_{:?}", shell.detail_tab);

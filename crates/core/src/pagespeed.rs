@@ -173,6 +173,31 @@ impl Audit {
         }
     }
 
+    /// The id of its report.
+    pub fn report(self) -> &'static str {
+        match self {
+            Audit::MinifyCss => "pagespeed_css_not_minified",
+            Audit::MinifyJavaScript => "pagespeed_javascript_not_minified",
+            Audit::UnusedCss => "pagespeed_unused_css",
+            Audit::UnusedJavaScript => "pagespeed_unused_javascript",
+            Audit::JavaScriptTime => "pagespeed_slow_javascript",
+            Audit::MainThread => "pagespeed_busy_main_thread",
+            Audit::NetworkPayload => "pagespeed_large_downloads",
+            Audit::LayoutShifts => "pagespeed_layout_shifts",
+            Audit::DocumentLatency => "pagespeed_slow_document",
+            Audit::DomSize => "pagespeed_large_dom",
+            Audit::FontDisplay => "pagespeed_hidden_text",
+            Audit::ImageDelivery => "pagespeed_large_images",
+            Audit::LegacyJavaScript => "pagespeed_legacy_javascript",
+            Audit::DependencyTree => "pagespeed_request_chains",
+            Audit::RenderBlocking => "pagespeed_render_blocking",
+            Audit::CacheLifetimes => "pagespeed_short_cache",
+            Audit::LcpDiscovery => "pagespeed_late_lcp_image",
+            Audit::ForcedReflow => "pagespeed_forced_reflow",
+            Audit::DuplicatedJavaScript => "pagespeed_duplicated_javascript",
+        }
+    }
+
     /// Whether what it would save counts toward the page's total savings. The rest measure time
     /// or size without saying what a fix would save, or (caching) only save on the next visit.
     fn saves(self) -> bool {
@@ -397,6 +422,20 @@ pub const METRICS: &[MetricInfo] = {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Metric(u8);
 
+impl Unit {
+    /// `v` as the tables write it.
+    fn text(self, v: f64) -> String {
+        match self {
+            Unit::Score | Unit::Milliseconds | Unit::Bytes | Unit::Count => format!("{v:.0}"),
+            Unit::Shift => format!("{v:.3}"),
+            Unit::Rating if v >= GOOD => "Good".into(),
+            Unit::Rating if v >= NEEDS_IMPROVEMENT => "Needs Improvement".into(),
+            Unit::Rating => "Poor".into(),
+            Unit::Check => if v > 0.0 { "Pass" } else { "Fail" }.into(),
+        }
+    }
+}
+
 impl Metric {
     pub fn all() -> impl Iterator<Item = Metric> {
         (0..METRICS.len() as u8).map(Metric)
@@ -418,14 +457,7 @@ impl Metric {
 
     /// `v` as the tables write it.
     pub fn text(self, v: f64) -> String {
-        match self.info().unit {
-            Unit::Score | Unit::Milliseconds | Unit::Bytes | Unit::Count => format!("{v:.0}"),
-            Unit::Shift => format!("{v:.3}"),
-            Unit::Rating if v >= GOOD => "Good".into(),
-            Unit::Rating if v >= NEEDS_IMPROVEMENT => "Needs Improvement".into(),
-            Unit::Rating => "Poor".into(),
-            Unit::Check => if v > 0.0 { "Pass" } else { "Fail" }.into(),
-        }
+        self.info().unit.text(v)
     }
 }
 
@@ -462,6 +494,85 @@ impl Failure {
     }
 }
 
+/// One line of what an audit found: a file, an element or a kind of work, and what it costs.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Row {
+    /// How far it's set in: what belongs to a line, or a step of a request chain, is one deeper.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub depth: u16,
+    pub item: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved_bytes: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved_ms: Option<f64>,
+    /// How long it took, for audits that time work rather than say what a fix would save.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ms: Option<f64>,
+    /// Everything else the report says, in its words.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub more: String,
+}
+
+fn is_zero(n: &u16) -> bool {
+    *n == 0
+}
+
+impl Row {
+    /// The column names of [`Row::cells`].
+    pub const HEADERS: [&str; 6] = ["Item", "Size (Bytes)", "Savings (Bytes)", "Savings (ms)", "Time (ms)", "Details"];
+
+    /// The line as the details tab and the reports write it.
+    pub fn cells(&self) -> [String; 6] {
+        let n = |v: Option<f64>| v.map(|v| format!("{v:.0}")).unwrap_or_default();
+        let item = format!("{}{}", "\u{2003}".repeat(usize::from(self.depth)), self.item);
+        [item, n(self.bytes), n(self.saved_bytes), n(self.saved_ms), n(self.ms), self.more.clone()]
+    }
+
+    /// Takes a value of a report's table into the field it belongs to, by its key.
+    fn take(&mut self, key: &str, label: &str, kind: &str, v: &Value) {
+        let number = v.as_f64().or_else(|| v["value"].as_f64());
+        let field = match key {
+            "totalBytes" | "transferSize" | "sourceBytes" | "sourceTransferBytes" => &mut self.bytes,
+            "wastedBytes" | "sourceWastedBytes" => &mut self.saved_bytes,
+            "wastedMs" => &mut self.saved_ms,
+            "total" | "duration" | "reflowTime" | "mainThreadTime" => &mut self.ms,
+            _ => {
+                let text = match number {
+                    Some(n) if kind == "ms" || kind == "timespanMs" => format!("{n:.0} ms"),
+                    Some(n) => format!("{}", (n * 1000.0).round() / 1000.0),
+                    None => text_of(v),
+                };
+                if !text.is_empty() {
+                    self.say(label, &text);
+                }
+                return;
+            }
+        };
+        *field = number;
+    }
+
+    fn say(&mut self, label: &str, text: &str) {
+        if !self.more.is_empty() {
+            self.more.push_str("; ");
+        }
+        if !label.is_empty() {
+            self.more.push_str(label);
+            self.more.push_str(": ");
+        }
+        self.more.push_str(text);
+    }
+}
+
+/// What fixing an audit would save on a page; none where the report doesn't say.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Saved {
+    pub bytes: Option<f64>,
+    pub ms: Option<f64>,
+}
+
 /// What the API said about one page.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -473,6 +584,8 @@ pub struct PageSpeed {
     pub values: BTreeMap<String, f64>,
     /// The audits the page fails.
     pub failed: Vec<Audit>,
+    /// What the failed audits found, and which parts of files went unused even if few.
+    pub rows: BTreeMap<Audit, Vec<Row>>,
 }
 
 impl PageSpeed {
@@ -507,7 +620,15 @@ impl PageSpeed {
         let answer = Answer { whole: &v, audits: &report["audits"], report };
         let values = METRICS.iter().filter_map(|m| answer.value(m.from).filter(|n| n.is_finite()).map(|n| (m.id.to_string(), n))).collect();
         let failed = Audit::ALL.into_iter().filter(|a| answer.score(a.id()).is_some_and(|s| s < GOOD)).collect();
-        PageSpeed { strategy, failure: None, values, failed }
+        let failed: Vec<Audit> = failed;
+        let listed = |a: &Audit| failed.contains(a) || matches!(a, Audit::UnusedCss | Audit::UnusedJavaScript);
+        let rows = Audit::ALL.into_iter().filter(listed).map(|a| (a, answer.rows(a))).filter(|(_, r)| !r.is_empty()).collect();
+        PageSpeed { strategy, failure: None, values, failed, rows }
+    }
+
+    pub fn saved(&self, a: Audit) -> Saved {
+        let of = |from: Source| METRICS.iter().find(|m| m.from == from).and_then(|m| self.values.get(m.id).copied());
+        Saved { bytes: of(Source::SavedBytes(a)), ms: of(Source::SavedMs(a)) }
     }
 }
 
@@ -628,11 +749,110 @@ impl<'a> Answer<'a> {
         }
     }
 
+    /// The lines of an audit's details, which come as a table, a checklist, a tree of requests or a
+    /// list of those.
+    fn rows(&self, a: Audit) -> Vec<Row> {
+        let mut out = Vec::new();
+        let mut open = vec![&self.audits[a.id()]["details"]];
+        // Parts are added to the end and taken from there, so each list is added backwards.
+        while let Some(part) = open.pop() {
+            if out.len() >= MAX_ROWS {
+                break;
+            }
+            let items = &part["items"];
+            if part["chains"].is_object() {
+                chain_rows(&part["chains"], &mut out);
+            } else if let Some(list) = items.as_object() {
+                for line in list.values() {
+                    let verdict = line["value"].as_bool().map(|b| Unit::Check.text(f64::from(u8::from(b))));
+                    out.push(Row { item: text_of(&line["label"]), more: verdict.unwrap_or_default(), ..Row::default() });
+                }
+            } else if let Some(headings) = part["headings"].as_array().filter(|h| !h.is_empty()) {
+                for i in items.as_array().into_iter().flatten() {
+                    table_rows(headings, i, &mut out);
+                }
+            } else if let Some(list) = items.as_array() {
+                open.extend(list.iter().rev());
+            } else if part["type"] == "list-section" {
+                open.push(&part["value"]);
+            } else if part["type"] == "node" {
+                out.push(Row { item: text_of(part), ..Row::default() });
+            }
+        }
+        out.retain(|r| !r.item.is_empty());
+        out.truncate(MAX_ROWS);
+        out
+    }
+
     /// One line of an audit's checklist, which is the audit's details or one of their parts.
     fn line(&self, a: Audit, key: &str) -> Option<bool> {
         let items = &self.audits[a.id()]["details"]["items"];
         let found = |list: &Value| list[key]["value"].as_bool();
         found(items).or_else(|| items.as_array()?.iter().find_map(|part| found(&part["items"])))
+    }
+}
+
+/// Most lines kept of one audit, and most that belong to one of them.
+const MAX_ROWS: usize = 100;
+const MAX_PARTS: usize = 10;
+/// Longest text kept in a line, in characters (an element's HTML can be a whole page).
+const MAX_TEXT: usize = 500;
+
+/// A report's value as text: plain, or an object that names an element, a place in a file or a link.
+fn text_of(v: &Value) -> String {
+    let line = v["line"].as_u64().map(|l| format!(":{}", l + 1)).unwrap_or_default();
+    let text = ["snippet", "nodeLabel", "url", "text", "value"].iter().find_map(|k| v[*k].as_str()).or_else(|| v.as_str()).unwrap_or_default();
+    format!("{}{line}", text.trim().chars().take(MAX_TEXT).collect::<String>())
+}
+
+/// A table's line, and those that belong to it.
+fn table_rows(headings: &[Value], item: &Value, out: &mut Vec<Row>) {
+    let columns: Vec<(&str, &str, &str)> = headings.iter().map(|h| heading(h, &h["label"])).collect();
+    let mut row = table_row(&columns, item, 0);
+    // Not a column everywhere, but the savings are worth knowing.
+    row.saved_bytes = row.saved_bytes.or_else(|| item["wastedBytes"].as_f64());
+    out.push(row);
+    let columns: Vec<(&str, &str, &str)> = headings.iter().map(|h| heading(&h["subItemsHeading"], &h["label"])).collect();
+    let parts = item["subItems"]["items"].as_array().into_iter().flatten();
+    out.extend(parts.take(MAX_PARTS).map(|p| table_row(&columns, p, 1)).filter(|r| !r.item.is_empty()));
+}
+
+/// A column's key, label and kind of value.
+fn heading<'a>(h: &'a Value, label: &'a Value) -> (&'a str, &'a str, &'a str) {
+    (h["key"].as_str().unwrap_or_default(), label.as_str().unwrap_or_default(), h["valueType"].as_str().unwrap_or_default())
+}
+
+/// A line whose item is its URL, or else its first text; the other columns follow their kind.
+fn table_row(columns: &[(&str, &str, &str)], item: &Value, depth: u16) -> Row {
+    let says = |c: &&(&str, &str, &str)| !c.0.is_empty() && item[c.0].as_f64().is_none() && !text_of(&item[c.0]).is_empty();
+    let named = columns.iter().filter(says).find(|c| c.2 == "url").or_else(|| columns.iter().find(says)).map(|c| c.0);
+    let mut row = Row { depth, item: named.map(|k| text_of(&item[k])).unwrap_or_default(), ..Row::default() };
+    for (key, label, kind) in columns.iter().filter(|c| !c.0.is_empty() && Some(c.0) != named) {
+        row.take(key, label, kind, &item[*key]);
+    }
+    row
+}
+
+/// The links of one level of a tree of chains, last first.
+fn links(level: &Value) -> impl Iterator<Item = &Value> {
+    level.as_object().into_iter().flat_map(|o| o.values().rev())
+}
+
+/// The requests of a tree of chains, each under the one that asked for it.
+fn chain_rows(chains: &Value, out: &mut Vec<Row>) {
+    let mut open: Vec<(u16, &Value)> = links(chains).map(|l| (0, l)).collect();
+    while let Some((depth, link)) = open.pop() {
+        if out.len() >= MAX_ROWS {
+            return;
+        }
+        out.push(Row {
+            depth: depth.min(20),
+            item: text_of(&link["url"]),
+            bytes: link["transferSize"].as_f64(),
+            ms: link["navStartToEndTime"].as_f64(),
+            ..Row::default()
+        });
+        open.extend(links(&link["children"]).map(|l| (depth.saturating_add(1), l)));
     }
 }
 
@@ -720,6 +940,48 @@ mod tests {
         assert_eq!(get(&p, "chain_ms"), Some(900.0));
         assert_eq!((get(&p, "compressed"), get(&p, "lcp_eager")), (Some(0.0), Some(1.0)));
         assert_eq!(p.failed, [Audit::UnusedJavaScript, Audit::DocumentLatency, Audit::ImageDelivery]);
+    }
+
+    #[test]
+    fn each_kind_of_details_becomes_lines() {
+        let mut v = answer();
+        let audits = &mut v["lighthouseResult"]["audits"];
+        audits["image-delivery-insight"]["details"] = json!({"type": "table",
+            "headings": [
+                {"key": "node", "valueType": "node", "label": ""},
+                {"key": "url", "valueType": "url", "label": "URL", "subItemsHeading": {"key": "reason", "valueType": "text"}},
+                {"key": "wastedBytes", "valueType": "bytes", "label": "Est Savings", "subItemsHeading": {"key": "wastedBytes"}}
+            ],
+            "items": [{"node": {"type": "node", "snippet": "<img>"}, "url": "https://a.test/i.png", "wastedBytes": 30,
+                       "subItems": {"items": [{"reason": "Too large", "wastedBytes": 20}]}}]});
+        audits["network-dependency-tree-insight"]["score"] = json!(0);
+        let p = read(&v, "https://a.test/");
+        let lines = |a: Audit| p.rows.get(&a).cloned().unwrap_or_default();
+        let images = lines(Audit::ImageDelivery);
+        assert_eq!((images[0].item.as_str(), images[0].saved_bytes, images[0].more.as_str()), ("https://a.test/i.png", Some(30.0), "<img>"));
+        assert_eq!((images[1].depth, images[1].item.as_str(), images[1].saved_bytes), (1, "Too large", Some(20.0)));
+        assert_eq!(p.saved(Audit::ImageDelivery), Saved { bytes: Some(30.0), ms: None });
+        // The stand-in chains have no URLs, so nothing names their lines.
+        assert!(lines(Audit::DependencyTree).is_empty());
+        assert!(!p.rows.contains_key(&Audit::LcpDiscovery), "an audit that passes has no lines");
+    }
+
+    #[test]
+    fn deep_and_endless_details_are_cut_short() {
+        let mut chain = json!({"url": "https://a.test/end"});
+        for _ in 0..40 {
+            chain = json!({"url": "https://a.test/link", "children": {"a": chain.clone()}});
+        }
+        let mut v = answer();
+        v["lighthouseResult"]["audits"]["network-dependency-tree-insight"] =
+            json!({"score": 0, "details": {"items": [{"type": "list-section", "value": {"type": "network-tree", "chains": {"a": chain}}}]}});
+        let many: Vec<Value> = (0..5000).map(|i| json!({"url": format!("https://a.test/{i}"), "wastedBytes": 1})).collect();
+        v["lighthouseResult"]["audits"]["unused-javascript"]["details"] =
+            json!({"headings": [{"key": "url", "valueType": "url"}, {"key": "wastedBytes"}], "items": many});
+        let p = read(&v, "https://a.test/");
+        let chains = &p.rows[&Audit::DependencyTree];
+        assert!(chains.len() > 40 && chains[1].depth > chains[0].depth);
+        assert!(p.rows[&Audit::UnusedJavaScript].len() <= MAX_ROWS);
     }
 
     #[test]

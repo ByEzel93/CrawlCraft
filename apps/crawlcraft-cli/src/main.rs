@@ -408,7 +408,13 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
             eprintln!("{}", s.dispatch(Command::ExportLinks { table, urls: urls.clone(), path })?);
         }
     }
-    for report in o_reports {
+    // `--report all` leaves out what needs an API that wasn't asked; a report asked for by name
+    // says why it can't be written.
+    let left_out = o_reports.len() >= Report::ALL.len() && !s.with_data(|d| d.records.iter().any(|r| r.pagespeed.is_some()));
+    if left_out {
+        eprintln!("The PageSpeed reports are left out: --pagespeed wasn't used");
+    }
+    for report in o_reports.into_iter().filter(|r| !(left_out && r.needs_pagespeed())) {
         eprintln!("{}", s.dispatch(Command::ExportReport(report, output.join(format!("{}.csv", report.id()))))?);
     }
     if s.mode() == crawlcraft_engine::CrawlMode::List {

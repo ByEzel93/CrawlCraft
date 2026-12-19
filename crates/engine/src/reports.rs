@@ -6,6 +6,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crawlcraft_core::crosspage::{HreflangCheck, hreflang_checks};
+use crawlcraft_core::pagespeed::{Audit, PageSpeed, Row, Saved};
 use crawlcraft_core::structured::{Finding, Problem, Severity};
 use crawlcraft_core::tabs::Column;
 use crawlcraft_core::{Analysis, FilterId, Indexability, LinkKind, PageRecord, TabId, Thresholds};
@@ -45,6 +46,12 @@ pub enum Report {
     OrphanPages,
     AllIssues,
     ConsoleLogSummary,
+    PageSpeedOpportunities,
+    CssCoverage,
+    JavaScriptCoverage,
+    /// What one PageSpeed audit found on the pages that fail it.
+    PageSpeed(Audit),
+    PageSpeedErrors,
     TargetSize,
     AccessibilitySummary,
     HttpHeaderSummary,
@@ -53,7 +60,7 @@ pub enum Report {
 }
 
 impl Report {
-    pub const ALL: [Report; 33] = [
+    pub const ALL: [Report; 56] = [
         Report::AllRedirects,
         Report::RedirectChains,
         Report::RedirectCanonicalChains,
@@ -82,6 +89,29 @@ impl Report {
         Report::OrphanPages,
         Report::AllIssues,
         Report::ConsoleLogSummary,
+        Report::PageSpeedOpportunities,
+        Report::CssCoverage,
+        Report::JavaScriptCoverage,
+        Report::PageSpeed(Audit::MinifyCss),
+        Report::PageSpeed(Audit::MinifyJavaScript),
+        Report::PageSpeed(Audit::UnusedCss),
+        Report::PageSpeed(Audit::UnusedJavaScript),
+        Report::PageSpeed(Audit::JavaScriptTime),
+        Report::PageSpeed(Audit::MainThread),
+        Report::PageSpeed(Audit::NetworkPayload),
+        Report::PageSpeed(Audit::LayoutShifts),
+        Report::PageSpeed(Audit::DocumentLatency),
+        Report::PageSpeed(Audit::DomSize),
+        Report::PageSpeed(Audit::FontDisplay),
+        Report::PageSpeed(Audit::ImageDelivery),
+        Report::PageSpeed(Audit::LegacyJavaScript),
+        Report::PageSpeed(Audit::DependencyTree),
+        Report::PageSpeed(Audit::RenderBlocking),
+        Report::PageSpeed(Audit::CacheLifetimes),
+        Report::PageSpeed(Audit::LcpDiscovery),
+        Report::PageSpeed(Audit::ForcedReflow),
+        Report::PageSpeed(Audit::DuplicatedJavaScript),
+        Report::PageSpeedErrors,
         Report::TargetSize,
         Report::AccessibilitySummary,
         Report::HttpHeaderSummary,
@@ -120,12 +150,23 @@ impl Report {
             Report::OrphanPages => "orphan_pages",
             Report::AllIssues => "all_issues",
             Report::ConsoleLogSummary => "javascript_console_log_summary",
+            Report::PageSpeedOpportunities => "pagespeed_opportunities_summary",
+            Report::CssCoverage => "css_coverage_summary",
+            Report::JavaScriptCoverage => "javascript_coverage_summary",
+            Report::PageSpeed(a) => a.report(),
+            Report::PageSpeedErrors => "pagespeed_request_errors",
             Report::TargetSize => "target_size",
             Report::AccessibilitySummary => "accessibility_violations_summary",
             Report::HttpHeaderSummary => "http_header_summary",
             Report::CookieSummary => "cookie_summary",
             Report::Segments => "segments_overview",
         }
+    }
+
+    /// Whether it needs answers of the PageSpeed API.
+    pub fn needs_pagespeed(self) -> bool {
+        use Report as R;
+        matches!(self, R::PageSpeedOpportunities | R::CssCoverage | R::JavaScriptCoverage | R::PageSpeed(_) | R::PageSpeedErrors)
     }
 
     pub fn from_id(id: &str) -> Option<Report> {
@@ -163,6 +204,11 @@ impl Report {
             Report::OrphanPages => "Orphan Pages",
             Report::AllIssues => "All Issues",
             Report::ConsoleLogSummary => "Javascript Console Log Summary",
+            Report::PageSpeedOpportunities => "PageSpeed Opportunities Summary",
+            Report::CssCoverage => "CSS Coverage Summary",
+            Report::JavaScriptCoverage => "JavaScript Coverage Summary",
+            Report::PageSpeed(a) => a.label(),
+            Report::PageSpeedErrors => "Request Errors",
             Report::TargetSize => "Target Size",
             Report::AccessibilitySummary => "Accessibility Violations Summary",
             Report::HttpHeaderSummary => "HTTP Header Summary",
@@ -217,6 +263,11 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, th: &Thresholds, count
         R::OrphanPages => orphans(d, a, th),
         R::AllIssues => all_issues(d, a, th, counts),
         R::ConsoleLogSummary => console(d),
+        R::PageSpeedOpportunities => opportunities(d),
+        R::CssCoverage => coverage(d, Audit::UnusedCss),
+        R::JavaScriptCoverage => coverage(d, Audit::UnusedJavaScript),
+        R::PageSpeed(audit) => pagespeed_audit(d, audit),
+        R::PageSpeedErrors => pagespeed_errors(d),
         R::TargetSize => target_size(d),
         R::AccessibilitySummary => accessibility(d),
         R::HttpHeaderSummary => headers(d),
@@ -665,6 +716,104 @@ fn console(d: &CrawlData) -> Table {
     t
 }
 
+/// The pages the PageSpeed API answered about, with its answer.
+fn tested(d: &CrawlData) -> impl Iterator<Item = (&PageRecord, &PageSpeed)> {
+    d.records.iter().filter_map(|r| r.pagespeed.as_deref().map(|p| (r, p)))
+}
+
+fn whole(n: f64) -> String {
+    format!("{n:.0}")
+}
+
+/// Each PageSpeed audit some page fails: how many pages, how large the files it names are and what
+/// fixing it would save, over all of them and per page. Most pages first.
+fn opportunities(d: &CrawlData) -> Table {
+    let mut t = Table::new(&[
+        "Opportunity",
+        "URLs",
+        "Total Size (Bytes)",
+        "Total Savings (ms)",
+        "Total Savings (Bytes)",
+        "Average Savings (ms)",
+        "Average Savings (Bytes)",
+    ]);
+    let mut rows = Vec::new();
+    for audit in Audit::ALL {
+        let pages: Vec<&PageSpeed> = tested(d).map(|(_, p)| p).filter(|p| p.failed.contains(&audit)).collect();
+        if pages.is_empty() {
+            continue;
+        }
+        // Blank, not 0, where no page's report says.
+        let lines = pages.iter().filter_map(|p| p.rows.get(&audit)).flatten().filter(|r| r.depth == 0);
+        let size = lines.filter_map(|r| r.bytes).reduce(|a, b| a + b);
+        let sum = |of: fn(Saved) -> Option<f64>| pages.iter().filter_map(|p| of(p.saved(audit))).reduce(|a, b| a + b);
+        let (bytes, ms) = (sum(|s| s.bytes), sum(|s| s.ms));
+        let n = pages.len() as f64;
+        let cell = |v: Option<f64>| v.map(whole).unwrap_or_default();
+        rows.push((
+            pages.len(),
+            vec![audit.label().to_string(), pages.len().to_string(), cell(size), cell(ms), cell(bytes), cell(ms.map(|v| v / n)), cell(bytes.map(|v| v / n))],
+        ));
+    }
+    rows.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+    t.rows = rows.into_iter().map(|(_, r)| r).collect();
+    t
+}
+
+/// Each stylesheet or script with code some page doesn't use: its size, how much goes unused on
+/// average, on how many pages, and on how many none of it is used. The largest waste first.
+fn coverage(d: &CrawlData, audit: Audit) -> Table {
+    #[derive(Default)]
+    struct File {
+        pages: usize,
+        wholly: usize,
+        size: f64,
+        unused: f64,
+        share: f64,
+    }
+    let mut files: BTreeMap<&str, File> = BTreeMap::new();
+    for (_, p) in tested(d) {
+        for r in p.rows.get(&audit).into_iter().flatten().filter(|r| r.depth == 0) {
+            let (Some(size), Some(unused)) = (r.bytes, r.saved_bytes) else { continue };
+            let f = files.entry(r.item.as_str()).or_default();
+            let share = if size > 0.0 { (unused / size).min(1.0) } else { 0.0 };
+            f.pages += 1;
+            f.wholly += usize::from(share >= 0.9995);
+            f.size = f.size.max(size);
+            f.unused += unused;
+            f.share += share;
+        }
+    }
+    let mut rows: Vec<(&str, File)> = files.into_iter().collect();
+    rows.sort_by(|a, b| b.1.unused.total_cmp(&a.1.unused));
+    let mut t = Table::new(&["Resource", "Total Bytes", "Average Unused Bytes", "Average Unused %", "URLs", "URLs That Use None of It"]);
+    for (url, f) in rows {
+        let n = f.pages as f64;
+        t.rows.push(vec![url.into(), whole(f.size), whole(f.unused / n), format!("{:.1}", f.share * 100.0 / n), f.pages.to_string(), f.wholly.to_string()]);
+    }
+    t
+}
+
+/// What an audit found on each page that fails it, a page without details on a line of its own.
+fn pagespeed_audit(d: &CrawlData, audit: Audit) -> Table {
+    let mut t = Table::new(&["Source Page"]);
+    t.headers.extend(Row::HEADERS.map(String::from));
+    for (r, p) in tested(d).filter(|(_, p)| p.failed.contains(&audit)) {
+        let nothing = [Row::default()];
+        for line in p.rows.get(&audit).map_or(&nothing[..], Vec::as_slice) {
+            t.rows.push(std::iter::once(r.address.clone()).chain(line.cells()).collect());
+        }
+    }
+    t
+}
+
+/// The pages the PageSpeed API gave no numbers for, and why.
+fn pagespeed_errors(d: &CrawlData) -> Table {
+    let mut t = Table::new(&["Address", "Error"]);
+    t.rows = tested(d).filter_map(|(r, p)| p.failure.as_ref().map(|f| vec![r.address.clone(), f.text()])).collect();
+    t
+}
+
 /// Each accessibility rule broken: how many pages and elements.
 fn accessibility(d: &CrawlData) -> Table {
     let mut by_rule: BTreeMap<u16, (usize, u64)> = BTreeMap::new();
@@ -804,6 +953,29 @@ mod tests {
         let both = table(Report::RedirectCanonicalChains, &d);
         assert_eq!(both.rows.len(), 1);
         assert!(both.rows[0][4].ends_with("/main") && both.rows[0][1].contains("Canonical"));
+    }
+
+    #[test]
+    fn unused_code_is_averaged_over_the_pages_that_load_it() {
+        let with = |addr: &str, lines: &[(&str, f64, f64)]| {
+            let mut r = page(addr, 200, None, None);
+            let rows = lines.iter().map(|l| Row { item: l.0.into(), bytes: Some(l.1), saved_bytes: Some(l.2), ..Row::default() }).collect();
+            let p = PageSpeed { failed: vec![Audit::UnusedCss], rows: [(Audit::UnusedCss, rows)].into(), ..PageSpeed::default() };
+            r.pagespeed = Some(Box::new(p));
+            r
+        };
+        let d = data(vec![
+            with("https://s/a", &[("https://s/all.css", 1000.0, 1000.0), ("https://s/small.css", 100.0, 50.0)]),
+            with("https://s/b", &[("https://s/all.css", 1000.0, 500.0)]),
+            page("https://s/untested", 200, None, None),
+        ]);
+        let t = table(Report::CssCoverage, &d);
+        assert_eq!(t.rows[0], ["https://s/all.css", "1000", "750", "75.0", "2", "1"], "the largest waste comes first");
+        assert_eq!(t.rows[1][4..], ["1", "0"]);
+        assert!(table(Report::JavaScriptCoverage, &d).rows.is_empty());
+        let o = table(Report::PageSpeedOpportunities, &d);
+        assert_eq!((o.rows.len(), o.rows[0][1].as_str(), o.rows[0][2].as_str()), (1, "2", "2100"));
+        assert_eq!(table(Report::PageSpeed(Audit::UnusedCss), &d).rows.len(), 3);
     }
 
     #[test]

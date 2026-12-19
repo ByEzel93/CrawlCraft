@@ -201,7 +201,8 @@ pub fn tr_in(lang: Lang, english: &str) -> String {
 pub fn cell(col: crawlcraft_core::Column, value: String) -> String {
     use crawlcraft_core::Column as C;
     match col {
-        C::Indexability | C::IndexabilityStatus | C::Status | C::Readability if !value.is_empty() => tr(&value),
+        C::IndexabilityStatus => value.split(',').map(tr).collect::<Vec<_>>().join(", "),
+        C::Indexability | C::Status | C::Readability if !value.is_empty() => tr(&value),
         C::PageSpeedStatus => message(&value),
         C::CheckedLanguage => match value.strip_suffix(" (no dictionary)") {
             Some(tag) => tr_args("{0} (no dictionary)", &[tag]),

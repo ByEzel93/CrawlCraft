@@ -277,6 +277,8 @@ pub struct PageRecord {
     /// robots.txt disallows the URL, but it was fetched all the same (Ignore robots.txt but report
     /// status): its response is reported as usual and its indexability says it's blocked.
     pub robots_disallowed: bool,
+    /// The body is over the Max Page Size, so it wasn't read.
+    pub too_large: bool,
     /// The robots.txt line that disallows it, with its number.
     pub robots_line: Option<(u32, String)>,
     pub mixed_content: bool,
@@ -467,6 +469,7 @@ impl PageRecord {
             last_modified: None,
             blocked_by_robots: false,
             robots_disallowed: false,
+            too_large: false,
             robots_line: None,
             mixed_content: false,
             insecure_form: false,
@@ -509,6 +512,23 @@ impl PageRecord {
         d
     }
 
+    /// The moment the page asks to leave search results (`unavailable_after`). A day without a time
+    /// is over at its end; without a zone it is UTC.
+    pub fn unavailable_after(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        const NAME: &str = "unavailable_after:";
+        self.meta_robots.iter().chain(self.x_robots_tag.iter()).find_map(|v| {
+            let at = v.to_ascii_lowercase().find(NAME)?;
+            let mut rest = v[at + NAME.len()..].trim();
+            // The date can hold a comma, and other directives can follow it.
+            loop {
+                if let Some(t) = moment(rest) {
+                    return Some(t);
+                }
+                rest = rest.rsplit_once(',')?.0.trim_end();
+            }
+        })
+    }
+
     pub fn has_directive(&self, name: &str) -> bool {
         self.directives().iter().any(|d| d == name || d.starts_with(&format!("{name}:")))
     }
@@ -516,6 +536,22 @@ impl PageRecord {
     pub fn https(&self) -> bool {
         self.address.starts_with("https://")
     }
+}
+
+/// A date in one of the ways robots directives write it: ISO 8601, or day, month name and year with or
+/// without a weekday and dashes.
+fn moment(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    if let Ok(t) = chrono::DateTime::parse_from_rfc3339(text) {
+        return Some(t.to_utc());
+    }
+    if let Ok(t) = chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S") {
+        return Some(t.and_utc());
+    }
+    if let Ok(d) = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d") {
+        return Some(d.and_hms_opt(23, 59, 59)?.and_utc());
+    }
+    let day = text.split_once(',').map_or(text, |(_, rest)| rest).trim().replace('-', " ");
+    [day.clone(), format!("{day} GMT")].iter().find_map(|d| chrono::DateTime::parse_from_rfc2822(d).ok()).map(|t| t.to_utc())
 }
 
 #[cfg(test)]

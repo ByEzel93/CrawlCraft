@@ -183,6 +183,12 @@
       "estimated": true
     },
     {
+      "name": "indexability reasons",
+      "group": "crawl",
+      "value": "one of: Max Page Size Exceeded, Blocked by robots.txt, No Response, Redirected, Self Referencing Meta Refresh, Client Error, Server Error; else any of: Canonicalised, noindex, Unavailable After",
+      "estimated": false
+    },
+    {
       "name": "robots rule",
       "group": "crawl",
       "value": "longest match wins; Allow wins a tie; * and $ supported",

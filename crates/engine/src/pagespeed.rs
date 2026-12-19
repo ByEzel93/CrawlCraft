@@ -382,6 +382,7 @@ mod tests {
             body: body.as_bytes().to_vec(),
             transferred: 0,
             body_error: None,
+            too_large: false,
             elapsed_ms: 0,
             http_version: String::new(),
         };

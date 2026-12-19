@@ -18,6 +18,8 @@ pub struct Fetched {
     pub body: Vec<u8>,
     /// Why the body couldn't be read (too large, or the connection broke); `body` is then empty.
     pub body_error: Option<String>,
+    /// The body was over the limit.
+    pub too_large: bool,
     /// The body's bytes as they came over the network, compressed if the server compressed them.
     pub transferred: u64,
     pub elapsed_ms: u64,
@@ -103,13 +105,27 @@ pub fn get(client: &Client, url: &str, limit: u64, headers: &[(String, String)])
         }
     }
     let http_version = format!("{:?}", resp.version()).replace("HTTP/", "");
+    let mut too_large = false;
     let (body, body_error) = match resp.body_mut().with_config().limit(limit).read_to_vec() {
         Ok(b) => (b, None),
-        Err(e) => (Vec::new(), Some(e.to_string())),
+        Err(e) => {
+            too_large = matches!(e, ureq::Error::BodyExceedsLimit(_));
+            (Vec::new(), Some(e.to_string()))
+        }
     };
     // A chunked body's count includes the few bytes that frame each chunk.
     let transferred = client.wire.body_bytes();
-    Ok(Fetched { status: status.as_u16(), reason, headers, body, body_error, transferred, elapsed_ms: started.elapsed().as_millis() as u64, http_version })
+    Ok(Fetched {
+        status: status.as_u16(),
+        reason,
+        headers,
+        body,
+        body_error,
+        too_large,
+        transferred,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+        http_version,
+    })
 }
 
 fn kind(e: &ureq::Error, after: Duration) -> FailKind {

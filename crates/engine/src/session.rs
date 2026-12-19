@@ -967,7 +967,7 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         Ok(u) => u,
         Err(e) => {
             r.status = format!("Invalid URL ({e})");
-            (r.indexability, r.indexability_status) = indexability_of(&r);
+            (r.indexability, r.indexability_status) = indexability_of(&r, config);
             return Some(Outcome { record: r, scanned: None, sitemap: None });
         }
     };
@@ -986,7 +986,7 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
             r.status_code = 307;
             r.status = "HSTS Policy".into();
             r.redirect_url = Some(secure.to_string());
-            let (i, s) = indexability_of(&r);
+            let (i, s) = indexability_of(&r, config);
             r.indexability = i;
             r.indexability_status = s;
             return Some(Outcome { record: r, scanned: None, sitemap: None });
@@ -1008,7 +1008,7 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         } else {
             r.blocked_by_robots = true;
             r.status = "Blocked by robots.txt".into();
-            let (i, s) = indexability_of(&r);
+            let (i, s) = indexability_of(&r, config);
             r.indexability = i;
             r.indexability_status = s;
             return Some(Outcome { record: r, scanned: None, sitemap: None });
@@ -1056,7 +1056,7 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
     match fetched {
         Err(e) => {
             r.status = e.reason;
-            let (i, s) = indexability_of(&r);
+            let (i, s) = indexability_of(&r, config);
             r.indexability = i;
             r.indexability_status = s;
             Some(Outcome { record: r, scanned: None, sitemap: None })
@@ -1118,7 +1118,7 @@ fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url, config: &CrawlC
     r.kind = ContentKind::Xml;
     let parsed = (r.status_code == 200).then(|| sitemap::parse(&String::from_utf8_lossy(&f.body)));
     r.sitemap_entries = parsed.as_ref().map(|p| p.locs.len());
-    let (i, s) = indexability_of(&r);
+    let (i, s) = indexability_of(&r, config);
     r.indexability = i;
     r.indexability_status = s;
     Outcome { record: r, scanned: None, sitemap: parsed }
@@ -1126,6 +1126,7 @@ fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url, config: &CrawlC
 
 fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, url: &Url, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
     basics(&mut r, &mut f, config);
+    r.too_large = f.too_large && r.is_html();
     if config.assume_html && r.content_type.trim().is_empty() {
         r.kind = ContentKind::Html;
     }
@@ -1216,7 +1217,7 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         }
     }
     r.audit.snippets = snippets;
-    let (i, s) = indexability_of(&r);
+    let (i, s) = indexability_of(&r, config);
     r.indexability = i;
     r.indexability_status = s;
     Outcome { record: r, scanned, sitemap: None }
@@ -1564,7 +1565,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         let internal = invalid_is_internal(start, &address);
         let mut r = PageRecord::new(address, internal, job.depth + 1);
         r.status = format!("Invalid URL ({why})");
-        let (i, st) = indexability_of(&r);
+        let (i, st) = indexability_of(&r, config);
         r.indexability = i;
         r.indexability_status = st;
         s.data.index.insert(r.address.clone(), s.data.records.len());

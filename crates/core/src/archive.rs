@@ -5,8 +5,9 @@ use std::path::PathBuf;
 
 use url::Url;
 
-/// The relative path `u`'s response is saved under. `html` marks a page, which gets `.html`
-/// when its name has no extension and `index.html` when its path ends in `/`. A query becomes a
+/// The relative path `u`'s response is saved under. `html` marks a page, which gets `~.html`
+/// when its name has no extension and `index.html` when its path ends in `/`; no part keeps a `~`
+/// from the address, so `/about` can't share `/about.html`'s or `/about/`'s file. A query becomes a
 /// short hash before the extension, so `?page=2` doesn't overwrite the page. Every part keeps
 /// only letters, digits and `.-_` (others become `_`), and `.`/`..` parts are dropped, so the path
 /// can't leave the archive folder.
@@ -23,10 +24,13 @@ pub fn path_for(u: &Url, html: bool) -> PathBuf {
     for p in parts {
         out.push(p);
     }
-    let (stem, ext) = match file.rsplit_once('.') {
+    let (mut stem, ext) = match file.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() => (s.to_string(), Some(e.to_string())),
         _ => (file.clone(), None),
     };
+    if html && ext.is_none() {
+        stem.push('~');
+    }
     let stem = match u.query() {
         Some(q) => format!("{stem}_q{:08x}", fnv(q)),
         None => stem,
@@ -63,15 +67,19 @@ mod tests {
     fn archive_paths_mirror_the_site_and_stay_inside_the_folder() {
         assert_eq!(p("https://a.test/", true), "a.test/index.html");
         assert_eq!(p("https://a.test/blog/", true), "a.test/blog/index.html");
-        assert_eq!(p("https://a.test/about", true), "a.test/about.html");
+        assert_eq!(p("https://a.test/about", true), "a.test/about~.html");
         assert_eq!(p("https://a.test/css/site.css", false), "a.test/css/site.css");
         assert_eq!(p("http://a.test:8080/x.png", false), "a.test_8080/x.png");
         assert_eq!(p("https://a.test/api", false), "a.test/api.bin", "a file never takes a folder's name");
         assert!(p("https://a.test/api/items", false).starts_with("a.test/api/"));
-        assert_eq!(p("https://a.test/CON", true), "a.test/_CON.html", "Windows device names are escaped");
+        assert_eq!(p("https://a.test/CON", true), "a.test/_CON~.html", "Windows device names are escaped");
         assert_eq!(p("https://a.test/x/nul.tar.gz", false), "a.test/x/_nul.tar.gz");
-        assert_eq!(p("https://a.test/com10", true), "a.test/com10.html");
+        assert_eq!(p("https://a.test/com10", true), "a.test/com10~.html");
         assert_ne!(p("https://a.test/list?page=2", true), p("https://a.test/list?page=3", true), "each query gets its own file");
+        let about = [p("https://a.test/about", true), p("https://a.test/about.html", true), p("https://a.test/about/", true), p("https://a.test/about~", true)];
+        for (i, a) in about.iter().enumerate() {
+            assert!(about[i + 1..].iter().all(|b| b != a), "{a} is shared: {about:?}");
+        }
         let odd = p("https://a.test/%2e%2e/%2E%2E/a%20b/..%2fetc", true);
         assert!(!odd.split('/').any(|s| s == ".." || s == "."), "nothing climbs out: {odd}");
     }

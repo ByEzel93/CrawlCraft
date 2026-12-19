@@ -554,7 +554,7 @@ fn archiving_saves_each_page_under_its_host_and_path() {
     s.wait(|_| {});
     let host = base.trim_start_matches("http://").replace(':', "_");
     let home = std::fs::read_to_string(dir.join(&host).join("index.html")).unwrap_or_default();
-    let post = std::fs::read_to_string(dir.join(&host).join("blog").join("1.html")).unwrap_or_default();
+    let post = std::fs::read_to_string(dir.join(&host).join("blog").join("1~.html")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(home.contains("/blog/1"), "the home page is saved as index.html: {home:?}");
     assert_eq!(post, "page", "a post is saved under its path");
@@ -765,7 +765,7 @@ fn pages_are_saved_as_markdown_of_their_content_area() {
     s.wait(|_| {});
     let host = dir.join(base.trim_start_matches("http://").replace(':', "_"));
     let read = |name: &str| std::fs::read_to_string(host.join(name)).unwrap_or_default();
-    let (home, post, menu) = (read("index.md"), read("post.md"), host.join("menu.md").exists());
+    let (home, post, menu) = (read("index.md"), read("post~.md"), host.join("menu~.md").exists());
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(home, format!("---\ntitle: \"Home\"\nurl: \"{base}/\"\n---\n\n# Hi\n\nSee [the post]({base}/post).\n"));
     assert!(post.ends_with("---\n\nBody\n"), "the excluded class is left out: {post:?}");

@@ -1,5 +1,6 @@
 //! What each segment holds: the Segments side tab's tables and the Segments Overview report.
 
+use crawlcraft_core::tabs::NON_INDEXABLE_REASONS;
 use crawlcraft_core::{Analysis, Indexability, PageRecord, Thresholds, tabs::holds};
 
 use crawlcraft_core::segments::Pick;
@@ -20,7 +21,6 @@ pub enum View {
 }
 
 const ISSUE_COLUMNS: [&str; 6] = ["Issues", "Warnings", "Opportunities", "High", "Medium", "Low"];
-const STATUSES: [&str; 7] = ["Canonicalised", "noindex", "Blocked by robots.txt", "No Response", "Redirected", "Client Error", "Server Error"];
 const RESPONSES: [&str; 6] = ["Success (2xx)", "Redirection (3xx)", "Client Error (4xx)", "Server Error (5xx)", "No Response", "Blocked by robots.txt"];
 const DEPTHS: [&str; 11] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10+"];
 
@@ -57,7 +57,7 @@ impl View {
         match self {
             View::Overview => ["% Segmented", "Indexable", "Non-Indexable"].into_iter().chain(ISSUE_COLUMNS).collect(),
             View::Issues => ISSUE_COLUMNS.to_vec(),
-            View::IndexabilityStatus => STATUSES.to_vec(),
+            View::IndexabilityStatus => NON_INDEXABLE_REASONS.to_vec(),
             View::ResponseCodes => RESPONSES.to_vec(),
             View::CrawlDepth => DEPTHS.to_vec(),
         }
@@ -79,7 +79,7 @@ pub struct Row {
     /// medium and low priority.
     pub kinds: [usize; 6],
     pub affected: [usize; 6],
-    pub statuses: [usize; 7],
+    pub statuses: [usize; NON_INDEXABLE_REASONS.len()],
     pub responses: [usize; 6],
     pub depths: [usize; 11],
 }
@@ -113,8 +113,8 @@ impl Row {
             Indexability::NonIndexable => self.non_indexable += 1,
             Indexability::Unknown => {}
         }
-        if let Some(i) = STATUSES.iter().position(|s| *s == r.indexability_status) {
-            self.statuses[i] += 1;
+        for (n, reason) in self.statuses.iter_mut().zip(NON_INDEXABLE_REASONS) {
+            *n += usize::from(r.indexability_status.split(',').any(|s| s == reason));
         }
         let response = match r.status_code {
             _ if r.blocked_by_robots || r.robots_disallowed => Some(5),

@@ -3,10 +3,11 @@
 use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::Shell;
-use crate::dashboard_model::{AuditItem, IssueCount, Kind, ProgressItem, REASONS, Reach, Stats, Summary, Widget};
+use crate::dashboard_model::{AuditItem, IssueCount, Kind, ProgressItem, Reach, Stats, Summary, Widget};
 use crate::i18n::{decimal, tr};
 use crate::overview::{depth_buckets, donut, donut_with, response_buckets};
 use crate::theme::Theme;
+use crawlcraft_core::tabs::NON_INDEXABLE_REASONS;
 use crawlcraft_core::{Analysis, FilterId, Indexability, TabId, Thresholds};
 use crawlcraft_engine::issues::{self, IssueKind, Priority};
 use crawlcraft_engine::segments::View;
@@ -371,25 +372,27 @@ fn audit(shell: &Shell, ui: &Ui, body: Rect, items: &[AuditItem]) {
 
 /// The colour of each reason, as the modelled program draws them.
 fn reason_colour(i: usize) -> Color32 {
-    let palette = [1, 0, 13, 9, 8, 10, 11];
+    let palette = [1, 0, 13, 9, 8, 10, 11, 2, 3, 4];
     Theme::DASH_PALETTE[palette[i % palette.len()]]
 }
 
-fn non_indexable(shell: &mut Shell, ui: &mut Ui, body: Rect, reasons: [bool; 7], bar: bool) {
+fn non_indexable(shell: &mut Shell, ui: &mut Ui, body: Rect, reasons: [bool; NON_INDEXABLE_REASONS.len()], bar: bool) {
     let a = shell.analysis();
     let counts: Vec<usize> = shell.session.with_data(|d| {
-        REASONS
+        NON_INDEXABLE_REASONS
             .iter()
             .map(|reason| {
                 d.records
                     .iter()
-                    .filter(|r| r.internal && a.picked(r) && r.indexability == Indexability::NonIndexable && r.indexability_status == *reason)
+                    .filter(|r| {
+                        r.internal && a.picked(r) && r.indexability == Indexability::NonIndexable && r.indexability_status.split(',').any(|s| s == *reason)
+                    })
                     .count()
             })
             .collect()
     });
     let parts: Vec<(String, usize)> =
-        REASONS.iter().zip(&counts).zip(reasons).map(|((r, n), on)| (format!("{} ({n})", tr(r)), if on { *n } else { 0 })).collect();
+        NON_INDEXABLE_REASONS.iter().zip(&counts).zip(reasons).map(|((r, n), on)| (format!("{} ({n})", tr(r)), if on { *n } else { 0 })).collect();
     let note_h = 30.0;
     let area = Rect::from_min_max(body.min, pos2(body.right(), body.bottom() - note_h));
     if parts.iter().all(|p| p.1 == 0) {
@@ -563,7 +566,7 @@ fn kind_settings(ui: &mut Ui, kind: &mut Kind, th: &Thresholds, a: &Analysis) {
             ui.end_row();
         }
         Kind::NonIndexable { reasons, bar } => {
-            ticks(ui, "Reasons", reasons, REASONS);
+            ticks(ui, "Reasons", reasons, NON_INDEXABLE_REASONS);
             ui.label(tr("Graph Type"));
             combo(ui, "dash_shape", bar, &[(false, tr("Doughnut")), (true, tr("Bar"))]);
             ui.end_row();

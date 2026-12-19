@@ -369,7 +369,7 @@ and writes one CSV per supported tab, then prints the issues.
   - Crawl Depth 1,22,35,10.
 - **Widget kinds**, in add-menu order with keys 1–9, 0, -: Chart, Counter, Percentage, Overview Tables, Crawl Total, Crawl Progress, Issue Count, Issue List, Crawl Audit, Segments Chart, Non-Indexable Status. Segments Chart draws any of the Segments tab's views.
   - Overview Tables: a chart or a table. Summary is a table only.
-  - Non-Indexable Status: a doughnut or bars in the original's per-reason colours: Canonicalised #6d7bba, noindex #abb7d8, robots.txt #848484, No Response #ff8d8d, Redirected #fcbb31, 4xx #c92d2d, 5xx #7c1414.
+  - Non-Indexable Status: a doughnut or bars in the original's per-reason colours: Canonicalised #6d7bba, noindex #abb7d8, robots.txt #848484, No Response #ff8d8d, Redirected #fcbb31, 4xx #c92d2d, 5xx #7c1414. The other three reasons take the next colours of our palette.
 - **Settings:** Title, then per kind:
   - Tab and Filter, plus As a Percentage Of for Percentage.
   - Show (Internal & External / Internal / External) for the response code chart.
@@ -753,8 +753,21 @@ From a static reading of the original's robots.txt classes and settings. `crates
   refresh that reloads the page itself (no URL, a `#fragment`, or a URL that resolves, against
   the page's `<base href>` when it has one, to the page's own) is taken
   as a reload and left out of that filter; a refresh to another page still counts. Directives ›
-  Refresh lists both either way. A meta refresh doesn't change indexability in either mode.
-  The switch only changes the analysis, so it applies to loaded results at once (estimated).
+  Refresh lists both either way. The filter follows the switch at once for loaded results
+  (estimated); the Indexability Status is the one settled while crawling.
+
+## Indexability Status
+
+- Read in the original's jar (`NonIndexableReason`, notes in `rea-notes/indexability.md`). The first of
+  these that holds is the only reason given: Max Page Size Exceeded (an HTML page over the limit),
+  Blocked by robots.txt, No Response, Redirected (a 3xx answer, or a meta or HTTP refresh to another
+  URL), Self Referencing Meta Refresh (only while it is respected), Client Error, Server Error.
+- A page with none of them can have several of: Canonicalised, noindex (or `none`), Unavailable After.
+  They are joined with a comma, and segments and the dashboard count the page under each.
+- Unavailable After: the date of the `unavailable_after` directive has passed. It is read as ISO 8601
+  or as day, month name and year; without a time the day's end counts, without a zone UTC.
+- Directives count for files that aren't HTML too, from their X-Robots-Tag.
+- A refresh header that names the page's own URL still counts as Redirected (estimated).
 
 ## Crawl and Store
 

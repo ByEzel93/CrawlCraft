@@ -2,6 +2,7 @@
 //! packing and the JSON a layout is exported as. The kinds, their settings and the default board
 //! follow the modelled program (see MECHANICS.md).
 
+use crawlcraft_core::tabs::NON_INDEXABLE_REASONS;
 use crawlcraft_core::{FilterId, TabId};
 use crawlcraft_engine::segments::View;
 use serde_json::{Value, json};
@@ -80,9 +81,6 @@ choice!(AuditItem {
     Apis => "APIs",
 });
 
-/// Why an internal URL isn't indexable, as the records name it.
-pub const REASONS: [&str; 7] = ["Canonicalised", "noindex", "Blocked by robots.txt", "No Response", "Redirected", "Client Error", "Server Error"];
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     /// A doughnut of one tab's filters (the Response Codes tab by response class).
@@ -116,7 +114,7 @@ pub enum Kind {
     Audit(Vec<AuditItem>),
     Segments(View),
     NonIndexable {
-        reasons: [bool; 7],
+        reasons: [bool; NON_INDEXABLE_REASONS.len()],
         bar: bool,
     },
 }
@@ -135,7 +133,7 @@ impl Kind {
             ("Issue List", Kind::IssueList { kinds: [true; 3], priorities: [true; 3], top: 50 }, (17, 16)),
             ("Crawl Audit", Kind::Audit(AuditItem::ALL.to_vec()), (8, 7)),
             ("Segments Chart", Kind::Segments(View::Overview), (8, 8)),
-            ("Non-Indexable Status", Kind::NonIndexable { reasons: [true; 7], bar: false }, (8, 8)),
+            ("Non-Indexable Status", Kind::NonIndexable { reasons: [true; NON_INDEXABLE_REASONS.len()], bar: false }, (8, 8)),
         ]
     }
 

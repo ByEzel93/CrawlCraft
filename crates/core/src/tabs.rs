@@ -2786,21 +2786,48 @@ impl Column {
     }
 }
 
-/// Indexability of a fetched page from its status, directives and canonical.
-pub fn indexability_of(r: &PageRecord) -> (Indexability, String) {
-    if r.blocked_by_robots || r.robots_disallowed {
-        return (Indexability::NonIndexable, "Blocked by robots.txt".into());
+/// Every reason an Indexability Status can give. Canonicalised, noindex and Unavailable After can
+/// apply together; the status then names each, with a comma between.
+pub const NON_INDEXABLE_REASONS: [&str; 10] = [
+    "Canonicalised",
+    "noindex",
+    "Blocked by robots.txt",
+    "No Response",
+    "Redirected",
+    "Client Error",
+    "Server Error",
+    "Max Page Size Exceeded",
+    "Self Referencing Meta Refresh",
+    "Unavailable After",
+];
+
+/// Whether a search engine may index `r`, and if not, why. What keeps the page from being read at all
+/// is the only reason given.
+pub fn indexability_of(r: &PageRecord, config: &crate::CrawlConfig) -> (Indexability, String) {
+    let refresh = r.meta_refresh.as_deref().is_some_and(|v| refresh_target(v).is_some());
+    let reloads = refresh && refreshes_itself(r);
+    let sent_on = (refresh && !reloads) || r.header("refresh").is_some_and(|v| refresh_target(v).is_some());
+    let barred = match r.status_code {
+        _ if r.too_large => Some("Max Page Size Exceeded"),
+        _ if r.blocked_by_robots || r.robots_disallowed => Some("Blocked by robots.txt"),
+        0 => Some("No Response"),
+        300..=399 => Some("Redirected"),
+        _ if sent_on => Some("Redirected"),
+        _ if reloads && config.respect_self_refresh => Some("Self Referencing Meta Refresh"),
+        400..=499 => Some("Client Error"),
+        500.. => Some("Server Error"),
+        _ => None,
+    };
+    if let Some(why) = barred {
+        return (Indexability::NonIndexable, why.into());
     }
-    match r.status_code {
-        0 => (Indexability::NonIndexable, "No Response".into()),
-        300..=399 => (Indexability::NonIndexable, "Redirected".into()),
-        400..=499 => (Indexability::NonIndexable, "Client Error".into()),
-        500.. => (Indexability::NonIndexable, "Server Error".into()),
-        _ if !r.is_html() => (Indexability::Indexable, String::new()),
-        _ if r.has_directive("noindex") || r.has_directive("none") => (Indexability::NonIndexable, "noindex".into()),
-        _ if r.canonicals.first().is_some_and(|c| c != &r.address) => (Indexability::NonIndexable, "Canonicalised".into()),
-        _ => (Indexability::Indexable, String::new()),
-    }
+    let reasons = [
+        (r.canonicals.first().is_some_and(|c| c != &r.address), "Canonicalised"),
+        (r.has_directive("noindex") || r.has_directive("none"), "noindex"),
+        (r.unavailable_after().is_some_and(|t| t < chrono::Utc::now()), "Unavailable After"),
+    ];
+    let why: Vec<&str> = reasons.into_iter().filter(|(on, _)| *on).map(|(_, why)| why).collect();
+    (if why.is_empty() { Indexability::Indexable } else { Indexability::NonIndexable }, why.join(","))
 }
 
 #[cfg(test)]
@@ -2826,6 +2853,42 @@ mod tests {
         assert_eq!(page_rating(&p), Some("F"));
         p.green_host = true;
         assert!(page_co2(&p) < grey && page_rating(&p) != Some("F"));
+    }
+
+    #[test]
+    fn a_page_says_every_reason_it_is_not_indexable_for() {
+        let why = |c: &crate::CrawlConfig, change: &dyn Fn(&mut PageRecord)| {
+            let mut r = page("https://a.test/live", "Live");
+            change(&mut r);
+            indexability_of(&r, c).1
+        };
+        let (c, mut strict) = (crate::CrawlConfig::default(), crate::CrawlConfig::default());
+        strict.respect_self_refresh = true;
+        let canonical = |r: &mut PageRecord| r.canonicals = vec!["https://a.test/".into()];
+        let both = |r: &mut PageRecord| {
+            canonical(r);
+            r.meta_robots = vec!["noindex".into()];
+        };
+        assert_eq!(why(&c, &both), "Canonicalised,noindex");
+        let missing = |r: &mut PageRecord| {
+            both(r);
+            r.status_code = 404;
+        };
+        assert_eq!(why(&c, &missing), "Client Error", "nothing else matters for a page that isn't there");
+        let reload = |r: &mut PageRecord| r.meta_refresh = Some("5; url=/live".into());
+        assert_eq!((why(&c, &reload), why(&strict, &reload)), (String::new(), "Self Referencing Meta Refresh".into()));
+        assert_eq!(why(&c, &|r| r.meta_refresh = Some("0; url=/new".into())), "Redirected");
+        assert_eq!(why(&c, &|r| r.meta_refresh = Some("30".into())), "", "a plain reload names no address");
+        for (value, gone) in [
+            ("unavailable_after: 2010-06-25", true),
+            ("unavailable_after: 25 Jun 2010 15:00:00 PST", true),
+            ("noarchive, unavailable_after: Fri, 25 Jun 2010 15:00:00 GMT, nosnippet", true),
+            ("googlebot: unavailable_after: Friday, 25-Jun-10 15:00:00 EST", true),
+            ("unavailable_after: 2999-01-01T00:00:00Z", false),
+            ("unavailable_after: soon", false),
+        ] {
+            assert_eq!(why(&c, &|r| r.x_robots_tag = Some(value.into())) == "Unavailable After", gone, "{value}");
+        }
     }
 
     #[test]

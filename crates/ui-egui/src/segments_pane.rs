@@ -148,7 +148,18 @@ fn parts(view: View) -> Vec<Color32> {
         View::Overview => vec![],
         // Only the three kinds: the priorities count the same URLs again.
         View::Issues => vec![high, mid, low],
-        View::IndexabilityStatus => vec![good, low, Color32::from_rgb(0x7a, 0x5c, 0xc9), muted, Color32::from_rgb(0x1f, 0x9e, 0xb5), mid, high],
+        View::IndexabilityStatus => vec![
+            good,
+            low,
+            Color32::from_rgb(0x7a, 0x5c, 0xc9),
+            muted,
+            Color32::from_rgb(0x1f, 0x9e, 0xb5),
+            mid,
+            high,
+            high.gamma_multiply(0.6),
+            low.gamma_multiply(0.6),
+            good.gamma_multiply(0.6),
+        ],
         View::ResponseCodes => vec![good, low, mid, high, muted, Color32::from_rgb(0x7a, 0x5c, 0xc9)],
         View::CrawlDepth => (0..11).map(|i| good.gamma_multiply(1.0 - i as f32 * 0.075)).collect(),
     }

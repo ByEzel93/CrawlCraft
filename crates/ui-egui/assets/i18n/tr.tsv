@@ -2192,3 +2192,16 @@ The XPath can't be read	XPath okunamıyor
 The CSS path can't be read	CSS yolu okunamıyor
 Another one has this name	Bu ad başka bir satırda kullanılıyor
 At most {} can be used	En fazla {} tane kullanılabilir
+Count Alt Text	Alt Metnini Say
+Images' alt text is part of the content.	Görsellerin alt metni de içeriğe dahildir.
+Count Hidden Elements	Gizli Öğeleri Say
+Elements with the HTML attribute hidden, such as closed tabs, count like any other.	HTML'de hidden özniteliği olan öğeler (ör. kapalı sekmeler) diğerleri gibi sayılır.
+Hidden Elements	Gizli Öğeler
+Elements with the HTML attribute hidden, such as closed tabs. Search engines read them too.	HTML'de hidden özniteliği olan öğeler, ör. kapalı sekmeler. Arama motorları onları da okur.
+Choose the form the site redirects to. It is only added to a domain without a subdomain.	Sitenin yönlendirdiği biçimi seç. Yalnızca alt alan adı olmayan alan adlarına eklenir.
+At the end of the path. Addresses of files, such as /guide.pdf, stay as they are.	Yolun sonundaki eğik çizgi. /rehber.pdf gibi dosya adresleri olduğu gibi kalır.
+Both forms of a page are crawled as one URL.	Sayfanın iki biçimi tek URL olarak taranır.
+URLs that differ only in their capital letters are crawled as one.	Yalnızca büyük/küçük harfi farklı olan URL'ler tek URL olarak taranır.
+How many URLs are fetched at once. More is faster, but harder on the site and on memory.	Aynı anda kaç URL'nin alındığı. Arttıkça hızlanır ama siteyi ve belleği daha çok yorar.
+When a Site Pushes Back	Site Yavaşlatınca
+How often a URL that answered {} or {} is asked again.	{} ya da {} yanıtı veren bir URL'nin kaç kez yeniden isteneceği.

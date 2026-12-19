@@ -816,11 +816,13 @@ pub struct MarkdownExport {
     pub links: bool,
     pub images: bool,
     pub tables: bool,
+    /// Elements with the `hidden` attribute, such as closed tabs.
+    pub hidden: bool,
 }
 
 impl Default for MarkdownExport {
     fn default() -> Self {
-        MarkdownExport { save: false, folder: String::new(), links: true, images: true, tables: true }
+        MarkdownExport { save: false, folder: String::new(), links: true, images: true, tables: true, hidden: false }
     }
 }
 
@@ -867,18 +869,27 @@ impl ElementList {
 pub struct ContentArea {
     pub include: ElementList,
     pub exclude: ElementList,
+    /// Images' alt text counts too.
+    pub alt_text: bool,
+    /// Elements with the `hidden` attribute count like any other.
+    pub hidden: bool,
 }
 
 impl Default for ContentArea {
     fn default() -> Self {
         let exclude = ElementList { elements: vec!["nav".into(), "footer".into()], ..ElementList::default() };
-        ContentArea { include: ElementList::default(), exclude }
+        ContentArea { include: ElementList::default(), exclude, alt_text: false, hidden: true }
     }
 }
 
 impl ContentArea {
     pub fn cleaned(&self) -> ContentArea {
-        ContentArea { include: self.include.cleaned(), exclude: self.exclude.cleaned() }
+        ContentArea { include: self.include.cleaned(), exclude: self.exclude.cleaned(), ..*self }
+    }
+
+    /// Whether an element and what is in it is no content. `hidden`: it has that attribute.
+    pub fn leaves_out(&self, tag: &str, class: Option<&str>, id: Option<&str>, hidden: bool) -> bool {
+        (hidden && !self.hidden) || self.exclude.picks(tag, class, id)
     }
 }
 

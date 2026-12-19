@@ -1005,6 +1005,7 @@ when a Retry-After is over two minutes (on).
   and ids, one a line. Text is content when it's inside an included element (anywhere in the
   body when nothing is included) and inside no excluded one, so an exclusion wins. The default
   excludes `nav` and `footer`.
+- Images' alt text counts only when asked; elements marked `hidden` count unless turned off (jar).
 - Our choice: tags ignore case; classes and ids are matched whole and by case, as in CSS, and may
   be written with their `.` or `#`.
 - Read by the word count, Low Content Pages, readability, near duplicates and the JavaScript tab's
@@ -1077,8 +1078,8 @@ own words, unless marked as our choice.
     lists or other tables is taken as layout and written as plain blocks.
   - Raised and lowered text keeps its HTML tags (`2<sup>7</sup>`), as Markdown has none for it.
   - A link around whole blocks is written after them, as `<address>`.
-  - Scripts, forms' fields, media, frames and elements marked `hidden` are left out. Elements
-    hidden by a style aren't known, so their text is written.
+  - Scripts, forms' fields, media and frames are left out, and elements marked `hidden` unless
+    asked for (jar). Elements hidden by a style aren't known, so their text is written.
 - Files that can't be written are counted in the status bar together with Archive Website's. The
   MCP server refuses a folder outside its write folders.
 

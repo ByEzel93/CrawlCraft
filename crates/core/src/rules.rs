@@ -173,7 +173,7 @@ impl UrlRules {
         if let Some(host) = out.host_str().map(str::to_string) {
             let bare = host.strip_prefix("www.").map(str::to_string);
             let wanted = match (r.www, bare) {
-                (Normalise::Add, None) if host.contains('.') => Some(format!("www.{host}")),
+                (Normalise::Add, None) if bare_domain(&out) => Some(format!("www.{host}")),
                 (Normalise::Remove, Some(b)) => Some(b),
                 _ => None,
             };
@@ -227,6 +227,12 @@ impl UrlRules {
         }
         out
     }
+}
+
+/// Whether a URL's host is a domain with no subdomain, such as `example.co.uk`: the only kind a
+/// `www.` belongs before.
+fn bare_domain(u: &Url) -> bool {
+    u.domain().is_some_and(|d| d.contains('.') && psl::domain_str(d) == Some(d))
 }
 
 /// Writes every `%xx` escape in `s` with upper- or lower-case hex digits, and decodes the escapes of
@@ -311,6 +317,17 @@ mod tests {
         });
         let u = Url::parse("http://a.test/old/page?utm_source=x&id=2").expect("url");
         assert_eq!(r.rewrite(&u).as_str(), "https://a.test/new/page?id=2");
+    }
+
+    #[test]
+    fn www_is_added_to_bare_domains_only() {
+        let r = rules(|c| c.rewrite.www = Normalise::Add);
+        let to = |u: &str| r.rewrite(&Url::parse(u).expect("url")).to_string();
+        assert_eq!(to("https://a.test/x"), "https://www.a.test/x");
+        assert_eq!(to("https://example.co.uk/"), "https://www.example.co.uk/");
+        for same in ["https://blog.a.test/", "https://www.a.test/", "http://127.0.0.1/", "http://[::1]/", "http://localhost/"] {
+            assert_eq!(to(same), same);
+        }
     }
 
     #[test]

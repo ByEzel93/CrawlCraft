@@ -30,13 +30,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
     match page {
         Page::RobotsSettings => crate::robots_window::settings(ui, c),
         Page::UrlRewriting => rewriting(ui, c, &mut st.test_rewrite, &mut st.row),
-        Page::Cdns => {
-            section(ui, "Hosts", None, |ui| {
-                ui.label(egui::RichText::new(tr("One host or URL prefix a line; links to them count as internal.")).color(Theme::c().text_muted));
-                ui.add_space(6.0);
-                lines(ui, &mut c.cdns, 10, f32::INFINITY, "cdn.example.com");
-            });
-        }
+        Page::Cdns => cdns(ui, c, &mut st.test_cdn),
         Page::Include => matcher(ui, c, &mut st.test_include, true),
         Page::ExcludeUrls => matcher(ui, c, &mut st.test_exclude, false),
         Page::ContentArea => content_area(ui, c),
@@ -189,6 +183,39 @@ fn rewrite_test(ui: &mut Ui, c: &CrawlConfig, test: &mut String) {
             ui.add(egui::TextEdit::singleline(&mut shown).interactive(false).desired_width(Theme::URL_FIELD));
         });
     }
+}
+
+/// The hosts that count as internal, and a box to try a URL against a start URL.
+fn cdns(ui: &mut Ui, c: &mut CrawlConfig, test: &mut [String; 2]) {
+    section(ui, "Hosts", None, |ui| {
+        ui.label(egui::RichText::new(tr("One host or URL prefix a line; links to them count as internal.")).color(Theme::c().text_muted));
+        ui.add_space(6.0);
+        lines(ui, &mut c.cdns, 10, f32::INFINITY, "cdn.example.com");
+    });
+    section(ui, "Test", None, |ui| {
+        for ((label, hint), text) in
+            [("Start URL", "https://www.example.com/"), ("Test URL", "https://cdn.example.com/style.css")].into_iter().zip(test.iter_mut())
+        {
+            field(ui, &tr(label), "", |ui| {
+                let edit = ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(Theme::URL_FIELD));
+                edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(label)));
+            });
+        }
+        if test.iter().any(|t| t.trim().is_empty()) {
+            return;
+        }
+        let [start, url] = test.each_ref().map(|t| crawlcraft_core::urls::parse_start(t));
+        let result = match (
+            start,
+            url,
+            UrlRules::compile(&CrawlConfig { cdns: c.cdns.clone(), crawl_all_subdomains: c.crawl_all_subdomains, ..CrawlConfig::default() }),
+        ) {
+            (Some(start), Some(url), Ok(rules)) => tr(if rules.is_internal(&start, &url) { "Internal" } else { "External" }),
+            _ => tr("Input URL invalid"),
+        };
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new(result).strong());
+    });
 }
 
 /// Include or Exclude: the pattern box and a tester.

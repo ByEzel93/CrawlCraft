@@ -26,7 +26,7 @@ pub struct NativeMenu {
 impl NativeMenu {
     /// Builds the menu bar and makes it the application's. Call on the main thread once the
     /// application exists (in eframe's app creator).
-    pub fn install(ctx: &egui::Context) -> Option<NativeMenu> {
+    pub fn install(shell: &Shell, ctx: &egui::Context) -> Option<NativeMenu> {
         let menu = Menu::new();
         let mut items = Vec::new();
         let app = Submenu::new("CrawlCraft", true);
@@ -48,7 +48,7 @@ impl NativeMenu {
         items.push((MenuAction::About, Handle::Item(about)));
         items.push((MenuAction::Exit, Handle::Item(quit)));
         menu.append(&app).ok()?;
-        for (title, entries) in menu::model() {
+        for (title, entries) in menu::model(shell) {
             let sub = Submenu::new(title, true);
             add(&sub, &entries, &mut items).ok()?;
             menu.append(&sub).ok()?;

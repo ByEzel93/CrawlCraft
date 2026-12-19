@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use crawlcraft_core::{ProxySettings, SystemSettings};
+use crawlcraft_engine::export_name;
 use serde::{Deserialize, Serialize};
 
 use crate::theme::Theme;
@@ -57,7 +58,7 @@ pub struct AppSettings {
     #[serde(skip)]
     pub proxy_password: String,
     pub ipv4_only: bool,
-    /// The export file name, with tokens (see [`TOKENS`]); the extension is added.
+    /// The export file name, with tokens (see [`export_name::TOKENS`]); the extension is added.
     pub export_name: String,
     /// The browser to render with; empty finds an installed one.
     pub browser: String,
@@ -132,13 +133,6 @@ impl AppSettings {
     }
 }
 
-/// The default export file name: the report's own name.
-pub const DEFAULT_EXPORT_NAME: &str = "{report}";
-
-/// The tokens an export file name can hold, with what they stand for (in English, for `tr`).
-pub const TOKENS: [(&str, &str); 5] =
-    [("{date}", "Date"), ("{datetime}", "Date and Time"), ("{domain}", "Domain"), ("{crawl}", "Crawl Name"), ("{report}", "Report Name")];
-
 impl Default for AppSettings {
     fn default() -> Self {
         AppSettings {
@@ -152,7 +146,7 @@ impl Default for AppSettings {
             proxy_user: String::new(),
             proxy_password: String::new(),
             ipv4_only: true,
-            export_name: DEFAULT_EXPORT_NAME.into(),
+            export_name: export_name::DEFAULT.into(),
             browser: String::new(),
             trusted_certificates: Vec::new(),
             notify_on_finish: true,
@@ -308,31 +302,6 @@ fn decode(text: &str) -> Result<Vec<u8>, String> {
     base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| e.to_string())
 }
 
-/// What an export file name's tokens are filled with.
-pub struct NameParts<'a> {
-    pub report: &'a str,
-    /// The crawl's start address, if there is a crawl.
-    pub start: Option<&'a str>,
-    pub now: chrono::DateTime<chrono::Local>,
-}
-
-/// The file name for an export: the pattern with its tokens filled in, and `ext`.
-pub fn export_file_name(pattern: &str, parts: &NameParts<'_>, ext: &str) -> String {
-    let domain = parts.start.and_then(|s| url::Url::parse(s).ok()).and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
-    let crawl = parts.start.map(crate::crawl_name).unwrap_or_default();
-    let pattern = if pattern.trim().is_empty() { DEFAULT_EXPORT_NAME } else { pattern.trim() };
-    let name = pattern
-        .replace("{datetime}", &parts.now.format("%Y-%m-%d_%H-%M-%S").to_string())
-        .replace("{date}", &parts.now.format("%Y-%m-%d").to_string())
-        .replace("{domain}", &domain)
-        .replace("{crawl}", &crawl)
-        .replace("{report}", parts.report);
-    // Nothing a file system refuses, and never an empty name.
-    let name: String = name.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c }).collect();
-    let name = if name.trim().is_empty() { parts.report.to_string() } else { name };
-    format!("{name}.{ext}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,17 +319,6 @@ mod tests {
         assert_eq!(args.first(), Some(&"mcp"));
         assert_eq!(after("--automation-read-root"), Some(odd));
         assert_eq!(after("--automation-write-root"), Some(odd));
-    }
-
-    #[test]
-    fn export_names_fill_their_tokens_and_keep_the_report() {
-        let now = chrono::Local::now();
-        let parts = NameParts { report: "internal_all", start: Some("https://www.example.com/blog/"), now };
-        let name = export_file_name("{domain}_{date}_{report}", &parts, "csv");
-        assert!(name.starts_with("www.example.com_"));
-        assert!(name.ends_with("_internal_all.csv"));
-        assert!(!name.contains('{'), "every token is filled: {name}");
-        assert_eq!(export_file_name("", &parts, "csv"), "internal_all.csv", "an empty pattern falls back to the report name");
     }
 
     #[test]

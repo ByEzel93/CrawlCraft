@@ -1,5 +1,5 @@
 //! Reads a page's bytes as text in the charset it names: its `Content-Type`'s, else a `<meta>` tag's
-//! in the first kilobyte, else UTF-8. The labels are the WHATWG ones, read by `encoding_rs`.
+//! or the XML declaration's in the first kilobyte, else UTF-8. The labels are the WHATWG ones, read by `encoding_rs`.
 
 use encoding_rs::{Encoding, UTF_8};
 
@@ -28,20 +28,19 @@ fn header_charset(content_type: &str) -> Option<&'static Encoding> {
     Encoding::for_label(label.as_bytes())
 }
 
-/// The charset a `<meta>` tag in the first kilobyte names, when it names one this knows. UTF-16 doesn't
+/// The charset that the XML declaration or a `<meta>` tag in the first kilobyte names, when it names one this knows. UTF-16 doesn't
 /// count: a `<meta>` tag can't be read in it.
 fn prescan(body: &[u8]) -> Option<&'static Encoding> {
     let head = String::from_utf8_lossy(&body[..body.len().min(PRESCAN_BYTES)]).to_ascii_lowercase();
-    head.match_indices("<meta").find_map(|(at, _)| {
-        let rest = &head[at..];
-        let tag = &rest[..rest.find('>').unwrap_or(rest.len())];
-        Encoding::for_label(meta_charset(tag)?.as_bytes()).filter(|e| e.is_ascii_compatible())
-    })
+    let tag_at = |at: usize| head[at..].split('>').next().unwrap_or_default();
+    let declared = head.trim_start().starts_with("<?xml").then(|| value_of(tag_at(0), "encoding")).flatten();
+    let in_meta = head.match_indices("<meta").filter_map(|(at, _)| value_of(tag_at(at), "charset"));
+    declared.into_iter().chain(in_meta).find_map(|label| Encoding::for_label(label.as_bytes()).filter(|e| e.is_ascii_compatible()))
 }
 
-/// The value of the `charset=` in a tag, bare or quoted.
-fn meta_charset(tag: &str) -> Option<&str> {
-    let rest = tag.split_once("charset")?.1.trim_start().strip_prefix('=')?.trim_start();
+/// The value after `name=` in a tag, bare or quoted.
+fn value_of<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let rest = tag.split_once(name)?.1.trim_start().strip_prefix('=')?.trim_start();
     let (quote, value) = match rest.chars().next() {
         Some(q @ ('"' | '\'')) => (Some(q), &rest[1..]),
         _ => (None, rest),
@@ -73,6 +72,8 @@ mod tests {
         assert!(decode("text/html", equiv).ends_with("<title>Café</title>"));
         let sjis = b"<meta http-equiv=\"Content-Type\" content=\"text/html; charset=Shift_JIS\"><title>\x93\xFA\x96\x7B</title>";
         assert!(decode("text/html", sjis).ends_with("<title>日本</title>"));
+        let turkish = b"<?xml version=\"1.0\" encoding=\"windows-1254\"?><loc>\xFEi\xFE</loc>";
+        assert!(decode("text/xml", turkish).ends_with("<loc>şiş</loc>"));
     }
 
     #[test]

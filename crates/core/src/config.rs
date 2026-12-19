@@ -346,6 +346,16 @@ impl std::fmt::Debug for Secret {
     }
 }
 
+/// Whether a request header of this name holds a key, a password or a session.
+pub fn is_secret_header(name: &str) -> bool {
+    let name = name.to_ascii_lowercase().replace('_', "-");
+    ["authorization", "cookie", "token", "secret", "password", "api-key", "apikey"].iter().any(|s| name.contains(s))
+}
+
+fn without_secrets<S: serde::Serializer>(headers: &[(String, String)], s: S) -> Result<S::Ok, S::Error> {
+    s.collect_seq(headers.iter().filter(|(name, _)| !is_secret_header(name)))
+}
+
 /// What Configuration › API Access connects with. Kept in memory only.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ApiAccess {
@@ -653,7 +663,8 @@ pub struct CrawlConfig {
     pub user_agent: String,
     /// The user-agent token robots.txt groups are matched against.
     pub robots_user_agent: String,
-    /// Extra request headers.
+    /// Extra request headers. Those that hold a key or password are never written down.
+    #[serde(serialize_with = "without_secrets")]
     pub http_headers: Vec<(String, String)>,
     /// Regexes a whole internal URL must match to be crawled (empty = everything).
     pub include: Vec<String>,
@@ -1168,6 +1179,7 @@ mod tests {
         c.depth_limit = Limit { on: true, value: 3 };
         c.auth.credentials.push(Credential { target: "a.test".into(), username: "u".into(), password: "secret".into() });
         c.apis.pagespeed_key = Secret("secret".into());
+        c.http_headers = [("Authorization", "Bearer secret"), ("X-Api-Key", "secret"), ("Accept-Language", "tr")].map(|(k, v)| (k.into(), v.into())).into();
         let json = c.to_json();
         assert!(!json.contains("secret"));
         assert!(!format!("{:?}", c.apis).contains("secret"), "nor in a log");
@@ -1175,6 +1187,7 @@ mod tests {
         assert_eq!(back.exclude, c.exclude);
         assert_eq!(back.depth_limit, c.depth_limit);
         assert!(back.auth.credentials.is_empty());
+        assert_eq!(back.http_headers, [("Accept-Language".to_string(), "tr".to_string())]);
         assert_eq!(back.with_private_of(&c).apis, c.apis);
     }
 

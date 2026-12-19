@@ -5,7 +5,7 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use crate::Shell;
-use crate::app_settings::{AppSettings, DEFAULT_EXPORT_NAME, NameParts, TOKENS, ThemeChoice, export_file_name};
+use crate::app_settings::{AppSettings, ThemeChoice};
 use crate::i18n::{Lang, choose_language, choose_system_language, follows_system, language, problem, tr, tr_args};
 use crate::pages_dialog::{self, Note, card, choice, divider, note, setting};
 use crate::theme::Theme;
@@ -438,27 +438,7 @@ fn export_name(shell: &mut Shell, ui: &mut Ui) {
     let start = shell.session.start_url();
     let d = &mut shell.settings.draft;
     card(ui, "", None, |ui| {
-        setting(ui, &tr("File name"), &tr("Tokens in braces are filled in when you export."), |ui| {
-            if ui.add_enabled(d.export_name != DEFAULT_EXPORT_NAME, egui::Button::new(tr("Reset to default"))).clicked() {
-                d.export_name = DEFAULT_EXPORT_NAME.into();
-            }
-            ui.add(egui::TextEdit::singleline(&mut d.export_name).desired_width(240.0));
-        });
-        divider(ui);
-        setting(ui, &tr("Add token"), "", |ui| {
-            egui::ComboBox::from_id_salt("export_token").selected_text(tr("Add token")).width(160.0).show_ui(ui, |ui| {
-                for (token, label) in TOKENS {
-                    if crate::widgets::dropdown_item(ui, false, &tr(label), None).clicked() {
-                        d.export_name.push_str(token);
-                    }
-                }
-            });
-        });
-        divider(ui);
-        let parts = NameParts { report: "internal_all", start: Some(start.as_deref().unwrap_or("https://www.example.com/")), now: chrono::Local::now() };
-        setting(ui, &tr("Example:"), "", |ui| {
-            ui.label(egui::RichText::new(export_file_name(&d.export_name, &parts, "csv")).monospace().color(Theme::c().text));
-        });
+        crate::multi_window::pattern(ui, &mut d.export_name, start.as_deref());
     });
     note(ui, Note::Info, &tr("Exports are written to the Downloads folder. A file with the same name is replaced."), |_| {});
 }

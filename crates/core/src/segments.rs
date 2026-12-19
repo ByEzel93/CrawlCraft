@@ -80,7 +80,7 @@ impl Pick {
 /// What rules can be about before a crawl: the tables' columns and filters, with `c`'s own custom
 /// searches and extractors.
 pub fn basis(c: &CrawlConfig) -> Analysis {
-    Analysis::default().with_custom(&c.custom_searches, &c.extractors)
+    Analysis::default().with_custom(c)
 }
 
 /// What is wrong with the segments, if anything: (its position, why).

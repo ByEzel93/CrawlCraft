@@ -168,6 +168,7 @@ impl Page {
             P::LinkPositions => "Name the areas of a page, such as its navigation or footer. The Inlinks and Outlinks tables show which one each link is in.",
             P::CustomSearch => "Search the source code or text of internal HTML pages. Results show in the Custom Search tab.",
             P::CustomExtraction => "Extract data from internal HTML pages with XPath, CSS Path or regex. Results show in the Custom Extraction tab.",
+            P::CustomJavaScript => "Run your own JavaScript in each rendered page, to read something from it or to change it before it's read.",
             P::Authentication => "Sign in to sites that need it.",
             P::StandardsAuth => {
                 "Answer a site's sign-in request (HTTP Basic) with the credentials entered here. Passwords are kept only while the app is open."
@@ -179,7 +180,7 @@ impl Page {
 
     /// Whether this version has the page.
     pub fn available(self) -> bool {
-        !matches!(self, P::Spelling | P::Embeddings | P::CustomJavaScript | P::FormsAuth)
+        !matches!(self, P::Spelling | P::Embeddings | P::FormsAuth)
     }
 
     /// What of the page can be changed while a crawl is running or loaded: how fast it goes on, and
@@ -255,6 +256,7 @@ impl Page {
             P::HttpHeader => &["http_headers"],
             P::CustomSearch => &["custom_searches"],
             P::CustomExtraction => &["extractors"],
+            P::CustomJavaScript => &["snippets", "snippet_folder"],
             _ => &[],
         }
     }
@@ -288,6 +290,9 @@ pub struct State {
     /// The Segments page: the search in a rule's list of fields, and the last test's result.
     pub field_search: String,
     pub segment_test: Option<Result<(usize, usize), String>>,
+    /// The Custom JavaScript page: the URL to try a snippet on, and how that went.
+    pub snippet_url: String,
+    pub snippet_trial: crate::snippets_window::Trying,
 }
 
 /// Opens the dialog at `page`, editing a copy of the current configuration.
@@ -296,6 +301,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_ui.page = page;
     shell.config_ui.row = None;
     shell.config_ui.segment_test = None;
+    shell.config_ui.snippet_trial = Default::default();
     if let Some(parent) = page.parent() {
         shell.config_ui.collapsed.remove(&parent);
     }
@@ -328,6 +334,10 @@ pub fn errors(c: &CrawlConfig) -> Vec<(Page, String)> {
     if let Some((i, e)) = crawlcraft_core::segments::problem(&c.segments, &crawlcraft_core::segments::basis(c)) {
         let name = c.segments.get(i).map(|s| s.name.trim()).unwrap_or_default();
         out.push((P::Segments, format!("{name}: {}", crate::i18n::problem(&e))));
+    }
+    if let Some((i, e)) = crawlcraft_core::snippets::problem(&c.snippets) {
+        let name = c.snippets.get(i).map(|s| s.name.trim()).unwrap_or_default();
+        out.push((P::CustomJavaScript, format!("{name}: {}", tr(e))));
     }
     if c.crawl_sitemaps && c.crawl_these_sitemaps {
         for line in c.sitemap_urls.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {

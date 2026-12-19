@@ -710,6 +710,47 @@ fn pages_are_tested_by_pagespeed_before_the_crawl_ends() {
     assert!(s.with_data(|d| d.get(&format!("{base}/")).is_some_and(|r| r.pagespeed.is_some())));
 }
 
+/// Run with `cargo test -p crawlcraft-engine -- --ignored` where Chrome or Chromium is installed.
+#[test]
+#[ignore = "needs Chrome or Chromium"]
+fn snippets_change_and_read_rendered_pages_and_save_only_in_their_folder() {
+    use crawlcraft_core::snippets::{FOLDER, Snippet, SnippetKind};
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><body><button onclick="document.body.insertAdjacentHTML('beforeend', '<a href=&quot;/added&quot;>more</a>')">b</button></body></html>"#
+            .into(),
+        _ => "<html><body><p>page</p></body></html>".into(),
+    });
+    let folder = std::env::temp_dir().join(format!("crawlcraft-snippets-test-{}", std::process::id()));
+    let extraction = |name: &str, code: &str| Snippet { name: name.into(), code: code.into(), ..Snippet::default() };
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.render.mode = crawlcraft_core::Rendering::JavaScript;
+    c.render.screenshots = false;
+    c.snippet_folder = folder.display().to_string();
+    c.snippets = vec![
+        Snippet { kind: SnippetKind::Action, ..extraction("click", "document.querySelector('button')?.click();") },
+        extraction("links", "return new Promise((r) => setTimeout(() => r(document.links.length), 50));"),
+        extraction("broken", "\nreturn missing.length;"),
+        extraction("save", "return crawl.save('../../' + (location.pathname.slice(1) || 'home') + '.txt', 'text');"),
+        Snippet { content_types: "image/png".into(), ..extraction("images", "return 1;") },
+    ];
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let a = s.analysis();
+    let names: Vec<String> = crawlcraft_core::TabId::CustomJavaScript.columns_in(&a).iter().map(|c| c.header_in(&a)).collect();
+    assert!(names.contains(&"links 1".to_string()) && !names.iter().any(|n| n.starts_with("click")), "{names:?}");
+    s.with_data(|d| {
+        assert!(d.get(&format!("{base}/added")).is_some(), "what an action adds to a page is crawled");
+        let [links, broken, save, images] = &d.get(&format!("{base}/")).expect("home").audit.snippets[..] else { panic!("one result each") };
+        assert_eq!(links.values, ["1"]);
+        assert!(broken.error.as_ref().is_some_and(|e| e.contains("missing") && e.contains("line 2")), "{broken:?}");
+        assert!(save.error.is_none() && images.is_empty());
+    });
+    assert!(folder.join(FOLDER).join("home.txt").is_file() && folder.join(FOLDER).join("added.txt").is_file());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

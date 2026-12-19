@@ -27,6 +27,7 @@ pub mod segments_pane;
 pub mod segments_window;
 pub mod settings_window;
 pub mod sitemap_window;
+pub mod snippets_window;
 pub mod status_bar;
 pub mod theme;
 pub mod toolbar;

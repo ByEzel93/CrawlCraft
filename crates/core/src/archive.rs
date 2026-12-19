@@ -38,7 +38,7 @@ pub fn path_for(u: &Url, html: bool) -> PathBuf {
     out
 }
 
-fn clean(part: &str) -> String {
+pub(crate) fn clean(part: &str) -> String {
     let s: String = part.chars().map(|c| if c.is_ascii_alphanumeric() || ".-_".contains(c) { c } else { '_' }).take(120).collect();
     // Windows reads these names as devices, with any extension (`NUL.txt` is `NUL`).
     let stem = s.split('.').next().unwrap_or_default().to_ascii_uppercase();

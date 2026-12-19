@@ -361,6 +361,8 @@ pub struct PageAudit {
     pub search_hits: Vec<u32>,
     /// Values per configured extractor.
     pub extracted: Vec<Vec<String>>,
+    /// Results per configured Custom JavaScript extraction.
+    pub snippets: Vec<crate::snippets::SnippetResult>,
     /// `<meta name="fragment" content="!">` of the old AJAX crawling scheme.
     pub ajax_meta_fragment: bool,
 }

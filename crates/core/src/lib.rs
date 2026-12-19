@@ -38,6 +38,7 @@ pub mod schema_org;
 pub mod segments;
 pub mod sitemap;
 pub mod sitemap_export;
+pub mod snippets;
 pub mod structured;
 pub mod tabs;
 pub mod urls;

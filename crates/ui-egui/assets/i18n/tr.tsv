@@ -1724,3 +1724,44 @@ Savings (Bytes)	Tasarruf (Bayt)
 Savings (ms)	Tasarruf (ms)
 Time (ms)	Süre (ms)
 This report needs PageSpeed data: set it up in Configuration › API Access › PageSpeed	Bu rapor PageSpeed verisi istiyor: Yapılandırma › API Erişimi › PageSpeed sayfasından ayarlayın
+Snippets run only while pages are rendered.	Kod parçaları yalnızca sayfalar oluşturulurken çalışır.
+Turn On JavaScript Rendering	JavaScript Oluşturmayı Aç
+Folder for Files	Dosya Klasörü
+What snippets save goes in a folder named {0} there.	Kod parçalarının kaydettikleri oradaki {0} adlı klasöre gider.
+Snippets	Kod Parçaları
+Snippet	Kod Parçası
+No snippets yet. Add an empty one, or start from an example.	Henüz kod parçası yok. Boş bir tane ekleyin ya da bir örnekle başlayın.
+New Snippet	Yeni Kod Parçası
+Add an Example	Örnek Ekle
+Action	Eylem
+Content Types	İçerik Türleri
+An extraction's result is shown in the Custom JavaScript tab. An action changes the page before it's read.	Çıkarmanın sonucu Özel JavaScript sekmesinde görünür. Eylem, sayfayı okunmadan önce değiştirir.
+Seconds to Wait After It Starts	Başladıktan Sonra Beklenecek Saniye
+The types of URL it runs on, one a line. Leave empty for all.	Çalışacağı URL türleri, her satıra bir tane. Hepsi için boş bırakın.
+What a snippet can use	Kod parçasında kullanılabilecekler
+A text, a number or a list, which gets a column for each item. It can be a promise.	Metin, sayı ya da liste; listenin her öğesi bir sütun olur. Promise de olabilir.
+Return it to show an error instead of a value.	Değer yerine hata göstermek için döndürün.
+Return it to write a text file, or to add to its end.	Metin dosyası yazmak ya da sonuna eklemek için döndürün.
+Return it to save files from the web.	Web'deki dosyaları kaydetmek için döndürün.
+A promise that loads a script from elsewhere first.	Önce başka yerdeki bir betiği yükleyen promise.
+Enter a URL to try it on	Denenecek URL'yi girin
+Opening the page...	Sayfa açılıyor...
+It works. During a crawl it saves:	Çalışıyor. Tarama sırasında şunu kaydeder:
+The action ran without an error.	Eylem hatasız çalıştı.
+It ran, but found nothing on this page.	Çalıştı ama bu sayfada bir şey bulamadı.
+Console Log ({0})	Konsol Günlüğü ({0})
+Run your own JavaScript in each rendered page, to read something from it or to change it before it's read.	Oluşturulan her sayfada kendi JavaScript'inizi çalıştırın; sayfadan bir şey okuyun ya da okunmadan önce sayfayı değiştirin.
+Scroll to the End	Sona Kadar Kaydır
+Open Closed Sections	Kapalı Bölümleri Aç
+Links on the Page	Sayfadaki Bağlantılar
+Fonts Used	Kullanılan Yazı Tipleri
+Data Layer	Veri Katmanı
+Save the Page's Text	Sayfa Metnini Kaydet
+A snippet needs a name.	Kod parçasının bir adı olmalı.
+Another snippet has the same name.	Aynı adda başka bir kod parçası var.
+The snippet has no JavaScript yet.	Kod parçasında henüz JavaScript yok.
+At most 100 snippets can be used.	En fazla 100 kod parçası kullanılabilir.
+Choose a folder for files in Configuration › Custom › Custom JavaScript first.	Önce Yapılandırma › Özel › Özel JavaScript sayfasında dosyalar için bir klasör seçin.
+The snippet gave no result; end it with `return`.	Kod parçası sonuç vermedi; `return` ile bitirin.
+Enter a valid http(s) URL	Geçerli bir http(s) URL'si girin
+The snippet took too long and was stopped.	Kod parçası çok uzun sürdü ve durduruldu.

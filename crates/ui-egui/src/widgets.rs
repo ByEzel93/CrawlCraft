@@ -206,9 +206,14 @@ pub fn elide(painter: &egui::Painter, text: String, max_w: f32) -> String {
     elide_in(painter, text, max_w, &Theme::font(Theme::FONT))
 }
 
+/// How wide `text` is drawn on one line.
+pub fn text_width(painter: &egui::Painter, text: &str, font: &egui::FontId) -> f32 {
+    painter.layout_no_wrap(text.to_owned(), font.clone(), Theme::c().text).size().x
+}
+
 /// [`elide`] at another font.
 pub fn elide_in(painter: &egui::Painter, text: String, max_w: f32, font: &egui::FontId) -> String {
-    let width = |s: &str| painter.layout_no_wrap(s.to_owned(), font.clone(), Theme::c().text).size().x;
+    let width = |s: &str| text_width(painter, s, font);
     if width(&text) <= max_w {
         return text;
     }
@@ -1131,15 +1136,16 @@ pub struct BarColors {
 /// A button in the dark top bar: an optional glyph before the label, centred.
 pub fn bar_button(ui: &mut Ui, label: &str, width: f32, colors: BarColors, g: Option<Glyph>, enabled: bool) -> Response {
     let BarColors { fill, hover, text } = colors;
-    let size = vec2(width, Theme::TOOLBAR_CONTROL_HEIGHT);
+    let font = Theme::font(Theme::FONT_TOOLBAR);
+    let gw = if g.is_some() { 20.0 } else { 0.0 };
+    let content = text_width(ui.painter(), label, &font) + gw;
+    // A long label widens the button.
+    let size = vec2(width.max(content + 12.0), Theme::TOOLBAR_CONTROL_HEIGHT);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
     let fill = if enabled && resp.hovered() { hover } else { fill };
     ui.painter().rect_filled(rect, Theme::radius(), fill);
-    let font = Theme::font(Theme::FONT_TOOLBAR);
-    let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), text);
-    let gw = if g.is_some() { 20.0 } else { 0.0 };
-    let left = rect.center().x - (galley.size().x + gw) / 2.0;
+    let left = rect.center().x - content / 2.0;
     if let Some(g) = g {
         glyph(ui.painter(), g, pos2(left + 8.0, rect.center().y), text);
     }

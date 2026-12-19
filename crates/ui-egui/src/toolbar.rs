@@ -111,7 +111,9 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let p = shell.session.progress();
     let frac = if p.total == 0 { 0.0 } else { p.percent() / 100.0 };
     let label = if p.total == 0 { tr("Crawl") } else { tr(&format!("Crawl {:.0}%", p.percent())) };
-    progress_bar(ui, vec2(PROGRESS_W, h), frac, &label, Theme::c().toolbar_control, Theme::accent(), Color32::WHITE);
+    // What wider buttons take comes off the progress bar.
+    let progress_w = (bar.right() - NAME_W - ui.cursor().left()).clamp(60.0, PROGRESS_W);
+    progress_bar(ui, vec2(progress_w, h), frac, &label, Theme::c().toolbar_control, Theme::accent(), Color32::WHITE);
     let name = Rect::from_min_size(pos2(bar.right() - NAME_W, top), vec2(NAME_W, h));
     let painter = ui.painter();
     let r = painter.text(pos2(name.left() + 22.0, name.center().y), Align2::LEFT_CENTER, "SEO", Theme::font(Theme::FONT_TOOLBAR + 1.0), Theme::accent());

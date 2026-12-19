@@ -5,7 +5,7 @@ use crate::Shell;
 use crate::config_pages::{lines, section};
 use crate::config_window::Page;
 use crate::i18n::{settings_file, tr};
-use crate::pages_dialog::{field, number, spin, switch};
+use crate::pages_dialog::{field, number, number_with, switch};
 use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::config::{AGENT_PRESETS, Normalise, default_agent};
@@ -53,8 +53,8 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
     }
 }
 
-fn normalise(ui: &mut Ui, id: &str, label: &str, v: &mut Normalise) {
-    field(ui, &tr(label), "", |ui| {
+fn normalise(ui: &mut Ui, id: &str, label: &str, help: &str, v: &mut Normalise) {
+    field(ui, &tr(label), &tr(help), |ui| {
         egui::ComboBox::from_id_salt(id).selected_text(tr(v.label())).width(180.0).show_ui(ui, |ui| {
             for n in Normalise::ALL {
                 if crate::widgets::dropdown_item(ui, *v == n, &tr(n.label()), None).clicked() {
@@ -68,8 +68,14 @@ fn normalise(ui: &mut Ui, id: &str, label: &str, v: &mut Normalise) {
 fn rewriting(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, selected: &mut Option<usize>) {
     let r = &mut c.rewrite;
     section(ui, "Normalisation", None, |ui| {
-        normalise(ui, "cfg_www", "www.", &mut r.www);
-        normalise(ui, "cfg_slash", "Trailing Slash", &mut r.trailing_slash);
+        normalise(ui, "cfg_www", "www.", "Choose the form the site redirects to. It is only added to a domain without a subdomain.", &mut r.www);
+        normalise(
+            ui,
+            "cfg_slash",
+            "Trailing Slash",
+            "At the end of the path. Addresses of files, such as /guide.pdf, stay as they are.",
+            &mut r.trailing_slash,
+        );
         field(
             ui,
             &tr("Percent Encoding Mode"),
@@ -87,8 +93,8 @@ fn rewriting(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, selected: &mut
                 shown.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &name));
             },
         );
-        switch(ui, &mut r.https, &tr("Convert HTTP to HTTPS"), "");
-        switch(ui, &mut r.lowercase, &tr("Lowercase discovered URLs"), "");
+        switch(ui, &mut r.https, &tr("Convert HTTP to HTTPS"), &tr("Both forms of a page are crawled as one URL."));
+        switch(ui, &mut r.lowercase, &tr("Lowercase discovered URLs"), &tr("URLs that differ only in their capital letters are crawled as one."));
     });
     section(ui, "Remove Parameters", None, |ui| {
         lines(ui, &mut r.remove_params, 5, f32::INFINITY, "One parameter name a line");
@@ -287,6 +293,10 @@ fn content_area(ui: &mut Ui, c: &mut CrawlConfig) {
         ui.add_space(6.0);
     };
     let area = &mut c.content_area;
+    section(ui, "", None, |ui| {
+        switch(ui, &mut area.alt_text, &tr("Count Alt Text"), &tr("Images' alt text is part of the content."));
+        switch(ui, &mut area.hidden, &tr("Count Hidden Elements"), &tr("Elements with the HTML attribute hidden, such as closed tabs, count like any other."));
+    });
     section(ui, "Include", None, |ui| {
         muted(ui, "Only text inside these counts as content. With nothing here, the whole body does. One a line.");
         lists(ui, &mut area.include, ["main", "article-body", "content"]);
@@ -349,6 +359,7 @@ fn markdown(ui: &mut Ui, m: &mut crawlcraft_core::config::MarkdownExport) {
         switch(ui, &mut m.links, &tr("Links"), &tr("Without them, only their text stays."));
         switch(ui, &mut m.images, &tr("Images"), &tr("Their address and alt text; the image files aren't saved."));
         switch(ui, &mut m.tables, &tr("Tables"), &tr("Without them, their cells are written as plain text."));
+        switch(ui, &mut m.hidden, &tr("Hidden Elements"), &tr("Elements with the HTML attribute hidden, such as closed tabs. Search engines read them too."));
     });
 }
 
@@ -458,21 +469,25 @@ fn match_status(r: &UrlRules, url: &str, include: bool) -> String {
 
 fn speed(ui: &mut Ui, c: &mut CrawlConfig) {
     section(ui, "", None, |ui| {
-        number(ui, &tr("Max Threads"), &mut c.max_threads, 1..=32);
         switch(ui, &mut c.limit_rate, &tr("Limit URL/s"), &tr("Keep the crawl from asking a site for too much at once."));
-        field(ui, &tr("Max URL/s"), "", |ui| {
-            ui.add_enabled_ui(c.limit_rate, |ui| spin(ui, &mut c.max_urls_per_sec, 0.1..=1000.0));
-        });
-    });
-    section(ui, &tr("Auto Throttle"), None, |ui| {
         switch(
             ui,
             &mut c.auto_throttle,
             &tr("Auto Throttle"),
             &tr("Slows down for a host that answers 429 or 503 or drops connections, then speeds up again step by step. A slow answer alone changes nothing."),
         );
+        number_with(
+            ui,
+            &tr("Max Threads"),
+            &tr("How many URLs are fetched at once. More is faster, but harder on the site and on memory."),
+            &mut c.max_threads,
+            1..=32,
+        );
+        ui.add_enabled_ui(c.limit_rate, |ui| number(ui, &tr("Max URL/s"), &mut c.max_urls_per_sec, 0.1..=1000.0));
+    });
+    section(ui, "When a Site Pushes Back", None, |ui| {
         ui.add_enabled_ui(c.auto_throttle, |ui| {
-            number(ui, &tr("Rate Limited Retries"), &mut c.rate_limit_retries, 0..=20);
+            number_with(ui, &tr("Rate Limited Retries"), &tr("How often a URL that answered 429 or 503 is asked again."), &mut c.rate_limit_retries, 0..=20);
             switch(
                 ui,
                 &mut c.pause_on_unreachable,

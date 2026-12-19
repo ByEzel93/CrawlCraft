@@ -142,7 +142,7 @@ impl Converter<'_> {
                 continue;
             }
             let (class, id) = (self.dom.attr(n, "class"), self.dom.attr(n, "id"));
-            if SKIPPED.contains(&tag) || self.dom.attr(n, "hidden").is_some() || self.area.exclude.picks(tag, class, id) {
+            if SKIPPED.contains(&tag) || self.leaves_out(n) {
                 continue;
             }
             if !self.area.include.is_empty() && self.area.include.picks(tag, class, id) {
@@ -306,13 +306,19 @@ impl Converter<'_> {
             .collect()
     }
 
+    /// Whether an element isn't written, nor anything in it.
+    fn leaves_out(&self, n: usize) -> bool {
+        (!self.options.hidden && self.dom.attr(n, "hidden").is_some())
+            || self.area.exclude.picks(&self.dom.nodes[n].tag, self.dom.attr(n, "class"), self.dom.attr(n, "id"))
+    }
+
     /// A table with its first row as the header, as Markdown needs one.
     fn table(&self, table: usize, w: &mut Writer) {
         let mut rows: Vec<Vec<String>> = Vec::new();
         let mut left = vec![table];
         while let Some(n) = left.pop() {
             let node = &self.dom.nodes[n];
-            let excluded = self.area.exclude.picks(&node.tag, self.dom.attr(n, "class"), self.dom.attr(n, "id"));
+            let excluded = self.leaves_out(n);
             match node.tag.as_str() {
                 _ if excluded && n != table => {}
                 "caption" => {
@@ -325,7 +331,7 @@ impl Converter<'_> {
                 "tr" => {
                     let mut row = Vec::new();
                     for &c in node.children.iter().filter(|&&c| matches!(self.dom.nodes[c].tag.as_str(), "td" | "th")) {
-                        if self.area.exclude.picks(&self.dom.nodes[c].tag, self.dom.attr(c, "class"), self.dom.attr(c, "id")) {
+                        if self.leaves_out(c) {
                             continue;
                         }
                         row.push(self.convert(c, true).replace('|', "\\|"));
@@ -576,6 +582,14 @@ mod tests {
     }
 
     #[test]
+    fn hidden_elements_are_written_when_asked() {
+        let body = "<p>a</p><p hidden>b</p><table><tr><td>c<td hidden>d</table>";
+        assert_eq!(convert(body, &ContentArea::default(), &MarkdownExport::default()), "a\n\n| c |\n| --- |");
+        let all = MarkdownExport { hidden: true, ..MarkdownExport::default() };
+        assert_eq!(convert(body, &ContentArea::default(), &all), "a\n\nb\n\n| c | d |\n| --- | --- |");
+    }
+
+    #[test]
     fn only_the_content_area_is_written() {
         let body = r#"<div>intro</div><div id="post"><p>kept <span class="ad">buy</span> text</p><table><tr><td>a</td><td class="ad">b</td></tr></table></div><p>after</p>"#;
         let list = |classes: &[&str], ids: &[&str]| ElementList {
@@ -583,7 +597,7 @@ mod tests {
             ids: ids.iter().map(|s| s.to_string()).collect(),
             ..ElementList::default()
         };
-        let area = ContentArea { include: list(&[], &["post"]), exclude: list(&["ad"], &[]) };
+        let area = ContentArea { include: list(&[], &["post"]), exclude: list(&["ad"], &[]), ..ContentArea::default() };
         assert_eq!(convert(body, &area, &MarkdownExport::default()), "kept text\n\n| a |\n| --- |");
         let nothing = ContentArea { include: list(&["missing"], &[]), ..ContentArea::default() };
         assert_eq!(convert(body, &nothing, &MarkdownExport::default()), "", "no file for a page without content");

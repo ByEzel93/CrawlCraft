@@ -255,9 +255,14 @@ pub fn table_row_with(ui: &mut Ui, label: &str, help: &str, cells: Vec<Cell<'_>>
 /// A setting with a number: its name on the left, the field on the right; the field's tooltip
 /// gives the range.
 pub fn number<T: egui::emath::Numeric>(ui: &mut Ui, label: &str, v: &mut T, range: std::ops::RangeInclusive<T>) -> egui::Response {
+    number_with(ui, label, "", v, range)
+}
+
+/// [`number`] with a line of help under its label.
+pub fn number_with<T: egui::emath::Numeric>(ui: &mut Ui, label: &str, help: &str, v: &mut T, range: std::ops::RangeInclusive<T>) -> egui::Response {
     let mut resp = None;
     row(ui, |ui| {
-        setting(ui, label, "", |ui| {
+        setting(ui, label, help, |ui| {
             let field = spin(ui, v, range);
             let (enabled, value) = (ui.is_enabled(), v.to_f64());
             field.widget_info(|| egui::WidgetInfo { label: Some(label.to_string()), ..egui::WidgetInfo::drag_value(enabled, value) });

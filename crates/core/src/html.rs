@@ -170,10 +170,14 @@ impl OpenElements<'_> {
         }
     }
 
+    /// Whether this element is no content, wherever it is.
+    fn leaves_out(&self, name: &str, attrs: &[(String, String)]) -> bool {
+        self.content.leaves_out(name, attr(attrs, "class").as_deref(), attr(attrs, "id").as_deref(), attr(attrs, "hidden").is_some())
+    }
+
     fn open(&mut self, name: &str, attrs: &[(String, String)], label: &str) {
-        let (class, id) = (attr(attrs, "class"), attr(attrs, "id"));
-        let included = self.content.include.picks(name, class.as_deref(), id.as_deref());
-        let excluded = self.content.exclude.picks(name, class.as_deref(), id.as_deref());
+        let included = self.content.include.picks(name, attr(attrs, "class").as_deref(), attr(attrs, "id").as_deref());
+        let excluded = self.leaves_out(name, attrs);
         self.included += usize::from(included);
         self.excluded += usize::from(excluded);
         *self.tags.entry(name.to_string()).or_default() += 1;
@@ -437,6 +441,15 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
                 let body_end = find_ci(html, i, &close_tag).unwrap_or(b.len());
                 i = body_end;
             } else {
+                if place.content.alt_text
+                    && matches!(name.as_str(), "img" | "amp-img")
+                    && place.in_content()
+                    && let Some(alt) = attr(&attrs, "alt")
+                    && !place.leaves_out(&name, &attrs)
+                {
+                    cap.content.push(' ');
+                    cap.content.push_str(&alt);
+                }
                 let before = (out.links.len(), out.protocol_relative, out.empty_hrefs);
                 open(&name, &attrs, &mut cap, &mut out, &mut in_head);
                 if placed.left_out {
@@ -1020,9 +1033,10 @@ mod tests {
         let only = ContentArea {
             include: ElementList { ids: list(&["#post"]), ..ElementList::default() },
             exclude: ElementList { classes: list(&["ad"]), ..ElementList::default() },
+            ..ContentArea::default()
         };
         assert_eq!(read(&a, &only).word_count, 6, "only what's included, less what's excluded in it");
-        let everything = ContentArea { include: ElementList::default(), exclude: ElementList::default() };
+        let everything = ContentArea { exclude: ElementList::default(), ..ContentArea::default() };
         assert_eq!(read(&a, &everything).word_count, 2 + 8 + 7 + 1);
         let upper = ContentArea { include: ElementList { elements: list(&["NAV"]), ..ElementList::default() }, ..everything };
         assert_eq!(read(&a, &upper).word_count, 2, "tags ignore case");
@@ -1030,6 +1044,11 @@ mod tests {
         let words = |body: &str, area: &ContentArea| read(&format!("<html><body>{body}</body></html>"), area).word_count;
         assert_eq!(words("<nav/>menu</nav>main", &default), 1, "a slash doesn't close an HTML element");
         assert_eq!(words("<div><nav>menu</div>main", &default), 1, "an unclosed element ends with the one around it");
+        let closed_tab = r#"main <div hidden>closed tab</div><img alt="red shoes" src=a><nav><img alt=logo src=b></nav><img hidden alt=c src=c>"#;
+        assert_eq!(words(closed_tab, &default), 3, "hidden elements count, alt text doesn't");
+        assert_eq!(words(closed_tab, &ContentArea { hidden: false, ..default.clone() }), 1);
+        assert_eq!(words(closed_tab, &ContentArea { alt_text: true, ..default.clone() }), 3 + 2 + 1, "not in what's left out");
+        assert_eq!(words(closed_tab, &ContentArea { alt_text: true, hidden: false, ..default.clone() }), 1 + 2);
         let icons = ContentArea { exclude: ElementList { classes: list(&["icon"]), ..ElementList::default() }, ..ContentArea::default() };
         assert_eq!(words(r#"<svg><g class="icon"/><text>label</text></svg>main"#, &icons), 2, "but it closes an SVG one");
         assert_eq!(words("<div class='icon\u{a0}set'>a</div><div class='big\ticon'>b</div>main", &icons), 2, "classes split as HTML splits them");

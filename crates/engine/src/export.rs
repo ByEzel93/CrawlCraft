@@ -6,7 +6,6 @@ use std::path::Path;
 use crawlcraft_core::tabs::matches;
 use crawlcraft_core::{Analysis, FilterId, PageRecord, TabId, Thresholds};
 
-use crate::issues::Issue;
 use crate::overview::FilterCounts;
 use crate::session::CrawlData;
 
@@ -83,17 +82,6 @@ pub fn list_csv(data: &CrawlData, a: &Analysis, path: &Path) -> std::io::Result<
     }
     f.flush()?;
     Ok(data.list_order.len())
-}
-
-/// Writes the Issues list (name, kind, priority, URLs, % of total).
-pub fn issues_csv(issues: &[Issue], path: &Path) -> std::io::Result<usize> {
-    let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(f, "Issue Name,Issue Type,Issue Priority,URLs,% of Total")?;
-    for i in issues {
-        writeln!(f, "{},{},{},{},{:.2}", field(&i.name), i.kind.label(), i.priority.label(), i.urls, i.percent)?;
-    }
-    f.flush()?;
-    Ok(issues.len())
 }
 
 /// One line of the crawl overview: a tab's filter, its label and how many URLs it shows.

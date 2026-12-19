@@ -322,7 +322,7 @@ fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<St
 }
 
 /// Draws the graph of the selected element; returns its title (drawn by the caller above it).
-fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
+pub(crate) fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
     let rect = ui.available_rect_before_wrap();
     ui.painter().rect_filled(rect, 0.0, Theme::c().chart_area);
     let Some((tab, _)) = shell.overview_selected else {

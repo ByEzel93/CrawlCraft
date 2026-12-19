@@ -17,6 +17,7 @@ pub mod dashboard_widgets;
 pub mod debug_window;
 pub mod details;
 pub mod i18n;
+pub mod issue_details;
 pub mod issues_pane;
 mod link_panes;
 pub mod list_mode;

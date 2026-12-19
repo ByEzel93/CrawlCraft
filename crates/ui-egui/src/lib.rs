@@ -6,6 +6,7 @@ pub mod ai_panes;
 pub mod api_account;
 pub mod api_pane;
 pub mod app_settings;
+pub mod code_view;
 pub mod config_more;
 pub mod config_pages;
 pub mod config_window;
@@ -24,6 +25,7 @@ pub mod list_mode;
 pub mod login_panes;
 pub mod main_table;
 pub mod markdown;
+mod markdown_view;
 pub mod menu;
 pub mod multi_window;
 pub mod notify;
@@ -40,6 +42,7 @@ pub mod site_pane;
 pub mod sitemap_window;
 pub mod snippet_pane;
 pub mod snippets_window;
+pub mod source_pane;
 pub mod spelling_window;
 pub mod status_bar;
 pub mod theme;
@@ -250,6 +253,8 @@ pub struct Shell {
     pub show_config: bool,
     /// The SERP Snippet tab's choices and edits.
     pub snippet: snippet_pane::State,
+    /// The View Source tab's texts and choices.
+    pub source: source_pane::State,
     /// The rendered-page screenshot on screen: (address, texture).
     pub screenshot: Option<(String, egui::TextureHandle)>,
     pub config_draft: CrawlConfig,
@@ -335,6 +340,7 @@ impl Default for Shell {
             message: None,
             show_config: false,
             snippet: Default::default(),
+            source: Default::default(),
             screenshot: None,
             config_draft,
             config_ui: config_window::State::default(),

@@ -598,7 +598,6 @@ fn new_folder(path: &Path, replace: bool) -> Result<(), String> {
 fn pages(c: &Crawl<'_>, what: PageFile, folder: &Path) -> Result<usize, String> {
     new_folder(folder, c.replace)?;
     let area = c.config.content_area.cleaned();
-    // The options of the Markdown page say what to keep, whether or not it saves pages too.
     let options = &c.config.markdown;
     let mut n = 0;
     for r in c.data.records.iter().filter(|r| r.is_html()) {
@@ -626,7 +625,15 @@ fn pages(c: &Crawl<'_>, what: PageFile, folder: &Path) -> Result<usize, String> 
     Ok(n)
 }
 
-/// `what` of a page's `source`, with the file's ending; `None` when there is nothing to write.
+/// `what` of a page as served or as rendered, with a file's ending for it; `None` when there is
+/// nothing.
+pub fn page_text(what: PageFile, rendered: bool, r: &PageRecord, config: &CrawlConfig) -> Option<(&'static str, String)> {
+    let source = if rendered { r.rendered_source.as_deref() } else { r.source.as_deref() }?;
+    page_file(what, source, r, &config.content_area.cleaned(), &config.markdown)
+}
+
+/// `what` of a page's `source`, with the file's ending; `None` when there is nothing to write. The
+/// options of the Markdown page say what to keep, whether or not it saves pages too.
 fn page_file(what: PageFile, source: &str, r: &PageRecord, area: &ContentArea, options: &MarkdownExport) -> Option<(&'static str, String)> {
     match what {
         PageFile::Source => Some(("html", source.to_string())),

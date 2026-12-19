@@ -243,13 +243,13 @@ pub fn message(msg: &str) -> String {
     }
 }
 
-/// A number with `places` decimals, written with the interface language's decimal mark
-/// ("99.43" in English, "99,43" in Turkish).
 /// [`tr`], with `{0}`, `{1}`... in the translation filled in from `args`.
 pub fn tr_args(english: &str, args: &[&str]) -> String {
     args.iter().enumerate().fold(tr(english), |s, (i, a)| s.replace(&format!("{{{i}}}"), a))
 }
 
+/// A number with `places` decimals, written with the interface language's decimal mark
+/// ("99.43" in English, "99,43" in Turkish).
 pub fn decimal(v: f64, places: usize) -> String {
     let s = format!("{v:.places$}");
     match language() {

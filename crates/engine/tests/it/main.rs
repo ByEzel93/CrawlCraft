@@ -1772,3 +1772,26 @@ fn prompts_run_on_every_page_before_the_crawl_ends() {
     let trial = crawlcraft_engine::ai::try_prompt(&c, &title, &format!("{base}/")).expect("a trial");
     assert_eq!((trial.sent.as_str(), trial.answer), ("Say\n\nHome", Answer::Text("SAY\n\nHOME".into())));
 }
+
+#[test]
+fn a_pages_source_is_saved_as_the_view_shows_it() {
+    use crawlcraft_engine::bulk::PageFile;
+    let base = serve_with(|_| "<html><head><title>T</title></head><body><h1>Shoes</h1><p>Light &amp; strong</p></body></html>".into());
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let path = std::env::temp_dir().join(format!("crawlcraft-source-{}.txt", std::process::id()));
+    let mut save = |what, rendered| {
+        s.dispatch(Command::ExportSource { url: format!("{base}/"), rendered, what, path: path.clone() })?;
+        std::fs::read_to_string(&path).map_err(|e| e.to_string())
+    };
+    let html = save(PageFile::Source, false).expect("html");
+    let text = save(PageFile::Text, false).expect("text");
+    let markdown = save(PageFile::Markdown, false).expect("markdown");
+    let rendered = save(PageFile::Source, true);
+    let _ = std::fs::remove_file(&path);
+    assert!(html.starts_with("<html>") && html.contains("&amp;"));
+    assert!(text.contains("Light & strong") && !text.contains('<'), "{text}");
+    assert!(markdown.contains("# Shoes"), "{markdown}");
+    assert!(rendered.is_err(), "the page wasn't rendered");
+}

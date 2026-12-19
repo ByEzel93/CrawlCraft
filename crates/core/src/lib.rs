@@ -22,6 +22,7 @@ pub mod a11y;
 pub mod ai;
 pub mod archive;
 pub mod codes;
+pub mod compare;
 pub mod config;
 pub mod cookies;
 pub mod crawl_analysis;

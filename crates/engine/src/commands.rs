@@ -131,6 +131,13 @@ pub enum Command {
         urls: Vec<String>,
         path: PathBuf,
     },
+    /// Writes a page's HTML, visible content or Markdown, as the View Source tab shows it.
+    ExportSource {
+        url: String,
+        rendered: bool,
+        what: crate::bulk::PageFile,
+        path: PathBuf,
+    },
     ExportSitemap(PathBuf),
     ExportImagesSitemap(PathBuf),
     ExportList(PathBuf),
@@ -209,6 +216,7 @@ impl Command {
             Command::ExportRows { .. } => "export.rows",
             Command::ExportLinks { .. } => "export.links",
             Command::ExportLanguageErrors { .. } => "export.language_errors",
+            Command::ExportSource { .. } => "export.source",
             Command::ExportSitemap(_) => "export.sitemap",
             Command::ExportImagesSitemap(_) => "export.images_sitemap",
             Command::ExportList(_) => "export.list",
@@ -317,6 +325,13 @@ impl Session {
             Command::ExportLanguageErrors { urls, path } => {
                 let table = self.with_data(|d| crate::proofing::errors_table(urls.iter().filter_map(|u| d.get(u))));
                 write_table(&table, &path)
+            }
+            Command::ExportSource { url, rendered, what, path } => {
+                let config = self.config();
+                let text = self.with_data(|d| d.get(&url).and_then(|r| crate::bulk::page_text(what, rendered, r, &config)));
+                let (_, text) = text.ok_or("The page has no such text")?;
+                std::fs::write(&path, text).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("Saved the page to {}", path.display()))
             }
             Command::ExportSitemap(path) => self.export_sitemap(false, &path),
             Command::ExportImagesSitemap(path) => self.export_sitemap(true, &path),

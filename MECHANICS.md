@@ -345,7 +345,7 @@ and writes one CSV per supported tab, then prints the issues.
   - Cookies (Set-Cookie headers).
   - Duplicate Details (exact hash or ≥ the near-duplicate threshold).
   - Structured Data Details, PageSpeed Details and Accessibility Details.
-  - View Source shows the original and rendered HTML side by side.
+  - View Source shows the original and rendered HTML side by side (see "View Source tab").
 - The Spider pages now live in the configuration dialog (next section).
 
 ## Dashboard (from a static reading of the original's layout file, stylesheet and classes)
@@ -1435,6 +1435,20 @@ From the original's panel classes and texts.
 - Keywords: whole words in any case, shown in bold; they don't change the cut. The description prefix
   (80 characters at most) takes room from the description, the rich snippet line doesn't (jar).
 - The site's icon isn't loaded; the circle has the host's first letter (ours).
+
+## View Source tab
+
+- A choice of HTML, Visible Content or Markdown, a Show Differences button, and the original beside the
+  rendered page, each with a search (count, next, previous, Enter) and an export (jar). The rendered
+  side is shown when the crawl renders or the page has rendered HTML (ours).
+- Show Differences needs both sides. HTML is compared with a line for each element, since many pages
+  are written in one line; three unchanged lines stay around each change (ours). A comparison that
+  takes over half a second gives a coarser result (ours).
+- Visible Content and Markdown are made as the bulk exports make them: the content area and the
+  Markdown page's options apply.
+- Markdown has a preview (jar). It shows headings, lists, quotes, code, tables, bold and links;
+  pictures show their alternative text (ours).
+- A search lists 10,000 places at most (ours).
 
 ## Issues tab layout
 

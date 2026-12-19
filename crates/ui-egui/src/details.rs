@@ -18,8 +18,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let full = ui.available_rect_before_wrap();
     let strip_h = Theme::TAB_HEIGHT + 4.0;
-    // The snippet is no table: nothing to export, search or count.
-    let table = shell.detail_tab != DetailTab::SerpSnippet;
+    // These two are no tables, and bring their own controls.
+    let table = !matches!(shell.detail_tab, DetailTab::SerpSnippet | DetailTab::ViewSource);
     let (bar_h, status_h) = if table { (Theme::FILTER_BAR_HEIGHT, Theme::TABLE_STATUS_HEIGHT) } else { (0.0, 0.0) };
     let bar = Rect::from_min_size(full.min, vec2(full.width(), bar_h));
     let content = Rect::from_min_max(pos2(full.min.x, bar.bottom()), pos2(full.max.x, full.max.y - strip_h - status_h));
@@ -101,7 +101,7 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     if let Some(table) = table {
         crate::link_panes::toolbar(shell, ui, table);
     }
-    if matches!(shell.detail_tab, DetailTab::RenderedPage | DetailTab::ViewSource) {
+    if shell.detail_tab == DetailTab::RenderedPage {
         return;
     }
     let half = (ui.max_rect().width() / 2.0 - 8.0).min(ui.available_width() - 6.0).max(80.0);
@@ -178,6 +178,10 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         return table_of(shell, ui, &rows, true);
     }
     shell.detail_context((tab, selected.iter().cloned().collect()));
+    if tab == DetailTab::ViewSource {
+        crate::source_pane::show(shell, ui, record.as_ref());
+        return 0;
+    }
     let rows: Vec<Vec<String>> = match (shell.detail_tab, &record) {
         (DetailTab::SerpSnippet, Some(r)) => {
             crate::snippet_pane::show(shell, ui, r);
@@ -215,10 +219,6 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             .filter_map(|(i, n)| crawlcraft_core::a11y::RULES.get(usize::from(*i)).map(|rule| (rule, n)))
             .map(|(rule, n)| vec![tr(rule.label), tr(rule.level.label()), n.to_string()])
             .collect(),
-        (DetailTab::ViewSource, Some(r)) => {
-            source(ui, r);
-            return 0;
-        }
         (DetailTab::UrlDetails, Some(r)) => TabId::Internal
             .columns()
             .iter()
@@ -347,34 +347,6 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
     if ui.button(tr("Crawl Target Again")).clicked() {
         shell.run(Command::Respider(targets));
     }
-}
-
-/// The original HTML; with JavaScript rendering, the original and rendered HTML side by side.
-fn source(ui: &mut Ui, r: &PageRecord) {
-    let rect = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(rect, 0.0, Theme::c().surface);
-    let panes: Vec<(String, &str)> = match &r.rendered_source {
-        Some(rendered) => vec![(tr("Original HTML"), r.source.as_deref().unwrap_or("")), (tr("Rendered HTML"), rendered.as_str())],
-        None => vec![(String::new(), r.source.as_deref().unwrap_or(""))],
-    };
-    let w = rect.width() / panes.len() as f32;
-    for (i, (title, text)) in panes.into_iter().enumerate() {
-        let pane = Rect::from_min_size(pos2(rect.left() + w * i as f32, rect.top()), vec2(w, rect.height()));
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(pane.shrink2(vec2(4.0, 0.0))));
-        if !title.is_empty() {
-            child.label(egui::RichText::new(title).strong());
-        }
-        if i > 0 {
-            ui.painter().line_segment([pos2(pane.left(), pane.top()), pos2(pane.left(), pane.bottom())], Stroke::new(1.0, Theme::c().border));
-        }
-        let shown: String = text.chars().take(200_000).collect();
-        egui::ScrollArea::both().id_salt(("view_source", i)).auto_shrink([false, false]).show(&mut child, |ui| {
-            ui.add_space(4.0);
-            ui.label(egui::RichText::new(if shown.is_empty() { tr("No HTML was kept for this URL.") } else { shown }).font(Theme::mono(11.5)));
-            ui.allocate_space(vec2(ui.available_width(), 0.0));
-        });
-    }
-    ui.allocate_rect(rect, Sense::hover());
 }
 
 /// The screenshot taken after rendering, scaled to fit.

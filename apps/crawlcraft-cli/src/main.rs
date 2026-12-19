@@ -10,6 +10,7 @@ use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
 use crawlcraft_core::spelling::{is_tag, normal_tag};
 use crawlcraft_core::{FilterId, Scope, TabId};
 use crawlcraft_engine::bulk::Bulk;
+use crawlcraft_engine::multi::MultiExport;
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{COMMANDS, Command, Session, issues, spelling};
 
@@ -181,6 +182,10 @@ struct CrawlArgs {
     /// more. `--bulk list` prints the ids.
     #[arg(long = "bulk", value_name = "ID")]
     bulk: Vec<String>,
+    /// Also run the Multi-Export of this file, saved from that window (Presets › Save to a File...).
+    /// It writes to its own folder, or to the output folder when it names none.
+    #[arg(long, value_name = "FILE")]
+    multi: Option<PathBuf>,
     /// Also save the whole crawl to this file (.crawlcraft), to open later in the window
     /// (File › Import...) or through `crawlcraft-cli mcp`.
     #[arg(long, value_name = "FILE")]
@@ -238,6 +243,7 @@ fn main() -> ExitCode {
                 links,
                 reports,
                 bulk,
+                multi,
                 save,
             } = *args;
             let reports = match report_list(&reports) {
@@ -251,6 +257,13 @@ fn main() -> ExitCode {
             let bulk = match bulk_list(&bulk) {
                 Ok(Some(b)) => b,
                 Ok(None) => return ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("{e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let multi = match multi.as_deref().map(|p| read_multi(p, &output)).transpose() {
+                Ok(m) => m,
                 Err(e) => {
                     eprintln!("{e}");
                     return ExitCode::FAILURE;
@@ -322,6 +335,7 @@ fn main() -> ExitCode {
                 links,
                 reports,
                 bulk,
+                multi,
                 save,
             };
             match crawl(source, &output, o) {
@@ -417,7 +431,18 @@ struct Options {
     links: bool,
     reports: Vec<Report>,
     bulk: Vec<Bulk>,
+    multi: Option<MultiExport>,
     save: Option<PathBuf>,
+}
+
+/// The Multi-Export in `file`, checked before the crawl starts.
+fn read_multi(file: &std::path::Path, output: &std::path::Path) -> Result<MultiExport, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("Couldn't read {}: {e}", file.display()))?;
+    let mut m: MultiExport = serde_json::from_str(&text).map_err(|e| format!("{} isn't a Multi-Export: {e}", file.display()))?;
+    if m.folder.trim().is_empty() {
+        m.folder = output.display().to_string();
+    }
+    m.errors().first().map_or(Ok(m.clone()), |e| Err(format!("{}: {e}", file.display())))
 }
 
 /// The reports `--report` asks for; `None` when it asked for the list of ids (printed here).
@@ -516,6 +541,7 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     let o_links = o.links;
     let o_reports = o.reports.clone();
     let o_bulk = o.bulk.clone();
+    let o_multi = o.multi.clone();
     let o_save = o.save.clone();
     let mut c = o.base;
     if let Some(n) = o.max_urls {
@@ -618,6 +644,9 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     for bulk in o_bulk {
         let name = if bulk.is_folder() { bulk.id() } else { format!("{}.csv", bulk.id()) };
         eprintln!("{}", s.dispatch(Command::ExportBulk(bulk, output.join(name)))?);
+    }
+    if let Some(m) = o_multi {
+        eprintln!("{}", s.dispatch(Command::ExportMulti(Box::new(m)))?);
     }
     if s.mode() == crawlcraft_engine::CrawlMode::List {
         eprintln!("{}", s.dispatch(Command::ExportList(output.join("list_export.csv")))?);

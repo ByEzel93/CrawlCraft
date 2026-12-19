@@ -161,7 +161,7 @@ impl PageRecord {
             let cookies = self.has(Item::Cookies);
             self.headers.retain(|(name, _)| {
                 let is = |n: &&str| name.eq_ignore_ascii_case(n);
-                CHECKED_HEADERS.iter().any(|n| is(n)) || (cookies && is(&"set-cookie"))
+                CHECKED_HEADERS.iter().any(&is) || (cookies && is(&"set-cookie"))
             });
         }
     }

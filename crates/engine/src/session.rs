@@ -164,6 +164,8 @@ pub(crate) struct Shared {
     /// the next crawl, so one crawl never mixes two sets.
     run: Arc<CrawlConfig>,
     robots: HashMap<String, Arc<Robots>>,
+    /// How often each origin failed to send its robots.txt.
+    robots_failures: HashMap<String, u32>,
     /// Hosts that sent Strict-Transport-Security; a leading "." covers their subdomains too.
     hsts: HashSet<String>,
     /// Archive Website and Markdown: files that couldn't be saved, and the first reason.
@@ -208,7 +210,17 @@ pub(crate) struct Shared {
     pub(crate) analysed: Option<BTreeSet<Step>>,
 }
 
+/// How often a site in trouble is asked for its robots.txt before the crawl goes on without one.
+const ROBOTS_TRIES: u32 = 3;
+
 impl Shared {
+    /// Counts a failed request for the robots.txt of `origin`; returns how many there were.
+    fn robots_failed(&mut self, origin: &str) -> u32 {
+        let n = self.robots_failures.entry(origin.to_string()).or_default();
+        *n += 1;
+        *n
+    }
+
     fn new(config: CrawlConfig) -> Shared {
         Shared {
             data: CrawlData::default(),
@@ -222,6 +234,7 @@ impl Shared {
             config,
             run: Arc::default(),
             robots: HashMap::new(),
+            robots_failures: HashMap::new(),
             hsts: HashSet::new(),
             save_failures: 0,
             save_error: None,
@@ -832,6 +845,7 @@ fn adopt_settings(s: &mut Shared, rules: UrlRules) {
     s.run = Arc::new(s.config.clone());
     s.per_path.clear();
     s.robots.clear();
+    s.robots_failures.clear();
     for r in s.data.records.iter().chain(&s.data.left_out).filter(|r| r.internal) {
         for (i, _) in rules.path_limits_for(&r.address) {
             *s.per_path.entry(i).or_default() += 1;
@@ -1013,7 +1027,16 @@ fn robots_for(shared: &Mutex<Shared>, agent: &fetch::Client, url: &Url, config: 
         return r.clone();
     }
     let own = config.custom_robots.iter().find(|c| c.on && c.origin().as_deref() == Some(origin.as_str()));
-    let body = own.map(|c| c.text.clone()).unwrap_or_else(|| crate::robots::download(agent, &origin, config).unwrap_or_default());
+    let body = match own {
+        Some(c) => c.text.clone(),
+        None => match crate::robots::download(agent, &origin, config) {
+            Ok(body) => body,
+            // Not kept, so the next URL on this origin asks again. Until an answer comes, this one is allowed.
+            Err(e) if e.passing && lock(shared).robots_failed(&origin) < ROBOTS_TRIES => return Arc::new(Robots::default()),
+            // There is none, as far as we can tell.
+            Err(_) => String::new(),
+        },
+    };
     let robots = Arc::new(Robots::parse(&body, &config.robots_user_agent));
     lock(shared).robots.insert(origin, robots.clone());
     robots

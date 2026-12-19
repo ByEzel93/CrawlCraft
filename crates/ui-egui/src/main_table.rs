@@ -343,7 +343,8 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
         Align2::RIGHT_CENTER,
         {
             // The share of the tab's URLs the filter shows, as the original adds it.
-            let all = shell.counts().get(shell.tab, crawlcraft_core::FilterId::All);
+            // During a crawl the rows can be a moment ahead of the counts.
+            let all = shell.counts().get(shell.tab, crawlcraft_core::FilterId::All).max(rows.len());
             let pct = if all == 0 { 0.0 } else { rows.len() as f64 * 100.0 / all as f64 };
             format!("{} {}  {} {} ({}%)", tr("Selected Cells:"), sel, tr("Filter Total:"), rows.len(), crate::i18n::decimal(pct, 2))
         },

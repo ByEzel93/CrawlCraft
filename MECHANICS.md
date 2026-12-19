@@ -1414,6 +1414,28 @@ From the original's panel classes and texts.
   with their share, the average and a chart.
 - The Dashboard's Crawl Depth and Response Times graphs show the same counts.
 
+## SERP Snippet tab
+
+- The page as a search result, a table of its numbers and a form (jar). No export, search or count.
+- Widest texts in pixels, and font sizes (jar):
+
+  | Device | Title | URL | Description | Fonts: title, URL, description |
+  | --- | --- | --- | --- | --- |
+  | Desktop | 561 | 340 | 985 | 20, 14, 14 |
+  | Mobile, Tablet | 583 | 226 | 1020 | 20, 12, 14 |
+
+- Title and description: spaces put together, cut between words, " ..." after a cut. The URL reads as
+  scheme and host, then the path's parts with "›" between them.
+- The table has characters (length, displayed, truncated) and pixels (length, available, remaining).
+  Truncated and remaining are red when something is cut, else green.
+- Editing the title or description changes the crawl's results: tables, filters and the SERP Summary
+  report have the new text. Revert Changes brings back what the page had when it was selected; after
+  another URL is selected the change stays (jar). An edit is put in the results when its field is
+  left, not at each key (ours: the analysis runs again each time).
+- Keywords: whole words in any case, shown in bold; they don't change the cut. The description prefix
+  (80 characters at most) takes room from the description, the rich snippet line doesn't (jar).
+- The site's icon isn't loaded; the circle has the host's first letter (ours).
+
 ## Issues tab layout
 
 - A bar with Export, a choice between the issues found in the crawl and every issue checked

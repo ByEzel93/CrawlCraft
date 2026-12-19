@@ -7,23 +7,25 @@ use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{DataTable, Glyph, TabSpec, TableState, light_button, overflow_button, placeholder, search_field, tab_strip};
 use crate::{DetailTab, Shell};
-use crawlcraft_core::{AnalysisOptions, Duplicate, PageRecord, TabId, Thresholds, pixels};
+use crawlcraft_core::{AnalysisOptions, Duplicate, PageRecord, TabId};
 use crawlcraft_engine::proofing::OnPage;
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{Command, LINK_HEADERS, LinkRow, LinkTable};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
+    crate::snippet_pane::settle(shell);
     ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::c().background);
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let full = ui.available_rect_before_wrap();
     let strip_h = Theme::TAB_HEIGHT + 4.0;
-    let bar_h = Theme::FILTER_BAR_HEIGHT;
-    let status_h = Theme::TABLE_STATUS_HEIGHT;
+    // The snippet is no table: nothing to export, search or count.
+    let table = shell.detail_tab != DetailTab::SerpSnippet;
+    let (bar_h, status_h) = if table { (Theme::FILTER_BAR_HEIGHT, Theme::TABLE_STATUS_HEIGHT) } else { (0.0, 0.0) };
     let bar = Rect::from_min_size(full.min, vec2(full.width(), bar_h));
     let content = Rect::from_min_max(pos2(full.min.x, bar.bottom()), pos2(full.max.x, full.max.y - strip_h - status_h));
     let status = Rect::from_min_max(pos2(full.min.x, content.bottom()), pos2(full.max.x, content.bottom() + status_h));
     let strip = Rect::from_min_max(pos2(full.min.x, status.bottom()), full.max);
-    {
+    if table {
         let mut child =
             ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.5, Theme::BAR_INSET))).layout(egui::Layout::left_to_right(egui::Align::Center)));
         toolbar(shell, &mut child);
@@ -35,13 +37,15 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     };
     ui.painter().rect_filled(status, 0.0, Theme::c().surface);
     ui.painter().line_segment([pos2(status.left(), status.top() + 0.5), pos2(status.right(), status.top() + 0.5)], Stroke::new(1.0, Theme::c().border));
-    ui.painter().text(
-        pos2(status.right() - 8.0, status.center().y),
-        Align2::RIGHT_CENTER,
-        format!("{} {}  {} {shown}", tr("Selected Cells:"), shell.detail_selection.rows.len(), tr("Total:")),
-        Theme::font(Theme::FONT),
-        Theme::c().text,
-    );
+    if table {
+        ui.painter().text(
+            pos2(status.right() - 8.0, status.center().y),
+            Align2::RIGHT_CENTER,
+            format!("{} {}  {} {shown}", tr("Selected Cells:"), shell.detail_selection.rows.len(), tr("Total:")),
+            Theme::font(Theme::FONT),
+            Theme::c().text,
+        );
+    }
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(strip));
     let shown = shell.detail_tabs();
     let titles: Vec<String> = shown.iter().map(|t| tr(t.title())).collect();
@@ -97,7 +101,7 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     if let Some(table) = table {
         crate::link_panes::toolbar(shell, ui, table);
     }
-    if matches!(shell.detail_tab, DetailTab::SerpSnippet | DetailTab::RenderedPage | DetailTab::ViewSource) {
+    if matches!(shell.detail_tab, DetailTab::RenderedPage | DetailTab::ViewSource) {
         return;
     }
     let half = (ui.max_rect().width() / 2.0 - 8.0).min(ui.available_width() - 6.0).max(80.0);
@@ -176,14 +180,14 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
     shell.detail_context((tab, selected.iter().cloned().collect()));
     let rows: Vec<Vec<String>> = match (shell.detail_tab, &record) {
         (DetailTab::SerpSnippet, Some(r)) => {
-            serp(ui, r, &shell.session.config().thresholds);
+            crate::snippet_pane::show(shell, ui, r);
             return 0;
         }
         (DetailTab::RenderedPage, Some(r)) => {
             rendered_page(shell, ui, r);
             return 0;
         }
-        (DetailTab::RenderedPage, None) => {
+        (DetailTab::RenderedPage | DetailTab::SerpSnippet, None) => {
             placeholder(ui, &tr("No URL selected"));
             return 0;
         }
@@ -343,42 +347,6 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
     if ui.button(tr("Crawl Target Again")).clicked() {
         shell.run(Command::Respider(targets));
     }
-}
-
-/// A preview of how the page could show in search results, cut at the pixel limits.
-fn serp(ui: &mut Ui, r: &PageRecord, t: &Thresholds) {
-    let rect = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(rect, 0.0, Theme::c().surface);
-    let title = r.titles.first().cloned().unwrap_or_default();
-    let desc = r.meta_descriptions.first().cloned().unwrap_or_default();
-    // Cut at the pixel limits, back to a word boundary; " ..." marks a cut.
-    let cut = |s: &str, max_px: u32, font_px: f32| -> String {
-        let kept = pixels::cut(s, max_px, font_px, true);
-        if kept.len() == s.len() { s.to_string() } else { format!("{} ...", kept.trim_end()) }
-    };
-    let x = rect.left() + 24.0;
-    let mut y = rect.top() + 20.0;
-    let p = ui.painter();
-    p.text(pos2(x, y), Align2::LEFT_TOP, &r.address, Theme::font(12.5), Theme::c().serp_green);
-    y += 20.0;
-    p.text(pos2(x, y), Align2::LEFT_TOP, cut(&title, t.title_over_px, pixels::TITLE_PX), Theme::font(18.0), Theme::c().link_blue);
-    y += 28.0;
-    let d = cut(&desc, t.meta_over_px, pixels::DESCRIPTION_PX);
-    let galley = p.layout(d, Theme::font(13.0), Theme::c().text_muted, 600.0);
-    p.galley(pos2(x, y), galley, Theme::c().text_muted);
-    let info = format!(
-        "{}: {} {} ({} px)    {}: {} {} ({} px)",
-        tr("Title"),
-        title.chars().count(),
-        tr("characters"),
-        pixels::title_width(&title),
-        tr("Description"),
-        desc.chars().count(),
-        tr("characters"),
-        pixels::description_width(&desc)
-    );
-    p.text(pos2(x, rect.bottom() - 14.0), Align2::LEFT_BOTTOM, info, Theme::font(11.5), Theme::c().text);
-    ui.allocate_rect(rect, Sense::hover());
 }
 
 /// The original HTML; with JavaScript rendering, the original and rendered HTML side by side.

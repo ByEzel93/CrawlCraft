@@ -766,6 +766,19 @@ impl Session {
         Ok(n)
     }
 
+    /// Puts another title and description on a crawled page; the tables and reports then have them.
+    pub fn set_snippet(&mut self, url: &str, title: &str, description: &str) {
+        let put = |texts: &mut Vec<String>, text: &str| match texts.first_mut() {
+            Some(first) => first.replace_range(.., text),
+            None if text.is_empty() => {}
+            None => texts.push(text.to_string()),
+        };
+        self.lock().data.change(url, |r| {
+            put(&mut r.titles, title);
+            put(&mut r.meta_descriptions, description);
+        });
+    }
+
     /// The next site (as an origin) the crawl needs a user name and password for. Each is named once.
     pub fn password_wanted(&self) -> Option<String> {
         self.lock().passwords_wanted.pop_front()
@@ -2023,6 +2036,26 @@ mod tests {
         c.duplicates.near = false;
         s.set_config(c);
         assert!(!s.analysis().options.duplicates.near);
+    }
+
+    #[test]
+    fn a_title_changed_in_the_snippet_shows_in_the_filters() {
+        use crawlcraft_core::{FilterId, TabId};
+        let mut s = Session::default();
+        let mut r = PageRecord::new("https://a.test/".into(), true, 0);
+        (r.status_code, r.content_type) = (200, "text/html".into());
+        {
+            let d = &mut s.lock().data;
+            d.index.insert(r.address.clone(), 0);
+            d.records.push(r);
+            d.generation += 1;
+        }
+        assert_eq!(s.filter_counts().get(TabId::PageTitles, FilterId::Missing), 1);
+        s.set_snippet("https://a.test/", "Home", "");
+        assert_eq!(s.filter_counts().get(TabId::PageTitles, FilterId::Missing), 0);
+        assert!(s.with_data(|d| d.records[0].titles == ["Home"] && d.records[0].meta_descriptions.is_empty()));
+        s.set_snippet("https://a.test/", "", "");
+        assert_eq!(s.filter_counts().get(TabId::PageTitles, FilterId::Missing), 1);
     }
 
     #[test]

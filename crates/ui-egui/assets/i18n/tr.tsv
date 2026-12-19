@@ -2674,3 +2674,34 @@ The details below show each rule and the elements that break it.	Aşağıdaki ay
 These pages break a level AA rule that WCAG 2.2 added.	Bu sayfalar WCAG 2.2'nin eklediği AA düzeyi bir kuralı bozuyor.
 These pages don't follow a good practice that makes a page easier to use. WCAG doesn't require it.	Bu sayfalar, kullanımı kolaylaştıran bir iyi uygulamaya uymuyor. WCAG bunu zorunlu tutmaz.
 The details below show each rule. Headings and page regions in order are the usual ones.	Aşağıdaki ayrıntılar her kuralı gösterir. En sık görülenler düzgün sıralanmış başlıklar ve sayfa bölgeleridir.
+# --- SERP Snippet tab ---
+Title and description changed	Başlık ve açıklama değiştirildi
+Site Name	Site Adı
+Keywords	Anahtar Kelimeler
+Description Prefix	Açıklama Ön Eki
+Rich Snippet	Zengin Snippet
+Revert Changes	Değişiklikleri Geri Al
+Element	Öğe
+Displayed	Gösterilen
+Truncated	Kesilen
+Available	Kullanılabilir
+Products	Ürünler
+Reviews	Yorumlar
+People	Kişiler
+Events	Etkinlikler
+Stars	Yıldızlar
+10 products -	10 ürün -
+Rating: 4.5 - 12 reviews	Puan: 4,5 - 12 yorum
+Jane Doe - Author	Ayşe Yılmaz - Yazar
+{0} - Online event	{0} - Çevrim içi etkinlik
+The title as the crawl found it. Change it to see the result; the tables and reports get it too.	Taramada bulunan başlık. Değiştirince sonucu görürsünüz; tablolar ve raporlar da yenisini alır.
+The meta description as the crawl found it. Change it to see the result; the tables and reports get it too.	Taramada bulunan meta açıklama. Değiştirince sonucu görürsünüz; tablolar ve raporlar da yenisini alır.
+At most {0} pixels are shown.	En fazla {0} piksel gösterilir.
+Where the result is shown. The font sizes and the room for the texts differ.	Sonucun gösterildiği yer. Yazı boyutları ve metinlere ayrılan yer değişir.
+Font sizes: title {0}, URL {1}, description {2} pixels.	Yazı boyutları: başlık {0}, URL {1}, açıklama {2} piksel.
+Words to show in bold in the title and description.	Başlıkta ve açıklamada kalın gösterilecek kelimeler.
+Text in front of the description, such as a date. It takes room from the description.	Açıklamanın önündeki metin, örneğin tarih. Açıklamadan yer alır.
+An extra line under the description. It takes no room from it.	Açıklamanın altındaki ek satır. Açıklamadan yer almaz.
+Take back the changes to this title and description. After another URL is selected, they stay.	Bu başlık ve açıklamadaki değişiklikleri geri alır. Başka bir URL seçilince değişiklikler kalıcı olur.
+Titles and descriptions aren't kept with this configuration	Bu yapılandırmada başlıklar ve açıklamalar saklanmıyor
+Multiple URLs selected	Birden fazla URL seçildi

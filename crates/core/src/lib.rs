@@ -42,6 +42,7 @@ pub mod rich;
 pub mod rules;
 pub mod schema_org;
 pub mod segments;
+pub mod serp;
 pub mod sitemap;
 pub mod sitemap_export;
 pub mod snippets;

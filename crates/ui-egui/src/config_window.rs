@@ -46,6 +46,7 @@ pub enum Page {
     LinkPositions,
     CustomJavaScript,
     ApiAccess,
+    PageSpeedApi,
     Authentication,
     StandardsAuth,
     FormsAuth,
@@ -69,7 +70,7 @@ pub const TREE: &[(Page, &[Page])] = &[
     (P::UserAgent, &[]),
     (P::HttpHeader, &[]),
     (P::Custom, &[P::CustomSearch, P::CustomExtraction, P::LinkPositions, P::CustomJavaScript]),
-    (P::ApiAccess, &[]),
+    (P::ApiAccess, &[P::PageSpeedApi]),
     (P::Authentication, &[P::StandardsAuth, P::FormsAuth, P::Profiles]),
     (P::Segments, &[]),
     (P::CrawlAnalysis, &[]),
@@ -112,6 +113,7 @@ impl Page {
             P::LinkPositions => "Custom Link Positions",
             P::CustomJavaScript => "Custom JavaScript",
             P::ApiAccess => "API Access",
+            P::PageSpeedApi => "PageSpeed",
             P::Authentication => "Authentication",
             P::StandardsAuth => "Standards Based",
             P::FormsAuth => "Forms Based",
@@ -157,6 +159,8 @@ impl Page {
             P::ExcludeLinkPaths => {
                 "Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it must match the whole path."
             }
+            P::ApiAccess => "Add what other services know about the crawled pages.",
+            P::PageSpeedApi => "Have Google's PageSpeed Insights API test the crawled pages. Results show in the PageSpeed tab.",
             P::Speed => "How many requests run at once, and how many a second at most.",
             P::UserAgent => "The user-agent sent with each request, and the one robots.txt is read for.",
             P::HttpHeader => "Extra headers sent with each request.",
@@ -175,14 +179,14 @@ impl Page {
 
     /// Whether this version has the page.
     pub fn available(self) -> bool {
-        !matches!(self, P::Spelling | P::Embeddings | P::CustomJavaScript | P::ApiAccess | P::FormsAuth)
+        !matches!(self, P::Spelling | P::Embeddings | P::CustomJavaScript | P::FormsAuth)
     }
 
     /// What of the page can be changed while a crawl is running or loaded: how fast it goes on, and
     /// how its results are read.
     fn while_loaded(self) -> Editable {
         match self {
-            P::Speed | P::Duplicates | P::Segments | P::CrawlAnalysis => Editable::All,
+            P::Speed | P::Duplicates | P::Segments | P::CrawlAnalysis | P::PageSpeedApi => Editable::All,
             P::Preferences | P::Advanced => Editable::Some,
             _ => Editable::None,
         }
@@ -241,6 +245,7 @@ impl Page {
             P::ContentArea => &["content_area"],
             P::Duplicates => &["duplicates"],
             P::CrawlAnalysis => &["crawl_analysis"],
+            P::PageSpeedApi => &["pagespeed"],
             P::Segments => &["segments"],
             P::Markdown => &["markdown"],
             P::ExcludeLinkPaths => &["exclude_link_paths"],

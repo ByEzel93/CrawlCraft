@@ -1575,3 +1575,143 @@ Software App	Yazılım Uygulaması
 Image Metadata	Görsel Bilgileri
 Video	Video
 Severity	Önem
+PageSpeed Status	PageSpeed Durumu
+Performance Score	Performans Puanı
+Accessibility Score	Erişilebilirlik Puanı
+Total Savings (Bytes)	Toplam Tasarruf (Bayt)
+Total Savings (ms)	Toplam Tasarruf (ms)
+Requests	İstekler
+Page Size (Bytes)	Sayfa Boyutu (Bayt)
+HTML (Bytes)	HTML (Bayt)
+HTML Requests	HTML İstekleri
+Images (Bytes)	Görseller (Bayt)
+Image Requests	Görsel İstekleri
+CSS (Bytes)	CSS (Bayt)
+CSS Requests	CSS İstekleri
+JavaScript (Bytes)	JavaScript (Bayt)
+JavaScript Requests	JavaScript İstekleri
+Fonts (Bytes)	Yazı Tipleri (Bayt)
+Font Requests	Yazı Tipi İstekleri
+Media (Bytes)	Medya (Bayt)
+Media Requests	Medya İstekleri
+Other (Bytes)	Diğer (Bayt)
+Other Requests	Diğer İstekler
+Third Party (Bytes)	Üçüncü Taraf (Bayt)
+Third Party Requests	Üçüncü Taraf İstekleri
+Core Web Vitals	Önemli Web Verileri
+Visitors' LCP (ms)	Ziyaretçi LCP (ms)
+Visitors' LCP Rating	Ziyaretçi LCP Derecesi
+Visitors' INP (ms)	Ziyaretçi INP (ms)
+Visitors' INP Rating	Ziyaretçi INP Derecesi
+Visitors' CLS	Ziyaretçi CLS
+Visitors' CLS Rating	Ziyaretçi CLS Derecesi
+Visitors' FCP (ms)	Ziyaretçi FCP (ms)
+Visitors' FCP Rating	Ziyaretçi FCP Derecesi
+Visitors' TTFB (ms)	Ziyaretçi TTFB (ms)
+Visitors' TTFB Rating	Ziyaretçi TTFB Derecesi
+Site Core Web Vitals	Site Önemli Web Verileri
+Site LCP Rating	Site LCP Derecesi
+Site INP Rating	Site INP Derecesi
+Site CLS Rating	Site CLS Derecesi
+Site FCP Rating	Site FCP Derecesi
+Site TTFB Rating	Site TTFB Derecesi
+First Contentful Paint (ms)	İlk İçerikli Boyama (ms)
+First Contentful Paint Score	İlk İçerikli Boyama Puanı
+Speed Index (ms)	Hız Endeksi (ms)
+Speed Index Score	Hız Endeksi Puanı
+Largest Contentful Paint (ms)	En Büyük İçerikli Boyama (ms)
+Largest Contentful Paint Score	En Büyük İçerikli Boyama Puanı
+Time to Interactive (ms)	Etkileşime Hazır Olma (ms)
+Time to Interactive Score	Etkileşime Hazır Olma Puanı
+Max Potential First Input Delay (ms)	Olası En Uzun İlk Giriş Gecikmesi (ms)
+Max Potential First Input Delay Score	Olası En Uzun İlk Giriş Gecikmesi Puanı
+Total Blocking Time (ms)	Toplam Engelleme Süresi (ms)
+Total Blocking Time Score	Toplam Engelleme Süresi Puanı
+Cumulative Layout Shift	Kümülatif Düzen Kayması
+Cumulative Layout Shift Score	Kümülatif Düzen Kayması Puanı
+Minified CSS Would Save (Bytes)	Küçültülmüş CSS Kazancı (Bayt)
+Minified CSS Would Save (ms)	Küçültülmüş CSS Kazancı (ms)
+Minified JavaScript Would Save (Bytes)	Küçültülmüş JavaScript Kazancı (Bayt)
+Minified JavaScript Would Save (ms)	Küçültülmüş JavaScript Kazancı (ms)
+Unused CSS (Bytes)	Kullanılmayan CSS (Bayt)
+Unused CSS (ms)	Kullanılmayan CSS (ms)
+Unused JavaScript (Bytes)	Kullanılmayan JavaScript (Bayt)
+Unused JavaScript (ms)	Kullanılmayan JavaScript (ms)
+Smaller Images Would Save (Bytes)	Küçük Görsel Kazancı (Bayt)
+Longer Caching Would Save (Bytes)	Uzun Önbellek Kazancı (Bayt)
+Legacy JavaScript (Bytes)	Eski JavaScript (Bayt)
+Duplicated JavaScript (Bytes)	Yinelenen JavaScript (Bayt)
+Render Blocking Requests (ms)	Oluşturmayı Engelleyen İstekler (ms)
+Text Hidden by Fonts (ms)	Yazı Tipi Yüzünden Gizli Metin (ms)
+JavaScript Execution (ms)	JavaScript Çalışması (ms)
+JavaScript Execution Rating	JavaScript Çalışması Derecesi
+Main Thread Work (ms)	Ana İş Parçacığı (ms)
+Main Thread Work Rating	Ana İş Parçacığı Derecesi
+DOM Elements	DOM Öğeleri
+Longest Request Chain (ms)	En Uzun İstek Zinciri (ms)
+No Redirects	Yönlendirme Yok
+Server Responds Quickly	Sunucu Hızlı Yanıt Veriyor
+Text Compression	Metin Sıkıştırma
+LCP Image Found in HTML	LCP Görseli HTML'de Bulunuyor
+LCP Image Has High Priority	LCP Görseli Yüksek Öncelikli
+LCP Image Not Lazy Loaded	LCP Görseli Geç Yüklenmiyor
+Real Visitors: This Page	Gerçek Ziyaretçiler: Bu Sayfa
+Real Visitors: Whole Site	Gerçek Ziyaretçiler: Tüm Site
+Test Load	Test Yüklemesi
+Savings	Tasarruf
+Checks	Denetimler
+CSS Not Minified	Küçültülmemiş CSS
+JavaScript Not Minified	Küçültülmemiş JavaScript
+Unused CSS	Kullanılmayan CSS
+Unused JavaScript	Kullanılmayan JavaScript
+Slow JavaScript Execution	Yavaş JavaScript Çalışması
+Busy Main Thread	Meşgul Ana İş Parçacığı
+Very Large Downloads	Çok Büyük İndirmeler
+Layout Shifts	Düzen Kaymaları
+Slow Document Response	Yavaş Belge Yanıtı
+Large DOM	Büyük DOM
+Text Hidden While Fonts Load	Yazı Tipi Yüklenirken Gizli Metin
+Images Larger Than Needed	Gereğinden Büyük Görseller
+Legacy JavaScript	Eski JavaScript
+Long Request Chains	Uzun İstek Zincirleri
+Render Blocking Requests	Oluşturmayı Engelleyen İstekler
+Short Cache Lifetimes	Kısa Önbellek Süreleri
+Late LCP Image Request	Geç İstenen LCP Görseli
+Forced Reflow	Zorunlu Yeniden Düzenleme
+Duplicated JavaScript	Yinelenen JavaScript
+Enter an API key: without one, Google answers no requests.	Bir API anahtarı girin: anahtar olmadan Google hiçbir isteği yanıtlamaz.
+Ask About Every Page	Her Sayfayı Sor
+Google tests each internal HTML page as it's crawled, so their addresses are sent to Google. A test takes up to a minute.	Google her dahili HTML sayfasını tarandıkça test eder, bu yüzden adresleri Google'a gönderilir. Bir test bir dakikayı bulabilir.
+API Key	API Anahtarı
+Kept until CrawlCraft quits; it is never saved.	CrawlCraft kapanana kadar tutulur, hiçbir zaman kaydedilmez.
+Get a free key from Google	Google'dan ücretsiz anahtar al
+Or set it in the environment variable {0}.	Ya da {0} ortam değişkenine yazın.
+Device	Cihaz
+Mobile tests with a slower phone and network, as Google ranks pages.	Mobil, daha yavaş bir telefon ve ağla test eder; Google sayfaları buna göre sıralar.
+Max Requests a Minute	Dakikada En Fazla İstek
+Select All	Tümünü Seç
+Select None	Hiçbirini Seçme
+PageSpeed: {0} of {1} pages	PageSpeed: {1} sayfadan {0} tanesi
+PageSpeed requests stopped:	PageSpeed istekleri durdu:
+No PageSpeed API key is set	PageSpeed API anahtarı girilmemiş
+The PageSpeed API's quota for today is used up	PageSpeed API'sinin bugünkü kotası doldu
+There are no crawled pages to ask the PageSpeed API about	PageSpeed API'sine sorulacak taranmış sayfa yok
+Asking the PageSpeed API: {}	PageSpeed API'sine soruluyor: {}
+Every page will be asked about as it's crawled.	Her sayfa tarandıkça sorulacak.
+Not connected.	Bağlı değil.
+Answered	Yanıtlandı
+Failed	Başarısız
+Being Tested	Test Ediliyor
+Waiting	Bekliyor
+Not Asked	Sorulmadı
+Connect to Google in Configuration › API Access › PageSpeed to fill this tab.	Bu sekmeyi doldurmak için Yapılandırma › API Erişimi › PageSpeed sayfasından Google'a bağlanın.
+Add what other services know about the crawled pages.	Taranan sayfalar hakkında başka hizmetlerin bildiklerini ekleyin.
+Have Google's PageSpeed Insights API test the crawled pages. Results show in the PageSpeed tab.	Taranan sayfaları Google'ın PageSpeed Insights API'sine test ettirin. Sonuçlar PageSpeed sekmesinde görünür.
+Success	Başarılı
+Redirected to	Yönlendirildi:
+No data in the answer	Yanıtta veri yok
+Good	İyi
+Needs Improvement	İyileştirilmeli
+Poor	Zayıf
+Pass	Geçti
+Fail	Kaldı

@@ -6,6 +6,7 @@ use crate::config::Thresholds;
 use crate::crawl_analysis::Step;
 use crate::crosspage::{self, PageFlags, SitemapInfo};
 use crate::page::{ContentKind, Indexability, LinkKind, LinkRecord, PageRecord};
+use crate::pagespeed::{Audit, Metric};
 use crate::structured::Severity;
 use crate::{codes, pixels, urls};
 
@@ -171,10 +172,7 @@ impl TabId {
 
     /// Tabs this version doesn't analyse yet: they say so instead of showing an empty table.
     pub fn supported(self) -> bool {
-        !matches!(
-            self,
-            TabId::Dashboard | TabId::PageSpeed | TabId::CustomJavaScript | TabId::Analytics | TabId::SearchConsole | TabId::LinkMetrics | TabId::Ai
-        )
+        !matches!(self, TabId::Dashboard | TabId::CustomJavaScript | TabId::Analytics | TabId::SearchConsole | TabId::LinkMetrics | TabId::Ai)
     }
 
     pub fn filters(self) -> Vec<FilterId> {
@@ -358,6 +356,7 @@ impl TabId {
                 F::JsWarnings,
                 F::ChromeIssues,
             ],
+            TabId::PageSpeed => std::iter::once(F::All).chain(Audit::ALL.into_iter().map(F::PageSpeed)).collect(),
             TabId::Accessibility => {
                 let mut v = vec![F::All];
                 v.extend(crate::a11y::Level::ALL.into_iter().map(F::A11yLevel));
@@ -568,6 +567,12 @@ impl TabId {
                 v.extend([C::Indexability, C::IndexabilityStatus]);
                 v
             }
+            TabId::PageSpeed => {
+                let mut v = vec![C::Address, C::PageSpeedStatus];
+                v.extend(Metric::all().map(C::PageSpeed));
+                v.extend([C::Indexability, C::IndexabilityStatus]);
+                v
+            }
             TabId::CustomSearch | TabId::CustomExtraction => vec![C::Address, C::StatusCode, C::Status],
             TabId::Content => vec![
                 C::Address,
@@ -666,6 +671,7 @@ impl TabId {
             TabId::Mobile | TabId::Accessibility | TabId::JavaScript | TabId::CustomSearch | TabId::CustomExtraction => {
                 crawled_html && (200..300).contains(&r.status_code)
             }
+            TabId::PageSpeed => r.pagespeed.is_some(),
             TabId::Sitemaps => r.internal && ((r.is_html() && r.status_code > 0) || r.sitemap_entries.is_some()),
             _ => false,
         }
@@ -888,6 +894,8 @@ pub enum FilterId {
     A11yLevel(crate::a11y::Level),
     /// An accessibility rule, by index into [`crate::a11y::RULES`].
     A11yRule(u16),
+    /// Pages that fail a PageSpeed audit.
+    PageSpeed(Audit),
     TargetSize,
     ContentNotSized,
     IllegibleFont,
@@ -1225,6 +1233,7 @@ impl FilterId {
             F::JsErrors => "Pages with JavaScript Errors".into(),
             F::JsWarnings => "Pages with JavaScript Warnings".into(),
             F::ChromeIssues => "Pages with Chrome Issues".into(),
+            F::PageSpeed(a) => a.label().into(),
             F::A11yLevel(l) => format!("{} Violation", l.label()),
             F::A11yRule(i) => crate::a11y::RULES.get(usize::from(i)).map(|r| r.label).unwrap_or_default().into(),
             F::CustomSearch(i) => format!("Filter {}", u16::from(i) + 1),
@@ -1299,6 +1308,8 @@ pub struct AnalysisOptions {
     pub steps: std::collections::BTreeSet<Step>,
     /// How many redirects a Link Score is passed through.
     pub max_redirects: u32,
+    /// The PageSpeed tab's columns.
+    pub pagespeed_metrics: Vec<Metric>,
 }
 
 impl Default for AnalysisOptions {
@@ -1311,6 +1322,7 @@ impl Default for AnalysisOptions {
             duplicates: Default::default(),
             steps: Step::ALL.into(),
             max_redirects: 10,
+            pagespeed_metrics: crate::pagespeed::PageSpeedConfig::default().metrics,
         }
     }
 }
@@ -1325,6 +1337,7 @@ impl From<&crate::CrawlConfig> for AnalysisOptions {
             duplicates: c.duplicates.clone(),
             steps: Step::ALL.into(),
             max_redirects: c.max_redirects,
+            pagespeed_metrics: c.pagespeed.metrics.clone(),
         }
     }
 }
@@ -1599,6 +1612,7 @@ pub fn holds(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thr
         TabId::Hreflang => hreflang(filter, r, &a.flags_of(&r.address)),
         TabId::Links => links_filter(filter, r, &a.flags_of(&r.address), t),
         TabId::StructuredData => structured(filter, r),
+        TabId::PageSpeed => matches!(filter, FilterId::PageSpeed(x) if r.pagespeed.as_ref().is_some_and(|p| p.failed.contains(&x))),
         TabId::Sitemaps => sitemap_filter(filter, r, a),
         _ => false,
     }
@@ -2058,6 +2072,7 @@ impl TabId {
         }
         let n = |len: usize| 0..len.min(usize::from(u8::MAX)) as u8;
         match self {
+            TabId::PageSpeed => v.retain(|c| !matches!(c, Column::PageSpeed(m) if !a.options.pagespeed_metrics.contains(m))),
             TabId::CustomSearch => v.extend(n(a.searches.len()).map(Column::SearchHits)),
             TabId::CustomExtraction => {
                 for i in n(a.extractors.len()) {
@@ -2283,6 +2298,9 @@ pub enum Column {
     MobileAlt,
     A11yAll,
     A11yLevel(crate::a11y::Level),
+    /// Whether the PageSpeed API answered, or why not.
+    PageSpeedStatus,
+    PageSpeed(Metric),
     HtmlWordCount,
     JsWordCount,
     WordCountChange,
@@ -2379,6 +2397,8 @@ impl Column {
             C::CarbonRating => "Carbon Rating",
             C::Viewport => "Viewport",
             C::MobileAlt => "Mobile Alternate Link",
+            C::PageSpeedStatus => "PageSpeed Status",
+            C::PageSpeed(m) => m.info().label,
             C::A11yAll => "All Violations",
             C::A11yLevel(l) => match l {
                 crate::a11y::Level::Wcag2A => "WCAG 2.0 A Violations",
@@ -2420,7 +2440,7 @@ impl Column {
             C::Address | C::RedirectUrl | C::Canonical1 | C::NextUrl | C::PrevUrl | C::HreflangUrl(_) => 500.0,
             C::SchemaTypes => 220.0,
             C::Title1 | C::Meta1 | C::Keywords1 | C::H1First | C::H1Second | C::H2First | C::H2Second | C::AltText => 220.0,
-            C::ContentType => 200.0,
+            C::ContentType | C::PageSpeedStatus | C::PageSpeed(_) => 200.0,
             C::Segments | C::IndexabilityStatus | C::MetaRobots1 | C::XRobotsTag1 | C::MetaRefresh1 | C::LastModified => 150.0,
             C::Hash => 140.0,
             C::Status | C::Indexability => 110.0,
@@ -2476,7 +2496,7 @@ impl Column {
                 | C::JsConsole(_)
                 | C::InSitemaps
                 | C::SitemapEntries
-        )
+        ) || matches!(self, C::PageSpeed(m) if m.numeric())
     }
 
     /// The cell text for record `r`.
@@ -2592,6 +2612,8 @@ impl Column {
             C::CarbonRating => carbon_rating(co2_mg(r.size_bytes)).into(),
             C::Viewport => r.audit.viewport.clone().unwrap_or_default(),
             C::MobileAlt => r.audit.mobile_alt.clone().unwrap_or_default(),
+            C::PageSpeedStatus => r.pagespeed.as_ref().map(|p| p.status()).unwrap_or_default(),
+            C::PageSpeed(m) => r.pagespeed.as_ref().and_then(|p| p.value(m)).map(|v| m.text(v)).unwrap_or_default(),
             C::A11yAll => r.audit.a11y.iter().map(|(_, n)| n).sum::<u32>().to_string(),
             C::A11yLevel(l) => r
                 .audit

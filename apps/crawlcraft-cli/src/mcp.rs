@@ -120,6 +120,13 @@ impl Tools for Crawler {
                 none(),
                 Effect::Edits,
             ),
+            tool(
+                "pagespeed_request",
+                "Ask the PageSpeed API",
+                "Have Google's PageSpeed Insights API test crawled pages (their addresses are sent to Google): those in `urls`, or every page without an answer yet. `crawl_status` shows the progress and the pagespeed tab the results. The API key comes from the environment variable CRAWLCRAFT_PAGESPEED_KEY of this server; the configuration's `pagespeed` sets the device, the pace and the columns, and asks about every page while crawling when `enabled`.",
+                object(json!({"urls": {"type": "array", "items": {"type": "string"}, "description": "Crawled URLs (default: all without an answer)."}}), &[]),
+                Effect::Edits,
+            ),
             tool("crawl_clear", "Clear the crawl", "Stop the crawl and forget its results.", none(), Effect::Replaces),
             tool(
                 "crawl_respider",
@@ -386,6 +393,7 @@ impl Crawler {
             "crawl_resume" => command(s, Command::Resume),
             "crawl_stop" => command(s, Command::Stop),
             "crawl_analyse" => command(s, Command::Analyse),
+            "pagespeed_request" => command(s, Command::RequestPageSpeed(urls_arg(args))),
             "crawl_clear" => command(s, Command::Clear),
             "crawl_respider" => command(s, Command::Respider(urls_arg(args))),
             "crawl_remove" => command(s, Command::Remove(urls_arg(args))),
@@ -435,11 +443,9 @@ impl Crawler {
                     }
                     current[k] = v.clone();
                 }
-                let mut c = CrawlConfig::from_json(&current.to_string()).map_err(|e| format!("Those settings don't fit: {e}"))?;
+                let c = CrawlConfig::from_json(&current.to_string()).map_err(|e| format!("Those settings don't fit: {e}"))?;
                 // Passwords and the app's own settings never come through here.
-                let old = s.config();
-                c.auth = old.auth;
-                c.system = old.system;
+                let c = c.with_private_of(&s.config());
                 if let Some((i, e)) = segments::problem(&c.segments, &segments::basis(&c)) {
                     return Err(format!("Segment {} can't be used: {e}. `segment_fields` lists what rules can be about.", i + 1));
                 }
@@ -615,7 +621,9 @@ fn filter_arg(args: &Value, tab: TabId, a: &crawlcraft_core::Analysis, th: &craw
 
 fn progress(s: &mut Session) -> Value {
     let p = s.progress();
+    let api = s.pagespeed_progress();
     json!({
+        "pagespeed": (api.total() > 0 || api.halted.is_some()).then(|| json!({"answered": api.done, "failed": api.failed, "being_tested": api.running, "waiting": api.waiting, "not_asked": api.skipped, "stopped_because": api.halted})),
         "state": match s.state() {
             SpiderState::Idle if p.total == 0 => "idle",
             SpiderState::Idle => "finished",

@@ -116,9 +116,7 @@ impl Session {
         let current = self.config();
         self.clear();
         let mut s = self.lock();
-        let mut config = saved.config;
-        config.auth = current.auth;
-        config.system = current.system;
+        let config = saved.config.with_private_of(&current);
         s.rules = Arc::new(crawlcraft_core::rules::UrlRules::compile(&config).unwrap_or_default());
         s.config = config;
         s.mode = saved.mode;

@@ -48,6 +48,10 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         placeholder(ui, &tr("This tab isn't available in this version yet."));
         return;
     }
+    if shell.tab == TabId::PageSpeed && !shell.session.config().pagespeed.enabled && shell.counts().get(TabId::PageSpeed, FilterId::All) == 0 {
+        placeholder(ui, &tr("Connect to Google in Configuration › API Access › PageSpeed to fill this tab."));
+        return;
+    }
     table(shell, ui);
 }
 
@@ -378,6 +382,10 @@ fn row_menu(shell: &mut Shell, ui: &mut Ui, cell: &str) {
     }
     if ui.button(tr("Open in Browser")).clicked() {
         crate::widgets::open_in_browser(ui.ctx(), &urls);
+    }
+    if ui.button(tr("Request API Data")).clicked() {
+        shell.run(Command::RequestPageSpeed(urls.clone()));
+        ui.close();
     }
     if ui.button(tr("Crawl Again")).clicked() {
         shell.run(Command::Respider(urls.clone()));

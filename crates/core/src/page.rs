@@ -266,6 +266,9 @@ pub struct PageRecord {
     pub js: Option<Box<JsAudit>>,
     /// The rendered HTML, kept for View Source (capped like `source`).
     pub rendered_source: Option<String>,
+    /// What the PageSpeed API said, for pages it was asked about.
+    #[serde(default)]
+    pub pagespeed: Option<Box<crate::pagespeed::PageSpeed>>,
 }
 
 /// What one page's HTML says about the checks that need no other page.
@@ -422,6 +425,7 @@ impl PageRecord {
             uncrawlable_links: 0,
             sitemap_entries: None,
             source: None,
+            pagespeed: None,
             js: None,
             rendered_source: None,
             audit: PageAudit::default(),

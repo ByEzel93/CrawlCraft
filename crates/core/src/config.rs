@@ -313,6 +313,24 @@ impl Default for SystemSettings {
     }
 }
 
+/// A text that is never written down: not in a profile, a saved crawl or a log.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_empty() { "Secret(none)" } else { "Secret(set)" })
+    }
+}
+
+/// What Configuration › API Access connects with. Kept in memory only.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ApiAccess {
+    pub pagespeed_key: Secret,
+    /// Where the PageSpeed API is, when not at Google (the tests' own server).
+    pub pagespeed_endpoint: Option<String>,
+}
+
 /// An HTTP proxy every request goes through. The password is kept in memory only.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProxySettings {
@@ -554,6 +572,9 @@ pub struct CrawlConfig {
     pub rewrite: UrlRewrite,
     /// Hosts (or URL prefixes) treated as internal, such as a site's CDN.
     pub cdns: Vec<String>,
+    pub pagespeed: crate::pagespeed::PageSpeedConfig,
+    #[serde(skip)]
+    pub apis: ApiAccess,
     #[serde(skip)]
     pub auth: StandardsAuth,
     #[serde(skip)]
@@ -770,6 +791,8 @@ impl Default for CrawlConfig {
             images_sitemap_export: Default::default(),
             rewrite: UrlRewrite::default(),
             cdns: Vec::new(),
+            pagespeed: Default::default(),
+            apis: ApiAccess::default(),
             auth: StandardsAuth::default(),
             system: SystemSettings::default(),
             max_body_bytes: 50_000_000,
@@ -793,6 +816,11 @@ impl CrawlConfig {
     /// The configuration as JSON (without passwords).
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_default()
+    }
+
+    /// These settings with `current`'s passwords, keys and app settings, which no file holds.
+    pub fn with_private_of(self, current: &CrawlConfig) -> CrawlConfig {
+        CrawlConfig { auth: current.auth.clone(), apis: current.apis.clone(), system: current.system.clone(), ..self }
     }
 
     /// Reads a configuration saved by [`CrawlConfig::to_json`]; missing settings take their defaults.
@@ -874,11 +902,14 @@ mod tests {
         c.exclude.push(".*\\?sort=.*".into());
         c.depth_limit = Limit { on: true, value: 3 };
         c.auth.credentials.push(Credential { target: "a.test".into(), username: "u".into(), password: "secret".into() });
+        c.apis.pagespeed_key = Secret("secret".into());
         let json = c.to_json();
         assert!(!json.contains("secret"));
+        assert!(!format!("{:?}", c.apis).contains("secret"), "nor in a log");
         let back = CrawlConfig::from_json(&json).expect("reads back");
         assert_eq!(back.exclude, c.exclude);
         assert_eq!(back.depth_limit, c.depth_limit);
         assert!(back.auth.credentials.is_empty());
+        assert_eq!(back.with_private_of(&c).apis, c.apis);
     }
 }

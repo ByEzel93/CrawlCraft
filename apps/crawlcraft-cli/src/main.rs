@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, SearchMode, search_pattern};
+use crawlcraft_core::pagespeed::Strategy;
 use crawlcraft_core::{FilterId, Scope, TabId};
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{COMMANDS, Command, Session, issues};
@@ -112,6 +113,10 @@ struct CrawlArgs {
     /// Render pages with JavaScript in an installed Chrome or Chromium (fills the JavaScript tab).
     #[arg(long)]
     javascript: bool,
+    /// Have Google's PageSpeed Insights API test every internal HTML page, as this device (fills the
+    /// PageSpeed tab). Needs an API key in the environment variable CRAWLCRAFT_PAGESPEED_KEY.
+    #[arg(long, value_name = "DEVICE", value_parser = ["mobile", "desktop"])]
+    pagespeed: Option<String>,
     /// Also write every URL's links: `all_inlinks.csv`, `all_outlinks.csv`, `all_images.csv` and
     /// `all_resources.csv`.
     #[arg(long)]
@@ -165,6 +170,7 @@ fn main() -> ExitCode {
                 searches,
                 extractors,
                 javascript,
+                pagespeed,
                 links,
                 reports,
                 save,
@@ -232,6 +238,7 @@ fn main() -> ExitCode {
                 searches: custom.0,
                 extractors: custom.1,
                 javascript,
+                pagespeed,
                 links,
                 reports,
                 save,
@@ -271,6 +278,7 @@ struct Options {
     searches: Vec<CustomSearch>,
     extractors: Vec<Extractor>,
     javascript: bool,
+    pagespeed: Option<String>,
     links: bool,
     reports: Vec<Report>,
     save: Option<PathBuf>,
@@ -366,6 +374,13 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
         let certs = certs.map_err(|e| format!("Couldn't read the certificate {}: {e}", path.display()))?;
         c.system.trusted_certs.extend(certs.into_iter().map(|c| c.der));
     }
+    if let Some(device) = &o.pagespeed {
+        c.pagespeed.enabled = true;
+        c.pagespeed.strategy = if device == "desktop" { Strategy::Desktop } else { Strategy::Mobile };
+        if crawlcraft_engine::pagespeed::key(&c).is_none() {
+            return Err(format!("--pagespeed needs an API key in the environment variable {}", crawlcraft_engine::pagespeed::KEY_VARIABLE));
+        }
+    }
     if o.javascript {
         c.render.mode = crawlcraft_core::Rendering::JavaScript;
     }
@@ -378,6 +393,9 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     eprintln!("{}", s.dispatch(start)?);
     s.wait(|p| eprint!("\rCompleted {} of {} ({:.0}%) {} Remaining   ", p.completed, p.total, p.percent(), p.remaining()));
     eprintln!();
+    if let Some(why) = s.pagespeed_progress().halted {
+        eprintln!("PageSpeed requests stopped: {why}");
+    }
     std::fs::create_dir_all(output).map_err(|e| format!("Couldn't create {}: {e}", output.display()))?;
     for tab in TabId::ALL.into_iter().filter(|t| t.supported()) {
         let path = output.join(format!("{}_all.csv", tab.id()));

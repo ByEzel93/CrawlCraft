@@ -176,6 +176,8 @@ pub(crate) struct Shared {
     per_host: HashMap<String, u32>,
     /// URLs queued per Limit by URL Path rule.
     per_path: HashMap<usize, u32>,
+    /// Pages to ask the PageSpeed API about.
+    pub(crate) pagespeed: crate::pagespeed::Queue,
     /// Speed: the earliest the next request may start.
     next_slot: Option<Instant>,
     /// The Crawl Analysis steps that ran on these results; `None` before it has run.
@@ -210,6 +212,7 @@ impl Shared {
             per_depth: HashMap::new(),
             per_host: HashMap::new(),
             per_path: HashMap::new(),
+            pagespeed: Default::default(),
             next_slot: None,
             analysed: None,
         }
@@ -228,6 +231,35 @@ impl Shared {
         }
     }
 
+    /// Before going on with a crawl: one still going keeps its own settings, a finished one takes
+    /// those set now.
+    pub(crate) fn take_settings(&mut self) -> Result<(), String> {
+        if self.state == SpiderState::Idle {
+            let rules = compile_rules(&self.config)?;
+            adopt_settings(self, rules);
+        }
+        Ok(())
+    }
+
+    /// Makes a finished crawl run again.
+    pub(crate) fn reopen(&mut self) {
+        if self.state == SpiderState::Idle {
+            self.state = SpiderState::Active;
+            self.stop = false;
+            self.ended = None;
+        }
+    }
+
+    /// Ends the crawl once nothing is queued or under way; says whether it is over.
+    pub(crate) fn finish_if_done(&mut self) -> bool {
+        if self.state == SpiderState::Active && self.in_flight == 0 && self.queue.is_empty() && self.pagespeed.idle() {
+            self.end();
+            self.pagespeed.dismiss();
+            self.state = SpiderState::Idle;
+        }
+        self.state == SpiderState::Idle
+    }
+
     /// Notes that the crawl is over, once.
     fn end(&mut self) {
         if self.ended.is_none() {
@@ -241,7 +273,7 @@ impl Shared {
 
 /// One crawl and its settings. Cheap to share between threads through its handle.
 pub struct Session {
-    shared: Arc<Mutex<Shared>>,
+    pub(crate) shared: Arc<Mutex<Shared>>,
     workers: Vec<JoinHandle<()>>,
     analysis: (u64, Arc<Analysis>),
     /// When the analysis was last worked out, to space the recounts out during a crawl.
@@ -525,6 +557,7 @@ impl Session {
             },
             Rendering::TextOnly | Rendering::OldAjax => None,
         };
+        crate::pagespeed::join_crawl(&self.shared, &config);
         let threads = config.max_threads.clamp(1, 32);
         for _ in 0..threads {
             let shared = self.shared.clone();
@@ -574,7 +607,11 @@ impl Session {
 
     /// Stops the workers and waits for them.
     pub fn stop(&mut self) {
-        self.lock().stop = true;
+        {
+            let mut s = self.lock();
+            s.stop = true;
+            s.pagespeed.cancel();
+        }
         for w in self.workers.drain(..) {
             let _ = w.join();
         }
@@ -621,11 +658,7 @@ impl Session {
             if s.start.is_none() {
                 return Err("There is no crawl to crawl URLs again in".into());
             }
-            // A crawl still going keeps its own settings; a finished one takes those set now.
-            if s.state == SpiderState::Idle {
-                let rules = compile_rules(&s.config)?;
-                adopt_settings(&mut s, rules);
-            }
+            s.take_settings()?;
             let jobs: Vec<Job> = addresses
                 .iter()
                 .filter_map(|a| s.data.crawled(a))
@@ -640,11 +673,10 @@ impl Session {
                 s.forget_analysis();
             }
             s.queue.extend(jobs);
-            let woke = n > 0 && s.state == SpiderState::Idle;
+            // While only PageSpeed requests are left, the state is Active but no worker may be there.
+            let woke = n > 0 && (s.state == SpiderState::Idle || self.workers.iter().all(std::thread::JoinHandle::is_finished));
             if woke {
-                s.state = SpiderState::Active;
-                s.stop = false;
-                s.ended = None;
+                s.reopen();
             }
             (n, woke)
         };
@@ -726,7 +758,7 @@ fn queue_listed(s: &mut Shared, u: &Url) {
     }
 }
 
-fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+pub(crate) fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
@@ -764,12 +796,7 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
             None => Next::Done,
         };
     }
-    if s.in_flight == 0 {
-        s.end();
-        s.state = SpiderState::Idle;
-        return Next::Done;
-    }
-    Next::Wait
+    if s.finish_if_done() { Next::Done } else { Next::Wait }
 }
 
 fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
@@ -1418,6 +1445,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         s.finished.push_back(Instant::now());
         return;
     }
+    s.pagespeed.offer(&record);
     let idx = s.data.records.len();
     s.data.index.insert(record.address.clone(), idx);
     s.data.records.push(record);

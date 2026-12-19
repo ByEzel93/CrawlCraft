@@ -1255,8 +1255,12 @@ pub fn row_rule(p: &egui::Painter, rect: Rect) {
 pub fn placeholder(ui: &mut Ui, text: &str) {
     let rect = ui.available_rect_before_wrap();
     ui.painter().rect_filled(rect, 0.0, Theme::c().surface);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, Theme::font(Theme::FONT_EMPTY), Theme::c().placeholder_text);
-    ui.allocate_rect(rect, Sense::hover());
+    let mut job = egui::text::LayoutJob::simple(text.into(), Theme::font(Theme::FONT_EMPTY), Theme::c().placeholder_text, (rect.width() - 48.0).max(0.0));
+    job.halign = egui::Align::Center;
+    let lines = ui.painter().layout_job(job);
+    ui.painter().galley(pos2(rect.center().x, rect.center().y - lines.size().y / 2.0), lines, Theme::c().placeholder_text);
+    // Painted, so named for assistive technology.
+    ui.allocate_rect(rect, Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
 }
 
 #[cfg(test)]

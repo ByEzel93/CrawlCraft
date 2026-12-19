@@ -24,9 +24,9 @@ those are left out for now.
 | Right pane | Overview, Issues, Site Structure, Segments, Response Times, API, Spelling & Grammar. Overview is a tree of Summary and Crawl Data → tab → filter with URLs and % of Total; clicking a row opens that tab and filter. | jar |
 | Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
 
-Not available yet: the JavaScript tab (needs a page renderer) and PageSpeed (needs an outside speed service); Rendered
-Page; API and Spelling & Grammar; List, SERP and Compare modes; Visualisations and Crawl Analysis. Each shows a
-plain note or a greyed-out item saying it isn't available.
+Not available yet: the Custom JavaScript, Analytics, Search Console, Link Metrics and AI tabs;
+Spelling & Grammar; SERP, Compare and API modes; Visualisations. Each shows a plain note or a
+greyed-out item saying it isn't available.
 
 ## Theme
 
@@ -1036,6 +1036,38 @@ names the page of each feature; a new requirement is a line there.
 - JSON-LD items with the same `@id` are one thing. One that isn't described on the page is taken as fine.
 - Eligible: an item with no errors for the feature. Whether a search engine shows it is its own decision;
   content rules (image sizes, page text) aren't checked.
+
+## PageSpeed
+
+Read from the program's settings, texts and request code (jar), from Google's description of the
+API (version 5) and from the sample report in the Lighthouse repository.
+
+- Google's PageSpeed Insights API tests internal HTML pages that answered 2xx, one page a request:
+  `url`, `strategy` (mobile at first, or desktop) and `category` (performance always,
+  accessibility only while its score is shown). At most 10 tests run at once, 30 requests start a
+  minute unless changed, and an answer is waited for 120 seconds (jar).
+- The tests run next to the crawl, which ends when both are through. Pausing starts no new test;
+  stopping drops those under way. Request API Data asks about every page without an answer, also
+  in an opened crawl.
+- An answer about another URL than the one asked (the page redirected), without a report or with
+  an error leaves the page without numbers and says why in PageSpeed Status.
+- Too many requests a minute: wait 60 seconds and ask again. The day's quota used up, or the key
+  refused: no more requests, with the reason in the API tab and the status bar. A server error or
+  a broken connection is tried three times (ours).
+- Scores: from 90 good, from 50 needs improvement. A page is in an audit's filter when its score
+  for it is under 90 (estimated; the original's own rule wasn't found).
+- Core Web Vitals pass when LCP, INP and CLS of real visitors are all good; without INP data the
+  other two decide, as Google's own page does (the original shows nothing then). When Google has
+  too few visitors for a page it repeats the whole site's numbers, which aren't shown as the page's.
+- Total savings add up what the audits say could be saved. Audits overlap (an unused file can also
+  be unminified), so it is an upper bound. Longer caching is left out: it only saves on the next
+  visit.
+- The tab lists the pages that were asked about (the original: every internal HTML page with 2xx).
+- Issues: every audit is an opportunity of medium priority; a large DOM and hidden text are low (jar).
+
+Ours: the API key is sent in a header, never in the address, is kept in memory only and can come
+from the environment variable `CRAWLCRAFT_PAGESPEED_KEY`. Not there yet: running Lighthouse on this
+computer, the reports and the details of each audit.
 
 ## Tree view
 

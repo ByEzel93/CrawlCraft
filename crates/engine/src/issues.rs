@@ -1,6 +1,7 @@
 //! The Issues list: filters that point at something to fix, with a kind and a priority.
 
 use crawlcraft_core::a11y::Level;
+use crawlcraft_core::pagespeed::Audit;
 use crawlcraft_core::tabs::{Resp, Side};
 use crawlcraft_core::{FilterId, TabId, Thresholds};
 
@@ -161,6 +162,25 @@ const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
         (T::Links, F::LocalhostOutlinks, K::Issue, P::High),
         (T::Links, F::NonIndexableInlinksOnly, K::Warning, P::High),
         (T::Links, F::UncrawlableOutlinks, K::Warning, P::High),
+        (T::PageSpeed, F::PageSpeed(Audit::MinifyCss), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::MinifyJavaScript), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::UnusedCss), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::UnusedJavaScript), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::JavaScriptTime), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::MainThread), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::NetworkPayload), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::LayoutShifts), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::DocumentLatency), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::ImageDelivery), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::LegacyJavaScript), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::DependencyTree), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::RenderBlocking), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::CacheLifetimes), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::LcpDiscovery), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::ForcedReflow), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::DuplicatedJavaScript), K::Opportunity, P::Medium),
+        (T::PageSpeed, F::PageSpeed(Audit::DomSize), K::Opportunity, P::Low),
+        (T::PageSpeed, F::PageSpeed(Audit::FontDisplay), K::Opportunity, P::Low),
         // The filters below were added from the modelled program's list; their kinds and
         // priorities are estimated.
         (T::ResponseCodes, F::Response(Some(Side::Internal), Resp::RedirectLoop), K::Issue, P::High),

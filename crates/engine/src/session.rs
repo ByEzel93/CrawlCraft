@@ -883,10 +883,12 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
                 }
                 let Some((_, a)) = agent.as_ref() else { return };
                 if job.role == Role::Discover {
-                    discover(&shared, a, &job, &config, &start);
+                    if caught(|| discover(&shared, a, &job, &config, &start)).is_none() {
+                        lock(&shared).done(&job);
+                    }
                     continue;
                 }
-                let outcome = crawl_one(&shared, a, &job, &config, renderer.as_deref());
+                let outcome = caught(|| crawl_one(&shared, a, &job, &config, renderer.as_deref())).unwrap_or_else(|| Some(unreadable(&job, &config)));
                 let mut s = lock(&shared);
                 s.done(&job);
                 match outcome {
@@ -900,6 +902,20 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
             }
         }
     }
+}
+
+/// What `work` gives, or `None` when it panics: one page that trips a fault must not hold up the crawl.
+fn caught<T>(work: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok()
+}
+
+/// The row of a URL whose reading panicked.
+fn unreadable(job: &Job, config: &CrawlConfig) -> Outcome {
+    let mut r = PageRecord::new(job.url.clone(), job.internal, job.depth);
+    r.crawl_timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    r.status = "Internal Error".into();
+    (r.indexability, r.indexability_status) = indexability_of(&r, config);
+    Outcome { record: r, scanned: None, sitemap: None }
 }
 
 struct Outcome {
@@ -1877,6 +1893,15 @@ mod tests {
         c.duplicates.near = false;
         s.set_config(c);
         assert!(!s.analysis().options.duplicates.near);
+    }
+
+    #[test]
+    fn a_url_whose_reading_panics_is_listed_as_an_error() {
+        assert_eq!(caught(|| 1), Some(1));
+        assert!(caught(|| -> u8 { panic!("a fault in a parser") }).is_none());
+        let job = Job { url: "https://a.test/x".into(), role: Role::Page, depth: 2, internal: true, explore: true, hops: 0, tries: 0 };
+        let r = unreadable(&job, &CrawlConfig::default()).record;
+        assert_eq!((r.address.as_str(), r.status_code, r.status.as_str()), ("https://a.test/x", 0, "Internal Error"));
     }
 
     #[test]

@@ -26,6 +26,10 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "crawl.clear", description: "Stop and forget the crawl" },
     CommandInfo { id: "crawl.respider", description: "Crawl the given URLs again and replace their results" },
     CommandInfo { id: "crawl.remove", description: "Take the given URLs out of the results" },
+    CommandInfo { id: "pagespeed.request", description: "Ask the PageSpeed API about crawled pages" },
+    CommandInfo { id: "spelling.check", description: "Check the spelling and grammar of crawled pages again, with the settings as they are now" },
+    CommandInfo { id: "spelling.accept", description: "Accept a word, with this configuration or in every crawl, and take it off the errors found" },
+    CommandInfo { id: "spelling.ignore_rule", description: "Switch a grammar rule off and take what it found off the errors" },
     CommandInfo { id: "crawl.save", description: "Save the crawl to a file, to open later" },
     CommandInfo { id: "crawl.open", description: "Open a saved crawl in place of the current one" },
     CommandInfo { id: "config.scope", description: "Crawl the start folder only (subfolder) or the whole host (subdomain)" },
@@ -38,6 +42,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "export.csv", description: "Export a tab and filter to a CSV file" },
     CommandInfo { id: "export.rows", description: "Export the given URLs' rows of a tab to a CSV file" },
     CommandInfo { id: "export.links", description: "Export the inlinks, outlinks, images or resources of the given URLs to a CSV file" },
+    CommandInfo { id: "export.language_errors", description: "Export the spelling and grammar errors of the given URLs to a CSV file" },
     CommandInfo { id: "export.sitemap", description: "Write an XML sitemap of the internal pages, as the sitemap export settings say" },
     CommandInfo { id: "export.images_sitemap", description: "Write an XML sitemap of the images on the internal pages, as its own export settings say" },
     CommandInfo { id: "export.list", description: "List mode: export the uploaded URLs in upload order" },
@@ -68,6 +73,19 @@ pub enum Command {
     Remove(Vec<String>),
     /// Asks the PageSpeed API about these crawled pages; none means every one without an answer.
     RequestPageSpeed(Vec<String>),
+    /// Checks the spelling and grammar of these crawled pages again; none means every page.
+    CheckLanguage(Vec<String>),
+    /// Accepts a word in a language, in every crawl or only with this configuration.
+    AcceptWord {
+        word: String,
+        language: String,
+        everywhere: bool,
+    },
+    /// Switches a grammar rule off in a language.
+    IgnoreRule {
+        rule: String,
+        language: String,
+    },
     SaveCrawl(PathBuf),
     OpenCrawl(PathBuf),
     SetScope(Scope),
@@ -89,6 +107,10 @@ pub enum Command {
     },
     ExportLinks {
         table: LinkTable,
+        urls: Vec<String>,
+        path: PathBuf,
+    },
+    ExportLanguageErrors {
         urls: Vec<String>,
         path: PathBuf,
     },
@@ -146,6 +168,9 @@ impl Command {
             Command::Respider(_) => "crawl.respider",
             Command::Remove(_) => "crawl.remove",
             Command::RequestPageSpeed(_) => "pagespeed.request",
+            Command::CheckLanguage(_) => "spelling.check",
+            Command::AcceptWord { .. } => "spelling.accept",
+            Command::IgnoreRule { .. } => "spelling.ignore_rule",
             Command::SaveCrawl(_) => "crawl.save",
             Command::OpenCrawl(_) => "crawl.open",
             Command::SetScope(_) => "config.scope",
@@ -158,6 +183,7 @@ impl Command {
             Command::ExportCsv { .. } => "export.csv",
             Command::ExportRows { .. } => "export.rows",
             Command::ExportLinks { .. } => "export.links",
+            Command::ExportLanguageErrors { .. } => "export.language_errors",
             Command::ExportSitemap(_) => "export.sitemap",
             Command::ExportImagesSitemap(_) => "export.images_sitemap",
             Command::ExportList(_) => "export.list",
@@ -217,6 +243,11 @@ impl Session {
             Command::Respider(urls) => self.respider(&urls).map(|n| format!("Crawling again: {n}")),
             Command::Remove(urls) => self.remove(&urls).map(|n| format!("Removed: {n}")),
             Command::RequestPageSpeed(urls) => self.request_pagespeed(&urls).map(|n| format!("Asking the PageSpeed API: {n}")),
+            Command::CheckLanguage(urls) => self.check_language(&urls).map(|n| format!("Checking pages again: {n}")),
+            Command::AcceptWord { word, language, everywhere } => {
+                self.accept_word(&word, &language, everywhere).map(|n| format!("Word accepted, errors taken off: {n}"))
+            }
+            Command::IgnoreRule { rule, language } => self.ignore_rule(&rule, &language).map(|n| format!("Switched a grammar rule off, errors taken off: {n}")),
             Command::SaveCrawl(path) => self.save_crawl(&path).map(|n| format!("Saved {n} URLs to {}", path.display())),
             Command::OpenCrawl(path) => self.open_crawl(&path).map(|n| format!("Opened {n} URLs from {}", path.display())),
             Command::SetScope(scope) => self.update(|c| c.scope = scope, format!("Scope: {}", scope.label())),
@@ -252,6 +283,11 @@ impl Session {
             }
             Command::ExportLinks { table, urls, path } => {
                 let n = self.with_data(|d| crate::links::csv(d, table, &urls, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                Ok(format!("Exported {n} rows to {}", path.display()))
+            }
+            Command::ExportLanguageErrors { urls, path } => {
+                let table = self.with_data(|d| crate::proofing::errors_table(urls.iter().filter_map(|u| d.get(u))));
+                let n = crate::reports::csv(&table, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
             Command::ExportSitemap(path) => self.export_sitemap(false, &path),
@@ -318,6 +354,10 @@ impl Session {
                 }
                 if report.needs_pagespeed() && !self.with_data(|d| d.records.iter().any(|r| r.pagespeed.is_some())) {
                     return Err("This report needs PageSpeed data: set it up in Configuration › API Access › PageSpeed".into());
+                }
+                let of_language = matches!(report, crate::reports::Report::LanguageErrors | crate::reports::Report::LanguageErrorsSummary);
+                if of_language && self.with_data(|d| crate::proofing::checked(&d.records)) == 0 {
+                    return Err("This report needs the spelling or grammar check: switch it on in Configuration › Content › Spelling & Grammar".into());
                 }
                 let table = self.with_data(|d| crate::reports::build(report, d, &a, &th, &counts));
                 let n = crate::reports::csv(&table, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;

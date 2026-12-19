@@ -22,6 +22,7 @@ pub mod notify;
 pub mod overview;
 pub mod pages_dialog;
 pub mod pagespeed;
+pub mod proofing_panes;
 pub mod recent;
 pub mod segments_pane;
 pub mod segments_window;
@@ -65,10 +66,11 @@ pub enum DetailTab {
     StructuredDataDetails,
     PageSpeedDetails,
     AccessibilityDetails,
+    SpellingDetails,
 }
 
 impl DetailTab {
-    pub const ALL: [DetailTab; 15] = [
+    pub const ALL: [DetailTab; 16] = [
         DetailTab::UrlDetails,
         DetailTab::Inlinks,
         DetailTab::Outlinks,
@@ -84,6 +86,7 @@ impl DetailTab {
         DetailTab::StructuredDataDetails,
         DetailTab::PageSpeedDetails,
         DetailTab::AccessibilityDetails,
+        DetailTab::SpellingDetails,
     ];
 
     pub fn title(self) -> &'static str {
@@ -103,6 +106,7 @@ impl DetailTab {
             DetailTab::StructuredDataDetails => "Structured Data Details",
             DetailTab::PageSpeedDetails => "PageSpeed Details",
             DetailTab::AccessibilityDetails => "Accessibility Details",
+            DetailTab::SpellingDetails => "Spelling & Grammar Details",
         }
     }
 }
@@ -206,6 +210,7 @@ pub struct Shell {
     pub config_draft: CrawlConfig,
     pub config_ui: config_window::State,
     pub segments_view: segments_pane::SegmentsView,
+    pub proofing: proofing_panes::View,
     pub settings: settings_window::SettingsState,
     /// The Sitemaps menu's export window, when open.
     pub sitemap: Option<sitemap_window::SitemapWindow>,
@@ -279,6 +284,7 @@ impl Default for Shell {
             config_draft,
             config_ui: config_window::State::default(),
             segments_view: Default::default(),
+            proofing: Default::default(),
             settings: settings_window::SettingsState::default(),
             sitemap: None,
             updates: updates::Updates::default(),
@@ -530,7 +536,7 @@ impl Shell {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
         }
-        if state == SpiderState::Active {
+        if state == SpiderState::Active || self.session.language_progress().is_some() {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
         }
         if !self.native_menu {

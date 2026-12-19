@@ -173,7 +173,10 @@ pub(crate) struct Shared {
     /// URL Rewriting, Include, Exclude, CDNs and subdomains, compiled when the crawl starts.
     pub(crate) rules: Arc<UrlRules>,
     /// Spelling & Grammar, with the settings and the dictionary of when the crawl started.
-    checker: Arc<Checker>,
+    pub(crate) checker: Arc<Checker>,
+    /// The settings every page was last checked with, and the round that checks them again.
+    pub(crate) checked_with: crawlcraft_core::spelling::SpellingConfig,
+    pub(crate) recheck: Option<Arc<crate::proofing::Recheck>>,
     /// URLs queued at each crawl depth and on each host (for the Limits page).
     per_depth: HashMap<u32, u32>,
     per_host: HashMap<String, u32>,
@@ -213,6 +216,8 @@ impl Shared {
             finished: VecDeque::new(),
             rules: Arc::new(UrlRules::default()),
             checker: Arc::default(),
+            checked_with: Default::default(),
+            recheck: None,
             per_depth: HashMap::new(),
             per_host: HashMap::new(),
             per_path: HashMap::new(),
@@ -617,6 +622,10 @@ impl Session {
             let mut s = self.lock();
             s.stop = true;
             s.pagespeed.cancel();
+            if let Some(r) = s.recheck.take() {
+                r.cancel();
+                s.data.generation += 1;
+            }
         }
         for w in self.workers.drain(..) {
             let _ = w.join();
@@ -748,6 +757,7 @@ fn begin(s: &mut Shared, mode: CrawlMode, start: &Url) -> Result<(), String> {
     s.rules = Arc::new(compile_rules(&s.config)?);
     s.run = Arc::new(s.config.clone());
     s.checker = Arc::new(Checker::new(&s.run));
+    s.checked_with = s.run.spelling.clone();
     s.start = Some(start.clone());
     s.mode = mode;
     s.stop = false;

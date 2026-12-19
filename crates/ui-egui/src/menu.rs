@@ -382,6 +382,7 @@ fn reports_menu() -> Vec<Entry> {
             v.extend([Entry::Separator, report(R::PageSpeedErrors)]);
             v
         }),
+        group("Spelling & Grammar", &[R::LanguageErrorsSummary, R::LanguageErrors]),
         group("Mobile", &[R::TargetSize]),
         group("Accessibility", &[R::AccessibilitySummary]),
         group("HTTP Headers", &[R::HttpHeaderSummary]),

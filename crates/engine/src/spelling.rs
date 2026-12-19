@@ -133,7 +133,7 @@ fn has_dictionary(lang: ProofLang) -> bool {
 }
 
 /// Checks pages with the settings a crawl started with.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Checker {
     config: SpellingConfig,
     area: ContentArea,
@@ -160,6 +160,16 @@ impl Checker {
             })
             .collect();
         Checker { config: config.clone(), area: crawl.content_area.cleaned(), accepted }
+    }
+
+    /// Accepts another word in `language` (`en`).
+    pub(crate) fn accept(&mut self, language: &str, word: &str) {
+        self.accepted.entry(language.to_string()).or_default().add(word);
+    }
+
+    /// Switches a grammar rule off in `language` (`en`).
+    pub(crate) fn switch_off(&mut self, language: &str, rule: &str) {
+        self.config.rules_off.entry(language.to_string()).or_default().push(rule.to_string());
     }
 
     /// What's wrong with the text of a page, whose HTML is `html`; `None` when checking is off.

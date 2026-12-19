@@ -82,14 +82,16 @@ pub struct Accepted {
 
 impl Accepted {
     pub fn new<'a>(entries: impl IntoIterator<Item = &'a str>) -> Accepted {
-        let mut phrases: HashMap<String, Vec<Vec<String>>> = HashMap::new();
-        for e in entries {
-            let words: Vec<String> = words(e).map(|r| plain(&e[r])).collect();
-            if let Some(first) = words.first() {
-                phrases.entry(first.to_lowercase()).or_default().push(words);
-            }
+        let mut all = Accepted::default();
+        entries.into_iter().for_each(|e| all.add(e));
+        all
+    }
+
+    pub fn add(&mut self, entry: &str) {
+        let words: Vec<String> = words(entry).map(|r| plain(&entry[r])).collect();
+        if let Some(first) = words.first() {
+            self.phrases.entry(first.to_lowercase()).or_default().push(words);
         }
-        Accepted { phrases }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -104,7 +106,9 @@ impl Accepted {
         let found: Vec<(Range<usize>, String)> = words(text).map(|r| (r.clone(), plain(&text[r]))).collect();
         let mut spans = Vec::new();
         for (i, (at, first)) in found.iter().enumerate() {
-            for phrase in self.phrases.get(&first.to_lowercase()).into_iter().flatten() {
+            // `Wikipedia's` and `l'Arabica` are the accepted word too.
+            let parts = first.split_once('\'').map(|(a, b)| [a, b]).into_iter().flatten();
+            for phrase in std::iter::once(first.as_str()).chain(parts).filter_map(|w| self.phrases.get(&w.to_lowercase())).flatten() {
                 let here = found.get(i..i + phrase.len()).unwrap_or_default();
                 if !here.is_empty() && here.iter().zip(phrase).enumerate().all(|(n, ((_, w), p))| same(w, p, n == 0)) {
                     spans.push(at.start..here.last().map_or(at.end, |l| l.0.end));
@@ -136,7 +140,8 @@ fn same(word: &str, accepted: &str, first: bool) -> bool {
         let mut c = accepted.chars();
         c.next().map(|f| f.to_uppercase().chain(c).collect::<String>())
     };
-    word == accepted || (first && !accepted.contains(char::is_uppercase) && capitalised().as_deref() == Some(word))
+    let is = |w: &str| w == accepted || (first && !accepted.contains(char::is_uppercase) && capitalised().as_deref() == Some(w));
+    is(word) || word.split_once('\'').is_some_and(|(a, b)| is(a) || is(b))
 }
 
 /// Which part of a page an error is in.
@@ -384,6 +389,7 @@ mod tests {
         let found = |t: &str| a.spans(t).into_iter().map(|r| t[r].to_string()).collect::<Vec<_>>();
         assert_eq!(found("Crawlcraft, crawlcraft and CRAWLCRAFT"), ["Crawlcraft", "crawlcraft"]);
         assert_eq!(found("PageRank isn't Pagerank"), ["PageRank"]);
+        assert_eq!(found("PageRank's and l’crawlcraft, not PageRanks"), ["PageRank's", "l’crawlcraft"]);
         assert_eq!(found("A Node.js server; a foo, a Foo bar"), ["Node.js", "Foo bar"]);
     }
 

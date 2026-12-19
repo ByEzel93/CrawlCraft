@@ -1794,3 +1794,44 @@ Total Language Errors	Toplam Dil Hatası
 Checked As	Denetlendiği Dil
 There is no folder for the app's files	Uygulama dosyaları için bir klasör yok
 The list of languages can't be read	Dil listesi okunamıyor
+Spelling & Grammar Details	Yazım ve Dil Bilgisi Ayrıntıları
+In Context	Bağlam İçinde
+Suggestions	Öneriler
+Page Section	Sayfa Bölümü
+Page Body	Sayfa Gövdesi
+All Sections	Tüm Bölümler
+Check Again	Yeniden Denetle
+Needs a paused or finished crawl, and the check switched on in its settings.	Duraklatılmış veya bitmiş bir tarama ve ayarlarda açık bir denetim gerekir.
+Check every crawled page again with the settings and words as they are now	Taranan her sayfayı şu anki ayar ve sözcüklerle yeniden denetle
+Check the selected pages again with the settings and words as they are now	Seçili sayfaları şu anki ayar ve sözcüklerle yeniden denetle
+Ignore All	Tümünü Yok Say
+Add to Dictionary	Sözlüğe Ekle
+Ignore Grammar Rule	Dil Bilgisi Kuralını Yok Say
+Show in Browser	Tarayıcıda Göster
+The spelling and grammar of this URL weren't checked.	Bu URL'nin yazımı ve dil bilgisi denetlenmedi.
+The spelling of this page wasn't checked: there's no dictionary for its language.	Bu sayfanın yazımı denetlenmedi: dili için sözlük yok.
+The settings changed: check again	Ayarlar değişti: yeniden denetleyin
+The crawled pages were checked with other settings than those set now.	Taranan sayfalar şu ankinden farklı ayarlarla denetlendi.
+Spelling	Yazım
+Grammar	Dil Bilgisi
+Count	Sayı
+% of Checked Pages	Denetlenen Sayfaların %'si
+No matching errors	Eşleşen hata yok
+First Found At	İlk Bulunduğu Sayfa
+Show this page's errors	Bu sayfanın hatalarını göster
+Accept this word with this configuration	Bu sözcüğü bu yapılandırmada kabul et
+Accept this word in every crawl	Bu sözcüğü her taramada kabul et
+Don't report this kind of mistake in this language	Bu dilde bu tür hataları bildirme
+Spelling & grammar: {0} of {1} pages	Yazım ve dil bilgisi: {1} sayfanın {0} tanesi
+Grammar Rules Switched Off	Kapatılan Dil Bilgisi Kuralları
+Switch On	Aç
+Spelling & Grammar Errors	Yazım ve Dil Bilgisi Hataları
+Spelling & Grammar Errors Summary	Yazım ve Dil Bilgisi Hataları Özeti
+Checking pages again: {}	Yeniden denetlenen sayfa: {}
+Word accepted, errors taken off: {}	Sözcük kabul edildi, kaldırılan hata: {}
+Switched a grammar rule off, errors taken off: {}	Dil bilgisi kuralı kapatıldı, kaldırılan hata: {}
+Pause or stop the crawl before checking its pages again	Sayfaları yeniden denetlemeden önce taramayı duraklatın veya durdurun
+Switch the spelling or the grammar check on first	Önce yazım veya dil bilgisi denetimini açın
+There are no crawled pages to check	Denetlenecek taranmış sayfa yok
+This report needs the spelling or grammar check: switch it on in Configuration › Content › Spelling & Grammar	Bu rapor yazım veya dil bilgisi denetimini gerektirir: Yapılandırma › İçerik › Yazım ve Dil Bilgisi sayfasında açın
+Detail	Ayrıntı

@@ -786,6 +786,31 @@ fn misspelt_words_are_reported_and_accepted_ones_are_not() {
     let unknown = found(&s, "/other");
     assert!(unknown.no_dictionary && unknown.errors.is_empty(), "never checked in another language");
     assert_eq!(s.filter_counts().get(crawlcraft_core::TabId::Content, crawlcraft_core::FilterId::LanguageErrors(Spelling)), 1);
+
+    // An accepted word goes from the results and stays away when the pages are checked again.
+    let accept = |word: &str| Command::AcceptWord { word: word.into(), language: "en-us".into(), everywhere: false };
+    s.dispatch(accept("qadresz")).expect("accept");
+    s.dispatch(Command::IgnoreRule { rule: crawlcraft_core::spelling::rule_of(&home.errors[1].detail), language: "en".into() }).expect("rule");
+    let left = |s: &Session| found(s, "/").errors.iter().map(|e| e.text.clone()).collect::<Vec<_>>();
+    assert_eq!(left(&s), ["tset"]);
+    let check_again = |s: &mut Session| {
+        s.dispatch(Command::CheckLanguage(Vec::new())).expect("check");
+        while s.language_progress().is_some() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    check_again(&mut s);
+    assert_eq!(left(&s), ["tset"]);
+    // Other settings count for crawled pages only once these are checked again.
+    let mut c = s.config();
+    c.spelling.ignored.clear();
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    assert!(s.language_outdated());
+    check_again(&mut s);
+    assert!(!s.language_outdated());
+    assert_eq!(left(&s), ["qadresz", "Zorblax", "tset"]);
+    let top = s.with_data(|d| crawlcraft_engine::proofing::summary(&d.records));
+    assert_eq!((top.len(), top[0].urls), (3, 1));
     assert!(crawl(SpellingConfig::default()).with_data(|d| d.records.iter().all(|r| r.audit.language.is_none())), "nothing is checked unless it's asked for");
 }
 

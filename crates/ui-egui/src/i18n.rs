@@ -202,6 +202,8 @@ pub fn cell(col: crawlcraft_core::Column, value: String) -> String {
     use crawlcraft_core::Column as C;
     match col {
         C::Indexability | C::IndexabilityStatus | C::Status | C::Readability if !value.is_empty() => tr(&value),
+        C::PageSpeedStatus => message(&value),
+        C::PageSpeed(m) if !m.numeric() => tr(&value),
         _ => value,
     }
 }

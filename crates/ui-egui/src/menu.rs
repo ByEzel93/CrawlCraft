@@ -45,6 +45,7 @@ pub enum MenuAction {
     ImagesSitemap,
     /// Crawl Analysis › Start.
     Analyse,
+    RequestApiData,
     About,
     /// Help > Check for Updates.
     CheckUpdates,
@@ -118,6 +119,7 @@ impl MenuAction {
             A::XmlSitemap,
             A::ImagesSitemap,
             A::Analyse,
+            A::RequestApiData,
             A::About,
             A::CheckUpdates,
             A::AutoUpdates,
@@ -162,6 +164,7 @@ impl MenuAction {
             A::XmlSitemap => "sitemaps.xml".into(),
             A::ImagesSitemap => "sitemaps.images".into(),
             A::Analyse => "analysis.start".into(),
+            A::RequestApiData => "api.request".into(),
             A::About => "help.about".into(),
             A::CheckUpdates => "help.check_updates".into(),
             A::AutoUpdates => "help.auto_check_updates".into(),
@@ -302,7 +305,20 @@ fn config_menu() -> Vec<Entry> {
         page(P::UserAgent),
         page(P::HttpHeader),
         page_sub(P::Custom),
-        sub_off("API Access", &["Google Analytics 4", "Google Search Console", "PageSpeed Insights", "Majestic", "Ahrefs", "Moz", "AI", "Request API Data"]),
+        sub(
+            "API Access",
+            vec![
+                off("Google Analytics 4"),
+                off("Google Search Console"),
+                page(P::PageSpeedApi),
+                off("Majestic"),
+                off("Ahrefs"),
+                off("Moz"),
+                off("AI"),
+                Entry::Separator,
+                act("Request API Data", MenuAction::RequestApiData),
+            ],
+        ),
         page_sub(P::Authentication),
         page(P::Segments),
         page(P::CrawlAnalysis),
@@ -440,6 +456,7 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
         MenuAction::Mode(_) => shell.state() == SpiderState::Idle,
         // A crawl is replaced only when none is running, and saved when there is one to save.
         MenuAction::Import | MenuAction::Recent(List::SavedCrawls | List::StartUrls, _) => shell.state() == SpiderState::Idle,
+        MenuAction::RequestApiData => shell.session.with_data(|d| !d.records.is_empty()),
         MenuAction::Export | MenuAction::Analyse => shell.state() != SpiderState::Active && shell.session.with_data(|d| !d.records.is_empty()),
         MenuAction::LibraryRecent(_) => shell.state() == SpiderState::Idle,
         MenuAction::Close => shell.state() != SpiderState::Active && shell.session.with_data(|d| !d.records.is_empty()),
@@ -540,8 +557,8 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
             if let Some(path) = crate::config_more::default_profile_path() {
                 let _ = std::fs::remove_file(path);
             }
-            let auth = shell.session.config().auth;
-            shell.run(Command::SetConfig(Box::new(crawlcraft_core::CrawlConfig { auth, ..Default::default() })));
+            let blank = crawlcraft_core::CrawlConfig::default().with_private_of(&shell.session.config());
+            shell.run(Command::SetConfig(Box::new(blank)));
             shell.message = Some((tr("The default configuration was cleared."), false));
         }
         A::BulkExport(tab) => shell.run(Command::ExportCsv { tab, filter: FilterId::All, path: shell.export_path(&format!("{}_all", tab.id()), "csv") }),
@@ -550,6 +567,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::Report(r) => shell.run(Command::ExportReport(r, shell.export_path(r.id(), "csv"))),
         A::XmlSitemap => crate::sitemap_window::open(shell, false, Default::default()),
         A::Analyse => shell.run(Command::Analyse),
+        A::RequestApiData => shell.run(Command::RequestPageSpeed(Vec::new())),
         A::ImagesSitemap => crate::sitemap_window::open(shell, true, Default::default()),
         A::About => shell.show_about = true,
         A::CheckUpdates => shell.updates.check(true, ctx),

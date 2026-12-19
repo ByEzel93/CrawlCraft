@@ -634,6 +634,82 @@ fn a_setting_changed_during_a_crawl_waits_for_the_next_one() {
     assert_eq!(s.with_data(|d| d.records.len()), 1, "the next one has the new limit");
 }
 
+/// A stand-in for the PageSpeed API: refuses any key but "good", fails the test of `/linked` and
+/// answers for other pages. Returns its address.
+fn serve_pagespeed() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let (mut line, mut key) = (String::new(), String::new());
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("x-goog-api-key:") {
+                    key = v.trim().to_string();
+                }
+                line.clear();
+            }
+            let asked = url::Url::parse(&format!("http://api{}", first.split_whitespace().nth(1).unwrap_or("/"))).expect("a request");
+            let page = asked.query_pairs().find(|(k, _)| k == "url").map(|(_, v)| v.into_owned()).unwrap_or_default();
+            let (status, body) = if key != "good" {
+                ("400 Bad Request", r#"{"error": {"message": "API key not valid.", "details": [{"reason": "API_KEY_INVALID"}]}}"#.to_string())
+            } else if page.ends_with("/linked") {
+                ("400 Bad Request", r#"{"error": {"message": "The page didn't load."}}"#.to_string())
+            } else {
+                let audits = r#"{"unused-css-rules": {"score": 0, "details": {"overallSavingsBytes": 1234, "items": []}}}"#;
+                (
+                    "200 OK",
+                    format!(r#"{{"lighthouseResult": {{"finalUrl": "{page}", "categories": {{"performance": {{"score": 0.4}}}}, "audits": {audits}}}}}"#),
+                )
+            };
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}/run")
+}
+
+#[test]
+fn pages_are_tested_by_pagespeed_before_the_crawl_ends() {
+    use crawlcraft_core::pagespeed::{Audit, Failure};
+    use crawlcraft_core::{ApiAccess, FilterId, Secret, TabId};
+    let base = serve();
+    let api = serve_pagespeed();
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.pagespeed.enabled = true;
+    c.pagespeed.per_minute = 6000;
+    c.apis = ApiAccess { pagespeed_key: Secret("bad".into()), pagespeed_endpoint: Some(api) };
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    // A refused key stops the requests, not the crawl.
+    let p = s.pagespeed_progress();
+    assert!(p.halted.is_some() && p.done == 0 && p.skipped == p.total(), "{p:?}");
+    assert_eq!(s.with_data(|d| d.records.len()), 2);
+
+    // With a good one the finished crawl is asked about, and ends again.
+    c.apis.pagespeed_key = Secret("good".into());
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::RequestPageSpeed(Vec::new())).expect("request");
+    s.wait(|_| {});
+    let p = s.pagespeed_progress();
+    assert_eq!((p.done, p.failed, p.total(), p.halted), (1, 1, 2, None));
+    s.with_data(|d| {
+        let of = |path: &str| d.get(&format!("{base}{path}")).and_then(|r| r.pagespeed.clone()).expect(path);
+        assert_eq!(of("/").failed, [Audit::UnusedCss]);
+        assert_eq!(of("/linked").failure, Some(Failure::Api("The page didn't load.".into())));
+    });
+    assert_eq!(s.filter_counts().get(TabId::PageSpeed, FilterId::PageSpeed(Audit::UnusedCss)), 1);
+
+    // A page crawled again is tested again.
+    s.dispatch(Command::Respider(vec![format!("{base}/")])).expect("respider");
+    s.wait(|_| {});
+    assert!(s.with_data(|d| d.get(&format!("{base}/")).is_some_and(|r| r.pagespeed.is_some())));
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

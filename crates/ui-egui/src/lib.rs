@@ -21,6 +21,7 @@ pub mod menu;
 pub mod notify;
 pub mod overview;
 pub mod pages_dialog;
+pub mod pagespeed;
 pub mod recent;
 pub mod segments_pane;
 pub mod segments_window;

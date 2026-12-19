@@ -66,6 +66,8 @@ pub enum Command {
     Clear,
     Respider(Vec<String>),
     Remove(Vec<String>),
+    /// Asks the PageSpeed API about these crawled pages; none means every one without an answer.
+    RequestPageSpeed(Vec<String>),
     SaveCrawl(PathBuf),
     OpenCrawl(PathBuf),
     SetScope(Scope),
@@ -143,6 +145,7 @@ impl Command {
             Command::Clear => "crawl.clear",
             Command::Respider(_) => "crawl.respider",
             Command::Remove(_) => "crawl.remove",
+            Command::RequestPageSpeed(_) => "pagespeed.request",
             Command::SaveCrawl(_) => "crawl.save",
             Command::OpenCrawl(_) => "crawl.open",
             Command::SetScope(_) => "config.scope",
@@ -213,6 +216,7 @@ impl Session {
             }
             Command::Respider(urls) => self.respider(&urls).map(|n| format!("Crawling again: {n}")),
             Command::Remove(urls) => self.remove(&urls).map(|n| format!("Removed: {n}")),
+            Command::RequestPageSpeed(urls) => self.request_pagespeed(&urls).map(|n| format!("Asking the PageSpeed API: {n}")),
             Command::SaveCrawl(path) => self.save_crawl(&path).map(|n| format!("Saved {n} URLs to {}", path.display())),
             Command::OpenCrawl(path) => self.open_crawl(&path).map(|n| format!("Opened {n} URLs from {}", path.display())),
             Command::SetScope(scope) => self.update(|c| c.scope = scope, format!("Scope: {}", scope.label())),
@@ -225,12 +229,10 @@ impl Session {
             }
             Command::LoadConfig(path) => {
                 let text = std::fs::read_to_string(&path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
-                let mut c = crawlcraft_core::CrawlConfig::from_json(&text).map_err(|e| format!("{} isn't a configuration profile: {e}", path.display()))?;
+                let c = crawlcraft_core::CrawlConfig::from_json(&text).map_err(|e| format!("{} isn't a configuration profile: {e}", path.display()))?;
                 // Passwords and the app's own settings never travel in a profile; keep the current ones.
                 let current = self.config();
-                c.auth = current.auth;
-                c.system = current.system;
-                self.set_config(c);
+                self.set_config(c.with_private_of(&current));
                 Ok(format!("Loaded the configuration from {}", path.display()))
             }
             Command::SaveConfig(path) => {

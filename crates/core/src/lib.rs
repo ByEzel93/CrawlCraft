@@ -8,6 +8,7 @@
 //! - [`html`]: a small, forgiving HTML scanner that pulls out the SEO elements of a page.
 //! - [`markdown`]: a page's content as Markdown.
 //! - [`page`]: the record kept for every URL the crawl meets.
+//! - [`pagespeed`]: what the PageSpeed API says about a page.
 //! - [`config`]: crawl settings and filter thresholds.
 //! - [`rules`]: URL Rewriting, Include, Exclude, CDNs and subdomains, applied before queueing.
 //! - [`sitemap`], [`structured`], [`codes`]: XML sitemaps, structured data and hreflang codes.
@@ -28,6 +29,7 @@ pub mod html;
 pub mod link_score;
 pub mod markdown;
 pub mod page;
+pub mod pagespeed;
 pub mod pixels;
 pub mod query;
 pub mod rich;
@@ -40,7 +42,7 @@ pub mod structured;
 pub mod tabs;
 pub mod urls;
 
-pub use config::{CookieStorage, CrawlConfig, Limit, ProxySettings, RenderConfig, RenderWait, Rendering, Scope, SystemSettings, Thresholds};
+pub use config::{ApiAccess, CookieStorage, CrawlConfig, Limit, ProxySettings, RenderConfig, RenderWait, Rendering, Scope, Secret, SystemSettings, Thresholds};
 pub use crosspage::{PageFlags, SitemapInfo};
 pub use page::{ConsoleEntry, ContentKind, Hreflang, Indexability, JsAudit, LinkKind, LinkRecord, PageAudit, PageRecord, StructuredData};
 pub use tabs::{Analysis, AnalysisOptions, Column, Duplicate, FilterId, Resp, Side, TabId};

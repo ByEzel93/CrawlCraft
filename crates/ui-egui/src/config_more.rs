@@ -41,6 +41,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         Page::HttpHeader => headers(ui, c, &mut st.row),
         Page::CustomSearch => crate::custom_window::searches(ui, &mut c.custom_searches),
         Page::CustomExtraction => crate::custom_window::extractors(ui, &mut c.extractors),
+        Page::PageSpeedApi => crate::pagespeed::page(ui, c),
         Page::StandardsAuth => standards_auth(shell, ui),
         Page::Profiles => profiles(shell, ui),
         _ => {}
@@ -577,9 +578,8 @@ fn profiles(shell: &mut Shell, ui: &mut Ui) {
                 && let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file()
             {
                 shell.message = Some(match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| CrawlConfig::from_json(&t)) {
-                    Ok(mut c) => {
-                        c.auth = shell.config_draft.auth.clone();
-                        shell.config_draft = c;
+                    Ok(c) => {
+                        shell.config_draft = c.with_private_of(&shell.config_draft);
                         (format!("{} {}", tr("Loaded the configuration from"), path.display()), false)
                     }
                     Err(e) => (format!("{} {e}", tr("The configuration couldn't be loaded:")), true),
@@ -603,7 +603,7 @@ fn profiles(shell: &mut Shell, ui: &mut Ui) {
                 && let Some(path) = default_profile_path()
             {
                 let _ = std::fs::remove_file(path);
-                shell.config_draft = CrawlConfig { auth: shell.config_draft.auth.clone(), ..CrawlConfig::default() };
+                shell.config_draft = CrawlConfig::default().with_private_of(&shell.config_draft);
                 shell.message = Some((tr("The default configuration was cleared."), false));
             }
         });

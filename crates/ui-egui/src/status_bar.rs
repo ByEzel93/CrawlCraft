@@ -48,10 +48,15 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let bar = Rect::from_min_max(pos2(rect.right() - 330.0, rect.top() + 5.0), pos2(rect.right() - 8.0, rect.bottom() - 5.0));
     let frac = if p.total == 0 { 0.0 } else { p.completed as f32 / p.total as f32 };
     let label = tr(&format!("Completed {} of {} ({:.0}%) {} Remaining", p.completed, p.total, p.percent(), p.remaining()));
+    let api = shell.session.pagespeed_progress();
+    // Nothing was crawled for some seconds, but PageSpeed tests still run.
+    let testing = p.current_rate == 0.0 && api.running + api.waiting > 0;
+    let (label, frac) = if testing { crate::pagespeed::progress_text(&api) } else { (label, frac) };
     crate::widgets::paint_progress(painter, bar, frac, &label, [Theme::c().header, Theme::accent_alpha(), Theme::c().text]);
     let archive = shell.session.save_problem().map(|(n, first)| (format!("{} {n}: {}", tr("Files not saved:"), crate::i18n::message(&first)), true));
-    // Both show: the last command's result first, so an old archive failure never hides it.
-    let shown: Vec<(String, bool)> = shell.message.iter().map(|(m, e)| (crate::i18n::message(m), *e)).chain(archive).collect();
+    let stopped = api.halted.as_ref().map(|why| (crate::pagespeed::stopped_text(why), true));
+    // All show: the last command's result first, so an old archive failure never hides it.
+    let shown: Vec<(String, bool)> = shell.message.iter().map(|(m, e)| (crate::i18n::message(m), *e)).chain(archive).chain(stopped).collect();
     let text = shown.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>().join("  ·  ");
     if !text.is_empty() {
         let color = if shown.iter().any(|(_, e)| *e) { Theme::c().danger } else { Theme::c().text_muted };

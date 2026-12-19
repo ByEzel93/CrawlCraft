@@ -893,6 +893,14 @@ impl ContentArea {
     pub fn leaves_out(&self, tag: &str, class: Option<&str>, id: Option<&str>, hidden: bool) -> bool {
         (hidden && !self.hidden) || self.exclude.picks(tag, class, id)
     }
+
+    /// Whether what is in an element counts as content.
+    pub fn holds(&self, dom: &crate::dom::Dom, element: usize) -> bool {
+        let around = || std::iter::once(element).chain(dom.ancestors(element)).filter(|&n| dom.is_element(n));
+        let of = |n: usize| (dom.nodes[n].tag.as_str(), dom.attr(n, "class"), dom.attr(n, "id"));
+        let inside = self.include.is_empty() || around().any(|n| matches!(of(n), (tag, class, id) if self.include.picks(tag, class, id)));
+        inside && !around().any(|n| matches!(of(n), (tag, class, id) if self.leaves_out(tag, class, id, dom.attr(n, "hidden").is_some())))
+    }
 }
 
 /// What a page that says it wasn't found usually says, in English and Turkish. A bare "404" isn't

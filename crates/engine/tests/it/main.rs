@@ -822,6 +822,36 @@ fn the_console_of_a_rendered_page_is_kept_with_counts_and_places() {
 }
 
 #[test]
+fn ngrams_are_counted_over_pages_and_the_links_to_them() {
+    use crawlcraft_core::ngrams::Source;
+    use crawlcraft_engine::ngrams::Count;
+    let base = serve_with(|path| {
+        match path {
+            "/" => r#"<title>Tea</title><p>Green tea. <a href="/b">black tea</a> <a rel="nofollow" href="/b">cheap tea</a></p>"#,
+            _ => r#"<title>Black tea</title><p>Strong tea.</p>"#,
+        }
+        .into()
+    });
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let (urls, area) = (vec![format!("{base}/"), format!("{base}/b")], s.config().content_area);
+    s.with_data(|d| {
+        let mut all = Count::new(d, urls.clone(), 1, &area);
+        assert_eq!(all.progress(), 0.0);
+        // A count that is out of time still reads a page, so it always comes to an end.
+        assert!(!all.go_on(d, std::time::Instant::now()));
+        assert!(all.go_on(d, std::time::Instant::now()));
+        assert_eq!(Source::ALL.map(|s| all.found["tea"].of(s)), [4, 2, 0, 2, 1, 0], "the nofollow link doesn't count");
+
+        let mut pages = Count::by_page(d, urls, 1, &area, std::iter::once("strong".to_string()).collect());
+        pages.go_on(d, std::time::Instant::now() + std::time::Duration::from_secs(5));
+        let found: Vec<(&str, &str)> = pages.by_page.iter().map(|(url, gram, _)| (url.as_str(), gram.as_str())).collect();
+        assert_eq!(found, [(format!("{base}/b").as_str(), "strong")]);
+    });
+}
+
+#[test]
 #[ignore = "needs Chrome or Chromium"]
 fn a_rendered_page_tells_which_elements_are_small_or_hard_to_read() {
     use crawlcraft_core::a11y::{self, Outcome};

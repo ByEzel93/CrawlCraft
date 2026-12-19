@@ -30,6 +30,7 @@ pub mod main_table;
 pub mod markdown;
 pub mod menu;
 pub mod multi_window;
+pub mod ngram_pane;
 pub mod notify;
 pub mod overview;
 pub mod pages_dialog;
@@ -57,6 +58,7 @@ pub mod update_window;
 pub mod updates;
 pub mod usage;
 pub mod widgets;
+mod word_cloud;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -88,6 +90,7 @@ pub enum DetailTab {
     PageSpeedDetails,
     AccessibilityDetails,
     SpellingDetails,
+    Ngrams,
 }
 
 impl DetailTab {
@@ -96,7 +99,7 @@ impl DetailTab {
         let rendered = c.render.mode == crawlcraft_core::Rendering::JavaScript;
         match self {
             DetailTab::ImageDetails => c.store_images,
-            DetailTab::ViewSource => c.extracts(Item::Html) || (rendered && c.extracts(Item::RenderedHtml)),
+            DetailTab::ViewSource | DetailTab::Ngrams => c.extracts(Item::Html) || (rendered && c.extracts(Item::RenderedHtml)),
             DetailTab::HttpHeaders => c.extracts(Item::HttpHeaders),
             DetailTab::Cookies => c.extracts(Item::Cookies),
             DetailTab::DuplicateDetails => c.extracts(Item::Hash) || c.duplicates.near,
@@ -110,7 +113,7 @@ impl DetailTab {
         }
     }
 
-    pub const ALL: [DetailTab; 16] = [
+    pub const ALL: [DetailTab; 17] = [
         DetailTab::UrlDetails,
         DetailTab::Inlinks,
         DetailTab::Outlinks,
@@ -127,6 +130,7 @@ impl DetailTab {
         DetailTab::PageSpeedDetails,
         DetailTab::AccessibilityDetails,
         DetailTab::SpellingDetails,
+        DetailTab::Ngrams,
     ];
 
     pub fn title(self) -> &'static str {
@@ -147,6 +151,7 @@ impl DetailTab {
             DetailTab::PageSpeedDetails => "PageSpeed Details",
             DetailTab::AccessibilityDetails => "Accessibility Details",
             DetailTab::SpellingDetails => "Spelling & Grammar Details",
+            DetailTab::Ngrams => "N-grams",
         }
     }
 }
@@ -264,6 +269,7 @@ pub struct Shell {
     pub duplicates: duplicate_pane::State,
     pub structured: structured_pane::State,
     pub accessibility: accessibility_pane::State,
+    pub ngrams: ngram_pane::State,
     pub headers: headers_pane::State,
     /// The Image Details tab's picture.
     pub picture: picture_pane::State,
@@ -355,6 +361,7 @@ impl Default for Shell {
             duplicates: Default::default(),
             structured: Default::default(),
             accessibility: Default::default(),
+            ngrams: Default::default(),
             headers: Default::default(),
             picture: Default::default(),
             config_draft,

@@ -309,13 +309,21 @@ enum Step {
 
 /// The text of a page's [cleaned](ContentArea::cleaned) content area, a paragraph a line.
 pub fn plain_text(html: &str, area: &ContentArea) -> String {
-    paragraphs(html, area, "").iter().map(|p| p.text.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n")
+    plain_text_of(&Dom::parse(html), area)
+}
+
+/// [`plain_text`] of a page already read.
+pub fn plain_text_of(dom: &Dom, area: &ContentArea) -> String {
+    paragraphs_of(dom, area, "").iter().map(|p| p.text.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 /// The text of a page's [cleaned](ContentArea::cleaned) content area in paragraphs, as written in
 /// `language`.
 pub fn paragraphs(html: &str, area: &ContentArea, language: &str) -> Vec<Paragraph> {
-    let dom = Dom::parse(html);
+    paragraphs_of(&Dom::parse(html), area, language)
+}
+
+fn paragraphs_of(dom: &Dom, area: &ContentArea, language: &str) -> Vec<Paragraph> {
     let mut out = Vec::new();
     let mut now = Paragraph::default();
     let mut included = usize::from(area.include.is_empty());

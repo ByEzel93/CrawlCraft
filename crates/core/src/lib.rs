@@ -35,6 +35,7 @@ pub mod html;
 pub mod issue;
 pub mod link_score;
 pub mod markdown;
+pub mod ngrams;
 pub mod page;
 pub mod pagespeed;
 pub mod pixels;

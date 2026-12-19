@@ -26,3 +26,5 @@ sha2 = { workspace = true }
 ureq = { workspace = true }
 url = { workspace = true }
 notify-rust = "4.19.0"
+# Grapheme-cluster boundaries, so elided titles and URLs don't split a flag or a combined character.
+unicode-segmentation = "1.13.3"

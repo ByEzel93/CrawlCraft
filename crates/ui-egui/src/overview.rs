@@ -555,15 +555,15 @@ fn bars_table(ui: &mut Ui, title: &str, rows: &[(String, usize)]) {
         let bar_x = rect.left() + 120.0;
         let w = (rect.width() - 230.0).max(40.0) * *n as f32 / max as f32;
         ui.painter().rect_filled(Rect::from_min_size(pos2(bar_x, y - 7.0), vec2(w.max(1.0), 14.0)), 1.0, Theme::accent());
-        ui.painter().text(
-            pos2(rect.right() - 12.0, y),
-            Align2::RIGHT_CENTER,
-            format!("{n}  ({:.1}%)", *n as f32 * 100.0 / total as f32),
-            Theme::font(Theme::FONT),
-            Theme::c().text_muted,
-        );
+        ui.painter().text(pos2(rect.right() - 12.0, y), Align2::RIGHT_CENTER, bar_share(*n, total), Theme::font(Theme::FONT), Theme::c().text_muted);
         y += 22.0;
     }
+}
+
+/// A bar's count and its share of the bars, with the interface language's decimal mark.
+fn bar_share(n: usize, total: usize) -> String {
+    let share = crate::i18n::decimal(f64::from(n as f32 * 100.0 / total as f32), 1);
+    format!("{n}  ({share}%)")
 }
 
 /// Internal HTML pages by crawl depth (0 to 9, then 10+).
@@ -615,6 +615,16 @@ mod tests {
         // Summary > a; Crawl Data > Titles (matches) > x, y; H1 > z (matches), w.
         let lines = [(0, false), (1, false), (0, false), (1, true), (2, false), (2, false), (1, false), (2, true), (2, false)];
         assert_eq!(in_tree(&lines), [false, false, true, true, true, true, true, true, false]);
+    }
+
+    #[test]
+    fn a_bar_share_uses_the_interface_decimal_mark() {
+        let previous = crate::i18n::language();
+        crate::i18n::set_language(crate::i18n::Lang::Turkish);
+        let label = super::bar_share(1, 8);
+        crate::i18n::set_language(previous);
+        assert!(label.contains("12,5%"), "{label}");
+        assert!(!label.contains("12.5%"), "{label}");
     }
 
     #[test]

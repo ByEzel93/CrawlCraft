@@ -152,7 +152,8 @@ fn folders(shell: &mut Shell, ui: &mut Ui, rect: Rect, tree: &Tree<Counts>) {
     let lines = shell.site_view.lines(tree, state.sort);
     let empty = tr("No data");
     let name = tr("Site Structure");
-    let cell = |row: usize| lines.get(row).map(|l| TreeCell { depth: l.depth, folder: l.folder, branch: l.branch, open: l.open }).unwrap_or_default();
+    let cell =
+        |row: usize| lines.get(row).map(|l| TreeCell { depth: l.depth, folder: l.folder, branch: l.branch, open: l.open, bare: false }).unwrap_or_default();
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(frame));
     let ev = DataTable {
         id: "site_structure",

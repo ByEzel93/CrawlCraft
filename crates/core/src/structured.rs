@@ -53,6 +53,8 @@ pub struct Item {
     pub props: Vec<(String, Value)>,
     /// Whether another item has it as a value.
     nested: bool,
+    /// Which of the page's JSON-LD blocks it's from.
+    block: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,7 +66,7 @@ pub enum Value {
 
 impl Item {
     fn new(format: Format) -> Item {
-        Item { format, types: Vec::new(), id: None, props: Vec::new(), nested: false }
+        Item { format, types: Vec::new(), id: None, props: Vec::new(), nested: false, block: None }
     }
 
     /// Its types, or its address when it only points at something.
@@ -217,11 +219,13 @@ pub struct Items {
 pub fn items(dom: &Dom, base: &Url, c: &StructuredChecks) -> Items {
     let mut out = Items::default();
     if c.jsonld {
-        for s in dom.by_tag("script").filter(|&s| dom.attr(s, "type").is_some_and(|t| t.trim().eq_ignore_ascii_case("application/ld+json"))) {
+        for (i, text) in jsonld_texts(dom).enumerate() {
             out.blocks[0] += 1;
-            if let Err(e) = jsonld(&dom.nodes[s].text, &mut out.items) {
+            let before = out.items.len();
+            if let Err(e) = jsonld(text, &mut out.items) {
                 out.parse_errors.push(e);
             }
+            out.items[before..].iter_mut().for_each(|item| item.block = Some(i));
         }
     }
     let mut budget = BUDGET;
@@ -232,6 +236,83 @@ pub fn items(dom: &Dom, base: &Url, c: &StructuredChecks) -> Items {
         out.blocks[2] = rdfa(dom, base, &mut out.items, &mut budget);
     }
     out
+}
+
+/// The texts of a page's JSON-LD blocks.
+fn jsonld_texts(dom: &Dom) -> impl Iterator<Item = &str> {
+    let scripts = dom.by_tag("script").filter(|&s| dom.attr(s, "type").is_some_and(|t| t.trim().eq_ignore_ascii_case("application/ld+json")));
+    scripts.map(|s| dom.nodes[s].text.as_str())
+}
+
+/// A JSON-LD block of a page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    pub text: String,
+    /// Why it can't be read.
+    pub error: Option<String>,
+}
+
+/// The JSON-LD blocks of a crawled page, read again from its kept source.
+pub fn blocks(r: &PageRecord) -> Vec<Block> {
+    let Some(source) = r.html().filter(|_| r.structured.jsonld > 0) else { return Vec::new() };
+    jsonld_texts(&Dom::parse(source)).map(|text| Block { text: text.to_string(), error: jsonld(text, &mut Vec::new()).err() }).collect()
+}
+
+/// JSON with a line for each value, in the order it's written; text that isn't valid JSON is laid
+/// out as far as it goes.
+pub fn pretty(json: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0_usize;
+    let line = |out: &mut String, depth: usize| {
+        out.push('\n');
+        out.extend(std::iter::repeat_n("  ", depth.min(100)));
+    };
+    let mut rest = json.trim().chars().peekable();
+    while let Some(c) = rest.next() {
+        match c {
+            '"' => {
+                out.push(c);
+                while let Some(c) = rest.next() {
+                    out.push(c);
+                    match c {
+                        '"' => break,
+                        '\\' => out.extend(rest.next()),
+                        _ => {}
+                    }
+                }
+            }
+            c if c.is_whitespace() => {}
+            '{' | '[' => {
+                out.push(c);
+                while rest.next_if(|c| c.is_whitespace()).is_some() {}
+                if let Some(end) = rest.next_if(|c| matches!(c, '}' | ']')) {
+                    out.push(end);
+                } else {
+                    depth += 1;
+                    line(&mut out, depth);
+                }
+            }
+            '}' | ']' => {
+                depth = depth.saturating_sub(1);
+                line(&mut out, depth);
+                out.push(c);
+            }
+            ',' => {
+                out.push(c);
+                line(&mut out, depth);
+            }
+            ':' => out.push_str(": "),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The address that opens `json` in the JSON-LD project's playground. The text is after the `#`, which
+/// a browser keeps to itself.
+pub fn playground(json: &str) -> String {
+    let text: String = url::form_urlencoded::byte_serialize(json.as_bytes()).collect();
+    format!("https://json-ld.org/playground/#startTab=tab-expanded&json-ld={text}")
 }
 
 /// A line of the tree of a page's items.
@@ -249,6 +330,8 @@ pub struct Row {
     /// The address that item goes by, which others point at.
     pub id: String,
     pub problems: Vec<Problem>,
+    /// Which of the page's JSON-LD blocks it's from.
+    pub block: Option<usize>,
 }
 
 /// The items of a crawled page, read again from its kept source as they were when it was crawled.
@@ -304,6 +387,7 @@ impl Items {
                     value: String::new(),
                     id: String::new(),
                     problems: Vec::new(),
+                    block: self.items[root].block,
                 };
                 if let Some((holder, at)) = from {
                     let owner = &self.items[holder];
@@ -873,6 +957,13 @@ mod tests {
             "@graph":[{"kind":"s:Product","title":"Boots","og:image":"x","note":"left out"},{"@type":"s:Thing"}]}"#,
         );
         assert_eq!(roots(&all), ["Product{http://ogp.me/ns#image=x, name=Boots}", "Thing{}"]);
+    }
+
+    #[test]
+    fn json_is_laid_out_in_the_order_it_is_written() {
+        assert_eq!(pretty(r#"{"b":"x, {\"y\"}","a":[1,[ ],{}]}"#), "{\n  \"b\": \"x, {\\\"y\\\"}\",\n  \"a\": [\n    1,\n    [],\n    {}\n  ]\n}");
+        assert_eq!(pretty("{\"a\": broken}}"), "{\n  \"a\": broken\n}\n}");
+        assert_eq!(playground("{\"a\": \"ç&\"}").rsplit_once('=').unwrap().1, "%7B%22a%22%3A+%22%C3%A7%26%22%7D");
     }
 
     #[test]

@@ -137,6 +137,11 @@ pub enum Command {
         all: bool,
         path: PathBuf,
     },
+    /// Writes the structured data of these pages.
+    ExportStructured {
+        urls: Vec<String>,
+        path: PathBuf,
+    },
     /// Writes the pages that duplicate these.
     ExportDuplicates {
         urls: Vec<String>,
@@ -229,6 +234,7 @@ impl Command {
             Command::ExportLinks { .. } => "export.links",
             Command::ExportLanguageErrors { .. } => "export.language_errors",
             Command::ExportResources { .. } => "export.resources",
+            Command::ExportStructured { .. } => "export.structured",
             Command::ExportDuplicates { .. } => "export.duplicates",
             Command::ExportSource { .. } => "export.source",
             Command::ExportSitemap(_) => "export.sitemap",
@@ -343,6 +349,9 @@ impl Session {
             Command::ExportResources { url, all, path } => {
                 let table = self.with_data(|d| d.get(&url).map(|r| crate::reports::page_resources(r, all)));
                 write_table(&table.ok_or("This URL isn't in the crawl")?, &path)
+            }
+            Command::ExportStructured { urls, path } => {
+                write_table(&self.with_data(|d| crate::reports::structured_items(d, |r| urls.contains(&r.address))), &path)
             }
             Command::ExportDuplicates { urls, path } => {
                 let analysis = self.analysis();

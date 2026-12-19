@@ -665,6 +665,8 @@ pub struct TreeCell {
     /// A folder with something under it: it has an arrow.
     pub branch: bool,
     pub open: bool,
+    /// No folder or page mark.
+    pub bare: bool,
 }
 
 impl TreeCell {
@@ -674,7 +676,7 @@ impl TreeCell {
 
     /// Where the text starts, from the cell's inner left edge.
     fn text_x(self) -> f32 {
-        self.depth as f32 * Self::STEP + Self::MARKS
+        self.depth as f32 * Self::STEP + if self.bare { Self::STEP } else { Self::MARKS }
     }
 
     /// Whether `x` (from the cell's inner left edge) is on the folder's arrow.
@@ -691,6 +693,9 @@ impl TreeCell {
             } else {
                 triangle_right(p, c, 4.0, color);
             }
+        }
+        if self.bare {
+            return;
         }
         let m = pos2(x + 26.0, y);
         let mark = Theme::c().icon;
@@ -717,6 +722,8 @@ pub enum CellMark {
     Issue,
     /// A filled triangle with "!".
     Warning,
+    /// A ring with a dot: something under this row has a problem.
+    Inside,
     /// A filled circle with "i".
     Opportunity,
     /// A ring with an arrow up, a bar or an arrow down.
@@ -732,7 +739,7 @@ impl CellMark {
     pub fn colour(self) -> Color32 {
         match self {
             CellMark::Issue | CellMark::High => Theme::c().danger,
-            CellMark::Warning | CellMark::Medium => Theme::MARK_AMBER,
+            CellMark::Warning | CellMark::Inside | CellMark::Medium => Theme::MARK_AMBER,
             CellMark::Opportunity => Theme::MARK_BLUE,
             CellMark::Low => Theme::MARK_GREEN,
         }
@@ -753,6 +760,10 @@ impl CellMark {
             CellMark::Warning => {
                 p.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -7.5), c + vec2(8.0, 6.5), c + vec2(-8.0, 6.5)], col, Stroke::NONE));
                 bang(-2.5, 1.6);
+            }
+            CellMark::Inside => {
+                p.circle_stroke(c, 6.0, Stroke::new(1.5, col));
+                p.circle_filled(c, 2.0, col);
             }
             CellMark::Opportunity => {
                 p.circle_filled(c, 7.0, col);

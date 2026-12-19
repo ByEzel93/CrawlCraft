@@ -1371,11 +1371,11 @@ No recent URLs	Son URL yok
 Clear All	Tümünü Temizle
 Remove from history:	Geçmişten kaldır:
 After a site sends Strict-Transport-Security, report its http:// links as a 307 to https://, as a browser goes.	Bir site Strict-Transport-Security gönderdikten sonra, http:// bağlantılarını tarayıcıdaki gibi https:// adresine 307 olarak raporla.
-Don't flag non-indexable pages in the title, description, heading and content filters, nor count them as duplicates.	Dizine eklenemeyen sayfaları başlık, açıklama, başlık etiketi ve içerik filtrelerinde işaretleme, kopya olarak da sayma.
-Leave pages 2 and on of a series (with rel="prev") out of the duplicate filters.	Bir serinin 2. ve sonraki sayfalarını (rel="prev" olanları) kopya filtrelerinin dışında bırak.
+Don't flag non-indexable pages for their titles, descriptions, headings, social tags, structured data, little or hard to read content, crawl depth or being orphans.	Dizine eklenemeyen sayfaları başlık, açıklama, başlık etiketi, sosyal etiket, yapılandırılmış veri, az ya da zor okunan içerik, tarama derinliği ve yetim olma yüzünden işaretleme.
+Leave pages 2 and on of a series (with rel="prev") out of the duplicate filters of titles, descriptions, keywords, headings and social tags.	Bir serinin 2. ve sonraki sayfalarını (rel="prev" olanları) başlık, açıklama, anahtar kelime, başlık etiketi ve sosyal etiketlerin kopya filtrelerinin dışında bırak.
 Session Only	Yalnızca Oturum
 Persistent	Kalıcı
-Send back the cookies sites set: never, during one crawl, or from crawl to crawl while CrawlCraft runs.	Sitelerin koyduğu çerezleri geri gönder: hiçbir zaman, tek bir tarama boyunca ya da CrawlCraft açık kaldıkça taramadan taramaya.
+Send back the cookies sites set: never, only while the same page is fetched, or during the whole crawl.	Sitelerin koyduğu çerezleri geri gönder: hiçbir zaman, yalnızca aynı sayfa alınırken ya da bütün tarama boyunca.
 Crawl pages with a noindex directive and follow their links, but leave them out of the results.	noindex yönergesi olan sayfaları tara ve bağlantılarını izle, ama sonuçlarda gösterme.
 Crawl pages canonicalised to another URL, but leave them out of the results.	Başka bir URL'ye canonical verilmiş sayfaları tara, ama sonuçlarda gösterme.
 Crawl pages 2 and on of a series (with rel="prev"), but leave them out of the results.	Bir serinin 2. ve sonraki sayfalarını (rel="prev" olanları) tara, ama sonuçlarda gösterme.

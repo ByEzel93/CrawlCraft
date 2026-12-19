@@ -260,7 +260,7 @@ and writes one CSV per supported tab, then prints the issues.
 - Validation: filter names and order are the original's. `<head>` counts as "not first" when
   another element opens inside `<html>` before it; an element that may not be in `<head>`
   (anything but title, meta, link, script, style, base, noscript, template) counts once and ends
-  the head, as a browser parser would. 15MB is the original's default limit.
+  the head, as a browser parser would.
 - Transferred is the body as it came over the network, compressed if the server compressed it; Size
   is the body unpacked (as the original). Total Transferred is the same, except on a page rendered
   with JavaScript: there it adds up all the page loaded. A file the browser had cached counts with
@@ -440,9 +440,10 @@ and writes one CSV per supported tab, then prints the issues.
 - **Preferences page:**
   - The original's sections: title and description widths as Min/Max × Pixels/Characters, Links,
     and Other.
-  - Soft 404 Phrases are editable. Our defaults are "404", "not found", "page cannot be found" and
-    "sayfa bulunamadı".
-  - Non-descriptive anchor text and the valid-size limits are shown but can't be changed.
+  - Soft 404 Phrases are editable; the default list is our own, in English and Turkish, and Reset
+    to Default puts it back. A page answering 200 is a soft 404 when a title, a heading (h1 to h6)
+    or, under 500 words, its content text holds one of them, upper or lower case, or when its
+    address ends in /404 (jar).
 - **robots.txt** (layout estimated): Respect or Ignore. "Ignore but report status" is disabled.
 - **URL Rewriting:**
   - Discovered links are rewritten before they are queued and recorded. The start URL is rewritten
@@ -727,8 +728,8 @@ and writes one CSV per supported tab, then prints the issues.
 
 ## Percent Encoding Mode
 
-- URL Rewriting › Percent Encoding Mode: None (default, escapes left as found), Uppercase or
-  Lowercase. The two modes write every `%xx` escape in the path, query and fragment with upper-
+- URL Rewriting › Percent Encoding Mode: None (escapes left as found), Uppercase (the
+  default, jar) or Lowercase. The two modes write every `%xx` escape in the path, query and fragment with upper-
   or lower-case hex digits and decode escapes of characters that never need one (letters, digits,
   `-._~`), as RFC 3986 normalisation does, so `/caf%c3%a9`, `/caf%C3%A9` and `/%63af%C3%a9` are
   one URL. The host is left alone. It runs after query parameters are removed and before
@@ -850,8 +851,8 @@ and writes one CSV per supported tab, then prints the issues.
 - Configuration › Content › Duplicates covers the Content tab's Exact Duplicates and Near
   Duplicates filters, the near-duplicate columns and the Duplicate Details tab. The Duplicate
   filters of titles, descriptions and headings don't read it.
-- Only Check Indexable Pages for Duplicates: non-indexable pages are no one's duplicate. Our
-  choice: off by default, as results were before the setting existed.
+- Only Check Indexable Pages for Duplicates: non-indexable pages are no one's duplicate. On by
+  default (jar).
 - Enable Near Duplicates (on by default, our choice): off, the filter and its columns are empty.
 - Near Duplicate Similarity Threshold: 1 to 100%, 90% by default. Similarity is the share of the 64
   MinHash values two pages have in common, so it moves in steps of about 1.6% and is an estimate.
@@ -1197,8 +1198,8 @@ From the original's settings classes, its texts and its checker's bytecode; the 
 
 ## Max valid document and resource size
 
-- Preferences › Max Valid Document Size (MB) and Max Valid Resource Size (MB), 15 each by
-  default (MiB), set the Validation tab's "HTML Document Over N MB" and "Resource Over N MB"
+- Preferences › Max Valid Document Size (MB) and Max Valid Resource Size (MB), 2 each by
+  default (1 to 100; a MB is 1,000,000 bytes; jar), set the Validation tab's "HTML Document Over N MB" and "Resource Over N MB"
   filters; the filters' names carry the number.
 
 ## Advanced switches: HSTS, ignoring non-indexable and paginated pages
@@ -1208,11 +1209,14 @@ From the original's settings classes, its texts and its checker's bytecode; the 
   the status "HSTS Policy" to the same URL over https://, without a request; with
   includeSubDomains its subdomains are covered too. Our choice: links seen before the header
   arrives are fetched as they are.
-- Ignore Non-Indexable URLs for Issues (off): non-indexable pages are not flagged by the Page
-  Titles, Meta Description, Meta Keywords, H1, H2 and Content filters (they stay in All), and
-  don't count toward anyone's duplicates.
-- Ignore Paginated URLs for Duplicate Filters (off): pages with a `rel="prev"` (page 2 on) are
-  left out of the duplicate filters and counts.
+- Ignore Non-Indexable URLs for Issues (on): non-indexable pages are left out of every filter of
+  Page Titles, Meta Description, Meta Keywords, H1, H2 and Social; of Content's Low Content and
+  Readability filters; of Structured Data's Missing, Validation and Rich Result errors and
+  warnings; of Orphan URLs; and of Pages With High Crawl Depth. They stay in All, and don't count
+  toward anyone's duplicate title, description, keywords, heading or social tag (jar).
+- Ignore Paginated URLs for Duplicate Filters (on): pages with a `rel="prev"` (page 2 on) are left
+  out of the duplicate filters and counts of titles, descriptions, keywords, headings and social
+  tags (jar). Duplicate content has its own switch (Duplicates).
 - Changing either Ignore switch works the analysis out again at once.
 
 ## Certificate checks
@@ -1230,15 +1234,17 @@ From the original's settings classes, its texts and its checker's bytecode; the 
 
 ## Cookie Storage
 
-- Do Not Store (our default, as before): cookies are read and shown (URL Details, the cookies
-  summary), never sent back.
-- Session Only: cookies are kept and sent back during one crawl, as a browser does: for their
+- Session Only is the default (jar).
+- Do Not Store: cookies are read and shown (URL Details, the cookies summary), never sent back.
+- Persistent: cookies are kept and sent back during one crawl, as a browser does: for their
   host, or with `Domain` for that domain and its subdomains (a domain the page isn't on is
   refused); for their path (a cookie without `Path` is kept for the request's folder); `Secure`
   ones only over https. One set again replaces the old; `Max-Age` 0 or a past `Expires` removes
   it.
-- Persistent: the same, but kept from crawl to crawl (Clear included) while the program runs. Our
-  choice: they are not written to disk.
+- Session Only: the same, but for one page only: its cookies go with the other requests made for
+  it (an escaped-fragment snapshot) and are forgotten before the next page.
+- The setting covers our own requests. Pages rendered with JavaScript share one browser profile for
+  the crawl, whatever it says.
 
 ## Respect noindex, Canonicals, Next/Prev
 

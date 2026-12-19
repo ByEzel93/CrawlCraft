@@ -1331,8 +1331,8 @@ pub struct Analysis {
 /// Which pages the on-page checks leave out, and the anchor text counted as non-descriptive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnalysisOptions {
-    /// Non-indexable pages are not flagged by the on-page filters (titles, descriptions,
-    /// keywords, headings, content) and don't count as anyone's duplicate.
+    /// Non-indexable pages are not flagged by the filters [`issue_of_indexable`] names, and don't
+    /// count as anyone's duplicate title, description, keywords, heading or social tag.
     pub ignore_non_indexable: bool,
     /// Paginated pages (page 2 on, with a `rel="prev"`) are left out of the duplicate filters.
     pub ignore_paginated: bool,
@@ -1383,11 +1383,7 @@ impl From<&crate::CrawlConfig> for AnalysisOptions {
 impl AnalysisOptions {
     /// Whether `r` is checked for duplicate content.
     fn checks_content(&self, r: &PageRecord) -> bool {
-        r.internal
-            && r.is_html()
-            && (200..300).contains(&r.status_code)
-            && !self.skips_duplicate(r)
-            && !(self.duplicates.indexable_only && r.indexability == Indexability::NonIndexable)
+        r.internal && r.is_html() && (200..300).contains(&r.status_code) && !(self.duplicates.indexable_only && r.indexability == Indexability::NonIndexable)
     }
 
     /// How many of their [`MINHASH_LEN`](crate::html::MINHASH_LEN) values near duplicates share
@@ -1412,7 +1408,8 @@ impl AnalysisOptions {
         (same >= self.near_needs()).then(|| Duplicate::Near(same as f32 / x.len() as f32))
     }
 
-    /// Whether `r` is left out of the duplicate counts.
+    /// Whether `r` is left out of the duplicate counts of titles, descriptions, keywords, headings
+    /// and social tags. The Content tab has its own switch ([`Self::checks_content`]).
     fn skips_duplicate(&self, r: &PageRecord) -> bool {
         (self.ignore_non_indexable && r.indexability == Indexability::NonIndexable) || (self.ignore_paginated && !r.rel_prev.is_empty())
     }
@@ -1448,7 +1445,13 @@ impl Analysis {
     pub fn compute_with(records: &[PageRecord], left_out: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo, options: AnalysisOptions) -> Analysis {
         let flags = crosspage::compute(records, left_out, links, sitemaps, &options.non_descriptive_anchors);
         let mut a = Analysis { flags, sitemaps_read: sitemaps.read, options: options.clone(), ..Analysis::default() };
-        for r in records.iter().filter(|r| r.internal && r.is_html() && r.status_code >= 200 && r.status_code < 300 && !options.skips_duplicate(r)) {
+        for r in records.iter().filter(|r| r.internal && r.is_html() && (200..300).contains(&r.status_code)) {
+            if r.hash != 0 && options.checks_content(r) {
+                *a.hashes.entry(r.hash).or_default() += 1;
+            }
+            if options.skips_duplicate(r) {
+                continue;
+            }
             if let Some(t) = r.titles.first() {
                 *a.titles.entry(t.clone()).or_default() += 1;
             }
@@ -1463,9 +1466,6 @@ impl Analysis {
             }
             if let Some(t) = r.h2.first() {
                 *a.h2s.entry(t.clone()).or_default() += 1;
-            }
-            if r.hash != 0 && options.checks_content(r) {
-                *a.hashes.entry(r.hash).or_default() += 1;
             }
             let au = &r.audit;
             for (map, tags, name) in [
@@ -1559,6 +1559,22 @@ pub fn matches(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &T
     a.picked(r) && holds(tab, filter, r, a, t)
 }
 
+/// Whether a filter reports an issue that only matters on an indexable page (Ignore Non-Indexable
+/// URLs for Issues).
+fn issue_of_indexable(tab: TabId, filter: FilterId) -> bool {
+    use FilterId as F;
+    match tab {
+        TabId::PageTitles | TabId::MetaDescription | TabId::MetaKeywords | TabId::H1 | TabId::H2 | TabId::Social => true,
+        TabId::Content => matches!(filter, F::LowContentPages | F::ReadabilityDifficult | F::ReadabilityVeryDifficult),
+        TabId::StructuredData => {
+            matches!(filter, F::Missing | F::ValidationErrors | F::ValidationWarnings | F::RichResultErrors | F::RichResultWarnings)
+        }
+        TabId::Sitemaps => filter == F::OrphanUrls,
+        TabId::Links => filter == F::HighCrawlDepth,
+        _ => false,
+    }
+}
+
 /// [`matches`] for the whole crawl, whichever segment is shown.
 pub fn holds(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thresholds) -> bool {
     if !tab.includes(r) {
@@ -1577,12 +1593,16 @@ pub fn holds(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thr
     if let Some(k) = kind_filter(filter) {
         return r.kind == k;
     }
-    let on_page = matches!(tab, TabId::PageTitles | TabId::MetaDescription | TabId::MetaKeywords | TabId::H1 | TabId::H2 | TabId::Content);
-    if on_page && a.options.ignore_non_indexable && r.indexability == Indexability::NonIndexable {
+    if a.options.ignore_non_indexable && r.indexability == Indexability::NonIndexable && issue_of_indexable(tab, filter) {
         return false;
     }
-    let duplicate = matches!(filter, FilterId::Duplicate | FilterId::ExactDuplicates | FilterId::NearDuplicates);
-    if on_page && duplicate && a.options.skips_duplicate(r) {
+    if a.options.ignore_paginated
+        && !r.rel_prev.is_empty()
+        && matches!(
+            filter,
+            FilterId::Duplicate | FilterId::DuplicateOgTitle | FilterId::DuplicateOgDescription | FilterId::DuplicateXTitle | FilterId::DuplicateXDescription
+        )
+    {
         return false;
     }
     match tab {
@@ -2003,8 +2023,8 @@ fn validation(f: FilterId, r: &PageRecord, t: &Thresholds) -> bool {
         F::MultipleHeads => html && s.head_tags > 1,
         F::MissingBodyTag => html && s.body_tags == 0,
         F::MultipleBodies => html && s.body_tags > 1,
-        F::DocumentOver15Mb => html && r.size_bytes > t.max_document_mb * 1024 * 1024,
-        F::ResourceOver15Mb => !html && r.size_bytes > t.max_resource_mb * 1024 * 1024,
+        F::DocumentOver15Mb => html && r.size_bytes > t.max_document_mb * 1_000_000,
+        F::ResourceOver15Mb => !html && r.size_bytes > t.max_resource_mb * 1_000_000,
         F::BodyBeforeHtml => html && s.body_before_html,
         F::HighCarbon => page_rating(r) == Some("F"),
         _ => false,
@@ -2819,13 +2839,13 @@ mod tests {
     fn the_valid_size_limits_follow_the_preferences() {
         let a = Analysis::compute(&[], &[], &SitemapInfo::default());
         let mut doc = page("https://a.test/", "Big");
-        doc.size_bytes = 3 * 1024 * 1024;
+        doc.size_bytes = 1_500_000;
         let mut t = Thresholds::default();
         let over = |t: &Thresholds| matches(TabId::Validation, FilterId::DocumentOver15Mb, &doc, &a, t);
-        assert!(!over(&t), "3 MB is within the usual limit");
-        t.max_document_mb = 2;
+        assert!(!over(&t), "1.5 MB is within the usual limit");
+        t.max_document_mb = 1;
         assert!(over(&t), "and over a lower one");
-        assert!(FilterId::DocumentOver15Mb.label(TabId::Validation, &t).contains('2'), "the filter's name says the limit");
+        assert!(FilterId::DocumentOver15Mb.label(TabId::Validation, &t).contains('1'), "the filter's name says the limit");
     }
 
     #[test]
@@ -2846,6 +2866,11 @@ mod tests {
         assert!(!dup(&asked, &first) && !dup(&asked, &second), "page 2 no longer makes page 1 a duplicate");
         assert!(!matches(TabId::PageTitles, FilterId::OverChars, &hidden, &asked, &t), "a non-indexable page isn't flagged");
         assert!(matches(TabId::PageTitles, FilterId::All, &hidden, &asked, &t), "but it's still listed");
+        let low = |a: &Analysis| matches(TabId::Content, FilterId::LowContentPages, &hidden, a, &t);
+        assert!(low(&plain) && !low(&asked), "nor for having little content");
+        let mut gone = hidden.clone();
+        gone.audit.soft_404 = true;
+        assert!(matches(TabId::Content, FilterId::Soft404, &gone, &asked, &t), "a soft 404 is reported all the same");
     }
 
     #[test]
@@ -2898,8 +2923,8 @@ mod tests {
             recs.iter().filter(|r| matches(TabId::Content, filter, r, &a, &t)).map(|r| r.address.trim_start_matches("https://a.test/")).collect::<Vec<_>>()
         };
         let (near, exact) = (FilterId::NearDuplicates, FilterId::ExactDuplicates);
-        let checks = DuplicateChecks::default();
-        let at = |near_threshold| DuplicateChecks { near_threshold, ..DuplicateChecks::default() };
+        let checks = DuplicateChecks { indexable_only: false, ..DuplicateChecks::default() };
+        let at = |near_threshold| DuplicateChecks { near_threshold, indexable_only: false, ..DuplicateChecks::default() };
         assert_eq!(shown(near, checks.clone()), [""; 0], "too different for 90%");
         assert_eq!(shown(near, at(30)), ["1", "2", "copy"], "but not for 30%");
         assert_eq!(shown(near, DuplicateChecks { near: false, ..at(30) }), [""; 0], "switched off");

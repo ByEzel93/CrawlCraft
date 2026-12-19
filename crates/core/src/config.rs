@@ -7,11 +7,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CookieStorage {
     /// Cookies are read and shown, never sent back.
-    #[default]
     DoNotStore,
-    /// Kept and sent back during one crawl, forgotten when the next starts.
+    /// Kept while one page is fetched (its snapshot included), forgotten before the next page.
+    #[default]
     SessionOnly,
-    /// Kept and sent back from crawl to crawl while the program runs.
+    /// Kept and sent back during the whole crawl.
     Persistent,
 }
 
@@ -264,9 +264,9 @@ impl Normalise {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PercentEncoding {
     /// Left as found.
-    #[default]
     None,
     /// Hex digits upper-case (`%2F`), and escapes of letters, digits and `-._~` decoded.
+    #[default]
     Uppercase,
     /// Hex digits lower-case (`%2f`), and escapes of letters, digits and `-._~` decoded.
     Lowercase,
@@ -610,7 +610,7 @@ pub struct CrawlConfig {
     pub system: SystemSettings,
     /// Largest body read, in bytes.
     pub max_body_bytes: u64,
-    /// Words in a page title or h1 that mark a 200 page as a soft 404.
+    /// Phrases in a title, a heading or a short page's text that mark a 200 page as a soft 404.
     pub soft_404_phrases: Vec<String>,
     pub thresholds: Thresholds,
     /// Anchor text the Links tab counts as non-descriptive (one phrase an entry).
@@ -668,7 +668,7 @@ pub struct DuplicateChecks {
 
 impl Default for DuplicateChecks {
     fn default() -> Self {
-        DuplicateChecks { indexable_only: false, near: true, near_threshold: 90 }
+        DuplicateChecks { indexable_only: true, near: true, near_threshold: 90 }
     }
 }
 
@@ -749,6 +749,38 @@ impl ContentArea {
     }
 }
 
+/// What a page that says it wasn't found usually says, in English and Turkish. A bare "404" isn't
+/// one of them: it's also a number in prices, codes and articles about the error.
+pub fn default_soft_404_phrases() -> Vec<String> {
+    [
+        "404 error",
+        "error 404",
+        "404 not found",
+        "page not found",
+        "page was not found",
+        "page wasn't found",
+        "page cannot be found",
+        "page can't be found",
+        "page could not be found",
+        "page couldn't be found",
+        "page does not exist",
+        "page doesn't exist",
+        "page no longer exists",
+        "page is no longer available",
+        "nothing was found",
+        "no results found",
+        "no products found",
+        "404 hatası",
+        "hata 404",
+        "sayfa bulunamadı",
+        "sayfa mevcut değil",
+        "sonuç bulunamadı",
+        "ürün bulunamadı",
+    ]
+    .map(String::from)
+    .to_vec()
+}
+
 /// The page areas links are put in until the person changes them, most specific first.
 pub fn default_link_positions() -> Vec<(String, String)> {
     [
@@ -794,11 +826,11 @@ impl Default for CrawlConfig {
             green_hosting: false,
             html_validation: true,
             structured: StructuredChecks::default(),
-            ignore_non_indexable_issues: false,
-            ignore_paginated_duplicates: false,
+            ignore_non_indexable_issues: true,
+            ignore_paginated_duplicates: true,
             respect_hsts: false,
             respect_self_refresh: false,
-            cookie_storage: CookieStorage::DoNotStore,
+            cookie_storage: CookieStorage::default(),
             respect_noindex: false,
             respect_canonicals: false,
             respect_next_prev: false,
@@ -838,7 +870,7 @@ impl Default for CrawlConfig {
             auth: StandardsAuth::default(),
             system: SystemSettings::default(),
             max_body_bytes: 50_000_000,
-            soft_404_phrases: ["404", "not found", "page cannot be found", "sayfa bulunamadı"].map(String::from).to_vec(),
+            soft_404_phrases: default_soft_404_phrases(),
             thresholds: Thresholds::default(),
             non_descriptive_anchors: crate::crosspage::default_non_descriptive_anchors(),
             segments: Vec::new(),
@@ -957,8 +989,8 @@ impl Default for Thresholds {
             h2_over_chars: 70,
             url_over_chars: 115,
             image_over_kb: 100,
-            max_document_mb: 15,
-            max_resource_mb: 15,
+            max_document_mb: 2,
+            max_resource_mb: 2,
             alt_over_chars: 100,
             low_content_words: 200,
             slow_response_secs: 1.0,

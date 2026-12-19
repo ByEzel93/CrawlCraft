@@ -646,11 +646,8 @@ impl Session {
         let config = self.lock().config.clone();
         let generation = self.lock().data.generation + 1;
         let mut s = self.lock();
-        // Persistent cookies outlive the crawl.
-        let cookies = if config.cookie_storage == crawlcraft_core::CookieStorage::Persistent { std::mem::take(&mut s.cookies) } else { Default::default() };
         *s = Shared::new(config);
         s.data.generation = generation;
-        s.cookies = cookies;
     }
 
     /// Takes crawled URLs out of the results, with the links found on them. They stay known, so
@@ -943,9 +940,10 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         }
     }
     let asked = snapshot.as_ref().unwrap_or(&url);
-    let mut fetched = request(agent, asked.as_str(), config, cookie_header(shared, config, asked));
+    let mut page_cookies = crawlcraft_core::cookies::Jar::default();
+    let mut fetched = request(agent, asked.as_str(), config, cookie_header(shared, config, &page_cookies, asked));
     if let Ok(f) = &fetched {
-        learn(shared, config, asked, f);
+        learn(shared, config, &mut page_cookies, asked, f);
     }
     // A page that has a snapshot: only a successful HTML answer is looked at, and the snapshot
     // replaces it only when it succeeds too, so an error keeps the page (and a redirect its target).
@@ -961,9 +959,9 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         if let Some(u) = urls::escaped_fragment(&hashbang) {
             let allowed = !check_robots || robots_allow(shared, agent, &u, config);
             if (allowed || !config.respect_robots)
-                && let Ok(g) = request(agent, u.as_str(), config, cookie_header(shared, config, &u))
+                && let Ok(g) = request(agent, u.as_str(), config, cookie_header(shared, config, &page_cookies, &u))
             {
-                learn(shared, config, &u, &g);
+                learn(shared, config, &mut page_cookies, &u, &g);
                 if (200..300).contains(&g.status) {
                     r.robots_disallowed |= !allowed;
                     fetched = Ok(g);
@@ -1288,11 +1286,15 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
     let levels = &s.heading_levels;
     let first_h1 = levels.iter().position(|&l| l == 1);
     let lower = |t: &str| t.to_lowercase();
-    // A page that answers 200 but says it wasn't found (estimated: its title or H1 says so).
+    // A page that answers 200 but says it wasn't found: in a title, in a heading, or in its text
+    // when it has little; or its address ends in /404.
+    let plain = |t: &str| lower(t.trim()).replace('\u{2019}', "'");
+    let phrases: Vec<String> = soft_404.iter().map(|p| plain(p)).filter(|p| !p.is_empty()).collect();
     let not_found = |t: &String| {
-        let t = lower(t);
-        soft_404.iter().map(|p| p.trim().to_lowercase()).any(|p| !p.is_empty() && t.contains(&p))
+        let t = plain(t);
+        phrases.iter().any(|p| t.contains(p))
     };
+    let path = Url::parse(&r.address).map(|u| u.path().trim_end_matches('/').ends_with("/404")).unwrap_or(false);
     PageAudit {
         title_outside_head: s.title_outside_head,
         meta_outside_head: s.meta_outside_head,
@@ -1326,7 +1328,7 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
             206.835 - 1.015 * (w / s.sentences as f32) - 84.6 * (s.syllables as f32 / w)
         }),
         lorem_ipsum: s.lorem_ipsum,
-        soft_404: r.titles.iter().chain(&r.h1).any(not_found),
+        soft_404: path || r.titles.iter().chain(&r.h1).chain(&r.h2).chain(&s.minor_headings).chain(&s.short_text).any(not_found),
         ids: s.ids.clone(),
         bookmarks: bookmarks(s, &r.address, base),
         og_image_url: PageAudit::tag(&s.og, "og:image").and_then(|v| urls::resolve(base, v)).map(|u| urls::key(&u)),
@@ -1523,17 +1525,24 @@ fn robots_allow(shared: &Mutex<Shared>, agent: &fetch::Client, u: &Url, config: 
     robots_for(shared, agent, u, config).allowed(&u[url::Position::BeforePath..])
 }
 
-/// The Cookie header for a request to `u`, from the jar (none when cookies aren't kept).
-fn cookie_header(shared: &Mutex<Shared>, config: &CrawlConfig, u: &Url) -> Option<String> {
-    (config.cookie_storage != crawlcraft_core::CookieStorage::DoNotStore).then(|| lock(shared).cookies.header(u)).flatten()
+/// The Cookie header for a request to `u`: from the crawl's jar, from the `page`'s own, or none,
+/// as Cookie Storage says.
+fn cookie_header(shared: &Mutex<Shared>, config: &CrawlConfig, page: &crawlcraft_core::cookies::Jar, u: &Url) -> Option<String> {
+    match config.cookie_storage {
+        crawlcraft_core::CookieStorage::DoNotStore => None,
+        crawlcraft_core::CookieStorage::SessionOnly => page.header(u),
+        crawlcraft_core::CookieStorage::Persistent => lock(shared).cookies.header(u),
+    }
 }
 
 /// What a response teaches about its host for later requests: the cookies it sets and its HSTS
 /// policy. Learnt from every response, so a snapshot that replaces a page doesn't lose them.
-fn learn(shared: &Mutex<Shared>, config: &CrawlConfig, u: &Url, f: &Fetched) {
+fn learn(shared: &Mutex<Shared>, config: &CrawlConfig, page: &mut crawlcraft_core::cookies::Jar, u: &Url, f: &Fetched) {
     let mut s = lock(shared);
-    if config.cookie_storage != crawlcraft_core::CookieStorage::DoNotStore {
-        s.cookies.store(u, &f.headers, chrono::Utc::now());
+    match config.cookie_storage {
+        crawlcraft_core::CookieStorage::DoNotStore => {}
+        crawlcraft_core::CookieStorage::SessionOnly => page.store(u, &f.headers, chrono::Utc::now()),
+        crawlcraft_core::CookieStorage::Persistent => s.cookies.store(u, &f.headers, chrono::Utc::now()),
     }
     if u.scheme() == "https"
         && let Some(host) = u.host_str()
@@ -1762,6 +1771,24 @@ mod tests {
         c.duplicates.near = false;
         s.set_config(c);
         assert!(!s.analysis().options.duplicates.near);
+    }
+
+    #[test]
+    fn a_soft_404_says_so_in_a_heading_a_short_text_or_its_address() {
+        let phrases = crawlcraft_core::config::default_soft_404_phrases();
+        let soft = |address: &str, body: &str| {
+            let s = html::scan(&format!("<html><body>{body}</body></html>"));
+            let mut r = PageRecord::new(address.into(), true, 0);
+            (r.titles, r.h1, r.h2) = (s.titles.clone(), s.h1.clone(), s.h2.clone());
+            audit(&s, &r, &Url::parse(address).expect("url"), &phrases).soft_404
+        };
+        let page = "https://a.test/x";
+        let long = "word ".repeat(600);
+        assert!(soft(page, &format!("<h3>Page <b>Not</b> Found</h3>{long}")));
+        assert!(soft(page, "<p>Sorry, this page doesn\u{2019}t\n exist.</p>"), "a short text, whatever its apostrophe and line breaks");
+        assert!(!soft(page, &format!("<p>When a page doesn't exist, answer 404.</p>{long}")), "a long text may be about it");
+        assert!(!soft(page, "<h1>Room 404</h1>"), "the number alone says nothing");
+        assert!(soft("https://a.test/404/", "<p>hello</p>"));
     }
 
     #[test]

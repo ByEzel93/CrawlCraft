@@ -103,16 +103,36 @@ impl Robots {
     }
 }
 
+/// Why a site's robots.txt couldn't be read.
+#[derive(Debug)]
+pub struct NoFile {
+    pub why: String,
+    /// The server had trouble just now, so asking again can bring the file.
+    pub passing: bool,
+}
+
+impl From<&str> for NoFile {
+    fn from(why: &str) -> NoFile {
+        NoFile { why: why.into(), passing: false }
+    }
+}
+
+impl From<fetch::Failure> for NoFile {
+    fn from(e: fetch::Failure) -> NoFile {
+        NoFile { passing: !matches!(e.kind, fetch::FailKind::Dns | fetch::FailKind::Tls), why: e.reason }
+    }
+}
+
 /// Fetches the robots.txt of `origin` (`https://example.com`), following a few redirects. `Err` says
 /// why there is none.
-pub fn download(agent: &fetch::Client, origin: &str, config: &CrawlConfig) -> Result<String, String> {
-    let mut at = url::Url::parse(origin).and_then(|u| u.join("/robots.txt")).map_err(|e| e.to_string())?;
+pub fn download(agent: &fetch::Client, origin: &str, config: &CrawlConfig) -> Result<String, NoFile> {
+    let mut at = url::Url::parse(origin).and_then(|u| u.join("/robots.txt")).map_err(|e| NoFile::from(e.to_string().as_str()))?;
     for _ in 0..=MAX_REDIRECTS {
         let f = fetch::get(agent, at.as_str(), config.max_body_bytes, &config.http_headers)?;
         match f.status {
             200..=299 => {
                 if let Some(e) = f.body_error {
-                    return Err(e);
+                    return Err(NoFile { why: e, passing: !f.too_large });
                 }
                 return Ok(String::from_utf8_lossy(&f.body[..f.body.len().min(MAX_BYTES)]).into_owned());
             }
@@ -120,7 +140,7 @@ pub fn download(agent: &fetch::Client, origin: &str, config: &CrawlConfig) -> Re
                 let to = f.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location")).and_then(|(_, v)| at.join(v).ok());
                 at = to.filter(|u| matches!(u.scheme(), "http" | "https")).ok_or("it redirects nowhere")?;
             }
-            n => return Err(format!("it answered {n}")),
+            n => return Err(NoFile { why: format!("it answered {n}"), passing: n == 429 || n >= 500 }),
         }
     }
     Err("it redirects too often".into())
@@ -130,7 +150,7 @@ pub fn download(agent: &fetch::Client, origin: &str, config: &CrawlConfig) -> Re
 pub fn download_in_background(config: CrawlConfig, origin: String) -> mpsc::Receiver<Result<String, String>> {
     let (send, receive) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = send.send(download(&fetch::agent(&config), &origin, &config));
+        let _ = send.send(download(&fetch::agent(&config), &origin, &config).map_err(|e| e.why));
     });
     receive
 }

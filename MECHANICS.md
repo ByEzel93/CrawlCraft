@@ -718,6 +718,8 @@ and writes one CSV per supported tab, then prints the issues.
 
 From a static reading of the original's robots.txt classes and settings. `crates/engine/src/robots.rs`.
 
+- Our choice: a robots.txt that fails because the server is in trouble (429, 5xx, a broken connection) is asked for
+  again with the site's next URL, three times at most. Until then, and for a site without one, everything is allowed.
 - **Which group counts:** the first one named exactly like the Robots User-Agent (case ignored), else
   `*`. Under our own name (the default) Googlebot's group is tried between the two, as the original
   does under its own.

@@ -169,14 +169,48 @@ pub fn dropdown_item(ui: &mut Ui, selected: bool, label: &str, right: Option<&st
 /// A list under `button` with a tick box before every item (the strip's tab list). It stays
 /// open while items are toggled; returns the item clicked this frame.
 pub fn check_menu(button: &Response, items: &[(String, bool)]) -> Option<usize> {
+    match check_menu_with(button, &[], items) {
+        Some(MenuPick::Item(i)) => Some(i),
+        _ => None,
+    }
+}
+
+/// What was clicked in a [`check_menu_with`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuPick {
+    Action(usize),
+    Item(usize),
+}
+
+/// [`check_menu`] with plain entries and a line above the ticks. A plain entry closes the list.
+pub fn check_menu_with(button: &Response, actions: &[String], items: &[(String, bool)]) -> Option<MenuPick> {
     let mut clicked = None;
     egui::Popup::menu(button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         let row_h = Theme::CHECK_MENU_ROW;
         let font = Theme::font(Theme::FONT_MENU);
-        let text_w = items.iter().map(|(l, _)| ui.painter().layout_no_wrap(l.clone(), font.clone(), Theme::c().text).size().x).fold(0.0_f32, f32::max);
+        let labels = items.iter().map(|(l, _)| l).chain(actions);
+        let text_w = labels.map(|l| ui.painter().layout_no_wrap(l.clone(), font.clone(), Theme::c().text).size().x).fold(0.0_f32, f32::max);
         let w = text_w + 60.0;
         let max_h = (ui.ctx().content_rect().height() - button.rect.bottom() - 30.0).max(row_h * 4.0);
-        egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        for (i, label) in actions.iter().enumerate() {
+            let (r, resp) = ui.allocate_exact_size(vec2(w, row_h), Sense::click());
+            if resp.hovered() || resp.has_focus() {
+                ui.painter().rect_filled(r, Theme::radius(), Theme::c().control_hover);
+            }
+            ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font.clone(), Theme::c().text);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+            if resp.clicked() {
+                clicked = Some(MenuPick::Action(i));
+                ui.close();
+            }
+        }
+        if !actions.is_empty() {
+            let (r, _) = ui.allocate_exact_size(vec2(w, 9.0), Sense::hover());
+            ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0, Theme::c().border));
+        }
+        let max_h = (max_h - row_h * actions.len() as f32).max(row_h * 4.0);
+        egui::ScrollArea::vertical().max_height(max_h).min_scrolled_height(max_h).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             for (i, (label, on)) in items.iter().enumerate() {
                 let (r, resp) = ui.allocate_exact_size(vec2(w, row_h), Sense::click());
@@ -195,7 +229,7 @@ pub fn check_menu(button: &Response, items: &[(String, bool)]) -> Option<usize> 
                 ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font.clone(), Theme::c().text);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, label));
                 if resp.clicked() {
-                    clicked = Some(i);
+                    clicked = Some(MenuPick::Item(i));
                 }
             }
         });
@@ -552,6 +586,11 @@ pub struct TableEvents {
     /// Command+A in the focused table.
     pub select_all: bool,
     pub sort_column: Option<usize>,
+    /// A heading dragged to another place: the column, and the one it was dropped before (the
+    /// number of columns for the end).
+    pub moved_column: Option<(usize, usize)>,
+    /// The header's "+", to open the column menu under.
+    pub chooser: Option<egui::Response>,
     /// A tree folder opened or closed (its arrow, a double-click, or Left and Right).
     pub toggled_row: Option<usize>,
     /// The table's response, for a context menu.
@@ -700,7 +739,7 @@ pub fn rows_text(rows: impl IntoIterator<Item = usize>, columns: usize, cell: im
 /// A virtualised table: a sticky header, rows with cell borders, the accent on the selected rows,
 /// resizable columns and click-to-sort headers. Only the visible rows are drawn. With
 /// `row_numbers` a narrow first column counts the rows; with `chooser` the header ends in a "+"
-/// column. An empty table shows `empty` in large grey type.
+/// button and headings can be dragged to another place. An empty table shows `empty` in large grey type.
 ///
 /// Clicked, the table takes the keyboard focus: the arrows, Page Up/Down and Home/End move the
 /// focus row (with shift, the selection grows), Command+A selects every row and Copy puts the
@@ -879,6 +918,54 @@ impl DataTable<'_> {
         inner
     }
 
+    /// Lets a heading be clicked, to sort, and dragged. While it is dragged, returns where the
+    /// pointer is and the column it would go before. It is no tab stop: the window behind the "+"
+    /// moves columns with the keyboard.
+    fn heading(&self, ui: &Ui, r: Rect, col: usize, table: &Response, widths: &[f32], ev: &mut TableEvents) -> Option<(f32, usize)> {
+        let h = ui.interact(r, ui.scope_id().with(self.id).with("heading").with(col), Sense::CLICK | Sense::DRAG);
+        if h.clicked() {
+            ev.sort_column = Some(col);
+            table.request_focus();
+        }
+        let at = h.interact_pointer_pos().filter(|_| h.dragged() || h.drag_stopped())?.x;
+        let first = r.left() - widths.iter().take(col).sum::<f32>();
+        let to = drop_place(widths, at - first);
+        if h.drag_stopped() {
+            ev.moved_column = (to != col && to != col + 1).then_some((col, to));
+            return None;
+        }
+        Some((at, to))
+    }
+
+    /// Draws a dragged heading under the pointer, and a line down the table where it would go.
+    /// `edge` is the left edge of the first column.
+    fn drop_mark(&self, ui: &Ui, edge: Rect, widths: &[f32], (col, at, to): (usize, f32, usize)) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        let w = widths.get(col).copied().unwrap_or(0.0);
+        let ghost = Rect::from_min_size(pos2(at - w / 2.0, edge.top()), vec2(w, Theme::HEADER_HEIGHT));
+        ui.painter().rect_filled(ghost, 0.0, Theme::selection());
+        header_cell(ui.painter(), ghost, self.headers.get(col).map_or("", String::as_str), false, true);
+        let x = edge.left() + widths.iter().take(to).sum::<f32>();
+        ui.painter().line_segment([pos2(x, edge.top()), pos2(x, edge.bottom())], Stroke::new(2.0, Theme::accent()));
+    }
+
+    /// The header's "+" button.
+    fn plus(&self, ui: &Ui, r: Rect, line: Stroke) -> Response {
+        let button = ui.interact(r, ui.scope_id().with(self.id).with("chooser"), Sense::click());
+        let name = crate::i18n::tr("Choose columns");
+        button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+        let p = ui.painter();
+        p.rect_filled(r, 0.0, if button.hovered() { Theme::c().control_hover } else { Theme::c().header });
+        if button.has_focus() {
+            p.rect_stroke(r, 0.0, Stroke::new(1.5, Theme::accent()), StrokeKind::Inside);
+        }
+        p.line_segment([pos2(r.left() - 0.5, r.top() + 6.0), pos2(r.left() - 0.5, r.bottom() - 6.0)], line);
+        let c = r.center() - vec2(0.0, 1.5);
+        p.rect_filled(Rect::from_center_size(c, vec2(7.0, 2.0)), 0.0, Theme::c().icon);
+        p.rect_filled(Rect::from_center_size(c, vec2(2.0, 7.0)), 0.0, Theme::c().icon);
+        button.on_hover_text(name)
+    }
+
     pub fn show(self, ui: &mut Ui, state: &mut TableState, cell: impl Fn(usize, usize) -> String) -> TableEvents {
         let mut ev = TableEvents::default();
         let widths = state.widths.clone();
@@ -981,21 +1068,18 @@ impl DataTable<'_> {
                 let header_rect = Rect::from_min_size(pos2(origin.x, hy), vec2(content.x, hh));
                 header_background(&painter, header_rect);
                 let mut x = origin.x + lead;
+                let mut dragged = None;
                 for (c, w) in widths.iter().enumerate() {
                     let hr = Rect::from_min_size(pos2(x, hy), vec2(*w, hh));
                     let label = self.headers.get(c).map(String::as_str).unwrap_or("");
                     let numeric = self.numeric.get(c).copied().unwrap_or(false);
                     header_cell(&painter, hr, label, numeric, state.sort.is_some_and(|(sc, _)| sc == c));
-                    if let Some((sc, asc)) = state.sort
-                        && sc == c
-                    {
-                        let p = painter.with_clip_rect(hr);
-                        let tip = if numeric { pos2(hr.left() + 8.0, hr.center().y) } else { pos2(hr.right() - 10.0, hr.center().y) };
-                        if asc {
-                            triangle_up(&p, tip, 3.5, Theme::c().text_muted);
-                        } else {
-                            triangle_down(&p, tip, 3.5, Theme::c().text_muted);
-                        }
+                    if let Some((_, up)) = state.sort.filter(|(sorted, _)| *sorted == c) {
+                        sort_arrow(&painter.with_clip_rect(hr), hr, numeric, up);
+                    }
+                    if self.chooser {
+                        let dragged_to = self.heading(ui, hr, c, &resp, &widths, &mut ev);
+                        dragged = dragged.or(dragged_to.map(|(at, to)| (c, at, to)));
                     }
                     // Resize handle.
                     let handle = Rect::from_center_size(pos2(hr.right(), hr.center().y), vec2(6.0, hh));
@@ -1010,16 +1094,14 @@ impl DataTable<'_> {
                     }
                     x += w;
                 }
+                if let Some((c, at, to)) = dragged {
+                    let end = (hh + rh * self.rows as f32).min(viewport.height());
+                    self.drop_mark(ui, Rect::from_min_size(pos2(origin.x + lead, hy), vec2(0.0, end)), &widths, (c, at, to));
+                }
                 if self.chooser {
                     // The column chooser sits at the right edge of the visible header.
-                    let cx = origin.x + viewport.max.x - chooser_w;
-                    let cr = Rect::from_min_size(pos2(cx, hy), vec2(chooser_w, hh));
-                    painter.rect_filled(cr, 0.0, Theme::c().header);
-                    painter.line_segment([pos2(cr.left() - 0.5, hy + 6.0), pos2(cr.left() - 0.5, hy + hh - 6.0)], line);
-                    let c = cr.center() - vec2(0.0, 1.5);
-                    let plus = Theme::c().icon;
-                    painter.rect_filled(Rect::from_center_size(c, vec2(7.0, 2.0)), 0.0, plus);
-                    painter.rect_filled(Rect::from_center_size(c, vec2(2.0, 7.0)), 0.0, plus);
+                    let cr = Rect::from_min_size(pos2(origin.x + viewport.max.x - chooser_w, hy), vec2(chooser_w, hh));
+                    ev.chooser = Some(self.plus(ui, cr, line));
                     painter.line_segment([pos2(header_rect.left(), header_rect.bottom() - 0.5), pos2(header_rect.right(), header_rect.bottom() - 0.5)], line);
                 }
                 let cell_at = |pos: egui::Pos2| -> Option<(usize, Option<usize>)> {
@@ -1121,6 +1203,28 @@ impl DataTable<'_> {
         }
         ev
     }
+}
+
+/// The arrow in the heading of the sorted column, on the side its text leaves free.
+fn sort_arrow(p: &egui::Painter, r: Rect, numeric: bool, up: bool) {
+    let tip = if numeric { pos2(r.left() + 8.0, r.center().y) } else { pos2(r.right() - 10.0, r.center().y) };
+    if up {
+        triangle_up(p, tip, 3.5, Theme::c().text_muted);
+    } else {
+        triangle_down(p, tip, 3.5, Theme::c().text_muted);
+    }
+}
+
+/// The column a heading dropped at `x` goes before: past a column's middle, the one after it.
+fn drop_place(widths: &[f32], x: f32) -> usize {
+    let mut left = 0.0;
+    for (i, w) in widths.iter().enumerate() {
+        if x < left + w / 2.0 {
+            return i;
+        }
+        left += w;
+    }
+    widths.len()
 }
 
 fn column_at(widths: &[f32], x: f32) -> Option<usize> {
@@ -1450,6 +1554,57 @@ mod tests {
 
     fn click(row: usize, shift: bool, command: bool) -> TableEvents {
         TableEvents { clicked_row: Some(row), modifiers: egui::Modifiers { shift, command, ..Default::default() }, ..Default::default() }
+    }
+
+    /// Draws a table of three 100 pt columns once for each list of events.
+    fn played(frames: Vec<Vec<egui::Event>>) -> Vec<TableEvents> {
+        let ctx = egui::Context::default();
+        // The fonts are there from the second frame on.
+        ctx.run_ui(egui::RawInput::default(), |ui| crate::theme::Theme::apply(ui.ctx())).textures_delta.clear();
+        let mut state = super::TableState { widths: vec![100.0; 3], ..Default::default() };
+        let mut out = Vec::new();
+        for events in frames {
+            let input =
+                egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 300.0))), events, ..Default::default() };
+            let mut frame = ctx.run_ui(input, |ui| {
+                let table = super::DataTable {
+                    id: "t",
+                    name: "t",
+                    headers: &["A".into(), "B".into(), "C".into()],
+                    numeric: &[false; 3],
+                    rows: 5,
+                    selected: None,
+                    marked: None,
+                    row_numbers: false,
+                    chooser: true,
+                    empty: None,
+                    tree: None,
+                    marks: None,
+                };
+                out.push(table.show(ui, &mut state, |_, _| String::new()));
+            });
+            frame.textures_delta.clear();
+        }
+        out
+    }
+
+    #[test]
+    fn a_heading_sorts_when_clicked_and_moves_when_dragged() {
+        use egui::{Event, PointerButton, pos2};
+        let at = |x: f32| pos2(x, 10.0);
+        let button = |x: f32, pressed: bool| Event::PointerButton { pos: at(x), button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let to = |x: f32| Event::PointerMoved(at(x));
+        let drag = |from: f32, end: f32| {
+            let frames = vec![vec![], vec![to(from)], vec![button(from, true)], vec![to((from + end) / 2.0)], vec![to(end)], vec![button(end, false)], vec![]];
+            played(frames).iter().fold((None, None), |(m, s), e| (m.or(e.moved_column), s.or(e.sort_column)))
+        };
+        assert_eq!(drag(150.0, 150.0), (None, Some(1)), "a click");
+        assert_eq!(drag(50.0, 270.0), (Some((0, 3)), None), "past the last one's middle");
+        assert_eq!(drag(250.0, 120.0), (Some((2, 1)), None));
+        assert_eq!(drag(50.0, 140.0), (None, None), "dropped where it was");
+        let plus = played(vec![vec![], vec![to(575.0)], vec![button(575.0, true)], vec![button(575.0, false)]]);
+        assert!(plus.iter().any(|e| e.chooser.as_ref().is_some_and(egui::Response::clicked)));
+        assert!(plus.iter().all(|e| e.sort_column.is_none()));
     }
 
     #[test]

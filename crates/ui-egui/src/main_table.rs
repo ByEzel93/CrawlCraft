@@ -3,6 +3,7 @@
 use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::Shell;
+use crate::column_chooser::{self, View};
 use crate::i18n::{tr, tr_args};
 use crate::theme::Theme;
 use crate::widgets::{
@@ -215,10 +216,13 @@ fn segment_list(shell: &mut Shell, ui: &mut Ui, a: &crawlcraft_core::Analysis) {
 fn table(shell: &mut Shell, ui: &mut Ui) {
     let tab = shell.tab;
     let a = shell.analysis();
-    let cols = tab.columns_in(shell.filter(), &a);
+    let view = View { tab, filter: shell.filter(), tree: shell.tree_view };
+    let places = view.places(&a);
+    let shown = shell.columns.shown(&view.name(), &places);
+    let cols: Vec<crawlcraft_core::Column> = shown.iter().map(|s| places[s.place].column).collect();
     let headers: Vec<String> = cols.iter().map(|c| tr(&c.header_in(&a))).collect();
     let numeric: Vec<bool> = cols.iter().map(|c| c.numeric()).collect();
-    let widths: Vec<f32> = cols.iter().map(|c| c.width()).collect();
+    let widths: Vec<f32> = shown.iter().map(|s| s.width).collect();
     let rows = shell.visible_rows();
     // The tree view: a Path column (the tree) and a URLs column before the tab's own; each line
     // is a record, or a folder that wasn't crawled itself.
@@ -264,6 +268,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let tables = if tree.is_some() { &mut shell.tree_tables } else { &mut shell.tables };
     let mut state = tables.remove(&tab).unwrap_or_default();
     state.follow(&headers, &widths);
+    state.widths[lead_cols..].copy_from_slice(&widths[lead_cols..]);
     let value = |d: &crawlcraft_engine::CrawlData, row: usize, col: usize| -> String {
         if let Some(line) = tree.as_ref().and_then(|t| t.get(row)) {
             match col {
@@ -311,6 +316,21 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
         })
     };
     let menu_cell = state.menu_cell;
+    for (s, (now, before)) in shown.iter().zip(state.widths.iter().zip(&widths).skip(lead_cols)) {
+        if now != before {
+            shell.columns.set_width(&view.name(), &places, &places[s.place].id, *now);
+        }
+    }
+    if let Some((from, to)) = ev.moved_column.filter(|(from, _)| *from >= lead_cols) {
+        let mut order: Vec<String> = shown.iter().map(|s| places[s.place].id.clone()).collect();
+        let (from, to) = (from - lead_cols, to.max(lead_cols) - lead_cols);
+        let moved = order.remove(from);
+        order.insert(if to > from { to - 1 } else { to }, moved);
+        shell.columns.set_order(&view.name(), &places, &order);
+    }
+    if let Some(button) = &ev.chooser {
+        column_chooser::menu(shell, button, view, &places);
+    }
     if tree.is_some() {
         // A tree is in name order; a column sort doesn't apply to it.
         state.sort = None;

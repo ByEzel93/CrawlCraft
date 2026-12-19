@@ -1426,6 +1426,24 @@ From the original's settings classes, its texts and its checker's bytecode; the 
   crawled itself (its URL ends in `/`) shows that URL's columns. Our choice: the tree is in name
   order (folders before pages); a column sort applies to the list view only.
 
+## Choosing the main table's columns
+
+- The "+" at the end of the header opens a menu: a window to arrange the columns, a reset, and a tick
+  box for every column, which stays open while ticking. A numbered series (Title 1, Title 2...) has one
+  line (jar).
+- The window has the hidden columns on the left and the visible ones on the right, each with a search
+  field. Buttons move the selected ones or all of them across, and the visible ones to the start, up,
+  down or to the end; two more undo the window's changes and bring back the usual columns. A
+  double-click moves a column across, Alt with the up and down arrows moves it in its list. What is
+  shown again goes to the end. Every change counts at once (jar).
+- Dragging a heading moves its column (jar).
+- Order, hidden columns and widths are kept between starts in `columns.json`, apart for the list and the
+  tree, and for filters that have columns of their own (jar). A column that wasn't there before
+  comes after the one it usually follows; a later one of a series is hidden when the first is.
+- Exports, the MCP server and the lower URL Details tab keep every column, whatever the table shows.
+- Ours: the last visible column can't be hidden, the tree's Path and URLs columns stay first, and the
+  window's lists have no dragging.
+
 ## Site Structure and Response Times tabs
 
 From the original's panel classes and texts.

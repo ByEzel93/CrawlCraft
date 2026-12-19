@@ -446,6 +446,11 @@ impl TabId {
         v
     }
 
+    /// Whether the tab has other columns under `filter` than under All.
+    pub fn own_columns(self, filter: FilterId) -> bool {
+        self.list(filter) != self.list(FilterId::All)
+    }
+
     /// Whether a custom column is this tab's.
     fn owns(self, c: Column) -> bool {
         matches!((self, c), (TabId::CustomSearch, C::SearchHits(_)) | (TabId::CustomExtraction, C::Extracted(..)) | (TabId::CustomJavaScript, C::Snippet(..)))
@@ -698,6 +703,29 @@ impl Column {
             C::ClosestSimilarity => "Closest Near Duplicate Match",
             C::NearDuplicateCount => "No. Near Duplicates",
         }
+    }
+
+    /// The first column of the numbered series it is in (Title 1 for Title 2), or itself.
+    pub fn series(self) -> Column {
+        match self {
+            C::Nth(m, part, _) => C::Nth(m, part, 0),
+            C::Extracted(i, _) => C::Extracted(i, 0),
+            C::Snippet(i, _) => C::Snippet(i, 0),
+            c => c,
+        }
+    }
+
+    /// The name a column is kept by in saved settings: its English heading, and for the custom
+    /// ones what kind it is, so a search called "Status" isn't taken for the Status column.
+    pub fn key(self, a: &Analysis) -> String {
+        let kind = match self {
+            C::SearchHits(_) => "search",
+            C::Extracted(..) => "extractor",
+            C::Snippet(..) => "snippet",
+            C::Ai(_) => "prompt",
+            _ => return self.header(),
+        };
+        format!("{kind}:{}", self.header_in(a))
     }
 
     /// The column's heading, with custom searches and extractors named as configured.

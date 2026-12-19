@@ -941,6 +941,9 @@ mod tests {
             format!("<script type=\"application/ld+json\">{}</script>", deep("[", 100_000)),
             "<p typeof property=\":\" prefix=\": a:\" vocab=\"é\"><p itemscope itemtype=\"/ #\" itemprop=\"é:\">".into(),
             r#"<script type="application/ld+json">{"@context":{"a":"a:b","é":"@type"},"a":{"@id":5},"é":[1,"é"],"@graph":3}</script>"#.into(),
+            "<p>x</p><a title=\"Café".into(),
+            "</é".into(),
+            "<b é".into(),
         ] {
             let all = read(&html);
             assert!(all.rows(&[], Vec::new()).len() <= MAX_ROWS);

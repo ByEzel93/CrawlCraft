@@ -362,6 +362,18 @@ fn invalid_links_are_listed_with_the_reason_only_when_asked() {
     assert_eq!(invalid(&on).len(), 3, "and its row stays");
 }
 
+#[test]
+fn a_page_cut_off_mid_tag_still_lets_the_crawl_go_idle() {
+    let base = serve_with(|path| if path == "/" { "<html><body><p>ok</p><b é".to_string() } else { String::new() });
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while s.state() != crawlcraft_engine::SpiderState::Idle {
+        assert!(std::time::Instant::now() < deadline, "the crawl never went idle");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// Serves an AJAX-style site: `/app` links to its `#!state` and has an escaped-fragment snapshot
 /// of it; `/meta` says it has one with `<meta name="fragment" content="!">`.
 fn serve_ajax() -> String {

@@ -382,13 +382,13 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
             i = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
         } else if rest.starts_with("</") {
             let end = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
-            let name = tag_name(&html[i + 2..end.saturating_sub(1).max(i + 2)]);
+            let name = tag_name(html.get(i + 2..end - 1).unwrap_or(&html[i + 2..]));
             close(&name, &mut cap, &mut out, &mut in_head);
             place.close(&name);
             i = end;
         } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
             let end = tag_end(b, i + 1);
-            let inner = &html[i + 1..end.saturating_sub(1).max(i + 1)];
+            let inner = html.get(i + 1..end - 1).unwrap_or(&html[i + 1..]);
             let name = tag_name(inner);
             let attrs = attributes(inner.get(name.len()..).unwrap_or(""));
             i = end;
@@ -1169,5 +1169,12 @@ mod tests {
         assert_eq!(s.hreflang.len(), 2);
         assert!(s.hreflang_outside_head);
         assert_eq!(s.empty_hrefs, 1);
+    }
+
+    #[test]
+    fn a_page_cut_off_mid_tag_is_read_without_panicking() {
+        for html in ["<p>x</p><a title=\"Café", "</é", "<p>x</p><b é"] {
+            assert!(scan(html).links.is_empty(), "no link in {html:?}");
+        }
     }
 }

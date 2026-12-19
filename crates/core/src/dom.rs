@@ -77,7 +77,7 @@ impl Dom {
                 i = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
             } else if rest.starts_with("</") {
                 let end = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
-                let name = tag_name(&html[i + 2..end.saturating_sub(1).max(i + 2)]);
+                let name = tag_name(html.get(i + 2..end - 1).unwrap_or(&html[i + 2..]));
                 if name == "head" {
                     in_head = false;
                 }
@@ -89,7 +89,7 @@ impl Dom {
                 i = end;
             } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
                 let end = tag_end(b, i + 1);
-                let inner = &html[i + 1..end.saturating_sub(1).max(i + 1)];
+                let inner = html.get(i + 1..end - 1).unwrap_or(&html[i + 1..]);
                 let name = tag_name(inner);
                 let attrs = attributes(inner.get(name.len()..).unwrap_or(""));
                 i = end;
@@ -956,5 +956,12 @@ mod tests {
         let p = d.by_tag("p").next().unwrap();
         assert_eq!(d.outer_html(p), "<p class=\"x\">a &amp; <b>b</b><br></p>");
         assert_eq!(d.inner_html(p), "a &amp; <b>b</b><br>");
+    }
+
+    #[test]
+    fn a_page_cut_off_mid_tag_is_parsed_without_panicking() {
+        for html in ["<p>x</p><a title=\"Café", "</é", "<p>x</p><b é"] {
+            assert!(Dom::parse(html).select("a[href]").unwrap().is_empty(), "no link in {html:?}");
+        }
     }
 }

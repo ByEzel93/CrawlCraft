@@ -338,7 +338,7 @@ impl Bulk {
             Bulk::LanguageErrors => reports::build(Report::LanguageErrors, d, c.analysis, c.config, c.counts),
             Bulk::LanguageSummary => reports::build(Report::LanguageErrorsSummary, d, c.analysis, c.config, c.counts),
             Bulk::BlockedResources => {
-                let failed = |r: &PageRecord| r.js.iter().flat_map(|j| &j.failed_urls).map(|u| vec![r.address.clone(), u.clone()]).collect::<Vec<_>>();
+                let failed = |r: &PageRecord| r.js.iter().flat_map(|j| j.blocked_urls()).map(|u| vec![r.address.clone(), u.clone()]).collect::<Vec<_>>();
                 Table { rows: d.records.iter().flat_map(failed).collect(), ..Table::new(&["Source", "Destination"]) }
             }
             Bulk::JavaScriptIssues => javascript_issues(d),
@@ -630,6 +630,14 @@ fn pages(c: &Crawl<'_>, what: PageFile, folder: &Path) -> Result<usize, String> 
 pub fn page_text(what: PageFile, rendered: bool, r: &PageRecord, config: &CrawlConfig) -> Option<(&'static str, String)> {
     let source = if rendered { r.rendered_source.as_deref() } else { r.source.as_deref() }?;
     page_file(what, source, r, &config.content_area.cleaned(), &config.markdown)
+}
+
+/// `what` of a page as a file's content: its text as [`page_text`] has it, or its screenshot.
+pub fn page_bytes(what: PageFile, rendered: bool, r: &PageRecord, config: &CrawlConfig) -> Option<Vec<u8>> {
+    match what {
+        PageFile::Screenshot => r.js.as_ref()?.screenshot.as_ref().map(|png| png.to_vec()),
+        _ => page_text(what, rendered, r, config).map(|(_, text)| text.into_bytes()),
+    }
 }
 
 /// `what` of a page's `source`, with the file's ending; `None` when there is nothing to write. The

@@ -239,6 +239,21 @@ impl Table {
     }
 }
 
+/// The column names of [`page_resources`], in English.
+pub const RESOURCE_HEADERS: [&str; 6] = ["Resource", "Status Code", "Status", "Size (Bytes)", "Transferred (Bytes)", "Content Type"];
+
+/// The files a page asked for while it was rendered: `all`, or those it did without.
+pub fn page_resources(r: &PageRecord, all: bool) -> Table {
+    let js = r.js.iter().flat_map(|j| j.resources.iter().filter(move |f| all || f.blocked()));
+    let row = |f: &crawlcraft_core::Resource| {
+        let n = |n: u64| n.to_string();
+        vec![f.url.clone(), n(f.status_code.into()), f.status.clone(), n(f.size), n(f.transferred), f.content_type.clone()]
+    };
+    // A crawl saved by an earlier version only has the addresses.
+    let old = r.js.iter().flat_map(|j| &j.failed_urls).map(|u| [vec![u.clone()], vec![String::new(); 5]].concat());
+    Table { rows: js.map(row).chain(old).collect(), ..Table::new(&RESOURCE_HEADERS) }
+}
+
 /// Builds `report` from the crawl.
 pub fn build(report: Report, d: &CrawlData, a: &Analysis, config: &CrawlConfig, counts: &FilterCounts) -> Table {
     use Report as R;
@@ -933,6 +948,20 @@ mod tests {
 
     fn table(report: Report, d: &CrawlData) -> Table {
         build(report, d, &Analysis::default(), &CrawlConfig::default(), &FilterCounts::default())
+    }
+
+    #[test]
+    fn a_pages_files_are_those_it_did_without_or_all() {
+        let file = |url: &str, status_code| crawlcraft_core::Resource { url: url.into(), status_code, ..Default::default() };
+        let mut r = PageRecord::new("https://a.com/".into(), true, 0);
+        let js = crawlcraft_core::JsAudit { resources: vec![file("a", 200), file("b", 301), file("c", 404), file("d", 0)], ..Default::default() };
+        r.js = Some(Box::new(js));
+        let names = |r: &PageRecord, all| page_resources(r, all).rows.iter().map(|row| row[0].clone()).collect::<String>();
+        assert_eq!((names(&r, true), names(&r, false)), ("abcd".into(), "cd".into()));
+        // Crawls saved before the files were kept.
+        r.js = Some(Box::new(crawlcraft_core::JsAudit { failed_urls: vec!["x".into()], ..Default::default() }));
+        let old = page_resources(&r, false);
+        assert!(old.rows.len() == 1 && old.rows[0].len() == old.headers.len());
     }
 
     #[test]

@@ -428,6 +428,26 @@ pub struct ConsoleEntry {
     pub text: String,
 }
 
+/// A file a page asked for while it was rendered.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Resource {
+    pub url: String,
+    /// 0 when there was no answer; `status` says why.
+    pub status_code: u16,
+    pub status: String,
+    pub content_type: String,
+    pub size: u64,
+    pub transferred: u64,
+}
+
+impl Resource {
+    /// The page did without it: it was refused, failed or answered with an error.
+    pub fn blocked(&self) -> bool {
+        !matches!(self.status_code / 100, 2 | 3)
+    }
+}
+
 /// What JavaScript rendering found on a page, next to the original HTML.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -441,9 +461,9 @@ pub struct JsAudit {
     /// Hyperlink targets found only in the rendered HTML.
     pub js_outlinks: Vec<String>,
     pub console: Vec<ConsoleEntry>,
-    /// Resources the page asked for that failed (an error status or no response).
-    pub failed_resources: u32,
-    /// Their addresses; empty in crawls saved before they were kept.
+    /// The files the page asked for, each address once.
+    pub resources: Vec<Resource>,
+    /// Addresses that answered with an error, in crawls saved before `resources` were kept.
     pub failed_urls: Vec<String>,
     /// Tap targets smaller than 24 by 24 CSS pixels.
     pub small_targets: u32,
@@ -458,6 +478,11 @@ pub struct JsAudit {
 }
 
 impl JsAudit {
+    /// The addresses of the files the page did without.
+    pub fn blocked_urls(&self) -> impl Iterator<Item = &String> {
+        self.resources.iter().filter(|r| r.blocked()).map(|r| &r.url).chain(&self.failed_urls)
+    }
+
     pub fn count(&self, level: &str) -> usize {
         self.console.iter().filter(|c| c.level == level).count()
     }

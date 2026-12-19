@@ -131,7 +131,14 @@ pub enum Command {
         urls: Vec<String>,
         path: PathBuf,
     },
-    /// Writes a page's HTML, visible content or Markdown, as the View Source tab shows it.
+    /// Writes the files a page asked for while it was rendered: all, or those it did without.
+    ExportResources {
+        url: String,
+        all: bool,
+        path: PathBuf,
+    },
+    /// Writes a page's HTML, visible content or Markdown, as the View Source tab shows it, or its
+    /// screenshot.
     ExportSource {
         url: String,
         rendered: bool,
@@ -216,6 +223,7 @@ impl Command {
             Command::ExportRows { .. } => "export.rows",
             Command::ExportLinks { .. } => "export.links",
             Command::ExportLanguageErrors { .. } => "export.language_errors",
+            Command::ExportResources { .. } => "export.resources",
             Command::ExportSource { .. } => "export.source",
             Command::ExportSitemap(_) => "export.sitemap",
             Command::ExportImagesSitemap(_) => "export.images_sitemap",
@@ -326,11 +334,14 @@ impl Session {
                 let table = self.with_data(|d| crate::proofing::errors_table(urls.iter().filter_map(|u| d.get(u))));
                 write_table(&table, &path)
             }
+            Command::ExportResources { url, all, path } => {
+                let table = self.with_data(|d| d.get(&url).map(|r| crate::reports::page_resources(r, all)));
+                write_table(&table.ok_or("This URL isn't in the crawl")?, &path)
+            }
             Command::ExportSource { url, rendered, what, path } => {
                 let config = self.config();
-                let text = self.with_data(|d| d.get(&url).and_then(|r| crate::bulk::page_text(what, rendered, r, &config)));
-                let (_, text) = text.ok_or("The page has no such text")?;
-                std::fs::write(&path, text).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                let file = self.with_data(|d| d.get(&url).and_then(|r| crate::bulk::page_bytes(what, rendered, r, &config)));
+                std::fs::write(&path, file.ok_or("The page has no such text")?).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Saved the page to {}", path.display()))
             }
             Command::ExportSitemap(path) => self.export_sitemap(false, &path),

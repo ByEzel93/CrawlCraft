@@ -2030,7 +2030,7 @@ fn javascript(f: FilterId, r: &PageRecord) -> bool {
                 F::NofollowOnlyHtml => robots(&j.raw_meta_robots, "nofollow") && !robots(&r.meta_robots, "nofollow"),
                 F::ContainsJsLinks => !j.js_outlinks.is_empty(),
                 F::ContainsJsContent => r.word_count > j.raw_word_count,
-                F::BlockedResources => j.failed_resources > 0,
+                F::BlockedResources => j.blocked_urls().next().is_some(),
                 F::JsErrors => j.count("error") > 0,
                 F::JsWarnings => j.count("warning") > 0,
                 F::ChromeIssues => j.count("issue") > 0,

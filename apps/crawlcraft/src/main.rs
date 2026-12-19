@@ -127,9 +127,9 @@ impl eframe::App for App {
         #[cfg(target_os = "macos")]
         {
             // A language change or a new recently used entry rebuilds the menu bar.
-            let generation = crawlcraft_ui_egui::menu::generation();
+            let generation = crawlcraft_ui_egui::menu::generation(&self.shell);
             if self.native.is_some() && generation != self.menu_generation {
-                self.native = native_menu::NativeMenu::install(ui.ctx());
+                self.native = native_menu::NativeMenu::install(&self.shell, ui.ctx());
                 self.menu_generation = generation;
                 self.shell.native_menu = self.native.is_some();
             }
@@ -301,7 +301,9 @@ fn main() -> eframe::Result<()> {
             }
             // On macOS the menus go in the system menu bar at the top of the screen.
             #[cfg(target_os = "macos")]
-            let native = native_menu::NativeMenu::install(&cc.egui_ctx);
+            let menu_generation = crawlcraft_ui_egui::menu::generation(&shell);
+            #[cfg(target_os = "macos")]
+            let native = native_menu::NativeMenu::install(&shell, &cc.egui_ctx);
             #[cfg(target_os = "macos")]
             {
                 shell.native_menu = native.is_some();
@@ -316,7 +318,7 @@ fn main() -> eframe::Result<()> {
                 #[cfg(target_os = "macos")]
                 native,
                 #[cfg(target_os = "macos")]
-                menu_generation: crawlcraft_ui_egui::menu::generation(),
+                menu_generation,
                 #[cfg(target_os = "macos")]
                 title_bar_styled: false,
             }))

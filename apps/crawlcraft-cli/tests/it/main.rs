@@ -49,13 +49,18 @@ fn the_agent_server_writes_inside_its_write_root_and_nowhere_else() {
             ("export_overview", serde_json::json!({"path": "../read/escaped.csv"})),
             ("export_overview", serde_json::json!({"path": read.join("absolute.csv").to_string_lossy()})),
             ("config_save", serde_json::json!({"path": "profile.json"})),
+            ("multi_export", serde_json::json!({"path": "multi", "overwrite": true, "reports": ["crawl_overview"]})),
+            ("multi_export", serde_json::json!({"path": "../read/multi", "reports": ["crawl_overview"]})),
+            ("multi_export", serde_json::json!({"path": "multi", "folder": read.to_string_lossy(), "reports": ["crawl_overview"]})),
         ],
     );
-    assert_eq!(replies.len(), 4, "every call is answered: {replies:?}");
+    assert_eq!(replies.len(), 7, "every call is answered: {replies:?}");
     assert!(!replies[0].0 && write.join("inside.csv").exists(), "a relative path lands in the write root: {:?}", replies[0]);
     assert!(replies[1].0 && replies[2].0, "paths outside the write root are refused: {replies:?}");
     assert!(std::fs::read_dir(&read).expect("read root").next().is_none(), "nothing was written to the read root");
     assert!(!replies[3].0 && write.join("profile.json").exists(), "the configuration is saved in the write root");
+    assert!(!replies[4].0 && write.join("multi").join("crawl_overview.csv").exists(), "{:?}", replies[4]);
+    assert!(replies[5].0 && replies[6].0, "a Multi-Export is kept to the write root too: {replies:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

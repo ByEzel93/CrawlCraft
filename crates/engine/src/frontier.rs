@@ -33,6 +33,11 @@ impl Frontier {
         self.ready.is_empty() && self.held.is_empty()
     }
 
+    /// Every URL left, those held back last.
+    pub(crate) fn jobs(&self) -> impl Iterator<Item = &Job> {
+        self.ready.iter().chain(self.held.values().flatten())
+    }
+
     pub(crate) fn clear(&mut self) {
         self.ready.clear();
         self.held.clear();

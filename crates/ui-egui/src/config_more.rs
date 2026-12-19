@@ -493,6 +493,7 @@ fn headers_card(ui: &mut Ui, c: &mut CrawlConfig, selected: &mut Option<usize>) 
     });
     ui.add_space(6.0);
     ui.label(egui::RichText::new(tr("The user-agent is set on the User-Agent page.")).color(Theme::c().text_muted));
+    ui.label(egui::RichText::new(tr("Headers with a key, password or cookie aren't saved with a profile or a crawl.")).color(Theme::c().text_muted));
 }
 
 fn standards_auth(shell: &mut Shell, ui: &mut Ui) {

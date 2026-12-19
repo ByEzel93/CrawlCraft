@@ -214,7 +214,7 @@ fn limits(ui: &mut Ui, c: &mut CrawlConfig) {
     });
 }
 
-/// The Limit by URL Path rules: a whole-URL regular expression and the most URLs it may match,
+/// The Limit by URL Path rules: a regular expression and the most URLs it may match,
 /// with a button to remove each, then Add and Delete All. A pattern that isn't a valid regular
 /// expression says so under its row.
 fn path_limits(ui: &mut Ui, list: &mut Vec<(String, u32)>) {
@@ -228,7 +228,7 @@ fn path_limits(ui: &mut Ui, list: &mut Vec<(String, u32)>) {
             ui.label("");
             ui.end_row();
             for (i, (pattern, most)) in list.iter_mut().enumerate() {
-                ui.add_sized([320.0, 22.0], egui::TextEdit::singleline(pattern).hint_text("https://www.example.com/blog/.*"));
+                ui.add_sized([320.0, 22.0], egui::TextEdit::singleline(pattern).hint_text("/blog/"));
                 crate::pages_dialog::spin(ui, most, 1..=u32::MAX);
                 if ui.button("×").on_hover_text(tr("Remove this limit")).clicked() {
                     gone = Some(i);

@@ -101,10 +101,10 @@ struct CrawlArgs {
     /// Requests at once (default 5).
     #[arg(long)]
     threads: Option<usize>,
-    /// Only crawl internal URLs that match this regex whole (repeatable).
+    /// Only crawl internal URLs this regex is found in (repeatable).
     #[arg(long = "include", value_name = "REGEX")]
     includes: Vec<String>,
-    /// Don't crawl URLs that match this regex whole (repeatable).
+    /// Don't crawl URLs this regex is found in (repeatable).
     #[arg(long = "exclude", value_name = "REGEX")]
     excludes: Vec<String>,
     /// The user-agent to send.

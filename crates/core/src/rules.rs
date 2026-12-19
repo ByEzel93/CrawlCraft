@@ -24,12 +24,18 @@ pub struct UrlRules {
 
 /// Whether `pattern` is a regular expression the URL rules can use; the error says why not.
 pub fn check_pattern(pattern: &str) -> Result<(), String> {
-    whole(pattern, false).map(|_| ())
+    anywhere(pattern).map(|_| ())
 }
 
-/// A whole-text match of `pattern`, as Include and Exclude use.
-pub(crate) fn whole(pattern: &str, case_insensitive: bool) -> Result<Regex, String> {
-    RegexBuilder::new(&format!("^(?:{pattern})$")).case_insensitive(case_insensitive).build().map_err(|e| format!("{pattern}: {e}"))
+/// `pattern`, found anywhere in a text: `/blog/` is enough for every URL under it, and `^` and `$`
+/// tie it to the ends.
+fn anywhere(pattern: &str) -> Result<Regex, String> {
+    Regex::new(pattern).map_err(|e| format!("{pattern}: {e}"))
+}
+
+/// A match of the whole text.
+pub(crate) fn whole(pattern: &str) -> Result<Regex, String> {
+    Regex::new(&format!("^(?:{pattern})$")).map_err(|e| format!("{pattern}: {e}"))
 }
 
 pub(crate) fn lines(list: &[String]) -> impl Iterator<Item = &str> {
@@ -50,7 +56,7 @@ pub fn cdn(line: &str) -> Option<Url> {
 impl UrlRules {
     /// Compiles the rules, or says which pattern is not a valid regex.
     pub fn compile(c: &CrawlConfig) -> Result<UrlRules, String> {
-        let list = |v: &[String]| lines(v).map(|p| whole(p, false).map(|r| (p.to_string(), r))).collect::<Result<Vec<_>, _>>();
+        let list = |v: &[String]| lines(v).map(|p| anywhere(p).map(|r| (p.to_string(), r))).collect::<Result<Vec<_>, _>>();
         let replace = c
             .rewrite
             .replace
@@ -69,7 +75,7 @@ impl UrlRules {
                 .link_positions
                 .iter()
                 .filter(|(_, p)| !p.trim().is_empty())
-                .map(|(n, p)| whole(p.trim(), false).map(|r| (n.trim().into(), r)))
+                .map(|(n, p)| anywhere(p.trim()).map(|r| (n.trim().into(), r)))
                 .collect::<Result<_, _>>()?,
             replace,
             rewrite: c.rewrite.clone(),
@@ -80,7 +86,7 @@ impl UrlRules {
                 .path_limits
                 .iter()
                 .filter(|(p, _)| !p.trim().is_empty())
-                .map(|(p, n)| whole(p.trim(), false).map(|r| (r, *n)))
+                .map(|(p, n)| anywhere(p.trim()).map(|r| (r, *n)))
                 .collect::<Result<Vec<_>, _>>()?,
         })
     }
@@ -274,14 +280,25 @@ mod tests {
     }
 
     #[test]
-    fn include_and_exclude_match_the_whole_url() {
+    fn patterns_match_anywhere_unless_tied_to_the_ends() {
         let r = rules(|c| {
-            c.include = vec!["https://a.test/blog/.*".into()];
-            c.exclude = vec![".*\\?replytocom=.*".into()];
+            c.include = vec!["/blog/".into()];
+            c.exclude = vec!["replytocom=".into()];
+            c.exclude_link_paths = vec!["/footer".into()];
+            c.path_limits = vec![("/tag/".into(), 5)];
+            c.link_positions = vec![("Menu".into(), "class='menu'".into())];
         });
-        assert!(r.allows("https://a.test/blog/post"));
-        assert!(!r.allows("https://a.test/shop/blog/x"), "a partial match is not enough");
+        assert!(r.allows("https://a.test/blog/post") && r.allows("https://a.test/shop/blog/x"));
+        assert!(!r.allows("https://a.test/about"));
         assert!(!r.allows("https://a.test/blog/post?replytocom=4"));
+        assert_eq!(r.link_path_excluded("/html/body/footer[@id='f']/a"), Some("/footer"));
+        assert_eq!(r.path_limits_for("https://a.test/tag/x").collect::<Vec<_>>(), [(0, 5)]);
+        assert_eq!(&*r.link_position("/html/body/ul[@class='menu']/li/a"), "Menu");
+        // Written for the whole URL, as earlier versions wanted.
+        let r = rules(|c| c.include = vec!["https://a.test/blog/.*".into()]);
+        assert!(r.allows("https://a.test/blog/post") && !r.allows("https://a.test/about"));
+        let r = rules(|c| c.include = vec!["^https://a.test/$".into()]);
+        assert!(r.allows("https://a.test/") && !r.allows("https://a.test/blog/"));
         assert!(UrlRules::compile(&CrawlConfig { exclude: vec!["(".into()], ..CrawlConfig::default() }).is_err());
     }
 

@@ -1,0 +1,3 @@
+Address,Word Count,Closest Near Duplicate Match,No. Near Duplicates,Flesch Reading Ease Score,Readability,Total Language Errors,Spelling Errors,Grammar Errors,Checked As,Hash,Size (bytes),Indexability,Indexability Status
+http://127.0.0.1:8954/,0,,0,,,,,,,cbf29ce484222325,441,Indexable,
+http://127.0.0.1:8954/iletisim,0,,0,,,,,,,cbf29ce484222325,171,Indexable,

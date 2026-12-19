@@ -1,0 +1,3 @@
+Address,Status Code,Status
+http://127.0.0.1:8954/,200,OK
+http://127.0.0.1:8954/iletisim,200,OK

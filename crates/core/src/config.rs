@@ -917,11 +917,11 @@ pub fn default_soft_404_phrases() -> Vec<String> {
 /// The page areas links are put in until the person changes them, most specific first.
 pub fn default_link_positions() -> Vec<(String, String)> {
     [
-        ("Head", r"(/html(\[.*\])?)?/head[/\[].*"),
-        ("Navigation", r".*/nav[/\[].*"),
-        ("Footer", r".*/footer[/\[].*"),
-        ("Sidebar", r".*(/aside[/\[]|sidebar).*"),
-        ("Header", r".*/header[/\[].*"),
+        ("Head", r"^(/html(\[.*\])?)?/head[/\[]"),
+        ("Navigation", r"/nav[/\[]"),
+        ("Footer", r"/footer[/\[]"),
+        ("Sidebar", r"/aside[/\[]|sidebar"),
+        ("Header", r"/header[/\[]"),
         ("Content", ".*"),
     ]
     .map(|(n, p)| (n.to_string(), p.to_string()))

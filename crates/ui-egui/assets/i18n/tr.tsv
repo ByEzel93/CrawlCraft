@@ -918,7 +918,7 @@ Positions	Konumlar
 No position	Konum yok
 Link Position	Bağlantı Konumu
 Name the areas of a page, such as its navigation or footer. The Inlinks and Outlinks tables show which one each link is in.	Sayfanın bölümlerini adlandırın (ör. gezinme ya da alt bilgi). Gelen ve Giden Bağlantılar tabloları her bağlantının hangisinde olduğunu gösterir.
-The first pattern that matches a link's whole path names its position. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.	Bağlantının yolunun tamamıyla eşleşen ilk desen, konumunun adını verir. Bir bağlantının yolu, içinde bulunduğu öğeleri id ve class değerleriyle sıralar: /html/body/footer[@class='site']/a gibi.
+The first pattern found in a link's path names its position. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.	Bir bağlantının yolunda bulunan ilk desen, onun konumunu belirler. Bir bağlantının yolu, içinde bulunduğu öğeleri id ve class değerleriyle sıralar: /html/body/footer[@class='site']/a gibi.
 Standards Based	Standartlara Dayalı
 Forms Based	Formlara Dayalı
 Profiles	Profiller
@@ -1300,8 +1300,6 @@ Treat other subdomains of the site as internal.	Sitenin diğer alt alan adların
 Read the site's XML sitemaps and crawl the URLs they list.	Sitenin XML site haritalarını okur ve listelenen URL'leri tarar.
 Crawl Limits	Tarama Sınırları
 Per URL	URL Başına
-Following	İzleme
-Analysis	Analiz
 Follow redirects to the end, also in list mode.	Yönlendirmeleri sonuna kadar izler, liste modunda da.
 Crawl canonical targets, also in list mode.	Kanonik hedefleri tarar, liste modunda da.
 Hosts	Sunucular
@@ -2165,3 +2163,21 @@ The HTTP Headers tab and exports. The Security filters keep working.	HTTP Başl�
 Off, the noindex and nofollow it holds aren't seen.	Kapalıyken içindeki noindex ve nofollow görülmez.
 View Source, the page exports and AI prompts that read the HTML need it.	Kaynağı Görüntüle, sayfa dışa aktarımları ve HTML okuyan yapay zeka istemleri buna ihtiyaç duyar.
 With JavaScript rendering, View Source, the page exports and AI prompts that read the HTML need it.	JavaScript işlemede Kaynağı Görüntüle, sayfa dışa aktarımları ve HTML okuyan yapay zeka istemleri buna ihtiyaç duyar.
+From <img> tags. An image linked with <a> is checked either way.	<img> etiketlerinden. <a> ile bağlanan görsel her durumda denetlenir.
+From <video> and <audio> tags.	<video> ve <audio> etiketlerinden.
+From <link rel="stylesheet"> tags.	<link rel="stylesheet"> etiketlerinden.
+From the src of <script> tags.	<script> etiketlerinin src değerinden.
+From <param> and <embed> tags.	<param> ve <embed> etiketlerinden.
+Links to other pages of the site.	Sitenin diğer sayfalarına giden bağlantılar.
+Links to other sites. Their pages are checked, never read.	Başka sitelere giden bağlantılar. Sayfaları denetlenir, içerikleri okunmaz.
+From <link rel="canonical"> tags.	<link rel="canonical"> etiketlerinden.
+From <link rel="next"> and <link rel="prev"> tags.	<link rel="next"> ve <link rel="prev"> etiketlerinden.
+From <link rel="alternate"> tags that name a language.	Dil belirten <link rel="alternate"> etiketlerinden.
+From <link rel="amphtml"> tags.	<link rel="amphtml"> etiketlerinden.
+From <meta http-equiv="refresh"> tags.	<meta http-equiv="refresh"> etiketlerinden.
+From <iframe> tags.	<iframe> etiketlerinden.
+From <link rel="alternate"> tags for screens up to 640 pixels wide.	640 piksele kadar ekranlar için verilen <link rel="alternate"> etiketlerinden.
+Links a crawler can't follow, such as javascript: ones.	javascript: bağlantıları gibi, bir tarayıcının izleyemediği bağlantılar.
+Depth is the fewest links from the start URL.	Derinlik, başlangıç URL'sinden en az kaç bağlantıyla gelindiğidir.
+2 leaves out /a/b/c/page.html.	2, /a/b/c/page.html adresini dışarıda bırakır.
+2 leaves out /?a=1&b=2&c=3.	2, /?a=1&b=2&c=3 adresini dışarıda bırakır.

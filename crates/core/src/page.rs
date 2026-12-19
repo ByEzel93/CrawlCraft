@@ -162,6 +162,7 @@ pub struct Hreflang {
 
 /// The structured data found in a page.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct StructuredData {
     pub jsonld: u32,
     pub microdata: u32,
@@ -171,19 +172,14 @@ pub struct StructuredData {
     /// Distinct types named (`Product`, `Organization`...), in order of appearance.
     pub types: Vec<String>,
     /// Types named, repeats included.
-    #[serde(default)]
     pub total_types: u32,
     /// Why each of `parse_errors` can't be read.
-    #[serde(default)]
     pub errors: Vec<String>,
     /// What the checks found.
-    #[serde(default)]
     pub findings: Vec<Finding>,
     /// The rich result features its items ask for.
-    #[serde(default)]
     pub features: Vec<Detected>,
     /// How the checks took names, for looking at the page again.
-    #[serde(default)]
     pub case_sensitive: bool,
 }
 
@@ -200,6 +196,7 @@ impl StructuredData {
 
 /// Everything known about one URL.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct PageRecord {
     pub address: String,
     pub internal: bool,
@@ -219,7 +216,6 @@ pub struct PageRecord {
     pub x_robots_tag: Option<String>,
     pub meta_refresh: Option<String>,
     /// The page's `<base href>`, against which its relative URLs resolve.
-    #[serde(default)]
     pub base_href: Option<String>,
     pub canonicals: Vec<String>,
     pub redirect_url: Option<String>,
@@ -238,7 +234,6 @@ pub struct PageRecord {
     pub blocked_by_robots: bool,
     /// robots.txt disallows the URL, but it was fetched all the same (Ignore robots.txt but report
     /// status): its response is reported as usual and its indexability says it's blocked.
-    #[serde(default)]
     pub robots_disallowed: bool,
     pub mixed_content: bool,
     pub insecure_form: bool,
@@ -267,7 +262,6 @@ pub struct PageRecord {
     /// The rendered HTML, kept for View Source (capped like `source`).
     pub rendered_source: Option<String>,
     /// What the PageSpeed API said, for pages it was asked about.
-    #[serde(default)]
     pub pagespeed: Option<Box<crate::pagespeed::PageSpeed>>,
 }
 
@@ -282,6 +276,7 @@ pub struct ConsoleEntry {
 
 /// What JavaScript rendering found on a page, next to the original HTML.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct JsAudit {
     pub raw_titles: Vec<String>,
     pub raw_h1: Vec<String>,
@@ -313,6 +308,7 @@ impl JsAudit {
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct PageAudit {
     pub title_outside_head: bool,
     pub meta_outside_head: bool,
@@ -371,6 +367,13 @@ impl PageAudit {
     /// The first value of an Open Graph or card tag.
     pub fn tag<'a>(tags: &'a [(String, String)], name: &str) -> Option<&'a str> {
         tags.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+    }
+}
+
+/// What a record saved by an older version lacks is filled in from here.
+impl Default for PageRecord {
+    fn default() -> Self {
+        PageRecord::new(String::new(), false, 0)
     }
 }
 
@@ -462,5 +465,38 @@ impl PageRecord {
 
     pub fn https(&self) -> bool {
         self.address.starts_with("https://")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    /// Every object in `v`, as paths of keys.
+    fn objects(v: &Value, at: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+        if let Value::Object(o) = v {
+            out.push(at.clone());
+            for (k, inner) in o {
+                at.push(k.clone());
+                objects(inner, at, out);
+                at.pop();
+            }
+        }
+    }
+
+    #[test]
+    fn a_record_saved_before_a_field_was_added_still_opens() {
+        let record = PageRecord { js: Some(Box::default()), ..PageRecord::default() };
+        let whole = serde_json::to_value(&record).expect("a record is saved");
+        let mut found = Vec::new();
+        objects(&whole, &mut Vec::new(), &mut found);
+        for path in found {
+            let mut older = whole.clone();
+            let Some(Value::Object(o)) = path.iter().try_fold(&mut older, |v, k| v.get_mut(k)) else { panic!("{path:?}") };
+            o.clear();
+            let read = serde_json::from_value::<PageRecord>(older);
+            assert!(read.is_ok(), "without the fields of {path:?}: {:?}", read.err());
+        }
     }
 }

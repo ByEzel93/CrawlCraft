@@ -1,5 +1,7 @@
 //! Drawn widgets shared by the panels: the data table, tab strips and small painted controls.
 
+use std::cmp::{Ordering, Reverse};
+
 use egui::{Align2, Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use crate::theme::Theme;
@@ -573,6 +575,49 @@ impl TableState {
             self.widths = defaults.to_vec();
             self.sort = None;
         }
+    }
+}
+
+/// A cell's place in a sorted column: numbers by value, then texts by their letters.
+#[derive(Debug, PartialEq)]
+struct SortKey(Option<f64>, String);
+
+impl SortKey {
+    fn of(cell: &str) -> SortKey {
+        let cell = cell.trim();
+        let number = cell.trim_end_matches('%').replacen(',', ".", 1);
+        // Words such as "inf" and "nan" would be read as numbers too.
+        let number = Some(number).filter(|n| n.starts_with(|c: char| c.is_ascii_digit() || c == '-')).and_then(|n| n.parse().ok());
+        SortKey(number, cell.to_lowercase())
+    }
+}
+
+impl Eq for SortKey {}
+
+impl PartialOrd for SortKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for SortKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let by_number = match (self.0, other.0) {
+            (Some(a), Some(b)) => a.total_cmp(&b),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        };
+        by_number.then_with(|| self.1.cmp(&other.1))
+    }
+}
+
+/// Puts `rows` in the order of the column a table is sorted by. Equal rows keep their order.
+pub fn sort_by_column<T>(rows: &mut [T], sort: Option<(usize, bool)>, cell: impl Fn(&T, usize) -> String) {
+    match sort {
+        Some((col, true)) => rows.sort_by_cached_key(|r| SortKey::of(&cell(r, col))),
+        Some((col, false)) => rows.sort_by_cached_key(|r| Reverse(SortKey::of(&cell(r, col)))),
+        None => {}
     }
 }
 
@@ -1392,6 +1437,18 @@ mod tests {
 
     fn click(row: usize, shift: bool, command: bool) -> TableEvents {
         TableEvents { clicked_row: Some(row), modifiers: egui::Modifiers { shift, command, ..Default::default() }, ..Default::default() }
+    }
+
+    #[test]
+    fn rows_sort_by_value_and_equal_ones_keep_their_order() {
+        let sorted = |cells: &[&str], up: bool| {
+            let mut rows: Vec<(usize, &str)> = cells.iter().copied().enumerate().collect();
+            super::sort_by_column(&mut rows, Some((0, up)), |r, _| r.1.to_string());
+            rows.into_iter().map(|r| r.0).collect::<Vec<_>>()
+        };
+        assert_eq!(sorted(&["10", "9", "-1", "5a", "nan", "Inf", "info"], true), [2, 1, 0, 3, 5, 6, 4]);
+        assert_eq!(sorted(&["12,50%", "3.25%", "100%"], true), [1, 0, 2]);
+        assert_eq!(sorted(&["a", "b", "A"], false), [1, 0, 2]);
     }
 
     #[test]

@@ -31,6 +31,8 @@ pub struct State {
     rules: Option<(Key, a11y::ByOutcome)>,
     /// The places of a picked rule.
     places: Option<(Key, Line, Vec<a11y::Place>)>,
+    /// The order the places are in.
+    order: Option<(usize, bool)>,
     place: Option<usize>,
     tree: TableState,
     table: TableState,
@@ -47,6 +49,7 @@ impl Default for State {
             picked: None,
             rules: None,
             places: None,
+            order: None,
             place: None,
             tree: TableState::default(),
             table: TableState::default(),
@@ -78,7 +81,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
         placeholder(ui, &tr(why));
         return 0;
     }
-    let lines = lines(rules, &s.open, &needle);
+    let lines = lines(rules, &s.open, &needle, s.tree.sort);
     let area = ui.available_rect_before_wrap();
     let (left, right) = widgets::split(ui, "accessibility_edge", area, &mut s.share, true);
     tree(&mut ui.new_child(egui::UiBuilder::new().max_rect(left)), &lines, s, !needle.is_empty());
@@ -90,12 +93,16 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
         return count;
     };
     let line = (outcome, Some(rule));
-    if s.places.as_ref().is_none_or(|(k, l, _)| (k, *l) != (&key, line)) {
+    if s.order != s.table.sort || s.places.as_ref().is_none_or(|(k, l, _)| (k, *l) != (&key, line)) {
         // During a crawl the data changes all the time; the same pages keep their place.
         if s.places.as_ref().is_none_or(|(k, l, _)| (&k.1, *l) != (&key.1, line)) {
             s.place = None;
         }
-        let found = shell.session.with_data(|d| a11y::places(urls.iter().filter_map(|u| d.get(u)), outcome, rule, SHOWN));
+        let limit = if s.table.sort.is_some() { usize::MAX } else { SHOWN };
+        let mut found = shell.session.with_data(|d| a11y::places(urls.iter().filter_map(|u| d.get(u)), outcome, rule, limit));
+        widgets::sort_by_column(&mut found, s.table.sort, place_cell);
+        found.truncate(SHOWN);
+        s.order = s.table.sort;
         s.places = Some((key, line, found));
     }
     if let Some(chosen) = places(&mut side, rule, s) {
@@ -105,14 +112,15 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
 }
 
 /// The rows on screen. A search opens every outcome and leaves the rules that match.
-fn lines(rules: &[(Outcome, Vec<u16>)], open: &HashSet<Outcome>, needle: &str) -> Vec<Line> {
+fn lines(rules: &[(Outcome, Vec<u16>)], open: &HashSet<Outcome>, needle: &str, sort: Option<(usize, bool)>) -> Vec<Line> {
     let mut out = Vec::new();
     for (outcome, rules) in rules {
         let fits = |i: &&u16| {
             let r = &RULES[usize::from(**i)];
             needle.is_empty() || [r.label, r.level.label(), r.impact.label()].iter().any(|t| tr(t).to_lowercase().contains(needle))
         };
-        let found: Vec<u16> = rules.iter().filter(fits).copied().collect();
+        let mut found: Vec<u16> = rules.iter().filter(fits).copied().collect();
+        widgets::sort_by_column(&mut found, sort, |&i, col| rule_cell(i, col));
         if found.is_empty() {
             continue;
         }
@@ -122,6 +130,15 @@ fn lines(rules: &[(Outcome, Vec<u16>)], open: &HashSet<Outcome>, needle: &str) -
         }
     }
     out
+}
+
+fn rule_cell(i: u16, col: usize) -> String {
+    let r = &RULES[usize::from(i)];
+    tr(match col {
+        0 => r.label,
+        1 => r.level.label(),
+        _ => r.impact.label(),
+    })
 }
 
 fn group(outcome: Outcome) -> String {
@@ -139,12 +156,10 @@ fn tree(ui: &mut Ui, lines: &[Line], s: &mut State, searching: bool) {
         Some((outcome, None)) => TreeCell { branch: true, open: searching || s.open.contains(outcome), bare: true, ..Default::default() },
         _ => TreeCell { depth: 1, bare: true, ..Default::default() },
     };
-    let cell = |(outcome, rule): Line, col: usize| match (rule.map(|i| &RULES[usize::from(i)]), col) {
-        (None, 0) => group(outcome),
-        (Some(r), 0) => tr(r.label),
-        (Some(r), 1) => tr(r.level.label()),
-        (Some(r), _) => tr(r.impact.label()),
-        _ => String::new(),
+    let cell = |(outcome, rule): Line, col: usize| match rule {
+        Some(i) => rule_cell(i, col),
+        None if col == 0 => group(outcome),
+        None => String::new(),
     };
     let ev = DataTable {
         id: "accessibility_tree",
@@ -197,16 +212,19 @@ fn header(ui: &mut Ui, rule: &a11y::Rule) {
     }
 }
 
-fn places(ui: &mut Ui, rule: u16, s: &mut State) -> Option<Show> {
-    header(ui, &RULES[usize::from(rule)]);
-    let found = s.places.as_ref().map(|(_, _, p)| p.as_slice()).unwrap_or_default();
-    s.table.ensure(&[230.0, 420.0]);
-    let cell = |p: &a11y::Place, col: usize| match (col, &p.selector, p.more) {
+fn place_cell(p: &a11y::Place, col: usize) -> String {
+    match (col, &p.selector, p.more) {
         (0, ..) => p.address.clone(),
         (_, Some(selector), _) => selector.clone(),
         (_, None, 0) => String::new(),
         (_, None, n) => tr_args("{0} elements not listed", &[&n.to_string()]),
-    };
+    }
+}
+
+fn places(ui: &mut Ui, rule: u16, s: &mut State) -> Option<Show> {
+    header(ui, &RULES[usize::from(rule)]);
+    let found = s.places.as_ref().map(|(_, _, p)| p.as_slice()).unwrap_or_default();
+    s.table.ensure(&[230.0, 420.0]);
     let ev = DataTable {
         id: "accessibility_places",
         name: &tr("Location on Page"),
@@ -221,14 +239,14 @@ fn places(ui: &mut Ui, rule: u16, s: &mut State) -> Option<Show> {
         tree: None,
         marks: None,
     }
-    .show(ui, &mut s.table, |row, col| cell(&found[row], col));
-    s.place = ev.clicked_row.or(ev.moved_to).or(ev.secondary_row).or(s.place);
+    .show(ui, &mut s.table, |row, col| place_cell(&found[row], col));
+    s.place = ev.clicked_row.or(ev.moved_to).or(ev.secondary_row).or(s.place.filter(|_| ev.sort_column.is_none()));
     let menu_cell = s.table.menu_cell;
     let mut chosen = None;
     ev.response.as_ref()?.context_menu(|ui| {
         let Some((p, col)) = menu_cell.and_then(|(row, col)| found.get(row).map(|p| (p, col))) else { return };
         if ui.button(tr("Copy")).clicked() {
-            ui.ctx().copy_text(cell(p, col));
+            ui.ctx().copy_text(place_cell(p, col));
         }
         let Some(selector) = &p.selector else { return };
         ui.separator();
@@ -279,8 +297,8 @@ mod tests {
     fn closed_outcomes_hide_their_rules_until_a_search_finds_them() {
         let rules = [(Outcome::Fail, vec![0, 1]), (Outcome::Pass, vec![2])];
         let open = HashSet::from([Outcome::Fail]);
-        assert_eq!(lines(&rules, &open, ""), [(Outcome::Fail, None), (Outcome::Fail, Some(0)), (Outcome::Fail, Some(1)), (Outcome::Pass, None)]);
+        assert_eq!(lines(&rules, &open, "", None), [(Outcome::Fail, None), (Outcome::Fail, Some(0)), (Outcome::Fail, Some(1)), (Outcome::Pass, None)]);
         let needle = RULES[2].label.to_lowercase();
-        assert_eq!(lines(&rules, &open, &needle), [(Outcome::Pass, None), (Outcome::Pass, Some(2))]);
+        assert_eq!(lines(&rules, &open, &needle, None), [(Outcome::Pass, None), (Outcome::Pass, Some(2))]);
     }
 }

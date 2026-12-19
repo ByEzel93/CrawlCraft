@@ -8,7 +8,7 @@ use crawlcraft_engine::{LINK_HEADERS, LinkGroup, LinkRow, LinkTable, LinkView, l
 use egui::{self, Rect, Ui, pos2};
 
 use crate::Shell;
-use crate::details::{Rows, TextRows, containing, table_of};
+use crate::details::{Rows, TextRows, arranged, table_of};
 use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{self, RowSelection, TableState};
@@ -16,8 +16,9 @@ use crate::widgets::{self, RowSelection, TableState};
 /// The most rows the lower table shows; Export writes them all.
 const SHOWN: usize = 5000;
 
-/// What the rows depend on: view generation, table, URLs, search, view and the chosen anchor text.
-type Key = (u64, LinkTable, Vec<String>, String, LinkView, Option<String>);
+/// What the rows depend on: view generation, table, URLs, search, view, the chosen anchor text and
+/// the sort.
+type Key = (u64, LinkTable, Vec<String>, String, LinkView, Option<String>, Option<(usize, bool)>);
 
 #[derive(Default)]
 pub struct State {
@@ -131,7 +132,8 @@ fn kind_name(k: LinkKind) -> String {
 /// The rows of `table` for `urls`, worked out again only when something they depend on changes.
 fn rows(shell: &mut Shell, table: LinkTable, urls: &[String], anchor: Option<&str>) -> Arc<Vec<LinkRow>> {
     let view = shell.links.view(table);
-    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.detail_needle(), view, anchor.map(str::to_string));
+    let sort = if anchor.is_some() { shell.links.below.0.sort } else { shell.detail_table.sort };
+    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.detail_needle(), view, anchor.map(str::to_string), sort);
     if let Some((k, rows)) = &shell.links.rows
         && *k == key
     {
@@ -139,14 +141,16 @@ fn rows(shell: &mut Shell, table: LinkTable, urls: &[String], anchor: Option<&st
     }
     let needle = &key.3;
     let found = shell.session.with_data(|d| {
-        if let Some(text) = anchor {
-            return links::with_anchor(d, table, urls, &view, text, SHOWN);
+        // The first rows of the whole list in this order, not the first rows put in order.
+        let limit = if sort.is_none() && (anchor.is_some() || needle.is_empty()) { SHOWN } else { usize::MAX };
+        let mut all = match anchor {
+            Some(text) => links::with_anchor(d, table, urls, &view, text, limit),
+            None => links::rows(d, table, urls, &view, limit),
+        };
+        if anchor.is_none() && !needle.is_empty() {
+            all.retain(|l| (0..LINK_HEADERS.len()).any(|c| cell(l, c).to_lowercase().contains(needle)));
         }
-        if needle.is_empty() {
-            return links::rows(d, table, urls, &view, SHOWN);
-        }
-        let mut all = links::rows(d, table, urls, &view, usize::MAX);
-        all.retain(|l| (0..LINK_HEADERS.len()).any(|c| cell(l, c).to_lowercase().contains(needle)));
+        widgets::sort_by_column(&mut all, sort, cell);
         all.truncate(SHOWN);
         all
     });
@@ -157,7 +161,7 @@ fn rows(shell: &mut Shell, table: LinkTable, urls: &[String], anchor: Option<&st
 
 fn anchors(shell: &mut Shell, table: LinkTable, urls: &[String]) -> Arc<TextRows> {
     let view = shell.links.view(table);
-    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.detail_needle(), view, None);
+    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.detail_needle(), view, None, shell.detail_table.sort);
     if let Some((k, rows)) = &shell.links.anchors
         && *k == key
     {
@@ -171,7 +175,7 @@ fn anchors(shell: &mut Shell, table: LinkTable, urls: &[String]) -> Arc<TextRows
         cells[7] = tr(&cells[7]);
         cells
     };
-    let rows = Arc::new(containing(found.iter().map(text).collect(), &key.3));
+    let rows = Arc::new(arranged(found.iter().map(text).collect(), &key.3, key.6));
     shell.links.anchors = Some((key, rows.clone()));
     rows
 }

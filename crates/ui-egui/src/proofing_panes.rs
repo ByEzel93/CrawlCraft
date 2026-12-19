@@ -10,7 +10,7 @@ use egui::{Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use crate::config_window::Page;
 use crate::i18n::{decimal, tr, tr_args};
 use crate::theme::Theme;
-use crate::widgets::{DataTable, Glyph, TableState, light_button, rows_text, search_field, toggle_button};
+use crate::widgets::{DataTable, Glyph, TableState, light_button, rows_text, search_field, sort_by_column, toggle_button};
 use crate::{DetailTab, Shell};
 use crawlcraft_core::spelling::{ErrorKind, LanguageError, Section, rule_of};
 use crawlcraft_core::{FilterId, TabId};
@@ -28,7 +28,7 @@ const SAMPLE: f32 = 190.0;
 /// What the error list of the side tab depends on: the results, the kind, the search and the sort.
 type ListKey = (u64, Option<ErrorKind>, String, Option<(usize, bool)>);
 /// What the details depend on: the results, the URLs, the part of the page and the search.
-type DetailsKey = (u64, Vec<String>, Option<Section>, String);
+type DetailsKey = (u64, Vec<String>, Option<Section>, String, Option<(usize, bool)>);
 
 /// The two tabs' choices and what they worked out last.
 #[derive(Default)]
@@ -55,7 +55,7 @@ fn has(e: &LanguageError, needle: &str) -> bool {
 /// The errors of the selected URLs, in the chosen part of the page.
 pub fn details(shell: &mut Shell, mut urls: Vec<String>) -> Arc<Vec<OnPage>> {
     urls.truncate(MAX_URLS);
-    let key = (shell.session.view_generation(), urls, shell.proofing.section, shell.detail_needle());
+    let key = (shell.session.view_generation(), urls, shell.proofing.section, shell.detail_needle(), shell.detail_table.sort);
     if let Some((k, rows)) = &shell.proofing.details
         && *k == key
     {
@@ -63,6 +63,10 @@ pub fn details(shell: &mut Shell, mut urls: Vec<String>) -> Arc<Vec<OnPage>> {
     }
     let mut rows = shell.session.with_data(|d| proofing::on_pages(key.1.iter().filter_map(|u| d.get(u))));
     rows.retain(|r| key.2.is_none_or(|s| r.error.section == s) && has(&r.error, &key.3));
+    if key.4.is_some_and(|s| s.0 == 4) {
+        proofing::look_up(rows.iter().map(|r| (r.language.as_str(), &r.error)));
+    }
+    sort_by_column(&mut rows, key.4, cell);
     let rows = Arc::new(rows);
     shell.proofing.details = Some((key, rows.clone()));
     rows

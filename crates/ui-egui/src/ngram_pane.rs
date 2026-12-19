@@ -1,7 +1,6 @@
 //! The lower window's N-grams tab: the words and phrases the selected pages use, and beside them
 //! the pages that use the picked ones, or a word cloud.
 
-use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
@@ -134,14 +133,9 @@ impl Rows {
             (source.is_none() || counts.uses(source) > 0) && (needle.is_empty() || cells.iter().any(|c| c.to_lowercase().contains(needle)))
         };
         self.shown = (0..self.all.len()).filter(|&i| fits(&self.all[i])).collect();
-        if let Some((col, up)) = sort {
-            let cell = |i: usize| self.all[i].0.get(col).map(String::as_str).unwrap_or_default();
-            // Equal rows follow the first column.
-            self.shown.sort_by(|&a, &b| {
-                let order = compare(cell(a), cell(b));
-                (if up { order } else { order.reverse() }).then_with(|| self.all[a].0.cmp(&self.all[b].0))
-            });
-        }
+        // Equal rows follow the first column.
+        self.shown.sort_by(|&a, &b| self.all[a].0.cmp(&self.all[b].0));
+        widgets::sort_by_column(&mut self.shown, sort, |&i, col| self.all[i].0.get(col).cloned().unwrap_or_default());
         self.made = Some(now);
         true
     }
@@ -152,15 +146,6 @@ impl Rows {
 
     fn export(&self, headers: &[&str]) -> Table {
         Table { headers: headers.iter().map(|h| (*h).to_string()).collect(), rows: self.shown.iter().map(|&i| self.all[i].0.clone()).collect() }
-    }
-}
-
-/// Numbers (and percentages) by value, anything else by its letters.
-fn compare(a: &str, b: &str) -> Ordering {
-    let number = |t: &str| t.trim_end_matches('%').parse::<f64>().ok();
-    match (number(a), number(b)) {
-        (Some(a), Some(b)) => a.total_cmp(&b),
-        _ => a.cmp(b),
     }
 }
 

@@ -641,6 +641,9 @@ and writes one CSV per supported tab, then prints the issues.
     side doesn't have (redirect chains outside the site) falls back to that side's All.
   - Changing the tab, filter or search keeps only the selected rows still shown.
   - The lower window shows at most 5,000 link rows; its Export writes all of them.
+  - Its tables sort by the column that is clicked, the other way round on the next click: numbers by
+    value, then texts. Of a longer list of links the first 5,000 in that order are shown. An export
+    keeps the crawl's order.
   - During a crawl the cross-page analysis, the filter counts and the table rows are worked out
     again at most once a second (on a 1,389-URL test crawl one recount took about 18 ms). They
     used to be worked out every frame, which made the window lag on bigger sites.

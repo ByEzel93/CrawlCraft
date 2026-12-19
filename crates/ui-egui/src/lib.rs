@@ -210,8 +210,8 @@ impl OverviewTab {
 /// What the visible rows depend on: data generation, tab, filter, search text and sort.
 type RowKey = (u64, TabId, FilterId, String, Option<(usize, bool)>);
 
-/// What a lower tab's lines depend on: tab, view generation, URLs and search.
-type DetailRowsKey = (DetailTab, u64, Vec<String>, String);
+/// What a lower tab's lines depend on: tab, view generation, URLs, search and sort.
+type DetailRowsKey = (DetailTab, u64, Vec<String>, String, Option<(usize, bool)>);
 
 /// The rows of the current tab and filter, sorted, cached by data generation.
 #[derive(Default)]
@@ -579,7 +579,7 @@ impl Shell {
         urls: &[String],
         make: impl FnOnce(&crawlcraft_engine::session::CrawlData, &crawlcraft_core::AnalysisOptions) -> details::TextRows,
     ) -> Arc<details::TextRows> {
-        let key = (self.detail_tab, self.session.view_generation(), urls.to_vec(), self.detail_needle());
+        let key = (self.detail_tab, self.session.view_generation(), urls.to_vec(), self.detail_needle(), self.detail_table.sort);
         if let Some((k, rows)) = &self.detail_rows
             && *k == key
         {
@@ -587,7 +587,7 @@ impl Shell {
         }
         let analysis = self.analysis();
         let found = self.session.with_data(|d| make(d, &analysis.options));
-        let rows = Arc::new(details::containing(found, &key.3));
+        let rows = Arc::new(details::arranged(found, &key.3, key.4));
         self.detail_rows = Some((key, rows.clone()));
         rows
     }
@@ -645,6 +645,10 @@ impl Shell {
     pub fn detail_context(&mut self, (tab, urls): (DetailTab, Vec<String>)) {
         let context = (tab, urls, self.detail_needle());
         if self.detail_context.as_ref() != Some(&context) {
+            // Another tab has other columns.
+            if self.detail_context.as_ref().is_some_and(|c| c.0 != tab) {
+                self.detail_table.sort = None;
+            }
             self.detail_selection.clear();
             self.detail_context = Some(context);
         }

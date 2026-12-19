@@ -208,6 +208,8 @@ fn tree(ui: &mut Ui, lines: &[Line], shown: &[usize], s: (&mut HashSet<usize>, &
         marks: Some(&mark),
     }
     .show(ui, state, |row, col| line(row).map(|l| if col == 0 { l.name.clone() } else { l.value.clone() }).unwrap_or_default());
+    // The properties stay in the page's order.
+    state.sort = None;
     if let Some(&i) = ev.toggled_row.and_then(|r| shown.get(r))
         && !closed.remove(&i)
     {
@@ -241,13 +243,15 @@ fn text(p: &Problem) -> String {
 fn issues(ui: &mut Ui, line: &Line, state: &mut TableState) {
     widgets::heading(ui, &format!("{} {}", tr("Property:"), line.name));
     state.ensure(&[130.0, 90.0, 420.0]);
+    let mut problems: Vec<&Problem> = line.problems.iter().collect();
+    widgets::sort_by_column(&mut problems, state.sort, |p, col| cell(p, col));
     let empty = if line.under.is_some() { "No issues here, but a property under it has one" } else { "No issues" };
     let ev = DataTable {
         id: "structured_issues",
         name: &tr("Issues"),
         headers: &["Validation Type", "Issue Severity", "Details"].map(tr),
         numeric: &[false; 3],
-        rows: line.problems.len(),
+        rows: problems.len(),
         selected: None,
         marked: None,
         row_numbers: false,
@@ -256,12 +260,12 @@ fn issues(ui: &mut Ui, line: &Line, state: &mut TableState) {
         tree: None,
         marks: None,
     }
-    .show(ui, state, |row, col| cell(&line.problems[row], col));
+    .show(ui, state, |row, col| cell(problems[row], col));
     let menu_cell = state.menu_cell;
     if let Some(resp) = &ev.response {
         resp.context_menu(|ui| {
             if ui.button(tr("Copy")).clicked() {
-                ui.ctx().copy_text(menu_cell.and_then(|(row, col)| line.problems.get(row).map(|p| cell(p, col))).unwrap_or_default());
+                ui.ctx().copy_text(menu_cell.and_then(|(row, col)| problems.get(row).map(|p| cell(p, col))).unwrap_or_default());
             }
         });
     }

@@ -326,8 +326,7 @@ and writes one CSV per supported tab, then prints the issues.
   - tap targets under 24×24 px (Target Size; a11y `target-size`, WCAG 2.2 AA);
   - the share of text under 12 px (Illegible Font Size above 40%);
   - content wider than the viewport (Content Not Sized Correctly);
-  - text below the WCAG contrast ratio (a11y `color-contrast`, WCAG 2.0 AA; 4.5:1, or 3:1 for large text);
-  - resources that failed or returned 400 or more (Pages with Blocked Resources).
+  - text below the WCAG contrast ratio (a11y `color-contrast`, WCAG 2.0 AA; 4.5:1, or 3:1 for large text).
   The limits follow Lighthouse and WCAG.
 - **JavaScript tab filters**, in the original's order:
   - "Only in Rendered HTML": absent from the original HTML, present after rendering.
@@ -1435,6 +1434,22 @@ From the original's panel classes and texts.
 - Keywords: whole words in any case, shown in bold; they don't change the cut. The description prefix
   (80 characters at most) takes room from the description, the rich snippet line doesn't (jar).
 - The site's icon isn't loaded; the circle has the host's first letter (ours).
+
+## Rendered Page tab
+
+- While a page is rendered, each request is checked first (jar). Not loaded: files robots.txt
+  disallows, when it's respected; what Exclude names; kinds of files the crawl doesn't check;
+  `/favicon.ico`.
+- The table has the files the page asked for, each address once: Blocked Resources (chosen first) or All
+  Resources, beside the screenshot (jar). Blocked: the answer is neither 2xx nor 3xx (jar), so also
+  files with no answer and those robots.txt disallows. The "Pages with Blocked Resources" filter and
+  export go by the same rule.
+- Left out: requests the page stopped itself, those still running when it was read, and files the
+  configuration keeps from loading. At most 2,000 are kept for a page (ours).
+- The original shows the crawl's own record of each file; here it's what the browser got, so a file
+  that isn't in the crawl is listed too (ours).
+- A screenshot too tall to be seen whole is shown by its width and scrolled (ours). Its
+  context menu saves it, as PNG (the original saves JPG).
 
 ## View Source tab
 

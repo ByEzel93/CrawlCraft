@@ -229,7 +229,16 @@ impl Drop for Browser {
 const FAVICON: &str = "/favicon.ico";
 
 /// Whether an address may be loaded while a page is rendered.
-pub type Gate<'g> = &'g dyn Fn(&str) -> bool;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pass {
+    Yes,
+    /// The configuration leaves it out.
+    Excluded,
+    /// robots.txt forbids it.
+    Disallowed,
+}
+
+pub type Gate<'g> = &'g dyn Fn(&str) -> Pass;
 
 /// One tab, closed when dropped.
 pub struct Page<'g> {
@@ -241,7 +250,7 @@ pub struct Page<'g> {
     /// The resource types that aren't loaded.
     blocked: Vec<String>,
     gate: Option<Gate<'g>>,
-    /// The addresses the gate refused.
+    /// The addresses robots.txt didn't let it load.
     pub refused: HashSet<String>,
     /// What sites that ask for a password get, and the requests that got it already.
     credentials: Vec<Credential>,
@@ -322,10 +331,12 @@ impl<'g> Page<'g> {
                 Some(("Fetch.failRequest", json!({ "requestId": id, "errorReason": "BlockedByClient" })))
             }
             "Fetch.requestPaused"
-                if let Some(url) = p["request"]["url"].as_str()
-                    && self.gate.is_some_and(|allows| url.starts_with("http") && !allows(url)) =>
+                if let Some(url) = p["request"]["url"].as_str().filter(|u| u.starts_with("http"))
+                    && let Some(refusal) = self.gate.map(|pass| pass(url)).filter(|p| *p != Pass::Yes) =>
             {
-                self.refused.insert(url.to_string());
+                if refusal == Pass::Disallowed {
+                    self.refused.insert(url.to_string());
+                }
                 Some(("Fetch.failRequest", json!({ "requestId": id, "errorReason": "BlockedByClient" })))
             }
             "Fetch.requestPaused" => Some(("Fetch.continueRequest", json!({ "requestId": id }))),

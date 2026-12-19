@@ -632,6 +632,14 @@ pub fn page_text(what: PageFile, rendered: bool, r: &PageRecord, config: &CrawlC
     page_file(what, source, r, &config.content_area.cleaned(), &config.markdown)
 }
 
+/// `what` of a page as a file's content: its text as [`page_text`] has it, or its screenshot.
+pub fn page_bytes(what: PageFile, rendered: bool, r: &PageRecord, config: &CrawlConfig) -> Option<Vec<u8>> {
+    match what {
+        PageFile::Screenshot => r.js.as_ref()?.screenshot.as_ref().map(|png| png.to_vec()),
+        _ => page_text(what, rendered, r, config).map(|(_, text)| text.into_bytes()),
+    }
+}
+
 /// `what` of a page's `source`, with the file's ending; `None` when there is nothing to write. The
 /// options of the Markdown page say what to keep, whether or not it saves pages too.
 fn page_file(what: PageFile, source: &str, r: &PageRecord, area: &ContentArea, options: &MarkdownExport) -> Option<(&'static str, String)> {

@@ -70,6 +70,10 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     let urls = shell.selected_urls();
     let table = link_table(shell.detail_tab);
     let language = shell.detail_tab == DetailTab::SpellingDetails;
+    if shell.detail_tab == DetailTab::RenderedPage {
+        crate::rendered_pane::toolbar(shell, ui, &urls);
+        return search(shell, ui);
+    }
     let exportable = !urls.is_empty() && (table.is_some() || language || shell.detail_tab == DetailTab::UrlDetails);
     let tip = if urls.is_empty() {
         tr("No URL selected")
@@ -101,9 +105,11 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     if let Some(table) = table {
         crate::link_panes::toolbar(shell, ui, table);
     }
-    if shell.detail_tab == DetailTab::RenderedPage {
-        return;
-    }
+    search(shell, ui);
+}
+
+/// The search field over the right half.
+fn search(shell: &mut Shell, ui: &mut Ui) {
     let half = (ui.max_rect().width() / 2.0 - 8.0).min(ui.available_width() - 6.0).max(80.0);
     ui.add_space((ui.available_width() - half).max(0.0));
     search_field(ui, &mut shell.detail_search, half, "detail_search", &tr("Search..."), true);
@@ -187,10 +193,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             crate::snippet_pane::show(shell, ui, r);
             return 0;
         }
-        (DetailTab::RenderedPage, Some(r)) => {
-            rendered_page(shell, ui, r);
-            return 0;
-        }
+        (DetailTab::RenderedPage, Some(r)) => return crate::rendered_pane::show(shell, ui, r),
         (DetailTab::RenderedPage | DetailTab::SerpSnippet, None) => {
             placeholder(ui, &tr("No URL selected"));
             return 0;
@@ -241,7 +244,8 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
             anchors = crawlcraft_engine::links::anchor_headers(*table);
             &anchors
         }
-        DetailTab::UrlDetails | DetailTab::HttpHeaders | DetailTab::SerpSnippet | DetailTab::ViewSource | DetailTab::RenderedPage => &["Name", "Value"],
+        DetailTab::UrlDetails | DetailTab::HttpHeaders | DetailTab::SerpSnippet | DetailTab::ViewSource => &["Name", "Value"],
+        DetailTab::RenderedPage => &crawlcraft_engine::reports::RESOURCE_HEADERS,
         DetailTab::ChromeConsoleLog => &["Type", "Message"],
         DetailTab::Cookies => &["Cookie Name", "Cookie Value", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite"],
         DetailTab::DuplicateDetails => &["Address", "Similarity", "Type"],
@@ -262,6 +266,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         _ if shell.detail_tab == DetailTab::PageSpeedDetails => vec![170.0, 330.0, 90.0, 110.0, 100.0, 80.0, 300.0],
         _ if shell.detail_tab == DetailTab::SpellingDetails => vec![80.0, 130.0, 330.0, 220.0, 260.0, 120.0, 300.0],
         3 => vec![500.0, 160.0, 120.0],
+        6 => vec![240.0, 90.0, 170.0, 100.0, 130.0, 170.0],
         8 => vec![160.0, 260.0, 160.0, 80.0, 200.0, 70.0, 80.0, 80.0],
         n => vec![160.0; n],
     };
@@ -347,32 +352,6 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
     if ui.button(tr("Crawl Target Again")).clicked() {
         shell.run(Command::Respider(targets));
     }
-}
-
-/// The screenshot taken after rendering, scaled to fit.
-fn rendered_page(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) {
-    let Some(png) = r.js.as_ref().and_then(|j| j.screenshot.clone()) else {
-        placeholder(ui, &tr("Only available when JavaScript Rendering is enabled and configured to take screenshots"));
-        return;
-    };
-    if shell.screenshot.as_ref().is_none_or(|(a, _)| *a != r.address) {
-        shell.screenshot = image::load_from_memory(&png).ok().map(|img| {
-            let rgba = img.to_rgba8();
-            let size = [rgba.width() as usize, rgba.height() as usize];
-            let tex = ui.ctx().load_texture("rendered_page", egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()), egui::TextureOptions::LINEAR);
-            (r.address.clone(), tex)
-        });
-    }
-    let rect = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(rect, 0.0, Theme::c().surface);
-    if let Some((_, tex)) = &shell.screenshot {
-        let s = tex.resolution_vec2();
-        let scale = ((rect.height() - 16.0) / s.y).min((rect.width() - 16.0) / s.x).min(1.0);
-        let img = Rect::from_center_size(rect.center(), s * scale);
-        ui.painter().image(tex.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
-        ui.painter().rect_stroke(img, 0.0, Stroke::new(1.0, Theme::c().border), egui::StrokeKind::Outside);
-    }
-    ui.allocate_rect(rect, Sense::hover());
 }
 
 fn level_name(level: &str) -> String {

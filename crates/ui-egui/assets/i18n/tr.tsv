@@ -2723,3 +2723,12 @@ The rendered HTML isn't kept with this configuration	Bu yapılandırmada işlenm
 The page has no visible content	Sayfada görünen içerik yok
 The page has no such text	Sayfada böyle bir metin yok
 Saved the page to	Sayfa şuraya kaydedildi:
+# --- Rendered Page tab ---
+Blocked Resources	Engellenen Kaynaklar
+All Resources	Tüm Kaynaklar
+Only internal HTML pages that answered with a 2xx status are rendered	Yalnızca 2xx ile yanıt veren dahili HTML sayfalar işlenir
+Screenshots are off in Configuration > Crawl > Rendering	Ekran görüntüleri Yapılandırma > Tarama > İşleme bölümünde kapalı
+The screenshot can't be shown	Ekran görüntüsü gösterilemiyor
+Right-click to save the screenshot	Ekran görüntüsünü kaydetmek için sağ tıklayın
+Save Screenshot	Ekran Görüntüsünü Kaydet
+Resource	Kaynak

@@ -799,7 +799,7 @@ fn a_rendered_page_does_not_load_the_kinds_of_files_that_are_not_crawled() {
 
 #[test]
 #[ignore = "needs Chrome or Chromium"]
-fn a_page_is_rendered_without_the_files_robots_txt_disallows() {
+fn a_page_is_rendered_without_the_files_robots_txt_and_exclude_keep_out() {
     let base = serve_with(|path| {
         match path {
         "/" => r#"<html><head><title>plain</title><script src="/open.js"></script><script src="/private/s.js"></script></head><body><img src="/gone.png"></body></html>"#.into(),
@@ -808,11 +808,11 @@ fn a_page_is_rendered_without_the_files_robots_txt_disallows() {
         _ => "document.title += ' private'".into(),
     }
     });
-    let run = |respect: bool| {
+    let run = |respect: bool, exclude: &[&str]| {
         let mut s = Session::default();
         let mut c = s.config();
         c.render.mode = crawlcraft_core::Rendering::JavaScript;
-        (c.render.screenshots, c.respect_robots) = (false, respect);
+        (c.render.screenshots, c.respect_robots, c.exclude) = (false, respect, exclude.iter().map(ToString::to_string).collect());
         let text = "User-agent: *\nDisallow: /private/".into();
         c.custom_robots = vec![crawlcraft_core::config::CustomRobots { site: format!("{base}/"), text, on: true }];
         s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
@@ -826,8 +826,9 @@ fn a_page_is_rendered_without_the_files_robots_txt_disallows() {
             (r.titles[0].clone(), files.join(", "))
         })
     };
-    assert_eq!(run(true), ("plain open".into(), "/gone.png 404 Not Found, /open.js 200 OK, /private/s.js 0 Blocked by robots.txt".into()));
-    assert_eq!(run(false), ("plain open private".into(), "/gone.png 404 Not Found, /open.js 200 OK, /private/s.js 200 OK".into()));
+    assert_eq!(run(true, &[]), ("plain open".into(), "/gone.png 404 Not Found, /open.js 200 OK, /private/s.js 0 Blocked by robots.txt".into()));
+    assert_eq!(run(false, &[]), ("plain open private".into(), "/gone.png 404 Not Found, /open.js 200 OK, /private/s.js 200 OK".into()));
+    assert_eq!(run(false, &["open", "127"]), ("plain".into(), String::new()), "nothing Exclude names is loaded, but the first page is");
 }
 
 #[test]

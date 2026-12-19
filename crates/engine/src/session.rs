@@ -25,7 +25,7 @@ use crawlcraft_core::{
 use url::Url;
 
 use crate::auth;
-use crate::cdp::Gate;
+use crate::cdp::{Gate, Pass};
 use crate::charset;
 use crate::fetch::{self, Failure, Fetched};
 use crate::frontier::{Frontier, host_of};
@@ -1200,8 +1200,16 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         }
         Ok(f) => {
             // A page is rendered as a search engine sees it: without the files robots.txt keeps from it.
-            let allows = |u: &str| Url::parse(u).map_or(true, |u| robots_verdict(shared, agent, &u, config).allowed);
-            let gate: Option<Gate<'_>> = if config.respect_robots { Some(&allows) } else { None };
+            // What Exclude names isn't loaded either, such as the scripts that count visits.
+            let rules = lock(shared).rules.clone();
+            let pass = |u: &str| match Url::parse(u) {
+                // The page itself was let through already.
+                Ok(u) if u == url => Pass::Yes,
+                Ok(u) if rules.excluded(&urls::key(&u)).is_some() => Pass::Excluded,
+                Ok(u) if config.respect_robots && !robots_verdict(shared, agent, &u, config).allowed => Pass::Disallowed,
+                _ => Pass::Yes,
+            };
+            let gate: Option<Gate<'_>> = if config.respect_robots || rules.has_excludes() { Some(&pass) } else { None };
             Some(fill(shared, r, f, job, &url, config, renderer.map(|rn| (rn, gate))))
         }
     }

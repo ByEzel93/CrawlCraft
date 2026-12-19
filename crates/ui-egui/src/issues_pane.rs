@@ -148,7 +148,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
 
     // The table, sorted by the header clicked.
     let area = ui.available_rect_before_wrap();
-    let (upper, lower) = crate::issue_details::split(shell, ui, area);
+    let (upper, lower) = crate::widgets::split(ui, "issues_edge", area, &mut shell.issues_view.details.share, false);
     let table_rect = Rect::from_min_max(pos2(upper.left() + 6.5, upper.top()), pos2(upper.right() - 6.5, upper.bottom()));
     let headers: Vec<String> = ["Issue Name", "Issue Type", "Issue Priority", "URLs", "% of Total"].iter().map(|h| tr(h)).collect();
     let numeric = [false, false, false, true, true];

@@ -317,6 +317,69 @@ pub fn open_in_browser<S: AsRef<str>>(ctx: &egui::Context, urls: &[S]) {
     }
 }
 
+/// The width of the edge between two parts that is dragged.
+const EDGE: f32 = 7.0;
+
+/// Two parts of `area`, `beside` each other or one under the other, with an edge between them that
+/// can be dragged. `share` is the first one's part of the room.
+pub fn split(ui: &Ui, id: &str, area: Rect, share: &mut f32, beside: bool) -> (Rect, Rect) {
+    let (room, cursor) = if beside { (area.width(), egui::CursorIcon::ResizeHorizontal) } else { (area.height(), egui::CursorIcon::ResizeVertical) };
+    let parts = |at: f32| {
+        if beside {
+            let x = area.left() + room * at;
+            (area.with_max_x(x - EDGE), Rect::from_x_y_ranges(x - EDGE..=x, area.y_range()), area.with_min_x(x))
+        } else {
+            let y = area.top() + room * at;
+            (area.with_max_y(y - EDGE), Rect::from_x_y_ranges(area.x_range(), y - EDGE..=y), area.with_min_y(y))
+        }
+    };
+    let drag = ui.interact(parts(*share).1, ui.scope_id().with(id), Sense::drag()).on_hover_cursor(cursor);
+    let by = if beside { drag.drag_delta().x } else { drag.drag_delta().y };
+    *share = (*share + by / room.max(1.0)).clamp(0.2, 0.8);
+    let (first, _, second) = parts(*share);
+    (first, second)
+}
+
+/// A picture file as a texture; `None` when it can't be read.
+pub fn texture(ctx: &egui::Context, name: &str, file: &[u8]) -> Option<egui::TextureHandle> {
+    let rgba = image::load_from_memory(file).ok()?.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    // A longer one is refused by the graphics card, and would close the window.
+    let most = ctx.input(|i| i.max_texture_side);
+    let rgba = if size[0].max(size[1]) > most {
+        let scale = most as f32 / size[0].max(size[1]) as f32;
+        let to = |side: usize| ((side as f32 * scale) as u32).clamp(1, most as u32);
+        image::imageops::thumbnail(&rgba, to(size[0]), to(size[1]))
+    } else {
+        rgba
+    };
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    Some(ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()), egui::TextureOptions::LINEAR))
+}
+
+/// Draws a picture in the middle of the room there is, made smaller if it's wider. One that is much
+/// taller is scrolled, as it would be too small to see whole.
+pub fn fitted(ui: &mut Ui, texture: &egui::TextureHandle) -> Response {
+    const MARGIN: f32 = 8.0;
+    let room = ui.available_rect_before_wrap();
+    ui.painter().rect_filled(room, 0.0, Theme::c().surface);
+    let size = texture.resolution_vec2();
+    let space = (room.size() - vec2(MARGIN, MARGIN) * 2.0).max(vec2(1.0, 1.0));
+    let (wide, high) = ((space.x / size.x).min(1.0), (space.y / size.y).min(1.0));
+    // The whole picture, unless that makes it less than half as wide as it could be.
+    let scale = if high >= wide / 2.0 { wide.min(high) } else { wide };
+    let shown = size * scale;
+    let area = egui::ScrollArea::vertical().id_salt((texture.name(), "picture")).auto_shrink(false);
+    area.show(ui, |ui| {
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), (shown.y + 2.0 * MARGIN).max(room.height())), Sense::click());
+        let at = Rect::from_center_size(rect.center(), shown);
+        ui.painter().image(texture.id(), at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        ui.painter().rect_stroke(at, 0.0, Stroke::new(1.0, Theme::c().border), egui::StrokeKind::Outside);
+        resp
+    })
+    .inner
+}
+
 /// What a control, page or item that this version doesn't have says.
 pub const NOT_YET: &str = "Not available in this version yet.";
 

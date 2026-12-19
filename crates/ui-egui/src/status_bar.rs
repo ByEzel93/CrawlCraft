@@ -13,13 +13,9 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let throttling = shell.session.throttling();
     let painter = ui.painter();
     let y = rect.center().y;
-    painter.text(
-        pos2(rect.left() + 8.0, y),
-        Align2::LEFT_CENTER,
-        format!("{} {}", tr(if shell.mode == crawlcraft_engine::CrawlMode::List { "List Mode:" } else { "Spider Mode:" }), tr(state.label())),
-        Theme::font(Theme::FONT_SMALL),
-        Theme::c().text_muted,
-    );
+    let mode = format!("{} {}", tr(if shell.mode == crawlcraft_engine::CrawlMode::List { "List Mode:" } else { "Spider Mode:" }), tr(state.label()));
+    let mode_rect = painter.text(pos2(rect.left() + 8.0, y), Align2::LEFT_CENTER, &mode, Theme::font(Theme::FONT_SMALL), Theme::c().text_muted);
+    live(ui, mode_rect, "status_mode", &mode, false);
     let pick = shell.session.pick();
     if pick != crawlcraft_core::segments::Pick::All {
         // Said here too: the list that chose it isn't on the Dashboard.
@@ -72,12 +68,47 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
             ))
             .text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, &text, Theme::font(11.5), color);
     }
-    let bar = ui.allocate_rect(rect, Sense::hover());
+    ui.allocate_rect(rect, Sense::hover());
     if let Some(t) = &throttling {
         crate::throttle_panes::mark(ui, t, rect.center().x + 70.0, rect);
     }
     if !text.is_empty() {
-        // The message is painted, so name it for assistive technology.
-        bar.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+        let error = shown.iter().any(|(_, e)| *e);
+        live(ui, Rect::from_min_max(pos2(rect.center().x, rect.top()), pos2(bar.left() - 10.0, rect.bottom())), "status_message", &text, error);
+    }
+}
+
+/// Names painted status text for assistive technology, as a live region so a change is said
+/// without moving focus: politely, or at once for an error.
+fn live(ui: &Ui, rect: Rect, id: &str, text: &str, error: bool) {
+    let resp = ui.interact(rect, ui.scope_id().with(id), Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+    let politeness = if error { egui::accesskit::Live::Assertive } else { egui::accesskit::Live::Polite };
+    resp.ctx.accesskit_node_builder(resp.id, |n| n.set_live(politeness));
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::accesskit::Live;
+
+    /// The status bar's accessibility nodes after one frame: (text, live). egui gives a label's text as its value.
+    fn nodes(shell: &mut crate::Shell) -> Vec<(String, Option<Live>)> {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| super::show(shell, ui));
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("an accessibility tree");
+        tree.nodes.iter().filter_map(|(_, n)| Some((n.label().or(n.value())?.to_string(), n.live()))).collect()
+    }
+
+    #[test]
+    fn the_crawl_state_and_messages_are_live_regions() {
+        let mut shell = crate::Shell::default();
+        let live = |nodes: &[(String, Option<Live>)], text: &str| nodes.iter().find(|(l, _)| l.contains(text)).and_then(|(_, live)| *live);
+        assert_eq!(live(&nodes(&mut shell), "Idle"), Some(Live::Polite), "the state is said when it changes");
+        shell.message = Some(("Crawl stopped.".into(), false));
+        assert_eq!(live(&nodes(&mut shell), "Crawl stopped."), Some(Live::Polite));
+        shell.message = Some(("The file couldn't be saved.".into(), true));
+        assert_eq!(live(&nodes(&mut shell), "couldn't be saved"), Some(Live::Assertive), "an error is said at once");
     }
 }

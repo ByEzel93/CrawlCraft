@@ -1117,7 +1117,6 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         r.word_count = s.word_count;
         r.hash = s.text_hash;
         r.empty_hrefs = s.empty_hrefs;
-        r.uncrawlable_links = s.uncrawlable_links;
         r.hreflang_outside_head = s.hreflang_outside_head;
         let base = s.base_href.as_deref().and_then(|b| urls::resolve(url, b)).unwrap_or_else(|| url.clone());
         let resolve_all = |v: &[String]| v.iter().filter_map(|h| urls::resolve(&base, h)).map(|u| urls::key(&u)).collect::<Vec<_>>();
@@ -1140,7 +1139,7 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         }
         r.insecure_form = s.form_actions.iter().filter_map(|a| urls::resolve(&base, a)).any(|u| u.scheme() == "http");
         r.mixed_content =
-            r.https() && s.links.iter().any(|l| l.kind.kind() != LinkKind::Hyperlink && urls::resolve(&base, &l.href).is_some_and(|u| u.scheme() == "http"));
+            r.https() && s.links.iter().any(|l| l.kind.kind().is_resource() && urls::resolve(&base, &l.href).is_some_and(|u| u.scheme() == "http"));
         const SOURCE_CAP: usize = 512 * 1024;
         if r.source.is_none() {
             r.source = Some(if text.len() > SOURCE_CAP { text.chars().take(SOURCE_CAP).collect() } else { text });
@@ -1235,10 +1234,7 @@ fn tree_checks(r: &mut PageRecord, text: &str, base: &Url, config: &CrawlConfig)
         .by_tag("link")
         .find(|&n| {
             dom.attr(n, "rel").is_some_and(|v| v.split_whitespace().any(|x| x.eq_ignore_ascii_case("alternate")))
-                && dom.attr(n, "media").is_some_and(|m| {
-                    let m = m.to_ascii_lowercase();
-                    m.contains("max-width") || m.contains("handheld")
-                })
+                && dom.attr(n, "media").is_some_and(html::is_mobile_media)
         })
         .and_then(|n| dom.attr(n, "href"))
         .and_then(|h| urls::resolve(base, h))
@@ -1340,116 +1336,138 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
     }
 }
 
+/// What one answer links to.
+#[derive(Default)]
+struct Gathered {
+    /// The links to keep.
+    links: Vec<LinkRecord>,
+    /// Where the page's refreshes send to.
+    refreshes: Vec<(Url, LinkKind)>,
+    /// The URLs its links lead to, and whether the link may be followed.
+    targets: Vec<(Url, LinkKind, bool)>,
+    /// Crawl Invalid Links: (address as written, why it isn't a URL).
+    invalid: Vec<(String, String)>,
+}
+
+/// Reads the links of a fetched URL, the kinds Spider › Crawl asks for, and counts them in its record.
+fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &CrawlConfig, rules: &UrlRules, start: &Url) -> Gathered {
+    let mut out = Gathered::default();
+    let from = record.address.clone();
+    let is_internal = |u: &Url| rules.is_internal(start, u);
+    if let Some(redirect) = &record.redirect_url {
+        out.links.push(LinkRecord::declared(&from, redirect, LinkKind::Redirect));
+    }
+    // A refresh sends on like a redirect does.
+    let header = record.header("refresh").map(str::to_string);
+    for (value, kind) in [(&record.meta_refresh, LinkKind::MetaRefresh), (&header, LinkKind::HttpRefresh)] {
+        let target = value.as_deref().and_then(crawlcraft_core::tabs::refresh_target);
+        let Some(u) = target.and_then(|t| record.base().and_then(|b| urls::resolve(&b, t))).map(|u| rules.rewrite(&u)) else { continue };
+        if config.stores(kind, is_internal(&u)) {
+            out.links.push(LinkRecord::declared(&from, &urls::key(&u), kind));
+        }
+        out.refreshes.push((u, kind));
+    }
+    if let (Some(sc), Some(base)) = (scanned, record.base()) {
+        let page_nofollow = record.has_directive("nofollow") || record.has_directive("none");
+        let read = |l: &&html::ScannedLink| {
+            let kind = l.kind.kind();
+            (config.extract_srcset || !l.srcset) && (config.reads(kind, true) || config.reads(kind, false))
+        };
+        for l in sc.links.iter().filter(read).take(config.max_links_per_url) {
+            // The AJAX scheme keeps `#!` states, which are pages of their own.
+            let keep_fragment = config.crawl_fragments || (config.render.mode == crawlcraft_core::Rendering::OldAjax && l.href.contains("#!"));
+            let kind = l.kind.kind();
+            let follow = !l.nofollow && !page_nofollow;
+            let link = |to: String| LinkRecord {
+                from: from.clone(),
+                to,
+                anchor: l.anchor.clone(),
+                alt: l.alt.clone(),
+                kind,
+                follow,
+                has_size_attrs: l.has_size_attrs,
+                has_title: l.has_title,
+                position: l.position.clone(),
+            };
+            let Some(u) = urls::resolve_link(&base, &l.href, keep_fragment).map(|u| rules.rewrite(&u)) else {
+                if config.crawl_invalid_links
+                    && kind == LinkKind::Hyperlink
+                    && let Some(why) = urls::invalid_reason(&base, &l.href)
+                {
+                    let to = l.href.trim().to_string();
+                    if invalid_is_internal(start, &to) {
+                        record.outlinks += 1;
+                    } else {
+                        record.external_outlinks += 1;
+                    }
+                    out.links.push(link(to.clone()));
+                    out.invalid.push((to, why));
+                }
+                continue;
+            };
+            let internal = is_internal(&u);
+            if !config.reads(kind, internal) {
+                continue;
+            }
+            match (kind, internal) {
+                (LinkKind::Hyperlink, true) => record.outlinks += 1,
+                (LinkKind::Hyperlink, false) => record.external_outlinks += 1,
+                (LinkKind::Uncrawlable, true) => record.uncrawlable_links += 1,
+                _ => {}
+            }
+            if config.stores(kind, internal) {
+                out.links.push(link(urls::key(&u)));
+            }
+            out.targets.push((u, kind, follow));
+        }
+        // Social images are fetched like images (to check their answer and size), but don't
+        // count as links of the page.
+        for img in [&record.audit.og_image_url, &record.audit.x_image_url].into_iter().flatten() {
+            if let Ok(u) = Url::parse(img) {
+                out.targets.push((u, LinkKind::Image, true));
+            }
+        }
+        let declared = record.canonicals.iter().map(|c| (c, LinkKind::Canonical));
+        let declared = declared.chain(record.audit.amphtml.iter().map(|u| (u, LinkKind::Amp)));
+        for (to, kind) in declared.chain(record.audit.mobile_alt.iter().map(|u| (u, LinkKind::MobileAlternate))) {
+            if let Ok(u) = Url::parse(to) {
+                if config.stores(kind, is_internal(&u)) {
+                    out.links.push(LinkRecord::declared(&from, to, kind));
+                }
+                out.targets.push((u, kind, true));
+            }
+        }
+    }
+    for (list, kind) in [(&record.rel_next, LinkKind::Pagination), (&record.rel_prev, LinkKind::Pagination)] {
+        for to in list {
+            if config.store_pagination {
+                out.links.push(LinkRecord::declared(&from, to, kind));
+            }
+            if let Ok(u) = Url::parse(to) {
+                out.targets.push((u, kind, true));
+            }
+        }
+    }
+    for h in &record.hreflang {
+        if config.store_hreflang {
+            out.links.push(LinkRecord { anchor: h.code.clone(), ..LinkRecord::declared(&from, &h.url, LinkKind::Hreflang) });
+        }
+        if let Ok(u) = Url::parse(&h.url) {
+            out.targets.push((u, LinkKind::Hreflang, true));
+        }
+    }
+    out
+}
+
 /// Folds one fetched URL into the crawl and queues what it links to.
 fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start: &Url) {
     let Outcome { mut record, scanned, sitemap } = outcome;
     let rules = s.rules.clone();
     let from = record.address.clone();
-    let mut new_links: Vec<LinkRecord> = Vec::new();
-    let mut targets: Vec<(Url, LinkKind, bool)> = Vec::new();
-    // Crawl Invalid Links: (address as written, why it isn't a URL).
-    let mut invalid: Vec<(String, String)> = Vec::new();
-    let mut redirect_target: Option<Url> = None;
-    if let Some(redirect) = record.redirect_url.clone() {
-        if let Ok(u) = Url::parse(&redirect)
-            && job.hops < config.max_redirects
-        {
-            redirect_target = Some(u);
-        }
-        new_links.push(LinkRecord::declared(&from, &redirect, LinkKind::Redirect));
-    }
-    if let Some(sc) = scanned {
-        let page_url = Url::parse(&from).ok();
-        let base = page_url.as_ref().map(|u| sc.base_href.as_deref().and_then(|b| urls::resolve(u, b)).unwrap_or_else(|| u.clone()));
-        let page_nofollow = record.has_directive("nofollow") || record.has_directive("none");
-        if let Some(base) = base {
-            for l in sc.links.iter().filter(|l| config.extract_srcset || !l.srcset).take(config.max_links_per_url) {
-                // The AJAX scheme keeps `#!` states, which are pages of their own.
-                let keep_fragment = config.crawl_fragments || (config.render.mode == crawlcraft_core::Rendering::OldAjax && l.href.contains("#!"));
-                let kind = l.kind.kind();
-                let follow = !l.nofollow && !page_nofollow;
-                let Some(u) = urls::resolve_link(&base, &l.href, keep_fragment).map(|u| rules.rewrite(&u)) else {
-                    if config.crawl_invalid_links
-                        && kind == LinkKind::Hyperlink
-                        && let Some(why) = urls::invalid_reason(&base, &l.href)
-                    {
-                        let to = l.href.trim().to_string();
-                        if invalid_is_internal(start, &to) {
-                            record.outlinks += 1;
-                        } else {
-                            record.external_outlinks += 1;
-                        }
-                        new_links.push(LinkRecord {
-                            from: from.clone(),
-                            to: to.clone(),
-                            anchor: l.anchor.clone(),
-                            alt: l.alt.clone(),
-                            kind,
-                            follow,
-                            has_size_attrs: l.has_size_attrs,
-                            has_title: l.has_title,
-                            position: l.position.clone(),
-                        });
-                        invalid.push((to, why));
-                    }
-                    continue;
-                };
-                if kind == LinkKind::Hyperlink {
-                    if rules.is_internal(start, &u) {
-                        record.outlinks += 1;
-                    } else {
-                        record.external_outlinks += 1;
-                    }
-                }
-                new_links.push(LinkRecord {
-                    from: from.clone(),
-                    to: urls::key(&u),
-                    anchor: l.anchor.clone(),
-                    alt: l.alt.clone(),
-                    kind,
-                    follow,
-                    has_size_attrs: l.has_size_attrs,
-                    has_title: l.has_title,
-                    position: l.position.clone(),
-                });
-                targets.push((u, kind, follow));
-            }
-            // Social images are fetched like images (to check their answer and size), and AMP
-            // versions like pages; neither counts as a link of the page.
-            for img in [&record.audit.og_image_url, &record.audit.x_image_url].into_iter().flatten() {
-                if let Ok(u) = Url::parse(img) {
-                    targets.push((u, LinkKind::Image, true));
-                }
-            }
-            if config.crawl_amp
-                && let Some(Ok(u)) = record.audit.amphtml.as_deref().map(Url::parse)
-            {
-                targets.push((u, LinkKind::Canonical, true));
-            }
-            for c in &record.canonicals {
-                if let Ok(u) = Url::parse(c) {
-                    new_links.push(LinkRecord::declared(&from, c, LinkKind::Canonical));
-                    targets.push((u, LinkKind::Canonical, true));
-                }
-            }
-        }
-    }
+    let mut redirect_target = record.redirect_url.as_deref().and_then(|u| Url::parse(u).ok()).filter(|_| job.hops < config.max_redirects);
+    let Gathered { links, refreshes, targets, invalid } = gather(&mut record, scanned.as_ref(), config, &rules, start);
     if let Some(sm) = sitemap {
         read_sitemap(s, &record, sm, config, start);
-    }
-    for (list, kind) in [(&record.rel_next, LinkKind::Pagination), (&record.rel_prev, LinkKind::Pagination)] {
-        for to in list {
-            new_links.push(LinkRecord::declared(&from, to, kind));
-            if let Ok(u) = Url::parse(to) {
-                targets.push((u, kind, true));
-            }
-        }
-    }
-    for h in &record.hreflang {
-        new_links.push(LinkRecord { anchor: h.code.clone(), ..LinkRecord::declared(&from, &h.url, LinkKind::Hreflang) });
-        if let Ok(u) = Url::parse(&h.url) {
-            targets.push((u, LinkKind::Hreflang, true));
-        }
     }
     if job.role == Role::Sitemap
         && let Some(u) = redirect_target.take()
@@ -1460,16 +1478,17 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
             s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: job.hops + 1 });
         }
     }
-    if let Some(u) = redirect_target
-        && (config.always_follow_redirects || Url::parse(&from).is_ok_and(|f| rules.in_scope(start, &f)))
-    {
+    if config.always_follow_redirects || Url::parse(&from).is_ok_and(|f| rules.in_scope(start, &f)) {
         // A redirect keeps the depth of the URL that redirected and counts one more hop.
-        enqueue(s, Found { url: &u, kind: LinkKind::Redirect, follow: true, depth: job.depth, hops: job.hops + 1 }, config, start);
+        let refreshes = refreshes.into_iter().filter(|_| job.hops < config.max_redirects);
+        for (u, kind) in redirect_target.map(|u| (u, LinkKind::Redirect)).into_iter().chain(refreshes) {
+            enqueue(s, Found { url: &u, kind, follow: true, depth: job.depth, hops: job.hops + 1 }, config, start);
+        }
     }
     for (u, kind, follow) in targets {
         enqueue(s, Found { url: &u, kind, follow, depth: job.depth + 1, hops: 0 }, config, start);
     }
-    s.data.links.extend(new_links);
+    s.data.links.extend(links);
     // List mode reports only the uploaded URLs; the links stay, but their targets aren't added.
     for (address, why) in invalid.into_iter().filter(|_| s.mode != CrawlMode::List) {
         if (config.max_urls > 0 && s.seen.len() >= config.max_urls) || !s.seen.insert(address.clone()) {
@@ -1484,7 +1503,19 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         s.data.index.insert(r.address.clone(), s.data.records.len());
         s.data.records.push(r);
     }
-    if respected_away(&record, config) {
+    let left_out = respected_away(&record, config);
+    // What isn't stored was only read to be crawled; the page's indexability is already settled.
+    if !config.store_canonicals {
+        record.canonicals.clear();
+    }
+    if !config.store_pagination {
+        record.rel_next.clear();
+        record.rel_prev.clear();
+    }
+    if !config.store_hreflang {
+        record.hreflang.clear();
+    }
+    if left_out {
         // Crawled and followed, but the Respect switches leave it out of the results.
         s.data.left_out.push(record);
         s.data.generation += 1;
@@ -1687,7 +1718,7 @@ fn enqueue(s: &mut Shared, found: Found<'_>, config: &CrawlConfig, start: &Url) 
     if s.mode == CrawlMode::List {
         // Depth is limited to 0 in list mode: only the chains the person asked for are followed.
         let follow = match kind {
-            LinkKind::Redirect => config.always_follow_redirects,
+            LinkKind::Redirect | LinkKind::MetaRefresh | LinkKind::HttpRefresh => config.always_follow_redirects,
             LinkKind::Canonical => config.always_follow_canonicals,
             _ => false,
         };
@@ -1699,21 +1730,14 @@ fn enqueue(s: &mut Shared, found: Found<'_>, config: &CrawlConfig, start: &Url) 
         return;
     }
     let internal = rules.is_internal(start, u);
-    let wanted = match kind {
-        LinkKind::Hyperlink => follow || if internal { config.follow_nofollow } else { config.follow_external_nofollow },
-        LinkKind::Image => config.check_images,
-        LinkKind::Css => config.check_css,
-        LinkKind::JavaScript => config.check_javascript,
-        LinkKind::Canonical | LinkKind::Redirect | LinkKind::Sitemap => true,
-        LinkKind::Pagination => config.crawl_pagination,
-        LinkKind::Hreflang => config.crawl_hreflang,
-    };
+    let follows = kind != LinkKind::Hyperlink || follow || if internal { config.follow_nofollow } else { config.follow_external_nofollow };
+    let wanted = follows && config.crawls(kind, internal);
     if !wanted || (!internal && !config.check_external) || rules.excluded(&key).is_some() {
         return;
     }
     // A page at the deepest level still crawled hands on none of its links, external ones included.
     let too_deep = match kind {
-        LinkKind::Redirect => !config.always_follow_redirects && config.depth_limit.exceeded(depth + 1),
+        LinkKind::Redirect | LinkKind::MetaRefresh | LinkKind::HttpRefresh => !config.always_follow_redirects && config.depth_limit.exceeded(depth + 1),
         LinkKind::Canonical => !config.always_follow_canonicals && config.depth_limit.exceeded(depth),
         _ => config.depth_limit.exceeded(depth),
     };
@@ -1727,9 +1751,7 @@ fn enqueue(s: &mut Shared, found: Found<'_>, config: &CrawlConfig, start: &Url) 
     if internal && !in_scope && kind == LinkKind::Hyperlink && !config.check_outside_folder {
         return;
     }
-    let explore = internal
-        && in_scope
-        && matches!(kind, LinkKind::Hyperlink | LinkKind::Canonical | LinkKind::Redirect | LinkKind::Pagination | LinkKind::Hreflang | LinkKind::Sitemap);
+    let explore = internal && in_scope && (kind == LinkKind::Iframe || !kind.is_resource());
     s.seen.insert(key.clone());
     s.queue.push_back(Job { url: key, role: Role::Page, depth, internal, explore, hops });
 }

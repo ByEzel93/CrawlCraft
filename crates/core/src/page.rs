@@ -90,9 +90,27 @@ pub enum LinkKind {
     Hyperlink,
     Image,
     Css,
+    /// A font the page preloads.
+    Font,
     JavaScript,
+    Video,
+    Audio,
+    /// A Flash file, or another plugin's, in an `<embed>` or a `<param name="movie">`.
+    Swf,
+    /// The page an `<iframe>` shows.
+    Iframe,
     Canonical,
     Redirect,
+    /// Where `<meta http-equiv="refresh">` sends to.
+    MetaRefresh,
+    /// Where a `Refresh` response header sends to.
+    HttpRefresh,
+    /// The page's AMP version (`<link rel="amphtml">`).
+    Amp,
+    /// The page's version for small screens (`<link rel="alternate" media>`).
+    MobileAlternate,
+    /// An address a click leads to that isn't in an `<a href>`, so search engines don't follow it.
+    Uncrawlable,
     /// `<link rel="next">` or `<link rel="prev">`.
     Pagination,
     /// `<link rel="alternate" hreflang>`.
@@ -107,6 +125,16 @@ impl LinkKind {
             LinkKind::Hyperlink => "Hyperlink",
             LinkKind::Image => "Image",
             LinkKind::Css => "CSS",
+            LinkKind::Font => "Font",
+            LinkKind::Video => "Video",
+            LinkKind::Audio => "Audio",
+            LinkKind::Swf => "SWF",
+            LinkKind::Iframe => "iframe",
+            LinkKind::MetaRefresh => "Meta Refresh",
+            LinkKind::HttpRefresh => "HTTP Refresh",
+            LinkKind::Amp => "AMP",
+            LinkKind::MobileAlternate => "Mobile Alternate",
+            LinkKind::Uncrawlable => "Uncrawlable Link",
             LinkKind::JavaScript => "JavaScript",
             LinkKind::Canonical => "Canonical",
             LinkKind::Redirect => "HTTP Redirect",
@@ -114,6 +142,14 @@ impl LinkKind {
             LinkKind::Hreflang => "Hreflang",
             LinkKind::Sitemap => "XML Sitemap",
         }
+    }
+}
+
+impl LinkKind {
+    /// Whether the page loads the URL to show itself.
+    pub fn is_resource(self) -> bool {
+        use LinkKind as K;
+        matches!(self, K::Image | K::Css | K::Font | K::JavaScript | K::Video | K::Audio | K::Swf | K::Iframe)
     }
 }
 

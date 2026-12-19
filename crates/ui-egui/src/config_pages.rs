@@ -74,39 +74,34 @@ pub fn lines(ui: &mut Ui, v: &mut Vec<String>, rows: usize, width: f32, hint: &s
     resp
 }
 
-/// A Crawl/Store row: Crawl is the setting; links are always stored.
-fn crawl_store(ui: &mut Ui, label: &str, crawl: Option<&mut bool>) {
-    use crate::pages_dialog::{Cell, table_row};
-    match crawl {
-        Some(v) => table_row(ui, label, vec![Cell::Edit(v), Cell::Always]),
-        None => table_row(ui, label, vec![Cell::Never, Cell::Never]),
-    }
-}
+const CRAWL_STORE: &str = "Crawl requests the URLs these links lead to. Store keeps the links for the link tables and the tabs built on them.";
 
 fn crawl(ui: &mut Ui, c: &mut CrawlConfig) {
     use crate::pages_dialog::{Cell, table_header, table_row};
+    let pair = |ui: &mut Ui, label: &str, crawl: &mut bool, store: &mut bool| table_row(ui, label, vec![Cell::Edit(crawl), Cell::Edit(store)]);
     stack(ui, 4, |ui, i| match i {
         0 => section(ui, "Crawl Behaviour", None, |ui| behaviour(ui, c)),
         1 => section(ui, "Resource Links", None, |ui| {
+            ui.label(egui::RichText::new(tr(CRAWL_STORE)).color(Theme::c().text_muted));
             table_header(ui, &["Crawl", "Store"]);
-            crawl_store(ui, "Images", Some(&mut c.check_images));
-            crawl_store(ui, "Media", None);
-            crawl_store(ui, "CSS", Some(&mut c.check_css));
-            crawl_store(ui, "JavaScript", Some(&mut c.check_javascript));
-            crawl_store(ui, "SWF", None);
+            pair(ui, "Images", &mut c.check_images, &mut c.store_images);
+            pair(ui, "Media", &mut c.crawl_media, &mut c.store_media);
+            pair(ui, "CSS", &mut c.check_css, &mut c.store_css);
+            pair(ui, "JavaScript", &mut c.check_javascript, &mut c.store_javascript);
+            pair(ui, "SWF", &mut c.crawl_swf, &mut c.store_swf);
         }),
         2 => section(ui, "Page Links", None, |ui| {
             table_header(ui, &["Crawl", "Store"]);
-            table_row(ui, "Internal Hyperlinks", vec![Cell::Always, Cell::Always]);
-            crawl_store(ui, "External Links", Some(&mut c.check_external));
-            table_row(ui, "Canonicals", vec![Cell::Always, Cell::Always]);
-            crawl_store(ui, "Pagination (Rel Next/Prev)", Some(&mut c.crawl_pagination));
-            crawl_store(ui, "Hreflang", Some(&mut c.crawl_hreflang));
-            crawl_store(ui, "AMP", Some(&mut c.crawl_amp));
-            crawl_store(ui, "Meta Refresh", None);
-            crawl_store(ui, "iframes", None);
-            crawl_store(ui, "Mobile Alternate", None);
-            crawl_store(ui, "Uncrawlable Links", None);
+            pair(ui, "Internal Hyperlinks", &mut c.crawl_internal, &mut c.store_internal);
+            pair(ui, "External Links", &mut c.check_external, &mut c.store_external);
+            pair(ui, "Canonicals", &mut c.crawl_canonicals, &mut c.store_canonicals);
+            pair(ui, "Pagination (Rel Next/Prev)", &mut c.crawl_pagination, &mut c.store_pagination);
+            pair(ui, "Hreflang", &mut c.crawl_hreflang, &mut c.store_hreflang);
+            pair(ui, "AMP", &mut c.crawl_amp, &mut c.store_amp);
+            pair(ui, "Meta Refresh", &mut c.crawl_meta_refresh, &mut c.store_meta_refresh);
+            pair(ui, "iframes", &mut c.crawl_iframes, &mut c.store_iframes);
+            pair(ui, "Mobile Alternate", &mut c.crawl_mobile_alternate, &mut c.store_mobile_alternate);
+            table_row(ui, "Uncrawlable Links", vec![Cell::Empty, Cell::Edit(&mut c.store_uncrawlable)]);
         }),
         _ => section(ui, "XML Sitemaps", None, |ui| sitemaps(ui, c)),
     });

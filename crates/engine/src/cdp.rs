@@ -230,6 +230,12 @@ impl Page {
         Ok(false)
     }
 
+    /// Stops the page from loading resources of these types.
+    pub fn block(&mut self, types: &[&str]) -> Result<(), String> {
+        let patterns: Vec<Value> = types.iter().map(|t| json!({ "urlPattern": "*", "resourceType": t })).collect();
+        self.call("Fetch.enable", json!({ "patterns": patterns })).map(|_| ())
+    }
+
     /// Forgets the events of kind `method` read so far.
     pub fn forget(&mut self, method: &str) {
         self.events.retain(|e| e["method"].as_str() != Some(method));
@@ -271,9 +277,15 @@ impl Page {
             self.ws.get_mut().set_read_timeout(Some(left.max(Duration::from_millis(1)))).map_err(|e| e.to_string())?;
             match self.ws.read() {
                 Ok(Message::Text(t)) => {
-                    if let Ok(v) = serde_json::from_str::<Value>(t.as_str()) {
+                    let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else { continue };
+                    if v["method"].as_str() != Some("Fetch.requestPaused") {
                         return Ok(Some(v));
                     }
+                    // Only what [`Self::block`] named is ever paused.
+                    self.next += 1;
+                    let params = json!({ "requestId": v["params"]["requestId"], "errorReason": "BlockedByClient" });
+                    let text = json!({ "id": self.next, "method": "Fetch.failRequest", "params": params }).to_string();
+                    self.ws.send(Message::text(text)).map_err(|e| e.to_string())?;
                 }
                 Ok(Message::Close(_)) => return Err("Chrome closed the tab".into()),
                 Ok(_) => {}

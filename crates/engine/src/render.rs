@@ -97,6 +97,20 @@ impl Renderer {
             if !headers.is_empty() {
                 tab.call("Network.setExtraHTTPHeaders", json!({ "headers": headers }))?;
             }
+            // What the crawl doesn't check isn't loaded either.
+            let blocked: Vec<&str> = [
+                (config.check_images, "Image"),
+                (config.check_css, "Stylesheet"),
+                (config.check_css, "Font"),
+                (config.check_javascript, "Script"),
+                (config.crawl_media, "Media"),
+            ]
+            .iter()
+            .filter_map(|(on, kind)| (!on).then_some(*kind))
+            .collect();
+            if !blocked.is_empty() {
+                tab.block(&blocked)?;
+            }
             let (width, height) = r.window();
             metrics(&mut tab, r, width, height)?;
             if r.touch {

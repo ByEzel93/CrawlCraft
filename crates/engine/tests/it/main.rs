@@ -549,6 +549,77 @@ fn pages_are_saved_as_markdown_of_their_content_area() {
 }
 
 #[test]
+#[ignore = "needs Chrome or Chromium"]
+fn a_rendered_page_does_not_load_the_kinds_of_files_that_are_not_crawled() {
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><title>plain</title><script src="/s.js"></script></head><body></body></html>"#.into(),
+        _ => "document.title = 'scripted'".into(),
+    });
+    let title = |scripts: bool| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.render.mode = crawlcraft_core::Rendering::JavaScript;
+        (c.render.screenshots, c.check_javascript) = (false, scripts);
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.with_data(|d| d.get(&format!("{base}/")).and_then(|r| r.titles.first().cloned()))
+    };
+    assert_eq!(title(true).as_deref(), Some("scripted"));
+    assert_eq!(title(false).as_deref(), Some("plain"));
+}
+
+#[test]
+fn each_kind_of_link_is_crawled_and_kept_as_its_switches_say() {
+    let base = serve_with(|path| {
+        match path {
+        "/" => r#"<html><head><link rel="canonical" href="/canonical"><link rel="amphtml" href="/amp"><link rel="alternate" media="only screen and (max-width: 640px)" href="/m"></head><body>
+            <a href="/page">p</a><video src="/v.mp4"></video><iframe src="/frame"></iframe><span href="/span">s</span></body></html>"#
+            .into(),
+        "/page" => r#"<html><head><meta http-equiv="refresh" content="0; url=/refreshed"></head></html>"#.into(),
+        "/frame" => r#"<html><body><a href="/in-frame">f</a></body></html>"#.into(),
+        _ => "<html><body>end</body></html>".into(),
+    }
+    });
+    let crawl = |change: fn(&mut crawlcraft_core::CrawlConfig)| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        change(&mut c);
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.with_data(|d| {
+            let short = |u: &str| u.trim_start_matches(&base).to_string();
+            let crawled: Vec<String> = d.records.iter().map(|r| short(&r.address)).collect();
+            let kept: Vec<String> = d.links.iter().map(|l| short(&l.to)).collect();
+            let home = d.get(&format!("{base}/")).expect("home");
+            (crawled, kept, home.uncrawlable_links, home.canonicals.len())
+        })
+    };
+    let has = |list: &[String], u: &str| list.iter().any(|x| x == u);
+
+    let (crawled, kept, uncrawlable, _) = crawl(|_| {});
+    for u in ["/page", "/canonical", "/frame", "/in-frame", "/refreshed"] {
+        assert!(has(&crawled, u) && has(&kept, u), "{u} by default: {crawled:?} {kept:?}");
+    }
+    for u in ["/v.mp4", "/amp", "/m", "/span"] {
+        assert!(!has(&crawled, u) && !has(&kept, u), "{u} isn't by default");
+    }
+    assert_eq!(uncrawlable, 0);
+
+    let (crawled, kept, uncrawlable, canonicals) = crawl(|c| {
+        (c.crawl_internal, c.crawl_meta_refresh, c.store_iframes, c.store_canonicals) = (false, false, false, false);
+        (c.crawl_media, c.store_amp, c.crawl_mobile_alternate, c.store_uncrawlable) = (true, true, true, true);
+    });
+    assert!(!has(&crawled, "/page") && has(&kept, "/page"), "only kept");
+    assert!(has(&crawled, "/frame") && !has(&kept, "/frame"), "only crawled");
+    assert!(has(&crawled, "/canonical") && !has(&kept, "/canonical") && canonicals == 0);
+    assert!(has(&crawled, "/v.mp4") && has(&crawled, "/m"));
+    assert!(!has(&crawled, "/amp") && has(&kept, "/amp"));
+    assert!(!has(&crawled, "/span") && has(&kept, "/span") && uncrawlable == 1);
+}
+
+#[test]
 fn the_images_sitemap_lists_each_pages_working_images() {
     let base = serve_with(|path| {
         match path {

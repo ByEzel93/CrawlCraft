@@ -202,6 +202,8 @@ pub enum Cell<'a> {
     Edit(&'a mut bool),
     Always,
     Never,
+    /// The column means nothing for this row.
+    Empty,
 }
 
 /// The column names over a set of [`table_row`]s, right-aligned over their cells.
@@ -235,6 +237,7 @@ pub fn table_row(ui: &mut Ui, label: &str, cells: Vec<Cell<'_>>) {
                                 ui.label(RichText::new(tr("Always")).size(Theme::FONT_SMALL).color(Theme::c().text_muted))
                                     .on_hover_text(tr("Always on in this version."));
                             }
+                            Cell::Empty => {}
                             Cell::Never => {
                                 ui.label(RichText::new("—").color(Theme::c().text_disabled)).on_hover_text(tr(crate::widgets::NOT_YET));
                             }

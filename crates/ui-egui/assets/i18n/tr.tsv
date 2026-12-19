@@ -1884,3 +1884,9 @@ Nothing yet	Henüz yok
 Delete All...	Tümünü Sil...
 All Subdomains	Tüm Alt Alan Adları
 Exact URL	Tam URL
+Font	Yazı tipi
+Audio	Ses
+iframe	iframe
+HTTP Refresh	HTTP Refresh
+Uncrawlable Link	Taranamayan Bağlantı
+Crawl requests the URLs these links lead to. Store keeps the links for the link tables and the tabs built on them.	Tara, bu bağlantıların götürdüğü URL'leri ister. Depola, bağlantıları bağlantı tabloları ve onlarla dolan sekmeler için saklar.

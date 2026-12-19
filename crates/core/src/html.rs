@@ -238,7 +238,6 @@ pub struct Scanned {
     pub hreflang: Vec<(String, String)>,
     pub hreflang_outside_head: bool,
     pub empty_hrefs: u32,
-    pub uncrawlable_links: u32,
     /// A `<title>` found only after `<head>` ended.
     pub title_outside_head: bool,
     /// A meta description in `<body>`.
@@ -386,8 +385,10 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
             let mut placed = Placed::default();
             place.implied_end(&name);
             let label = place.has_paths().then(|| element_label(&name, &attrs));
+            let astray = uncrawlable(&name, &attrs);
             if let Some(label) = &label
-                && matches!(name.as_str(), "a" | "img" | "source" | "link" | "script")
+                && (matches!(name.as_str(), "a" | "img" | "amp-img" | "source" | "link" | "script" | "iframe" | "video" | "audio" | "embed" | "param")
+                    || !astray.is_empty())
             {
                 placed = place.place(label, out.links.len());
             }
@@ -429,7 +430,7 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
                 let body_end = find_ci(html, i, &close_tag).unwrap_or(b.len());
                 i = body_end;
             } else {
-                let before = (out.links.len(), out.protocol_relative, out.empty_hrefs, out.uncrawlable_links);
+                let before = (out.links.len(), out.protocol_relative, out.empty_hrefs);
                 open(&name, &attrs, &mut cap, &mut out, &mut in_head);
                 if placed.left_out {
                     // As if the link weren't there; the element's own id and the like still count.
@@ -439,15 +440,21 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
                     } else {
                         out.links.truncate(before.0);
                     }
-                    (out.protocol_relative, out.empty_hrefs, out.uncrawlable_links) = (before.1, before.2, before.3);
+                    (out.protocol_relative, out.empty_hrefs) = (before.1, before.2);
                 } else if name == "a" {
                     if let Some(a) = &mut cap.anchor {
-                        a.position = placed.position;
+                        a.position = placed.position.clone();
                     }
                 } else {
+                    let media = [("video", LinkKind::Video), ("audio", LinkKind::Audio)].into_iter().find(|(t, _)| *t == name || place.is_open(t));
+                    out.links.extend(embedded(&name, &attrs, media.map(|(_, k)| k)));
                     for l in &mut out.links[before.0..] {
                         l.position = placed.position.clone();
                     }
+                }
+                if !placed.left_out {
+                    let kind = LinkKindSlot(Some(LinkKind::Uncrawlable));
+                    out.links.extend(astray.into_iter().map(|href| ScannedLink { href, kind, position: placed.position.clone(), ..ScannedLink::default() }));
                 }
                 if place.stays_open(&name, inner.ends_with('/')) {
                     place.open(&name, &attrs, label.as_deref());
@@ -611,9 +618,7 @@ fn open(name: &str, attrs: &[(String, String)], cap: &mut Captures, out: &mut Sc
             let href = attr(attrs, "href");
             if href.as_deref().is_some_and(|h| h.trim().is_empty()) {
                 out.empty_hrefs += 1;
-            } else if href.as_deref().is_some_and(|h| h.trim_start().to_ascii_lowercase().starts_with("javascript:")) {
-                out.uncrawlable_links += 1;
-            } else if let Some(href) = href {
+            } else if let Some(href) = href.filter(|h| !is_script(h)) {
                 let rel = attr(attrs, "rel").unwrap_or_default().to_ascii_lowercase();
                 let nofollow = rel.contains("nofollow");
                 let blank_unsafe =
@@ -621,7 +626,7 @@ fn open(name: &str, attrs: &[(String, String)], cap: &mut Captures, out: &mut Sc
                 cap.anchor = Some(ScannedLink { href, nofollow, blank_unsafe, kind: LinkKindSlot(Some(LinkKind::Hyperlink)), ..ScannedLink::default() });
             }
         }
-        "img" => {
+        "img" | "amp-img" => {
             let src = attr(attrs, "src").or_else(|| attr(attrs, "data-src"));
             if let Some(src) = src {
                 let alt = attr(attrs, "alt");
@@ -652,6 +657,92 @@ fn open(name: &str, attrs: &[(String, String)], cap: &mut Captures, out: &mut Sc
         }
         _ => {}
     }
+}
+
+/// What an element shows in the page from a URL of its own: an iframe's page, a video, an audio or
+/// a plugin's file. `media` is the kind of the video or audio element it is, or is in.
+fn embedded(name: &str, attrs: &[(String, String)], media: Option<LinkKind>) -> Option<ScannedLink> {
+    let (kind, source) = match name {
+        "iframe" => (LinkKind::Iframe, "src"),
+        "video" | "audio" | "source" => (media?, "src"),
+        "embed" => (LinkKind::Swf, "src"),
+        "param" if attr(attrs, "name")?.trim().eq_ignore_ascii_case("movie") => (LinkKind::Swf, "value"),
+        _ => return None,
+    };
+    let href = attr(attrs, source).filter(|h| !h.trim().is_empty() && !is_script(h))?;
+    Some(ScannedLink { href, kind: LinkKindSlot(Some(kind)), ..ScannedLink::default() })
+}
+
+fn is_script(href: &str) -> bool {
+    href.trim_start().get(..11).is_some_and(|s| s.eq_ignore_ascii_case("javascript:"))
+}
+
+/// Elements whose `href` is a link, a resource or part of a drawing, as HTML and SVG have it.
+const HREF_ELEMENTS: [&str; 17] = [
+    "a",
+    "area",
+    "link",
+    "base",
+    "image",
+    "use",
+    "script",
+    "pattern",
+    "lineargradient",
+    "radialgradient",
+    "textpath",
+    "mpath",
+    "feimage",
+    "set",
+    "animate",
+    "animatemotion",
+    "animatetransform",
+];
+
+/// The addresses an element leads to in ways search engines don't follow: an `href` where HTML has
+/// none, a click handler or `javascript:` link that goes to a page, or a router's attribute.
+fn uncrawlable(name: &str, attrs: &[(String, String)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (n, v) in attrs {
+        match n.as_str() {
+            "href" if is_script(v) => out.extend(script_target(v)),
+            "href" if !HREF_ELEMENTS.contains(&name) => out.push(v.clone()),
+            "onclick" => out.extend(script_target(v)),
+            // A framework that also writes the href made a link that can be followed.
+            "routerlink" if attr(attrs, "href").is_none_or(|h| h.trim().is_empty()) => out.push(v.clone()),
+            _ => {}
+        }
+    }
+    out.retain(|h| !h.trim().is_empty());
+    out
+}
+
+/// The address a piece of JavaScript goes to: by setting the location, through the history, or by
+/// calling a router with the address written out.
+fn script_target(js: &str) -> Option<String> {
+    use std::sync::LazyLock;
+    const QUOTED: &str = r#"(?:'([^']*)'|"([^"]*)")"#;
+    static PATTERNS: LazyLock<Vec<regex::Regex>> = LazyLock::new(|| {
+        [
+            format!(r"(?i)(?:^|[^\w$-])location(?:\s*\.\s*href)?\s*=\s*{QUOTED}"),
+            format!(r"(?i)\b(?:location\s*\.\s*(?:assign|replace)|router\s*\.\s*push|navigate|navigateTo|goTo|routeTo|redirect)\s*\(\s*{QUOTED}"),
+            format!(r"(?i)\bhistory\s*\.\s*(?:push|replace)State\s*\(.*,\s*{QUOTED}\s*\)"),
+        ]
+        .iter()
+        .filter_map(|p| regex::Regex::new(p).ok())
+        .collect()
+    });
+    PATTERNS.iter().find_map(|p| {
+        let found = p.captures(js)?;
+        found.get(1).or(found.get(2)).map(|m| m.as_str().to_string())
+    })
+}
+
+/// Whether a `<link media>` is for small screens: `screen`, no wider than 640 pixels at most.
+pub fn is_mobile_media(media: &str) -> bool {
+    let m = media.to_ascii_lowercase();
+    let widest = m.split_once("max-width").map(|(_, rest)| rest.trim_start_matches([':', ' ']));
+    let pixels = widest.and_then(|w| w.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse::<u32>().ok());
+    m.contains("screen") && pixels.is_some_and(|p| p <= 640)
 }
 
 /// The images an `<img>` or `<source>` lists in `srcset`.
@@ -727,7 +818,9 @@ fn link_tag(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
         out.canonical_outside_head |= !in_head;
         out.canonical_invalid_attr |= ["hreflang", "media", "lang", "type"].iter().any(|a| attr(attrs, a).is_some());
         out.canonicals.push(href);
-    } else if rel.split_whitespace().any(|r| r == "stylesheet") {
+    } else if has("preload") && attr(attrs, "as").is_some_and(|a| a.trim().eq_ignore_ascii_case("font")) {
+        out.links.push(ScannedLink { href, kind: LinkKindSlot(Some(LinkKind::Font)), ..ScannedLink::default() });
+    } else if has("stylesheet") {
         if href.trim_start().starts_with("//") {
             out.protocol_relative += 1;
         }
@@ -1011,6 +1104,32 @@ mod tests {
     }
 
     #[test]
+    fn finds_embedded_files_and_links_that_cannot_be_crawled() {
+        let s = scan(
+            r#"<video src="/v.mp4"><source src="/v.webm"></video><audio><source src="/a.mp3"></audio><picture><source src="/no"></picture>
+            <iframe src="/frame"></iframe><iframe src="javascript:void(0)"></iframe><embed src="/e.swf"><object><param name="Movie" value="/m.swf"><param name="x" value="/no"></object>
+            <link rel="preload" as="font" href="/f.woff2"><amp-img src="/i.png"></amp-img>
+            <span href="/span">s</span><svg><use href="/no"/></svg><a href="javascript:void(0)">n</a><a href="javascript:location.href = '/js'">j</a>
+            <div onclick="window.location='/click'">c</div><button onclick="history.pushState({a: 1}, '', '/push')">p</button><b onclick="open(x)">no</b>
+            <a routerLink="/route">r</a><a routerLink="/no" href="/real">r</a>"#,
+        );
+        let of = |k: LinkKind| s.links.iter().filter(|l| l.kind.kind() == k).map(|l| l.href.as_str()).collect::<Vec<_>>();
+        assert_eq!(of(LinkKind::Video), ["/v.mp4", "/v.webm"]);
+        assert_eq!(of(LinkKind::Audio), ["/a.mp3"]);
+        assert_eq!(of(LinkKind::Iframe), ["/frame"]);
+        assert_eq!(of(LinkKind::Swf), ["/e.swf", "/m.swf"]);
+        assert_eq!((of(LinkKind::Font), of(LinkKind::Image)), (vec!["/f.woff2"], vec!["/i.png"]));
+        assert_eq!(of(LinkKind::Uncrawlable), ["/span", "/js", "/click", "/push", "/route"]);
+        assert_eq!(of(LinkKind::Hyperlink), ["/real"]);
+    }
+
+    #[test]
+    fn small_screen_versions_are_told_by_their_media() {
+        assert!(is_mobile_media("only screen and (max-width: 640px)"));
+        assert!(!is_mobile_media("screen and (max-width: 1024px)") && !is_mobile_media("print") && !is_mobile_media("(max-width: 640px)"));
+    }
+
+    #[test]
     fn finds_social_tags_heading_order_and_tags_outside_head() {
         let s = scan(
             r#"<html><head><meta property="og:title" content="T"><meta property="twitter:card" content="summary"></head>
@@ -1038,6 +1157,6 @@ mod tests {
         assert_eq!(s.rel_prev, vec!["/p/1"]);
         assert_eq!(s.hreflang.len(), 2);
         assert!(s.hreflang_outside_head);
-        assert_eq!((s.empty_hrefs, s.uncrawlable_links), (1, 1));
+        assert_eq!(s.empty_hrefs, 1);
     }
 }

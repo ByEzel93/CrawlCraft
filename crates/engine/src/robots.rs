@@ -6,6 +6,7 @@ use std::sync::mpsc;
 
 use crawlcraft_core::CrawlConfig;
 
+use crate::charset;
 use crate::fetch;
 
 /// Only this much of the file is read.
@@ -128,13 +129,14 @@ impl From<fetch::Failure> for NoFile {
 pub fn download(agent: &fetch::Client, origin: &str, config: &CrawlConfig) -> Result<String, NoFile> {
     let mut at = url::Url::parse(origin).and_then(|u| u.join("/robots.txt")).map_err(|e| NoFile::from(e.to_string().as_str()))?;
     for _ in 0..=MAX_REDIRECTS {
-        let f = fetch::get(agent, at.as_str(), config.max_body_bytes, &config.http_headers)?;
+        let cookie = crawlcraft_core::cookies::Jar::of(config.auth.cookies()).header(&at);
+        let f = crate::session::request(agent, &at, config, cookie)?;
         match f.status {
             200..=299 => {
                 if let Some(e) = f.body_error {
                     return Err(NoFile { why: e, passing: !f.too_large });
                 }
-                return Ok(String::from_utf8_lossy(&f.body[..f.body.len().min(MAX_BYTES)]).into_owned());
+                return Ok(charset::decode_answer(&f.headers, &f.body[..f.body.len().min(MAX_BYTES)]));
             }
             300..=399 => {
                 let to = f.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location")).and_then(|(_, v)| at.join(v).ok());

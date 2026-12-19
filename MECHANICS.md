@@ -468,12 +468,22 @@ and writes one CSV per supported tab, then prints the issues.
 - **HTTP Header:** extra request headers (Add, Reset to Default), sent with page, robots.txt and
   browser requests. Our choice: those whose name says they hold a key, password, token or cookie aren't saved
   with a profile or a crawl.
-- **Authentication › Standards Based:**
-  - With "Allow standards based authentication", a 401 answer is retried once with `Authorization:
-    Basic` for the first credential for that host, or for an address (same scheme, host and port) the URL is at
-    or below.
-  - Credentials are kept in memory only and never saved.
-  - Forms Based is disabled (it needs an embedded browser).
+- **Authentication › Standards Based:** (read in the original's jar, as Forms Based is; notes in
+  `rea-notes/authentication.md`)
+  - "Allow standards based authentication" is on by default. A 401 answer is retried once with Digest (MD5 or
+    SHA-256, the strongest offered) or Basic, for the nearest address (same scheme, host and port) the URL is at or
+    below, else for its host. Pages rendered with JavaScript get the same.
+  - A site whose password isn't known, or was wrong, is asked about in the window while the crawl goes on. With
+    an answer, its 401 URLs are crawled again; Cancel leaves them, and the site isn't asked about again.
+  - Not answered: Negotiate and Kerberos.
+- **Authentication › Forms Based:**
+  - Add opens the login page in a Chrome window with a profile of its own, and the person logs in there. Done
+    keeps all its cookies, and the localStorage and sessionStorage of the site it shows then. Logging in to the
+    same site again replaces its login.
+  - The crawl starts with those cookies, whatever Cookie Storage says; that decides about the ones set later.
+    Pages rendered with JavaScript get the storages too, only on that very site.
+- Passwords and logins are kept in memory only and never saved. (The original can export them to an encrypted
+  file; ours can't.)
 - **Profiles:**
   - The configuration saves and loads as JSON (serde), without passwords. Missing settings take
     their defaults.

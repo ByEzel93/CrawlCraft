@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 
 use crate::wire::Wire;
 use crawlcraft_core::CrawlConfig;
-use crawlcraft_core::config::Credential;
 use ureq::unversioned::{
     resolver::DefaultResolver,
     transport::{Connector as _, DefaultConnector},
@@ -156,72 +155,5 @@ fn describe(e: ureq::Error) -> String {
         // alone ("invalid data") doesn't.
         ureq::Error::Io(io) => format!("Connection Error ({})", io.get_ref().map_or_else(|| io.kind().to_string(), ToString::to_string)),
         other => format!("Connection Error ({other})"),
-    }
-}
-
-/// The credentials for `url`: those of its host, or of an address it is at or below. A password goes
-/// to no other server, however alike the addresses are written.
-pub fn credential_for<'a>(list: &'a [Credential], url: &str) -> Option<&'a Credential> {
-    let url = url::Url::parse(url).ok()?;
-    let host = url.host_str()?;
-    list.iter().find(|c| {
-        let target = c.target.trim();
-        if !target.contains("://") {
-            return host.eq_ignore_ascii_case(target);
-        }
-        url::Url::parse(target).is_ok_and(|t| t.host_str().is_some() && t.origin() == url.origin() && is_below(url.path(), t.path()))
-    })
-}
-
-/// Whether `path` is `folder` or in it: `/admin` holds `/admin/users`, not `/administration`.
-fn is_below(path: &str, folder: &str) -> bool {
-    path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/') || folder.ends_with('/'))
-}
-
-/// An `Authorization: Basic` value.
-pub fn basic_auth(user: &str, password: &str) -> String {
-    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let data = format!("{user}:{password}").into_bytes();
-    let mut out = String::from("Basic ");
-    for chunk in data.chunks(3) {
-        let b = [chunk[0], chunk.get(1).copied().unwrap_or(0), chunk.get(2).copied().unwrap_or(0)];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(ABC[((n >> (18 - 6 * i)) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_password_goes_only_to_the_server_it_is_for() {
-        let of = |target: &str| [Credential { target: target.into(), username: "u".into(), password: "p".into() }];
-        let sent = |target: &str, url: &str| credential_for(&of(target), url).is_some();
-        for url in ["https://a.test", "https://a.test/", "https://A.test/x?y", "https://a.test:443/x"] {
-            assert!(sent("https://a.test", url), "{url}");
-        }
-        for url in
-            ["https://a.test.evil.test/", "https://a.test@evil.test/", "https://a.testing/", "http://a.test/", "https://a.test:8443/", "https://b.a.test/"]
-        {
-            assert!(!sent("https://a.test", url), "{url}");
-        }
-        assert!(sent("https://a.test/admin", "https://a.test/admin") && sent("https://a.test/admin", "https://a.test/admin/users"));
-        assert!(!sent("https://a.test/admin", "https://a.test/administration") && !sent("https://a.test/admin/", "https://a.test/"));
-        assert!(sent("a.test", "http://a.test/x") && !sent("a.test", "https://a.test.evil.test/"));
-        assert!(!sent("", "https://a.test/") && !sent("https://", "https://a.test/"));
-    }
-
-    #[test]
-    fn basic_auth_encodes_user_and_password_with_padding() {
-        assert_eq!(basic_auth("Aladdin", "open sesame"), "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
-        assert_eq!(basic_auth("a", "b"), "Basic YTpi");
     }
 }

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher as _, RandomState};
+use std::io::Read as _;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -1193,12 +1194,24 @@ fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url, config: &CrawlC
         r.redirect_url = r.header("location").and_then(|l| urls::resolve(url, l)).map(|u| u.to_string());
     }
     r.kind = ContentKind::Xml;
-    let parsed = (r.status_code == 200).then(|| sitemap::parse(&String::from_utf8_lossy(&f.body)));
+    let parsed = (r.status_code == 200).then(|| sitemap::parse(&sitemap_xml(&f.body, config.max_body_bytes)));
     r.sitemap_entries = parsed.as_ref().map(|p| p.locs.len());
     let (i, s) = indexability_of(&r, config);
     r.indexability = i;
     r.indexability_status = s;
     Outcome { record: r, scanned: None, sitemap: parsed }
+}
+
+/// A sitemap's XML. A gzip file (`sitemap.xml.gz`, often served without `Content-Encoding`) is inflated
+/// first, up to `limit` bytes so a small file can't expand without bound; a damaged stream keeps the
+/// text that inflated before the damage.
+fn sitemap_xml(body: &[u8], limit: u64) -> String {
+    if !body.starts_with(&[0x1f, 0x8b]) {
+        return String::from_utf8_lossy(body).into_owned();
+    }
+    let mut xml = Vec::new();
+    let _ = flate2::read::GzDecoder::new(body).take(limit).read_to_end(&mut xml);
+    String::from_utf8_lossy(&xml).into_owned()
 }
 
 fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, url: &Url, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {

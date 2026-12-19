@@ -188,7 +188,7 @@ fn side(shell: &mut Shell, ui: &mut Ui, r: &PageRecord, i: usize, kept: bool) {
     body.painter().rect_filled(body.max_rect(), 0.0, Theme::c().surface);
     if kind == PageFile::Markdown && s.preview[i] {
         egui::ScrollArea::vertical().id_salt(("markdown", i)).auto_shrink(false).show(&mut body, |ui| {
-            egui::Frame::new().inner_margin(10.0).show(ui, |ui| crate::markdown_view::show(ui, code.text()));
+            egui::Frame::new().inner_margin(10.0).show(ui, |ui| crate::markdown::show(ui, code.text()));
         });
     } else {
         code.show(&mut body, ("source", i));

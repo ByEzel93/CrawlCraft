@@ -25,7 +25,6 @@ pub mod list_mode;
 pub mod login_panes;
 pub mod main_table;
 pub mod markdown;
-mod markdown_view;
 pub mod menu;
 pub mod multi_window;
 pub mod notify;

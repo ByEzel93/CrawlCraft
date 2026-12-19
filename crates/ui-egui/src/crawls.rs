@@ -212,7 +212,7 @@ pub fn in_library(shell: &Shell) -> bool {
     shell.library.id.as_ref().is_some_and(|id| listed().iter().any(|(i, _)| i == id))
 }
 
-fn size(bytes: u64) -> String {
+pub fn size(bytes: u64) -> String {
     let mb = bytes as f64 / 1_048_576.0;
     if mb >= 1.0 { format!("{} MB", crate::i18n::decimal(mb, 1)) } else { format!("{} KB", crate::i18n::decimal((bytes as f64 / 1024.0).max(0.1), 1)) }
 }

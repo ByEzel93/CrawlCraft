@@ -7,14 +7,14 @@ use crate::config::{ContentArea, MarkdownExport};
 use crate::dom::Dom;
 
 /// Elements with nothing to read in them.
-const SKIPPED: &[&str] = &[
+pub(crate) const SKIPPED: &[&str] = &[
     "script", "style", "noscript", "template", "head", "title", "iframe", "object", "svg", "math", "canvas", "audio", "video", "button", "input", "select",
     "textarea", "datalist",
 ];
 /// Elements a Markdown line can't hold: a table with one inside is there for its layout.
-const STRUCTURES: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "dl", "table", "pre", "blockquote", "hr"];
+pub(crate) const STRUCTURES: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "dl", "table", "pre", "blockquote", "hr"];
 /// Elements that begin a new paragraph.
-const PARAGRAPHS: &[&str] = &[
+pub(crate) const PARAGRAPHS: &[&str] = &[
     "p",
     "div",
     "section",
@@ -34,7 +34,7 @@ const PARAGRAPHS: &[&str] = &[
     "caption",
 ];
 /// Elements that begin a new line.
-const LINES: &[&str] = &["dt", "dd", "tr"];
+pub(crate) const LINES: &[&str] = &["dt", "dd", "tr"];
 
 /// How many lists, quotes and headings can stand inside each other; deeper ones are written as
 /// plain blocks. Each adds to the start of every line in it, so a page could otherwise grow a

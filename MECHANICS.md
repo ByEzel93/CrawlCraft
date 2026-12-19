@@ -25,7 +25,7 @@ those are left out for now.
 | Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
 
 Not available yet: the Analytics, Search Console, Link Metrics and AI tabs;
-Spelling & Grammar; SERP, Compare and API modes; Visualisations. Each shows a plain note or a
+the Spelling & Grammar tabs; SERP, Compare and API modes; Visualisations. Each shows a plain note or a
 greyed-out item saying it isn't available.
 
 ## Theme
@@ -1102,6 +1102,23 @@ rendering, on internal URLs.
 - The tab lists internal 2xx pages, and other 2xx URLs a snippet ran on; one filter a snippet (jar).
 - Test opens one URL and runs one snippet, saving nothing. Not there yet: a library of the person's own
   snippets, and a visible browser for tests.
+
+## Spelling & Grammar
+
+From the original's settings classes, its texts and its checker's bytecode; the rest is marked.
+
+| Subject | Behaviour | Source |
+|---|---|---|
+| Switches | Spelling and grammar apart, both off by default; a change counts for the next crawl | Observed |
+| What is checked | Of each internal HTML page: the content area's text, the first title and the first meta description | Observed |
+| Language | The page's `lang`, or one chosen language for every page. A page that says only `en` takes the chosen kind of English | Observed |
+| A language without a dictionary | Its spelling isn't checked, and the column, the empty table and the CLI say so. (The original checks such a page in the chosen language, which reports every word) | Our choice |
+| Errors kept | At most 400 for each of the three parts of a page | Observed |
+| Accepted words | Per language: a list saved with the configuration and a dictionary for every crawl. Case counts, except that a lower-case entry also accepts the capitalised word; an entry can be a phrase | Observed |
+| Not checked | Code, `translate="no"`, text in another `lang`, names such as `crates.io` or `snake_case`, words in letters the language isn't written in, capitals, words with digits, addresses | Our choice |
+| Grammar | No capital is asked of a paragraph's first word, as headings and captions are fragments | Our choice |
+| Issues | Spelling Errors and Grammar Errors: Issue, Medium | Observed |
+| Dictionaries | English is built in (craft-proof's word list). 75 others are craft-i18n's Language packs, downloaded from GitHub on request, checked against their SHA-256 and kept in the app's folder. A Hunspell dictionary of the language that's already on the computer (the system's, LibreOffice's) is read before either, so results can differ a little between computers | Our choice |
 
 ## Tree view
 

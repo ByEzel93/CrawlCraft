@@ -2,6 +2,7 @@
 
 use crawlcraft_core::a11y::Level;
 use crawlcraft_core::pagespeed::Audit;
+use crawlcraft_core::spelling::ErrorKind;
 use crawlcraft_core::tabs::{Resp, Side};
 use crawlcraft_core::{FilterId, TabId, Thresholds};
 
@@ -214,6 +215,8 @@ const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
         (T::Content, F::ReadabilityVeryDifficult, K::Opportunity, P::Low),
         (T::Content, F::LoremIpsum, K::Issue, P::Medium),
         (T::Content, F::Soft404, K::Warning, P::Medium),
+        (T::Content, F::LanguageErrors(ErrorKind::Spelling), K::Issue, P::Medium),
+        (T::Content, F::LanguageErrors(ErrorKind::Grammar), K::Issue, P::Medium),
         (T::Social, F::MissingOg, K::Opportunity, P::Low),
         (T::Social, F::IncompleteOg, K::Warning, P::Low),
         (T::Social, F::DuplicateOgTitle, K::Opportunity, P::Low),

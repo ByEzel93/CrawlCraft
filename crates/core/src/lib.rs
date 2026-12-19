@@ -13,6 +13,7 @@
 //! - [`rules`]: URL Rewriting, Include, Exclude, CDNs and subdomains, applied before queueing.
 //! - [`sitemap`], [`structured`], [`codes`]: XML sitemaps, structured data and hreflang codes.
 //! - [`crosspage`]: checks that compare pages with each other (pagination, hreflang, links, sitemaps).
+//! - [`spelling`]: the text Spelling & Grammar checks and what it found.
 //! - [`tabs`]: the tabs, their filters and columns, and which records each filter keeps.
 
 pub mod a11y;
@@ -39,6 +40,7 @@ pub mod segments;
 pub mod sitemap;
 pub mod sitemap_export;
 pub mod snippets;
+pub mod spelling;
 pub mod structured;
 pub mod tabs;
 pub mod urls;

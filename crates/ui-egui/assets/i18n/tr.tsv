@@ -1765,3 +1765,32 @@ Choose a folder for files in Configuration › Custom › Custom JavaScript firs
 The snippet gave no result; end it with `return`.	Kod parçası sonuç vermedi; `return` ile bitirin.
 Enter a valid http(s) URL	Geçerli bir http(s) URL'si girin
 The snippet took too long and was stopped.	Kod parçası çok uzun sürdü ve durduruldu.
+Enable Spell Check	Yazım Denetimini Aç
+Finds words that aren't in the dictionary of the page's language.	Sayfanın dilindeki sözlükte olmayan sözcükleri bulur.
+Enable Grammar Check	Dil Bilgisi Denetimini Aç
+Finds repeated words, wrong spacing and other simple mistakes. How much is checked depends on the language.	Yinelenen sözcükleri, yanlış boşlukları ve diğer basit hataları bulur. Ne kadarının denetlendiği dile göre değişir.
+The dictionary of the chosen language isn't downloaded yet.	Seçilen dilin sözlüğü henüz indirilmedi.
+The download stopped	İndirme durdu
+Each page's own	Her sayfanın kendi dili
+The language its lang attribute names. A page without one is checked in the language chosen below.	Sayfanın lang özniteliğindeki dil. Özniteliği olmayan sayfa aşağıda seçilen dilde denetlenir.
+The same for every page	Her sayfa için aynı
+Dictionaries	Sözlükler
+English comes with CrawlCraft. Others are downloaded from GitHub when you choose them, each under its own licence, and stay on this computer.	İngilizce CrawlCraft ile birlikte gelir. Diğerleri siz seçince, her biri kendi lisansıyla GitHub'dan indirilir ve bu bilgisayarda kalır.
+The language couldn't be downloaded:	Dil indirilemedi:
+Built in	Yerleşik
+Words to Accept	Kabul Edilecek Sözcükler
+Words and phrases in {0}, one a line. Capitals count, except that a word in lower case may also start a sentence.	{0} sözcük ve söz öbekleri, her satıra bir tane. Büyük harfe dikkat edilir; yalnızca küçük harfle yazılan sözcük cümle başında da geçerlidir.
+In this configuration	Bu yapılandırmada
+In every crawl (your dictionary)	Her taramada (kişisel sözlüğünüz)
+Check the content area, title and meta description of each page. The Content tab shows what's found.	Her sayfanın içerik alanını, başlığını ve meta açıklamasını denetler. Bulunanlar İçerik sekmesinde gösterilir.
+Your dictionary couldn't be saved:	Sözlüğünüz kaydedilemedi:
+{0} (no dictionary)	{0} (sözlük yok)
+Switch this check on in Configuration › Content › Spelling & Grammar, then crawl.	Bu denetimi Yapılandırma › İçerik › Yazım ve Dil Bilgisi sayfasında açın, sonra tarayın.
+The spelling of {0} pages wasn't checked: there's no dictionary for "{1}".	{0} sayfanın yazımı denetlenmedi: "{1}" için sözlük yok.
+No errors found	Hata bulunamadı
+Spelling Errors	Yazım Hataları
+Grammar Errors	Dil Bilgisi Hataları
+Total Language Errors	Toplam Dil Hatası
+Checked As	Denetlendiği Dil
+There is no folder for the app's files	Uygulama dosyaları için bir klasör yok
+The list of languages can't be read	Dil listesi okunamıyor

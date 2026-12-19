@@ -751,6 +751,44 @@ fn snippets_change_and_read_rendered_pages_and_save_only_in_their_folder() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[test]
+fn misspelt_words_are_reported_and_accepted_ones_are_not() {
+    use crawlcraft_core::spelling::{ErrorKind, Section, SpellingConfig};
+    let base = serve_with(|path| {
+        match path {
+            "/" => {
+                "<html lang=en><title>A tset page</title><nav>Menuu</nav><p>The <b>qadresz</b> of the the Zorblax office.</p><pre>lett x</pre>\
+                 <a href=/plain>more</a><a href=/other>more</a>"
+            }
+            "/plain" => "<html lang=en><title>Fine</title><p>Nothing is wrong with this page.",
+            _ => "<html lang=qaa><title>Xqzw</title><p>Xqzw vvrt.",
+        }
+        .into()
+    });
+    let crawl = |spelling: SpellingConfig| {
+        let mut s = Session::default();
+        s.dispatch(Command::SetConfig(Box::new(crawlcraft_core::CrawlConfig { spelling, ..Default::default() }))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s
+    };
+    let ignored = [("en".to_string(), vec!["Zorblax".to_string()])].into();
+    let mut s = crawl(SpellingConfig { spelling: true, grammar: true, ignored, ..SpellingConfig::default() });
+    let found = |s: &Session, path: &str| {
+        s.with_data(|d| d.records.iter().find(|r| r.address.ends_with(path)).and_then(|r| r.audit.language.clone()).expect("the page was checked"))
+    };
+    let home = found(&s, "/");
+    let errors: Vec<_> = home.errors.iter().map(|e| (e.kind, e.section, e.text.as_str())).collect();
+    use ErrorKind::{Grammar, Spelling};
+    assert_eq!(errors, [(Spelling, Section::Body, "qadresz"), (Grammar, Section::Body, "the the"), (Spelling, Section::Title, "tset")]);
+    assert_eq!(home.errors[0].in_context(), "The qadresz of the the Zorblax office.");
+    assert!(found(&s, "/plain").errors.is_empty());
+    let unknown = found(&s, "/other");
+    assert!(unknown.no_dictionary && unknown.errors.is_empty(), "never checked in another language");
+    assert_eq!(s.filter_counts().get(crawlcraft_core::TabId::Content, crawlcraft_core::FilterId::LanguageErrors(Spelling)), 1);
+    assert!(crawl(SpellingConfig::default()).with_data(|d| d.records.iter().all(|r| r.audit.language.is_none())), "nothing is checked unless it's asked for");
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

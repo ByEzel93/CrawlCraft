@@ -593,6 +593,7 @@ pub struct CrawlConfig {
     /// Custom JavaScript, run while rendering, and the folder its files are saved under.
     pub snippets: Vec<crate::snippets::Snippet>,
     pub snippet_folder: String,
+    pub spelling: crate::spelling::SpellingConfig,
     pub render: RenderConfig,
 }
 
@@ -807,6 +808,7 @@ impl Default for CrawlConfig {
             extractors: Vec::new(),
             snippets: Vec::new(),
             snippet_folder: String::new(),
+            spelling: crate::spelling::SpellingConfig::default(),
             render: RenderConfig::default(),
         }
     }

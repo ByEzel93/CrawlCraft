@@ -243,7 +243,10 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let empty = match a.waits_for(tab, shell.filter()) {
         Some(step) if !shell.session.analysed() => tr_args("This filter needs {0} from Crawl Analysis, which hasn't run yet.", &[&tr(step.title())]),
         Some(step) => tr_args("{0} is switched off in Crawl Analysis.", &[&tr(step.title())]),
-        None => tr("No data"),
+        None => match shell.filter() {
+            FilterId::LanguageErrors(kind) if tab == TabId::Content => crate::spelling_window::why_empty(shell, kind),
+            _ => tr("No data"),
+        },
     };
     let name = tr(tab.title());
     let area = ui.available_rect_before_wrap();

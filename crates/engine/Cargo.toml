@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 crawlcraft-core = { workspace = true }
+craft-proof = { workspace = true }
+craft-font-store = { workspace = true }
 ureq = { workspace = true }
 url = { workspace = true }
 # All date/time conversion goes through chrono (AGENTS.md).

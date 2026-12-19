@@ -359,6 +359,8 @@ pub struct PageAudit {
     pub extracted: Vec<Vec<String>>,
     /// Results per configured Custom JavaScript extraction.
     pub snippets: Vec<crate::snippets::SnippetResult>,
+    /// Spelling & Grammar; `None` when the page wasn't checked.
+    pub language: Option<Box<crate::spelling::PageErrors>>,
     /// `<meta name="fragment" content="!">` of the old AJAX crawling scheme.
     pub ajax_meta_fragment: bool,
 }

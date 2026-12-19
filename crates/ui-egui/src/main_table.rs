@@ -213,6 +213,9 @@ fn segment_list(shell: &mut Shell, ui: &mut Ui, a: &crawlcraft_core::Analysis) {
     });
 }
 
+/// The columns the tree view puts before the tab's own, and how wide they usually are.
+const TREE_COLUMNS: [(&str, f32); 2] = [("Path", 300.0), ("URLs", 60.0)];
+
 fn table(shell: &mut Shell, ui: &mut Ui) {
     let tab = shell.tab;
     let a = shell.analysis();
@@ -231,12 +234,12 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
             |d: &crawlcraft_engine::CrawlData| url_tree::Tree::new(rows.iter().filter_map(|&i| d.records.get(i).map(|r| (i, r.address.as_str()))), |(), _| {});
         shell.session.with_data(|d| urls(d).lines(&|key, _| !shell.tree_collapsed.contains(key), &|_, _| std::cmp::Ordering::Equal))
     });
-    let lead_cols = if tree.is_some() { 2 } else { 0 };
+    let lead_cols = if tree.is_some() { TREE_COLUMNS.len() } else { 0 };
     let (headers, numeric, widths) = if tree.is_some() {
         (
-            [tr("Path"), tr("URLs")].into_iter().chain(headers).collect::<Vec<_>>(),
+            TREE_COLUMNS.iter().map(|(id, _)| tr(id)).chain(headers).collect::<Vec<_>>(),
             [false, true].into_iter().chain(numeric).collect::<Vec<_>>(),
-            [300.0, 60.0].into_iter().chain(widths).collect::<Vec<_>>(),
+            TREE_COLUMNS.iter().map(|(id, usual)| shell.columns.width(&view.name(), id).unwrap_or(*usual)).chain(widths).collect::<Vec<_>>(),
         )
     } else {
         (headers, numeric, widths)
@@ -268,7 +271,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let tables = if tree.is_some() { &mut shell.tree_tables } else { &mut shell.tables };
     let mut state = tables.remove(&tab).unwrap_or_default();
     state.follow(&headers, &widths);
-    state.widths[lead_cols..].copy_from_slice(&widths[lead_cols..]);
+    state.widths.copy_from_slice(&widths);
     let value = |d: &crawlcraft_engine::CrawlData, row: usize, col: usize| -> String {
         if let Some(line) = tree.as_ref().and_then(|t| t.get(row)) {
             match col {
@@ -316,9 +319,10 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
         })
     };
     let menu_cell = state.menu_cell;
-    for (s, (now, before)) in shown.iter().zip(state.widths.iter().zip(&widths).skip(lead_cols)) {
+    let ids = TREE_COLUMNS.iter().map(|c| c.0).take(lead_cols).chain(shown.iter().map(|s| places[s.place].id.as_str()));
+    for (id, (now, before)) in ids.zip(state.widths.iter().zip(&widths)) {
         if now != before {
-            shell.columns.set_width(&view.name(), &places, &places[s.place].id, *now);
+            shell.columns.set_width(&view.name(), &places, id, *now);
         }
     }
     if let Some((from, to)) = ev.moved_column.filter(|(from, _)| *from >= lead_cols) {

@@ -620,6 +620,9 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
             shell.tables.clear();
             shell.tree_tables.clear();
             shell.columns.reset_all();
+            if let Some(w) = &mut shell.arrange {
+                w.forget();
+            }
         }
         A::ResetTabs => {
             shell.tab = TabId::Internal;

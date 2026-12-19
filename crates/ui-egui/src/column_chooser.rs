@@ -4,6 +4,8 @@
 //! side.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io;
+use std::path::Path;
 
 use crawlcraft_core::{Analysis, Column, FilterId, TabId};
 use egui::{Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -119,12 +121,15 @@ pub struct Columns {
     changed: HashSet<String>,
     /// Every table was reset since then.
     cleared: bool,
+    /// Writing that failed: it is tried again with the next change.
+    failed: bool,
 }
 
 impl Columns {
     /// The kept arrangement; a file that is missing or can't be read counts as none.
     pub fn load() -> Columns {
-        Columns { tables: read(), ..Columns::default() }
+        let tables = crate::i18n::settings_file(FILE).and_then(|p| read(&p).ok()).and_then(Result::ok).unwrap_or_default();
+        Columns { tables, ..Columns::default() }
     }
 
     /// The columns to show, in order. There is always one: without any left, the first is shown.
@@ -167,14 +172,21 @@ impl Columns {
             None => _ = self.tables.remove(table),
         }
         self.changed.insert(table.into());
+        self.failed = false;
     }
 
     pub fn set_width(&mut self, table: &str, places: &[Place], id: &str, width: f32) {
-        self.change(table, places, |kept| {
-            if let Some(k) = kept.iter_mut().find(|k| k.id == id) {
-                k.width = Some(width);
-            }
+        self.change(table, places, |kept| match kept.iter_mut().find(|k| k.id == id) {
+            Some(k) => k.width = Some(width),
+            // The tree's own columns aren't among the places.
+            None => kept.push(Kept { id: id.into(), shown: true, width: Some(width) }),
         });
+    }
+
+    /// The kept width of a column the tree adds.
+    pub fn width(&self, table: &str, id: &str) -> Option<f32> {
+        let width = self.tables.get(table)?.iter().find(|k| k.id == id)?.width?;
+        width.is_finite().then(|| width.max(30.0))
     }
 
     fn set_shown(&mut self, table: &str, places: &[Place], ids: &HashSet<String>, on: bool) {
@@ -190,32 +202,53 @@ impl Columns {
         self.tables.clear();
         self.changed.clear();
         self.cleared = true;
+        self.failed = false;
     }
 
-    /// Writes what changed. The other tables are read again first, as another window may have
-    /// changed them.
     fn save(&mut self) -> Result<(), String> {
-        let mut tables = if self.cleared { Tables::new() } else { read() };
-        for t in self.changed.drain() {
-            match self.tables.get(&t) {
-                Some(kept) => _ = tables.insert(t, kept.clone()),
-                None => _ = tables.remove(&t),
+        let path = crate::i18n::settings_file(FILE).ok_or("No home folder to save the settings in.")?;
+        self.save_to(&path).inspect_err(|_| self.failed = true).map_err(|e| e.to_string())
+    }
+
+    /// Writes what changed; it stays to be written when that fails. The other tables are read
+    /// again first, as another window may have changed them, and no other window writes meanwhile.
+    fn save_to(&mut self, path: &Path) -> io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let lock = std::fs::File::create(path.with_extension("lock"))?;
+        lock.lock()?;
+        let mut tables = match read(path)? {
+            _ if self.cleared => Tables::new(),
+            Ok(tables) => tables,
+            Err(_) => {
+                // Not ours to throw away: it is put aside.
+                std::fs::rename(path, path.with_extension("unreadable.json"))?;
+                Tables::new()
+            }
+        };
+        for t in &self.changed {
+            match self.tables.get(t) {
+                Some(kept) => _ = tables.insert(t.clone(), kept.clone()),
+                None => _ = tables.remove(t),
             }
         }
+        let part = path.with_extension("part");
+        std::fs::write(&part, serde_json::to_string(&tables)?)?;
+        std::fs::rename(&part, path)?;
+        self.changed.clear();
         self.cleared = false;
-        let path = crate::i18n::settings_file(FILE).ok_or("No home folder to save the settings in.")?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        // Whole or not at all: another window may read it meanwhile.
-        let text = serde_json::to_string(&tables).map_err(|e| e.to_string())?;
-        let part = path.with_extension(format!("{}.part", std::process::id()));
-        std::fs::write(&part, text).and_then(|()| std::fs::rename(&part, &path)).map_err(|e| e.to_string())
+        Ok(())
     }
 }
 
-fn read() -> Tables {
-    crate::i18n::settings_file(FILE).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+/// The kept tables: none without a file, and the inner error when it isn't in our format.
+fn read(path: &Path) -> io::Result<serde_json::Result<Tables>> {
+    match std::fs::read(path) {
+        Ok(text) => Ok(serde_json::from_slice(&text)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Ok(Tables::new())),
+        Err(e) => Err(e),
+    }
 }
 
 /// The menu under the header's "+". A numbered series has one line.
@@ -265,21 +298,29 @@ struct Side {
     search: String,
     table: TableState,
     rows: RowSelection,
+    /// The names `rows` counts in.
+    listed: Vec<String>,
     /// The list had the keyboard last frame.
     focused: bool,
 }
 
 impl Side {
     /// Draws the list with its search field; returns what was done and the names it shows.
-    fn show(&mut self, ui: &mut Ui, id: &str, heading: &str, all: &[(String, String)], size: egui::Vec2) -> (TableEvents, Vec<String>) {
+    fn show(&mut self, ui: &mut Ui, id: &str, heading: &str, all: &[(String, String)], size: egui::Vec2) -> TableEvents {
         let needle = self.search.trim().to_lowercase();
         let listed: Vec<&(String, String)> = all.iter().filter(|(_, label)| label.to_lowercase().contains(&needle)).collect();
+        // The menu or a dragged heading may have changed the list: the same columns stay selected.
+        if !listed.iter().map(|l| &l.0).eq(&self.listed) {
+            let row = |old: usize| listed.iter().position(|l| Some(&l.0) == self.listed.get(old));
+            let rows = &self.rows;
+            self.rows =
+                RowSelection { rows: rows.rows.iter().filter_map(|&r| row(r)).collect(), focus: rows.focus.and_then(row), anchor: rows.anchor.and_then(row) };
+            self.listed = listed.iter().map(|l| l.0.clone()).collect();
+        }
         let ev = ui
             .allocate_ui(size, |ui| {
                 ui.vertical(|ui| {
-                    if search_field(ui, &mut self.search, size.x, id, &tr("Search..."), false).changed() {
-                        self.rows.clear();
-                    }
+                    search_field(ui, &mut self.search, size.x, id, &tr("Search..."), false);
                     ui.add_space(6.0);
                     let name = tr(heading);
                     let body = vec2(size.x, ui.available_height());
@@ -311,18 +352,18 @@ impl Side {
             .inner;
         self.rows.apply(&ev, listed.len());
         self.focused = ev.response.as_ref().is_some_and(Response::has_focus);
-        (ev, listed.into_iter().map(|l| l.0.clone()).collect())
+        ev
     }
 
-    fn picked(&self, listed: &[String]) -> HashSet<String> {
-        self.rows.rows.iter().filter_map(|&r| listed.get(r).cloned()).collect()
+    fn picked(&self) -> HashSet<String> {
+        self.rows.rows.iter().filter_map(|&r| self.listed.get(r).cloned()).collect()
     }
 
     /// Selects the named columns in the list as it is now.
     fn pick(&mut self, ids: &HashSet<String>, all: &[(String, String)]) {
         let needle = self.search.trim().to_lowercase();
-        let listed = all.iter().filter(|(_, label)| label.to_lowercase().contains(&needle));
-        let rows = listed.enumerate().filter(|(_, l)| ids.contains(&l.0)).map(|(i, _)| i).collect::<std::collections::BTreeSet<_>>();
+        self.listed = all.iter().filter(|(_, label)| label.to_lowercase().contains(&needle)).map(|l| l.0.clone()).collect();
+        let rows: std::collections::BTreeSet<usize> = self.listed.iter().enumerate().filter(|(_, id)| ids.contains(*id)).map(|(i, _)| i).collect();
         let first = rows.first().copied();
         self.rows = RowSelection { rows, focus: first, anchor: first };
         self.table.scroll_to = first;
@@ -339,6 +380,11 @@ pub struct Arrange {
 }
 
 impl Arrange {
+    /// Every table was reset: Revert mustn't bring the old arrangement back.
+    pub fn forget(&mut self) {
+        self.before = None;
+    }
+
     fn new(view: View, columns: &Columns) -> Arrange {
         Arrange { view, before: columns.tables.get(&view.name()).cloned(), hidden: Side::default(), visible: Side::default() }
     }
@@ -471,7 +517,7 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
             shell.arrange = Some(w);
         }
     }
-    let waiting = shell.columns.cleared || !shell.columns.changed.is_empty();
+    let waiting = !shell.columns.failed && (shell.columns.cleared || !shell.columns.changed.is_empty());
     if waiting
         && !ctx.input(|i| i.pointer.any_down())
         && let Err(e) = shell.columns.save()
@@ -506,18 +552,18 @@ fn lists(shell: &mut Shell, ui: &mut Ui, w: &mut Arrange) {
     let list = vec2(((ui.available_width() - 2.0 * BUTTONS - 3.0 * GAP) / 2.0).max(120.0), height);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing = vec2(GAP, 5.0);
-        let (ev, left) = w.hidden.show(ui, "columns_hidden", "Hidden", &hidden, list);
+        let ev = w.hidden.show(ui, "columns_hidden", "Hidden", &hidden, list);
         if ev.double_clicked_row.is_some() {
             act = Some(Act::Show);
         }
         let between = ui.available_rect_before_wrap().min;
         ui.add_space(BUTTONS + GAP);
-        let (ev, right) = w.visible.show(ui, "columns_visible", "Visible", &visible, list);
+        let ev = w.visible.show(ui, "columns_visible", "Visible", &visible, list);
         if ev.double_clicked_row.is_some() {
             act = Some(Act::Hide);
         }
         let end = ui.available_rect_before_wrap().min;
-        let (to_show, to_hide) = (w.hidden.picked(&left), w.visible.picked(&right));
+        let (to_show, to_hide) = (w.hidden.picked(), w.visible.picked());
         let order: Vec<String> = visible.iter().map(|v| v.0.clone()).collect();
         let usable = |act: Act| match act {
             Act::Show => !to_show.is_empty(),
@@ -621,6 +667,37 @@ mod tests {
         let title = more.iter().position(|p| p.id == "Title 1").unwrap();
         more.insert(title + 1, Place { id: "Title 2".into(), ..more[title].clone() });
         assert!(!names(&c, &more).contains(&"Title 2".to_string()));
+    }
+
+    #[test]
+    fn saving_keeps_what_others_wrote_and_what_could_not_be_written() {
+        let dir = std::env::temp_dir().join(format!("crawlcraft-columns-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join(FILE);
+        let all = INTERNAL.places(&Analysis::default());
+        let (mut one, mut two) = (Columns::default(), Columns::default());
+        one.set_width("a", &all, "Status", 50.0);
+        two.set_width("b", &all, "Status", 60.0);
+        one.save_to(&file).unwrap();
+        two.save_to(&file).unwrap();
+        let kept = || read(&file).unwrap().unwrap().into_keys().collect::<Vec<_>>();
+        assert_eq!(kept(), ["a", "b"], "two windows with a table each");
+
+        // A folder in the file's place can't be read: the change waits.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        one.set_width("c", &all, "Status", 70.0);
+        assert!(one.save_to(&file).is_err());
+        std::fs::remove_dir(&file).unwrap();
+        one.save_to(&file).unwrap();
+        assert_eq!(kept(), ["c"]);
+
+        std::fs::write(&file, "not ours").unwrap();
+        one.set_width("a", &all, "Status", 80.0);
+        one.save_to(&file).unwrap();
+        assert_eq!(kept(), ["a"]);
+        assert_eq!(std::fs::read_to_string(dir.join("columns.unreadable.json")).unwrap(), "not ours");
+        _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

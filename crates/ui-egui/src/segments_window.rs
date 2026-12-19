@@ -49,7 +49,7 @@ fn list(shell: &mut Shell, ui: &mut Ui) {
         if segments.is_empty() {
             ui.label(RichText::new(tr("No segments yet.")).color(Theme::c().text_muted));
         }
-        NamedList { max: MAX_SEGMENTS, bad, name: |s: &mut Segment| &mut s.name, indent: 30.0 }.show(
+        NamedList { max: MAX_SEGMENTS, bad, name: |s: &mut Segment| &mut s.name, indent: 30.0, delete_all: false }.show(
             ui,
             segments,
             &mut shell.config_ui.row,

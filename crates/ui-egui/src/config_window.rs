@@ -9,6 +9,7 @@ use crate::Shell;
 use crate::i18n::tr;
 use crate::pages_dialog;
 use crawlcraft_core::CrawlConfig;
+use crawlcraft_core::ai::Target;
 use crawlcraft_core::rules::UrlRules;
 use crawlcraft_engine::{Command, SpiderState};
 use egui::Ui;
@@ -358,6 +359,8 @@ pub struct State {
     /// The Custom JavaScript page: the URL to try a snippet on, and how that went.
     pub snippet_url: String,
     pub snippet_trial: crate::snippets_window::Trying,
+    /// Custom Search's Bulk Add form, when open.
+    pub bulk_search: Option<crate::custom_window::Bulk>,
     pub ai: crate::ai_panes::State,
     pub pagespeed: crate::pagespeed::State,
     pub robots: crate::robots_window::Editing,
@@ -372,6 +375,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_ui.segment_test = None;
     shell.config_ui.snippet_trial = Default::default();
     shell.config_ui.ai = Default::default();
+    shell.config_ui.bulk_search = None;
     shell.config_ui.pagespeed = Default::default();
     shell.config_ui.robots = Default::default();
     shell.config_ui.spelling = Default::default();
@@ -411,6 +415,14 @@ pub fn errors(c: &CrawlConfig) -> Vec<(Page, String)> {
     if let Some((i, e)) = crawlcraft_core::snippets::problem(&c.snippets) {
         let name = c.snippets.get(i).map(|s| s.name.trim()).unwrap_or_default();
         out.push((P::CustomJavaScript, format!("{name}: {}", tr(e))));
+    }
+    if let Some((i, e)) = crawlcraft_core::custom::searches_problem(&c.custom_searches) {
+        let name = c.custom_searches.get(i).map(|s| s.name.trim()).unwrap_or_default();
+        out.push((P::CustomSearch, format!("{name}: {}", tr(e))));
+    }
+    if let Some((i, e)) = crawlcraft_core::custom::extractors_problem(&c.extractors) {
+        let name = c.extractors.get(i).map(|s| s.name.trim()).unwrap_or_default();
+        out.push((P::CustomExtraction, format!("{name}: {}", tr(e))));
     }
     if let Some((i, e)) = crawlcraft_core::ai::problem(c) {
         let name = c.ai.prompts.get(i).map(|p| p.name.trim()).unwrap_or_default();
@@ -547,9 +559,20 @@ fn page(shell: &mut Shell, ui: &mut Ui) {
         }
         Editable::None => locked_note(shell, ui, "The configuration can't be changed while a crawl is running or loaded."),
     }
+    let before = read_by_prompts(&shell.config_draft);
     egui::ScrollArea::both().id_salt(("cfg_page", p)).auto_shrink([false, false]).show(ui, |ui| {
         ui.add_enabled_ui(editable != Editable::None, |ui| crate::config_pages::content(shell, ui, p, editable != Editable::All));
     });
+    let after = read_by_prompts(&shell.config_draft);
+    let prompts = &mut shell.config_draft.ai.prompts;
+    crawlcraft_core::ai::follow(prompts, Target::Extractor, &before[0], &after[0]);
+    crawlcraft_core::ai::follow(prompts, Target::Snippet, &before[1], &after[1]);
+}
+
+/// The names of the extractors and of the JavaScript extractions, which AI prompts read by position.
+fn read_by_prompts(c: &CrawlConfig) -> [Vec<String>; 2] {
+    let snippets = c.snippets.iter().filter(|s| s.kind == crawlcraft_core::snippets::SnippetKind::Extraction);
+    [c.extractors.iter().map(|e| e.name.clone()).collect(), snippets.map(|s| s.name.clone()).collect()]
 }
 
 /// The note shown while a crawl is loaded, with the Clear Crawl action.

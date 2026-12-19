@@ -2181,3 +2181,14 @@ Links a crawler can't follow, such as javascript: ones.	javascript: bağlantıla
 Depth is the fewest links from the start URL.	Derinlik, başlangıç URL'sinden en az kaç bağlantıyla gelindiğidir.
 2 leaves out /a/b/c/page.html.	2, /a/b/c/page.html adresini dışarıda bırakır.
 2 leaves out /?a=1&b=2&c=3.	2, /?a=1&b=2&c=3 adresini dışarıda bırakır.
+Bulk Add	Toplu Ekle
+Name the searches	Aramalara ad ver
+One search a line	Her satıra bir arama
+There is room for {0} more	{0} tane daha eklenebilir
+The heading of its column, and the name of its filter.	Sütununun başlığı ve filtresinin adı.
+Enter what to look for	Aranacak metni gir
+Enter what to extract	Neyin çıkarılacağını gir
+The XPath can't be read	XPath okunamıyor
+The CSS path can't be read	CSS yolu okunamıyor
+Another one has this name	Bu ad başka bir satırda kullanılıyor
+At most {} can be used	En fazla {} tane kullanılabilir

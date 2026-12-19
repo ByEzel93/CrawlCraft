@@ -54,7 +54,7 @@ fn list(shell: &mut Shell, ui: &mut Ui) {
         if snippets.is_empty() {
             ui.label(RichText::new(tr("No snippets yet. Add an empty one, or start from an example.")).color(Theme::c().text_muted));
         }
-        NamedList { max: MAX_SNIPPETS, bad, name: |s: &mut Snippet| &mut s.name, indent: 10.0 }.show(
+        NamedList { max: MAX_SNIPPETS, bad, name: |s: &mut Snippet| &mut s.name, indent: 10.0, delete_all: false }.show(
             ui,
             snippets,
             &mut shell.config_ui.row,

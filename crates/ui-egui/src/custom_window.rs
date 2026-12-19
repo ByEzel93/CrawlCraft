@@ -1,7 +1,14 @@
 //! The Custom Search and Custom Extraction pages of the configuration dialog.
 
-use crate::i18n::tr;
-use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, SearchIn, SearchMode, search_pattern};
+use egui::{RichText, Stroke, TextEdit, Ui, vec2};
+
+use crate::i18n::{tr, tr_args};
+use crate::pages_dialog::NamedList;
+use crate::theme::Theme;
+use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, MAX_CUSTOM, SearchIn, SearchMode, extractors_problem, searches_problem};
+
+/// The width of a name field.
+const NAME: f32 = 130.0;
 
 pub(crate) fn combo<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
@@ -20,72 +27,192 @@ pub(crate) fn combo<T: Copy + PartialEq>(
     });
 }
 
-pub fn searches(ui: &mut egui::Ui, list: &mut Vec<CustomSearch>) {
-    let mut remove = None;
-    if list.is_empty() {
-        ui.weak(tr("No Custom Searches Configured"));
-    }
-    egui::Grid::new("custom_searches").num_columns(7).spacing([8.0, 6.0]).show(ui, |ui| {
-        for (i, s) in list.iter_mut().enumerate() {
-            ui.add_sized([110.0, 22.0], egui::TextEdit::singleline(&mut s.name).hint_text(tr("Enter name")));
-            combo(ui, ("mode", i), &mut s.mode, &SearchMode::ALL, SearchMode::label, 120.0);
-            let mut kind = if s.regex { 1 } else { 0 };
-            combo(ui, ("kind", i), &mut kind, &[0, 1], |k| if k == 1 { "Regex" } else { "Text" }, 70.0);
-            s.regex = kind == 1;
-            let bad = s.regex && !s.query.is_empty() && search_pattern(s).is_none();
-            let edit = ui.add_sized([200.0, 22.0], egui::TextEdit::singleline(&mut s.query).hint_text(tr("Enter search query")));
-            if bad {
-                edit.on_hover_text(tr("Invalid regular expression"));
-            }
-            ui.add_enabled(!s.regex, egui::Checkbox::new(&mut s.case_sensitive, tr("Case Sensitive")));
-            combo(ui, ("in", i), &mut s.search_in, &SearchIn::ALL, SearchIn::label, 150.0);
-            if ui.button(tr("Remove")).clicked() {
-                remove = Some(i);
-            }
-            ui.end_row();
+/// The card of one search or extractor. A click in it picks it, for the buttons under the list, and
+/// `problem` is what is wrong with it.
+fn card(ui: &mut Ui, i: usize, row: &mut Option<usize>, problem: Option<(usize, &str)>, add: impl FnOnce(&mut Ui)) {
+    let fill = if *row == Some(i) { Theme::selection_on(Theme::c().surface) } else { Theme::c().surface };
+    let frame = egui::Frame::new().fill(fill).stroke(Stroke::new(1.0, Theme::c().border)).corner_radius(Theme::radius()).inner_margin(8.0);
+    let shown = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+        add(ui);
+        if let Some((_, why)) = problem.filter(|(at, _)| *at == i) {
+            ui.label(RichText::new(tr(why)).color(Theme::c().danger));
         }
     });
-    if let Some(i) = remove {
-        list.remove(i);
+    if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(shown.response.rect) {
+        *row = Some(i);
     }
-    if ui.button(tr("+ Add")).clicked() {
-        list.push(CustomSearch { name: format!("{} {}", tr("Search"), list.len() + 1), ..CustomSearch::default() });
+    ui.add_space(6.0);
+}
+
+/// A text field with a name for screen readers.
+fn text(ui: &mut Ui, value: &mut String, hint: &str, width: f32) -> egui::Response {
+    let edit = ui.add(TextEdit::singleline(value).hint_text(tr(hint)).desired_width(width));
+    edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(hint)));
+    edit
+}
+
+/// What a search looks for and where, without its name and text.
+fn search_choices(ui: &mut Ui, id: usize, s: &mut CustomSearch) {
+    ui.add_enabled(!s.regex, egui::Checkbox::new(&mut s.case_sensitive, tr("Case Sensitive")));
+    combo(ui, ("in", id), &mut s.search_in, &SearchIn::ALL, SearchIn::label, 170.0);
+    if s.search_in == SearchIn::XPath {
+        text(ui, &mut s.xpath, "Enter XPath", f32::INFINITY);
     }
 }
 
-pub fn extractors(ui: &mut egui::Ui, list: &mut Vec<Extractor>) {
-    let mut remove = None;
+fn mode(ui: &mut Ui, id: usize, s: &mut CustomSearch) {
+    combo(ui, ("mode", id), &mut s.mode, &SearchMode::ALL, SearchMode::label, 120.0);
+}
+
+fn kind(ui: &mut Ui, id: usize, s: &mut CustomSearch) {
+    combo(ui, ("kind", id), &mut s.regex, &[false, true], |regex| if regex { "Regex" } else { "Text" }, 70.0);
+}
+
+const SEARCHES: NamedList<CustomSearch> = NamedList { max: MAX_CUSTOM, bad: None, name: |s| &mut s.name, indent: 0.0, delete_all: true };
+const EXTRACTORS: NamedList<Extractor> = NamedList { max: MAX_CUSTOM, bad: None, name: |e| &mut e.name, indent: 0.0, delete_all: true };
+
+/// Configuration › Custom › Custom Search.
+pub fn searches(ui: &mut Ui, list: &mut Vec<CustomSearch>, row: &mut Option<usize>, bulk: &mut Option<Bulk>) {
+    if list.is_empty() {
+        ui.weak(tr("No Custom Searches Configured"));
+        ui.add_space(6.0);
+    }
+    let problem = searches_problem(list);
+    for (i, s) in list.iter_mut().enumerate() {
+        card(ui, i, row, problem, |ui| {
+            ui.horizontal(|ui| {
+                text(ui, &mut s.name, "Enter name", NAME).on_hover_text(tr("The heading of its column, and the name of its filter."));
+                mode(ui, i, s);
+                kind(ui, i, s);
+                text(ui, &mut s.query, "Enter search query", f32::INFINITY);
+            });
+            ui.horizontal(|ui| search_choices(ui, i, s));
+        });
+    }
+    SEARCHES.buttons(ui, list, row, |ui, list| {
+        let room = list.len() < MAX_CUSTOM;
+        let new = ui.add_enabled(room, egui::Button::new(tr("+ Add"))).clicked();
+        if ui.add_enabled(room, egui::Button::new(tr("Bulk Add"))).clicked() {
+            *bulk = Some(Bulk::default());
+        }
+        new.then(|| CustomSearch { name: format!("{} {}", tr("Search"), list.len() + 1), ..CustomSearch::default() })
+    });
+    bulk_add(ui.ctx(), list, bulk);
+}
+
+/// The Bulk Add form: a search for each line, all with the same choices.
+#[derive(Default)]
+pub struct Bulk {
+    lines: String,
+    /// The choices, and the name when `named`.
+    like: CustomSearch,
+    named: bool,
+}
+
+impl Bulk {
+    /// The searches it makes; `None` while something is missing or wrong.
+    fn searches(&self) -> Option<Vec<CustomSearch>> {
+        let terms: Vec<&str> = self.lines.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let base = self.like.name.trim();
+        let named = |i: usize, term: &str| if self.named { format!("{base} {}", i + 1) } else { term.to_string() };
+        let made: Vec<CustomSearch> =
+            terms.iter().enumerate().map(|(i, t)| CustomSearch { name: named(i, t), query: (*t).to_string(), ..self.like.clone() }).collect();
+        let usable = made.iter().all(|s| searches_problem(std::slice::from_ref(s)).is_none());
+        (!made.is_empty() && usable && !(self.named && base.is_empty())).then_some(made)
+    }
+}
+
+fn bulk_add(ctx: &egui::Context, list: &mut Vec<CustomSearch>, bulk: &mut Option<Bulk>) {
+    let Some(b) = bulk else { return };
+    let (mut open, mut answer) = (true, None);
+    let room = MAX_CUSTOM.saturating_sub(list.len());
+    crate::widgets::dialog(tr("Bulk Add"), ctx).open(&mut open).show(ctx, |ui| {
+        ui.set_width(480.0);
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut b.named, tr("Name the searches"));
+            ui.add_enabled_ui(b.named, |ui| text(ui, &mut b.like.name, "Enter name", NAME));
+        });
+        ui.horizontal(|ui| {
+            mode(ui, usize::MAX, &mut b.like);
+            kind(ui, usize::MAX, &mut b.like);
+        });
+        let hint = tr("One search a line");
+        let lines = ui.add(TextEdit::multiline(&mut b.lines).hint_text(&hint).desired_rows(10).desired_width(f32::INFINITY));
+        lines.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &hint));
+        ui.horizontal(|ui| search_choices(ui, usize::MAX, &mut b.like));
+        let made = b.searches();
+        let count = made.as_ref().map_or(0, Vec::len);
+        if count > room {
+            ui.label(RichText::new(tr_args("There is room for {0} more", &[&room.to_string()])).color(Theme::c().danger));
+        }
+        answer = crate::widgets::ok_cancel(ui, count > 0 && count <= room).map(|ok| made.filter(|_| ok).unwrap_or_default());
+    });
+    if let Some(made) = answer {
+        for mut s in made {
+            SEARCHES.rename(list, &mut s);
+            list.push(s);
+        }
+        open = false;
+    }
+    if !open {
+        *bulk = None;
+    }
+}
+
+/// Configuration › Custom › Custom Extraction.
+pub fn extractors(ui: &mut Ui, list: &mut Vec<Extractor>, row: &mut Option<usize>) {
     if list.is_empty() {
         ui.weak(tr("No Custom Extractors Configured"));
+        ui.add_space(6.0);
     }
-    egui::Grid::new("extractors").num_columns(6).spacing([8.0, 6.0]).show(ui, |ui| {
-        for (i, e) in list.iter_mut().enumerate() {
-            ui.add_sized([110.0, 22.0], egui::TextEdit::singleline(&mut e.name).hint_text(tr("Enter name")));
-            combo(ui, ("by", i), &mut e.by, &ExtractBy::ALL, ExtractBy::label, 90.0);
-            let hint = match e.by {
-                ExtractBy::XPath => "Enter XPath",
-                ExtractBy::Css => "Enter CSS Path",
-                ExtractBy::Regex => "Enter Regular Expression",
-            };
-            ui.add_sized([230.0, 22.0], egui::TextEdit::singleline(&mut e.expr).hint_text(tr(hint)));
-            ui.add_enabled_ui(e.by == ExtractBy::Css, |ui| {
-                ui.add_sized([110.0, 22.0], egui::TextEdit::singleline(&mut e.attribute).hint_text(tr("Attribute (optional)")))
+    let problem = extractors_problem(list);
+    for (i, e) in list.iter_mut().enumerate() {
+        card(ui, i, row, problem, |ui| {
+            ui.horizontal(|ui| {
+                text(ui, &mut e.name, "Enter name", NAME).on_hover_text(tr("The heading of its column, and the name of its filter."));
+                combo(ui, ("by", i), &mut e.by, &ExtractBy::ALL, ExtractBy::label, 90.0);
+                let (hint, example) = match e.by {
+                    ExtractBy::XPath => ("Enter XPath", "//h1, //a/@href"),
+                    ExtractBy::Css => ("Enter CSS Path", "div.price > span"),
+                    ExtractBy::Regex => ("Enter Regular Expression", "\"price\":\"(.*?)\""),
+                };
+                text(ui, &mut e.expr, hint, f32::INFINITY).on_hover_text(example);
             });
-            if e.by == ExtractBy::Regex {
-                ui.label("");
-            } else {
-                combo(ui, ("what", i), &mut e.what, &ExtractWhat::ALL, ExtractWhat::label, 160.0);
+            if e.by != ExtractBy::Regex {
+                ui.horizontal(|ui| {
+                    combo(ui, ("what", i), &mut e.what, &ExtractWhat::ALL, ExtractWhat::label, 170.0);
+                    if e.by == ExtractBy::Css {
+                        text(ui, &mut e.attribute, "Attribute (optional)", 150.0).on_hover_text("href");
+                    }
+                });
             }
-            if ui.button(tr("Remove")).clicked() {
-                remove = Some(i);
-            }
-            ui.end_row();
-        }
-    });
-    if let Some(i) = remove {
-        list.remove(i);
+        });
     }
-    if ui.button(tr("+ Add")).clicked() {
-        list.push(Extractor { name: format!("{} {}", tr("Extractor"), list.len() + 1), ..Extractor::default() });
+    EXTRACTORS.buttons(ui, list, row, |ui, list| {
+        let new = ui.add_enabled(list.len() < MAX_CUSTOM, egui::Button::new(tr("+ Add"))).clicked();
+        new.then(|| Extractor { name: format!("{} {}", tr("Extractor"), list.len() + 1), ..Extractor::default() })
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bulk_add_makes_a_search_for_each_line() {
+        let names = |b: &Bulk| b.searches().map(|l| l.into_iter().map(|s| (s.name, s.query)).collect::<Vec<_>>());
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let mut b = Bulk { lines: "red shoes\n\n blue \n".into(), ..Bulk::default() };
+        assert_eq!(names(&b), Some(vec![pair("red shoes", "red shoes"), pair("blue", "blue")]));
+        b.named = true;
+        assert_eq!(names(&b), None, "no name yet");
+        b.like.name = "Colour".into();
+        assert_eq!(names(&b), Some(vec![pair("Colour 1", "red shoes"), pair("Colour 2", "blue")]));
+        b.like.regex = true;
+        b.lines = "(".into();
+        assert_eq!(names(&b), None, "not a regular expression");
     }
 }

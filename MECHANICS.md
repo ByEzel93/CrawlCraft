@@ -278,9 +278,11 @@ and writes one CSV per supported tab, then prints the issues.
   follows the rule catalogue; filter order (levels, then rules by level) is estimated. Elements
   under `inert` count as unfocusable.
 - Custom Search: modes Contains / Does Not Contain, text (case-insensitive unless "Case
-  Sensitive") or regex, searched in HTML, Page Text, Page Text No Anchors, HTML Head or HTML
-  Body. The column holds the number of matches; Does Not Contain holds 1 when there is none.
-  XPath scopes are not offered yet.
+  Sensitive") or regex, searched in HTML, Page Text, Page Text No Anchors, HTML Head, HTML Body or
+  the elements an XPath finds. The column holds the number of matches; Does Not Contain holds 1 when there is none.
+  Bulk Add makes a search of each line, named after its text or numbered under one name (jar).
+- Searches and extractors need different names and something to look for; at most 100 of each (jar).
+  An AI prompt that reads an extractor or a JavaScript extraction follows it when the list changes.
 - Custom Extraction: XPath, CSSPath (optional attribute) or Regex (first group, else the
   whole match); HTML element, inner HTML, text or function value. Up to 10 values per page,
   one column each ("Name 1", "Name 2"…). The visual extractor is not built.

@@ -368,6 +368,8 @@ pub struct NamedList<T> {
     pub name: fn(&mut T) -> &mut String,
     /// Where the names start, after what `paint` draws.
     pub indent: f32,
+    /// Whether there is a button that empties the list.
+    pub delete_all: bool,
 }
 
 impl<T: Clone> NamedList<T> {
@@ -381,10 +383,8 @@ impl<T: Clone> NamedList<T> {
         paint: impl Fn(&egui::Painter, egui::Rect, &T),
         add: impl FnOnce(&mut Ui, &[T]) -> Option<T>,
     ) {
-        if row.is_none_or(|i| i >= items.len()) {
-            *row = items.len().checked_sub(1).map(|_| 0);
-        }
-        let mut picked = *row;
+        let mut picked = Self::picked(items, *row);
+        *row = picked;
         for (i, item) in items.iter_mut().enumerate() {
             let on = *row == Some(i);
             let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), Theme::CONTROL_HEIGHT), egui::Sense::click());
@@ -404,7 +404,19 @@ impl<T: Clone> NamedList<T> {
                 picked = Some(i);
             }
         }
+        *row = picked;
         ui.add_space(6.0);
+        self.buttons(ui, items, row, add);
+    }
+
+    /// The picked row, or the first one when that isn't there.
+    fn picked(items: &[T], row: Option<usize>) -> Option<usize> {
+        row.filter(|i| *i < items.len()).or_else(|| items.len().checked_sub(1).map(|_| 0))
+    }
+
+    /// The buttons under the list, for a page that draws the rows itself; see [`Self::show`].
+    pub fn buttons(&self, ui: &mut Ui, items: &mut Vec<T>, row: &mut Option<usize>, add: impl FnOnce(&mut Ui, &[T]) -> Option<T>) {
+        let mut picked = Self::picked(items, *row);
         ui.horizontal_wrapped(|ui| {
             if let Some(mut new) = add(ui, items) {
                 self.rename(items, &mut new);
@@ -444,12 +456,16 @@ impl<T: Clone> NamedList<T> {
                 items.sort_by_cached_key(|t| (self.name)(&mut t.clone()).to_lowercase());
                 picked = name.and_then(|name| items.iter_mut().position(|t| *(self.name)(t) == name));
             }
+            if self.delete_all && ui.add_enabled(n > 0, egui::Button::new(tr("Delete All"))).clicked() {
+                items.clear();
+                picked = None;
+            }
         });
         *row = picked;
     }
 
     /// Adds a number to a name another one has.
-    fn rename(&self, items: &mut [T], new: &mut T) {
+    pub fn rename(&self, items: &mut [T], new: &mut T) {
         let taken: Vec<String> = items.iter_mut().map(|t| (self.name)(t).trim().to_lowercase()).collect();
         let name = (self.name)(new);
         let base = name.trim().to_string();

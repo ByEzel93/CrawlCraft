@@ -35,6 +35,7 @@ pub mod robots_window;
 pub mod segments_pane;
 pub mod segments_window;
 pub mod settings_window;
+pub mod site_pane;
 pub mod sitemap_window;
 pub mod snippets_window;
 pub mod spelling_window;
@@ -44,7 +45,6 @@ pub mod throttle_panes;
 pub mod toolbar;
 pub mod update_window;
 pub mod updates;
-pub mod url_tree;
 pub mod usage;
 pub mod widgets;
 
@@ -251,6 +251,7 @@ pub struct Shell {
     pub config_draft: CrawlConfig,
     pub config_ui: config_window::State,
     pub segments_view: segments_pane::SegmentsView,
+    pub site_view: site_pane::SiteView,
     pub proofing: proofing_panes::View,
     pub settings: settings_window::SettingsState,
     /// The Sitemaps menu's export window, when open.
@@ -333,6 +334,7 @@ impl Default for Shell {
             config_draft,
             config_ui: config_window::State::default(),
             segments_view: Default::default(),
+            site_view: Default::default(),
             proofing: Default::default(),
             settings: settings_window::SettingsState::default(),
             sitemap: None,

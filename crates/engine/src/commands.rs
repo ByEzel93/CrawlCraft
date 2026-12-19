@@ -55,6 +55,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "export.issues", description: "Write the Issues list to a CSV file" },
     CommandInfo { id: "export.overview", description: "Write every tab and filter count (the crawl overview) to a CSV file" },
     CommandInfo { id: "segments.show", description: "Show only one segment's URLs in the tables, counts and exports, or the whole crawl" },
+    CommandInfo { id: "export.structure", description: "Write the Site Structure, Crawl Depth or Response Times table to a CSV file" },
     CommandInfo { id: "export.segments", description: "Write one view of the Segments tab to a CSV file" },
     CommandInfo { id: "export.report", description: "Write one of the Reports menu's reports (chains, pagination, summaries...) to a CSV file" },
     CommandInfo { id: "library.save", description: "Save the crawl to the crawl library under an id" },
@@ -138,6 +139,8 @@ pub enum Command {
     ShowSegment(crawlcraft_core::segments::Pick),
     /// Writes one view of the Segments tab.
     ExportSegments(crate::segments::View, PathBuf),
+    /// Writes a table of the Site Structure or Response Times tab.
+    ExportStructure(crate::site_structure::Sheet, PathBuf),
     LibrarySave {
         dir: PathBuf,
         id: String,
@@ -208,6 +211,7 @@ impl Command {
             Command::ExportBulk(..) => "export.bulk",
             Command::ExportMulti(_) => "export.multi",
             Command::ExportSegments(..) => "export.segments",
+            Command::ExportStructure(..) => "export.structure",
             Command::ShowSegment(_) => "segments.show",
             Command::LibrarySave { .. } => "library.save",
             Command::LibraryOpen { .. } => "library.open",
@@ -297,13 +301,11 @@ impl Session {
             Command::ExportLinks { table, urls, view, path } => {
                 let phrases = self.config().non_descriptive_anchors;
                 let t = self.with_data(|d| crate::links::table(d, table, &urls, &view, &phrases));
-                let n = crate::reports::csv(&t, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
-                Ok(format!("Exported {n} rows to {}", path.display()))
+                write_table(&t, &path)
             }
             Command::ExportLanguageErrors { urls, path } => {
                 let table = self.with_data(|d| crate::proofing::errors_table(urls.iter().filter_map(|u| d.get(u))));
-                let n = crate::reports::csv(&table, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
-                Ok(format!("Exported {n} rows to {}", path.display()))
+                write_table(&table, &path)
             }
             Command::ExportSitemap(path) => self.export_sitemap(false, &path),
             Command::ExportImagesSitemap(path) => self.export_sitemap(true, &path),
@@ -343,8 +345,12 @@ impl Session {
                     return Err(NO_SEGMENTS.into());
                 }
                 let table = self.with_data(|d| crate::segments::table(&d.records, &a, &th, view));
-                let n = crate::reports::csv(&table, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
-                Ok(format!("Exported {n} rows to {}", path.display()))
+                write_table(&table, &path)
+            }
+            Command::ExportStructure(sheet, path) => {
+                let a = self.analysis();
+                let table = self.with_data(|d| sheet.table(&d.records, &a));
+                write_table(&table, &path)
             }
             Command::ExportBulk(bulk, path) => {
                 let n = self.write_bulk(bulk, &path, false)?;
@@ -446,4 +452,9 @@ impl Session {
         self.set_config(c);
         Ok(msg)
     }
+}
+/// Writes a table as CSV and says how much was written.
+fn write_table(table: &crate::reports::Table, path: &std::path::Path) -> Result<String, String> {
+    let n = crate::reports::csv(table, path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+    Ok(format!("Exported {n} rows to {}", path.display()))
 }

@@ -1396,6 +1396,24 @@ From the original's settings classes, its texts and its checker's bytecode; the 
   crawled itself (its URL ends in `/`) shows that URL's columns. Our choice: the tree is in name
   order (folders before pages); a column sort applies to the list view only.
 
+## Site Structure and Response Times tabs
+
+From the original's panel classes and texts.
+
+- Site Structure: the internal URLs as sites, folders and files, with the URLs at or under each. The view
+  adds columns: Indexability (the default), Indexability Status, Response Codes or Crawl Depth. Most URLs
+  come first, and it opens to the second level. Two buttons open or close a level; a folder opened or
+  closed by hand stays so until then.
+- Every column sorts folders among their neighbours (the original sorts by URLs only). A click on a URL
+  that was crawled selects it in the main table (ours). The context menu shows the folder in the Internal
+  tab's tree view. Export writes every folder and file, whatever is open (ours).
+- Crawl depth, below it: a chart or a table of the internal URLs at each depth, 0 to 9, then 10 and more.
+  A 2xx answer counts only when it is HTML; any other answer counts whatever its type. The chart splits
+  each bar by kind of answer.
+- Response Times: the internal URLs of any type that answered, in ranges of one second up to 10 and over,
+  with their share, the average and a chart.
+- The Dashboard's Crawl Depth and Response Times graphs show the same counts.
+
 ## Issues tab layout
 
 - A bar with Export, a choice between the issues found in the crawl and every issue checked

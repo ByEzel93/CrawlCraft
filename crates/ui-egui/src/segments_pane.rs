@@ -57,14 +57,20 @@ pub fn pick_colour(a: &Analysis, pick: Pick) -> Option<Color32> {
     a.segments.get(usize::from(i)).map(|s| crate::segments_window::colour(s.colour))
 }
 
-pub fn show(shell: &mut Shell, ui: &mut Ui) {
-    let rows = rows(shell);
-    let view = shell.segments_view.view;
-    // The bar: which counts, Export, and the way to the settings.
+/// The strip of controls at the top of a side tab, or of a part of one.
+pub fn bar(ui: &mut Ui) -> Ui {
     let bar = ui.allocate_exact_size(vec2(ui.available_width(), Theme::FILTER_BAR_HEIGHT), Sense::hover()).0;
     let row = Rect::from_min_size(pos2(bar.left() + 6.5, bar.top() + Theme::BAR_INSET), vec2(bar.width() - 13.0, Theme::CONTROL_HEIGHT));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
     child.spacing_mut().item_spacing = vec2(6.0, 0.0);
+    child
+}
+
+pub fn show(shell: &mut Shell, ui: &mut Ui) {
+    let rows = rows(shell);
+    let view = shell.segments_view.view;
+    // The bar: which counts, Export, and the way to the settings.
+    let mut child = bar(ui);
     egui::ComboBox::from_id_salt("segments_view").width(150.0).selected_text(tr(view.label())).show_ui(&mut child, |ui| {
         for v in View::ALL {
             if crate::widgets::dropdown_item(ui, v == view, &tr(v.label()), None).clicked() {

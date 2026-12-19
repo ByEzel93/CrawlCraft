@@ -98,9 +98,6 @@ Medium	Orta
 Low	Düşük
 Crawl Depth	Tarama Derinliği
 Depth	Derinlik
-Depth {}	Derinlik {}
-Depth {}+	Derinlik {}+
-Response Times (Internal HTML)	Yanıt Süreleri (Dahili HTML)
 # --- Filters ---
 All	Tümü
 Missing	Eksik
@@ -2205,3 +2202,10 @@ URLs that differ only in their capital letters are crawled as one.	Yalnızca bü
 How many URLs are fetched at once. More is faster, but harder on the site and on memory.	Aynı anda kaç URL'nin alındığı. Arttıkça hızlanır ama siteyi ve belleği daha çok yorar.
 When a Site Pushes Back	Site Yavaşlatınca
 How often a URL that answered {} or {} is asked again.	{} ya da {} yanıtı veren bir URL'nin kaç kez yeniden isteneceği.
+Close One Level	Bir Düzey Kapat
+Open One More Level	Bir Düzey Daha Aç
+Level: {0} of {1}	Düzey: {0} / {1}
+Show in the Internal Tab's Tree View	Dahili Sekmesinin Ağaç Görünümünde Göster
+Depth (Clicks from Start URL)	Derinlik (Başlangıç URL'sinden Tıklama)
+Response Time (Seconds)	Yanıt Süresi (Saniye)
+Average response time: {0} seconds	Ortalama yanıt süresi: {0} saniye

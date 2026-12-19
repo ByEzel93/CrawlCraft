@@ -28,6 +28,7 @@ pub mod robots;
 pub mod saved;
 pub mod segments;
 pub mod session;
+pub mod site_structure;
 pub mod sitemap_export;
 pub mod snippets;
 pub mod spelling;

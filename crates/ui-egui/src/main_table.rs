@@ -282,7 +282,10 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
             .unwrap_or_default()
     };
     let tree_cell = |row: usize| {
-        tree.as_ref().and_then(|t| t.get(row)).map(|l| TreeCell { depth: l.depth, folder: l.folder, branch: l.branch, open: l.open }).unwrap_or_default()
+        tree.as_ref()
+            .and_then(|t| t.get(row))
+            .map(|l| TreeCell { depth: l.depth, folder: l.folder, branch: l.branch, open: l.open, bare: false })
+            .unwrap_or_default()
     };
     let ev = {
         let session = &shell.session;

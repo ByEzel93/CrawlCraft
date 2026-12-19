@@ -47,6 +47,7 @@ pub mod snippets_window;
 pub mod source_pane;
 pub mod spelling_window;
 pub mod status_bar;
+pub mod structured_pane;
 pub mod theme;
 pub mod throttle_panes;
 pub mod toolbar;
@@ -260,6 +261,7 @@ pub struct Shell {
     /// The Rendered Page tab's choices and picture.
     pub rendered: rendered_pane::State,
     pub duplicates: duplicate_pane::State,
+    pub structured: structured_pane::State,
     /// The Image Details tab's picture.
     pub picture: picture_pane::State,
     pub config_draft: CrawlConfig,
@@ -348,6 +350,7 @@ impl Default for Shell {
             source: Default::default(),
             rendered: Default::default(),
             duplicates: Default::default(),
+            structured: Default::default(),
             picture: Default::default(),
             config_draft,
             config_ui: config_window::State::default(),
@@ -703,6 +706,7 @@ impl Shell {
         throttle_panes::dialog(self, ui.ctx());
         login_panes::ask_password(self, ui.ctx());
         cell_popup(self, ui.ctx());
+        structured_pane::window(self, ui.ctx());
     }
 }
 

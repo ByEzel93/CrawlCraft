@@ -1451,6 +1451,18 @@ From the original's panel classes and texts.
 - A screenshot too tall to be seen whole is shown by its width and scrolled (ours). Its
   context menu saves it, as PNG (the original saves JPG).
 
+## Structured Data Details tab
+
+- A tree of the page's items and their properties, beside the issues of the picked row: validation type,
+  severity and details (jar). The blocks that can't be read come first (ours).
+- A row with a problem has a mark, and so has one that holds such a row (jar). A search keeps the rows
+  that a match is in (ours).
+- A JSON-LD block that can't be read shows why, and that it wasn't checked (jar).
+- Show JSON-LD, there and in the tree's context menu, opens the block's text in a window: Prettify, Copy
+  and Open in JSON-LD Playground (jar). Prettify keeps the order the text has and works on broken JSON
+  too. The playground gets the text after the `#` of its address, which a browser doesn't send; over
+  100 KB the button is off (ours).
+
 ## Duplicate Details tab
 
 - A row for each duplicate of each selected page, the closest first: both addresses, the similarity, and

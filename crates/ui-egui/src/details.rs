@@ -1,6 +1,5 @@
 //! The lower window: details of the selected URL, with its tabs along the bottom edge.
 
-use crawlcraft_core::structured::{Problem, Severity};
 use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::i18n::tr;
@@ -74,7 +73,8 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
         crate::rendered_pane::toolbar(shell, ui, &urls);
         return search(shell, ui);
     }
-    let exportable = !urls.is_empty() && (table.is_some() || language || matches!(shell.detail_tab, DetailTab::UrlDetails | DetailTab::DuplicateDetails));
+    let exportable = !urls.is_empty()
+        && (table.is_some() || language || matches!(shell.detail_tab, DetailTab::UrlDetails | DetailTab::DuplicateDetails | DetailTab::StructuredDataDetails));
     let tip = if urls.is_empty() {
         tr("No URL selected")
     } else if exportable {
@@ -96,6 +96,10 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
             None if shell.detail_tab == DetailTab::DuplicateDetails => {
                 let path = shell.export_path("duplicates", "csv");
                 shell.run(Command::ExportDuplicates { urls: urls.clone(), path });
+            }
+            None if shell.detail_tab == DetailTab::StructuredDataDetails => {
+                let path = shell.export_path("structured_data_details", "csv");
+                shell.run(Command::ExportStructured { urls: urls.clone(), path });
             }
             None => {
                 let path = shell.export_path("url_details", "csv");
@@ -203,7 +207,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             return 0;
         }
         (DetailTab::RenderedPage, Some(r)) => return crate::rendered_pane::show(shell, ui, r),
-        (DetailTab::RenderedPage | DetailTab::SerpSnippet, None) => {
+        (DetailTab::RenderedPage | DetailTab::SerpSnippet | DetailTab::StructuredDataDetails, None) => {
             placeholder(ui, &tr("No URL selected"));
             return 0;
         }
@@ -215,10 +219,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             }
         },
         (DetailTab::Cookies, Some(r)) => cookies(r),
-        (DetailTab::StructuredDataDetails, Some(r)) => {
-            let rows = Rows::Shared(shell.page_rows(r, structured));
-            return table_of(shell, ui, &rows, true);
-        }
+        (DetailTab::StructuredDataDetails, Some(r)) => return crate::structured_pane::show(shell, ui, r),
         (DetailTab::PageSpeedDetails, Some(r)) => {
             let rows = Rows::Shared(shell.page_rows(r, crate::pagespeed::details));
             return table_of(shell, ui, &rows, true);
@@ -257,7 +258,6 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         DetailTab::ChromeConsoleLog => &["Type", "Message"],
         DetailTab::Cookies => &["Cookie Name", "Cookie Value", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite"],
         DetailTab::DuplicateDetails => &crawlcraft_engine::reports::DUPLICATE_HEADERS,
-        DetailTab::StructuredDataDetails => &["Property", "Value", "Severity", "Problem"],
         DetailTab::PageSpeedDetails => &crate::pagespeed::DETAILS,
         DetailTab::SpellingDetails => &crate::proofing_panes::DETAILS,
         DetailTab::AccessibilityDetails => &["Rule", "Level", "Elements"],
@@ -270,7 +270,6 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         }
         _ if matches!(rows, Rows::Anchors(..)) => vec![200.0, 80.0, 130.0, 100.0, 140.0, 110.0, 120.0, 120.0],
         2 => vec![260.0, 900.0],
-        _ if shell.detail_tab == DetailTab::StructuredDataDetails => vec![190.0, 190.0, 80.0, 520.0],
         _ if shell.detail_tab == DetailTab::PageSpeedDetails => vec![170.0, 330.0, 90.0, 110.0, 100.0, 80.0, 300.0],
         _ if shell.detail_tab == DetailTab::SpellingDetails => vec![80.0, 130.0, 330.0, 220.0, 260.0, 120.0, 300.0],
         3 => vec![500.0, 160.0, 120.0],
@@ -393,36 +392,4 @@ fn level_name(level: &str) -> String {
 fn cookies(r: &PageRecord) -> Vec<Vec<String>> {
     let yes_no = |b: bool| tr(if b { "True" } else { "False" });
     r.cookies().into_iter().map(|c| vec![c.name, c.value, c.domain, c.path, c.expiry, yes_no(c.secure), yes_no(c.http_only), c.same_site]).collect()
-}
-
-/// A problem, after the rich result feature it stands in the way of.
-fn problem_text(p: &Problem) -> String {
-    let (message, names) = p.message();
-    let text = crate::i18n::tr_args(message, &names.iter().map(String::as_str).collect::<Vec<_>>());
-    p.feature().map_or(text.clone(), |f| format!("{}: {text}", tr(f)))
-}
-
-/// The tree of a page's structured data: what couldn't be read, then each item with its properties
-/// set in under it.
-pub(crate) fn structured(r: &PageRecord) -> TextRows {
-    let error = tr("Error");
-    let mut rows: TextRows =
-        r.structured.errors.iter().map(|e| vec!["JSON-LD".to_string(), tr("Can't be read"), error.clone(), crate::i18n::problem(e)]).collect();
-    for l in crawlcraft_core::structured::of_page(r) {
-        let name = if l.property.is_empty() { l.format.label() } else { &l.property };
-        let value = if l.id.is_empty() { l.value } else { format!("{} · {}", l.value, l.id) };
-        let mut line = vec![format!("{}{name}", "\u{2003}".repeat(l.depth)), value];
-        // Each problem has a line of its own, errors first.
-        let mut problems = l.problems;
-        problems.sort_by_key(|p| p.severity() != Severity::Error);
-        for p in &problems {
-            line.extend([tr(p.severity().label()), problem_text(p)]);
-            rows.push(std::mem::replace(&mut line, vec![String::new(); 2]));
-        }
-        if problems.is_empty() {
-            line.resize(4, String::new());
-            rows.push(line);
-        }
-    }
-    rows
 }

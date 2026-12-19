@@ -8,8 +8,8 @@ use std::path::Path;
 use crawlcraft_core::crosspage::{HreflangCheck, hreflang_checks};
 use crawlcraft_core::pagespeed::{Audit, PageSpeed, Row, Saved};
 use crawlcraft_core::structured::{Finding, Problem, Severity};
-use crawlcraft_core::tabs::Column;
-use crawlcraft_core::{Analysis, CrawlConfig, FilterId, Indexability, LinkKind, PageRecord, TabId, Thresholds};
+use crawlcraft_core::tabs::{Column, near_pairs};
+use crawlcraft_core::{Analysis, AnalysisOptions, CrawlConfig, Duplicate, FilterId, Indexability, LinkKind, PageRecord, TabId, Thresholds};
 
 use crate::export::{field, shown};
 use crate::overview::FilterCounts;
@@ -252,6 +252,49 @@ pub fn page_resources(r: &PageRecord, all: bool) -> Table {
     // A crawl saved by an earlier version only has the addresses.
     let old = r.js.iter().flat_map(|j| &j.failed_urls).map(|u| [vec![u.clone()], vec![String::new(); 5]].concat());
     Table { rows: js.map(row).chain(old).collect(), ..Table::new(&RESOURCE_HEADERS) }
+}
+
+/// The column names of [`duplicates`], in English.
+pub const DUPLICATE_HEADERS: [&str; 6] = ["Address", "Duplicate Address", "Similarity", "Indexability", "Indexability Status", "Type"];
+
+/// The pages whose content is the same as or close to that of each of `urls`, the closest first, at
+/// most `most` of them. The indexability is the duplicate's.
+pub fn duplicates(d: &CrawlData, options: &AnalysisOptions, urls: &[String], most: usize) -> Table {
+    /// The most pages compared with every other; for more, the pairs are found as for the Content tab.
+    const ONE_BY_ONE: usize = 20;
+    let chosen: Vec<&PageRecord> = urls.iter().filter_map(|u| d.get(u)).collect();
+    let mut same: Vec<[&PageRecord; 2]> = Vec::new();
+    let mut near: Vec<(f32, [&PageRecord; 2])> = Vec::new();
+    if chosen.len() <= ONE_BY_ONE {
+        for a in &chosen {
+            for b in d.records.iter().filter(|b| b.address != a.address) {
+                match options.duplicate(a, b) {
+                    Some(Duplicate::Exact) => same.push([a, b]),
+                    Some(Duplicate::Near(alike)) => near.push((alike, [a, b])),
+                    None => {}
+                }
+            }
+        }
+    } else {
+        let mut by_hash: HashMap<u64, Vec<&PageRecord>> = HashMap::new();
+        for r in &d.records {
+            by_hash.entry(r.hash).or_default().push(r);
+        }
+        let alike = |a: &PageRecord, b: &PageRecord| a.address != b.address && options.duplicate(a, b) == Some(Duplicate::Exact);
+        let pairs = chosen.iter().filter(|a| a.hash != 0).flat_map(|a| by_hash[&a.hash].iter().filter(|b| alike(a, b)).map(|b| [*a, *b]));
+        same.extend(pairs.take(most));
+        let chosen: HashSet<&str> = chosen.iter().map(|r| r.address.as_str()).collect();
+        near_pairs(&d.records, options, |a, b, alike| {
+            near.extend([[a, b], [b, a]].into_iter().filter(|p| chosen.contains(p[0].address.as_str())).map(|p| (alike, p)));
+        });
+    }
+    near.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let row = |[a, b]: [&PageRecord; 2], alike: f32, kind: &str| {
+        vec![a.address.clone(), b.address.clone(), format!("{:.0}%", alike * 100.0), b.indexability.label().into(), b.indexability_status.clone(), kind.into()]
+    };
+    let same = same.into_iter().map(|p| row(p, 1.0, "Exact Duplicates"));
+    let near = near.into_iter().map(|(alike, p)| row(p, alike, "Near Duplicates"));
+    Table { rows: same.chain(near).take(most).collect(), ..Table::new(&DUPLICATE_HEADERS) }
 }
 
 /// Builds `report` from the crawl.
@@ -948,6 +991,35 @@ mod tests {
 
     fn table(report: Report, d: &CrawlData) -> Table {
         build(report, d, &Analysis::default(), &CrawlConfig::default(), &FilterCounts::default())
+    }
+
+    #[test]
+    fn a_pages_duplicates_are_listed_the_closest_first_however_many_pages_are_chosen() {
+        let values = |changed: u32| (0..64).map(|i| if i < changed { 1000 + i } else { i }).collect::<Vec<u32>>();
+        let html = |name: &str, hash, changed| {
+            let mut r = page(&format!("https://a.com/{name}"), 200, None, None);
+            (r.hash, r.audit.minhash, r.indexability) = (hash, values(changed), Indexability::Indexable);
+            r
+        };
+        let mut pages = vec![html("a", 1, 0), html("far", 2, 4), html("near", 3, 1), html("copy", 1, 0), html("other", 4, 40)];
+        // Enough unlike pages that the pairs are found the other way.
+        pages.extend((0..30u32).map(|i| {
+            let mut r = html(&format!("x{i}"), 100 + u64::from(i), 0);
+            r.audit.minhash = (0..64).map(|n| 10_000 * (i + 1) + n).collect();
+            r
+        }));
+        let d = data(pages);
+        let options = AnalysisOptions::default();
+        let every: Vec<String> = d.records.iter().map(|r| r.address.clone()).collect();
+        let of_a = |urls: &[String], most| -> Vec<(String, String)> {
+            let found = duplicates(&d, &options, urls, most).rows;
+            found.into_iter().filter(|r| r[0] == "https://a.com/a").map(|r| (r[1].trim_start_matches("https://a.com/").to_string(), r[2].clone())).collect()
+        };
+        let expected = [("copy", "100%"), ("near", "98%"), ("far", "94%")].map(|(a, b)| (a.to_string(), b.to_string()));
+        assert_eq!(of_a(&every[..1], usize::MAX), expected);
+        assert_eq!(of_a(&every, usize::MAX), expected);
+        assert_eq!(of_a(&every[..1], 2), expected[..2]);
+        assert_eq!(duplicates(&d, &options, &every[..1], 1).rows[0][3..], ["Indexable", "", "Exact Duplicates"]);
     }
 
     #[test]

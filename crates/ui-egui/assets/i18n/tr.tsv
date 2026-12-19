@@ -2743,3 +2743,11 @@ Reason: {0}	Sebep: {0}
 it's in a format that can't be read	biçimi okunamıyor
 only http and https addresses can be loaded	yalnızca http ve https adresleri yüklenebilir
 it isn't a full address	tam bir adres değil
+# --- Duplicate Details tab ---
+Duplicate Address	Yinelenen Adres
+No duplicate selected	Yinelenen sayfa seçilmedi
+Several duplicates selected	Birden fazla yinelenen sayfa seçili
+No duplicate content found	Yinelenen içerik bulunamadı
+The text of these pages wasn't kept. Turn on storing HTML in Configuration > Crawl > Extraction.	Bu sayfaların metni saklanmadı. Yapılandırma > Tarama > Çıkarma bölümünden HTML saklamayı açın.
+Open Address in Browser	Adresi Tarayıcıda Aç
+Open Duplicate Address in Browser	Yinelenen Adresi Tarayıcıda Aç

@@ -17,6 +17,7 @@ pub mod dashboard_model;
 pub mod dashboard_widgets;
 pub mod debug_window;
 pub mod details;
+pub mod duplicate_pane;
 pub mod i18n;
 pub mod issue_details;
 pub mod issues_pane;
@@ -258,6 +259,7 @@ pub struct Shell {
     pub source: source_pane::State,
     /// The Rendered Page tab's choices and picture.
     pub rendered: rendered_pane::State,
+    pub duplicates: duplicate_pane::State,
     /// The Image Details tab's picture.
     pub picture: picture_pane::State,
     pub config_draft: CrawlConfig,
@@ -345,6 +347,7 @@ impl Default for Shell {
             snippet: Default::default(),
             source: Default::default(),
             rendered: Default::default(),
+            duplicates: Default::default(),
             picture: Default::default(),
             config_draft,
             config_ui: config_window::State::default(),

@@ -1262,7 +1262,18 @@ Ours: the API key is sent in a header, never in the address, is kept in memory o
 from the environment variable `CRAWLCRAFT_PAGESPEED_KEY`. Not there yet: running Lighthouse on this
 computer.
 
-PageSpeed Details (lower tab) and the reports (Reports › PageSpeed):
+PageSpeed Details (lower tab), for one selected page (layout, groups and order from the jar):
+
+- A tree with Name and Value beside a table. The groups are the summary, the two of real visitors, the
+  test load, Insights and Diagnostics. The last two hold the audits the page fails, the worst score
+  first, with a red mark for a score under 50 and an orange one from 50, and are open at first.
+- Only the measurements ticked in the settings are listed; one without a number says so.
+- An audit's value is what it measured (main thread, JavaScript, request chain, DOM size, page size) or
+  what it could save (ours; the original repeats the report's English text).
+- The table lists what the picked audit found, with only the columns it fills. Export writes those rows.
+- The measurements that belong to one audit are in the PageSpeed tab only.
+
+The reports (Reports › PageSpeed), and the tab's table:
 
 - Each failed audit's table, checklist or tree of requests is read into lines with the same columns:
   item, size, savings in bytes and ms, time, and the rest of the report's own columns as text. At

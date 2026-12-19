@@ -35,6 +35,7 @@ pub mod notify;
 pub mod overview;
 pub mod pages_dialog;
 pub mod pagespeed;
+mod pagespeed_pane;
 pub mod picture_pane;
 pub mod proofing_panes;
 pub mod recent;
@@ -269,6 +270,7 @@ pub struct Shell {
     pub duplicates: duplicate_pane::State,
     pub structured: structured_pane::State,
     pub accessibility: accessibility_pane::State,
+    pagespeed_details: pagespeed_pane::State,
     pub ngrams: ngram_pane::State,
     pub headers: headers_pane::State,
     /// The Image Details tab's picture.
@@ -361,6 +363,7 @@ impl Default for Shell {
             duplicates: Default::default(),
             structured: Default::default(),
             accessibility: Default::default(),
+            pagespeed_details: Default::default(),
             ngrams: Default::default(),
             headers: Default::default(),
             picture: Default::default(),

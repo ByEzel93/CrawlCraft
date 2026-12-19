@@ -437,7 +437,7 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig, locked: bool) {
             field(
                 ui,
                 &tr("Cookie Storage"),
-                &tr("Send back the cookies sites set: never, during one crawl, or from crawl to crawl while CrawlCraft runs."),
+                &tr("Send back the cookies sites set: never, only while the same page is fetched, or during the whole crawl."),
                 |ui| {
                     egui::ComboBox::from_id_salt("cfg_cookies").selected_text(tr(c.cookie_storage.label())).width(220.0).show_ui(ui, |ui| {
                         for k in crawlcraft_core::CookieStorage::ALL {
@@ -453,13 +453,17 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig, locked: bool) {
             ui,
             &mut c.ignore_non_indexable_issues,
             &tr("Ignore Non-Indexable URLs for Issues"),
-            &tr("Don't flag non-indexable pages in the title, description, heading and content filters, nor count them as duplicates."),
+            &tr(
+                "Don't flag non-indexable pages for their titles, descriptions, headings, social tags, structured data, little or hard to read content, crawl depth or being orphans.",
+            ),
         );
         switch(
             ui,
             &mut c.ignore_paginated_duplicates,
             &tr("Ignore Paginated URLs for Duplicate Filters"),
-            &tr("Leave pages 2 and on of a series (with rel=\"prev\") out of the duplicate filters."),
+            &tr(
+                "Leave pages 2 and on of a series (with rel=\"prev\") out of the duplicate filters of titles, descriptions, keywords, headings and social tags.",
+            ),
         );
         ui.add_enabled_ui(!locked, |ui| {
             switch(
@@ -540,12 +544,15 @@ fn preferences(ui: &mut Ui, c: &mut CrawlConfig, locked: bool) {
         number(ui, &tr("Max Image Alt Text Chars"), &mut t.alt_over_chars, 0..=10_000);
         number(ui, &tr("Max Image Size Kilobytes"), &mut t.image_over_kb, 0..=10_000);
         number(ui, &tr("Low Content Word Count"), &mut t.low_content_words, 0..=10_000);
-        number(ui, &tr("Max Valid Document Size (MB)"), &mut t.max_document_mb, 1..=1000);
-        number(ui, &tr("Max Valid Resource Size (MB)"), &mut t.max_resource_mb, 1..=1000);
+        number(ui, &tr("Max Valid Document Size (MB)"), &mut t.max_document_mb, 1..=100);
+        number(ui, &tr("Max Valid Resource Size (MB)"), &mut t.max_resource_mb, 1..=100);
         ui.add_space(6.0);
         ui.add_enabled_ui(!locked, |ui| {
             let label = ui.label(tr("Soft 404 Phrases:"));
             lines(ui, phrases, 6, f32::INFINITY, "One phrase a line").labelled_by(label.id);
+            if ui.add_enabled(*phrases != crawlcraft_core::config::default_soft_404_phrases(), egui::Button::new(tr("Reset to Default"))).clicked() {
+                *phrases = crawlcraft_core::config::default_soft_404_phrases();
+            }
         });
     });
 }

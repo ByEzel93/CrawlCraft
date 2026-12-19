@@ -1043,7 +1043,8 @@ fn cookies_are_sent_back_only_when_storage_keeps_them() {
         s.with_data(|d| d.records.iter().find(|r| r.address.ends_with("/next")).and_then(|r| r.titles.first().cloned()))
     };
     assert_eq!(title(crawlcraft_core::CookieStorage::DoNotStore).as_deref(), Some("without cookie"));
-    assert_eq!(title(crawlcraft_core::CookieStorage::SessionOnly).as_deref(), Some("with cookie"));
+    assert_eq!(title(crawlcraft_core::CookieStorage::SessionOnly).as_deref(), Some("without cookie"), "a page's cookies go no further than the page");
+    assert_eq!(title(crawlcraft_core::CookieStorage::Persistent).as_deref(), Some("with cookie"));
 }
 
 /// Serves a home page linking to a noindex page, which links on to `/after`.

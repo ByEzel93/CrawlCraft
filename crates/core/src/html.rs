@@ -257,6 +257,11 @@ pub struct Scanned {
     pub x_cards_outside_head: bool,
     /// Heading levels (1 to 6) in the order they appear.
     pub heading_levels: Vec<u8>,
+    /// The text of every h3 to h6.
+    pub minor_headings: Vec<String>,
+    /// The content area's text, its words one space apart, when it's under [`SHORT_PAGE_WORDS`]
+    /// words long.
+    pub short_text: Option<String>,
     /// An `<img alt>` inside an `<h1>`.
     pub h1_alt_text: bool,
     /// Script, style and image references written as `//host/path`.
@@ -319,10 +324,15 @@ struct Captures {
     title: Option<String>,
     h1: Option<String>,
     h2: Option<String>,
+    /// An h3 to h6.
+    minor: Option<String>,
     anchor: Option<ScannedLink>,
     /// Body text of the content area.
     content: String,
 }
+
+/// A page with fewer words may be no more than a message saying it wasn't found.
+const SHORT_PAGE_WORDS: usize = 500;
 
 /// Scans `html` and returns its SEO elements.
 pub fn scan(html: &str) -> Scanned {
@@ -463,6 +473,7 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
     // Word count, readability and near duplicates read the content area; the exact-duplicate hash covers the whole body.
     let content: Vec<&str> = cap.content.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).collect();
     out.word_count = content.len();
+    out.short_text = (content.len() < SHORT_PAGE_WORDS).then(|| collapse(&cap.content));
     out.syllables = content.iter().map(|w| syllables(w)).sum();
     out.sentences = sentence_count(&cap.content);
     out.lorem_ipsum = body_text.to_lowercase().contains("lorem ipsum");
@@ -589,6 +600,7 @@ fn open(name: &str, attrs: &[(String, String)], cap: &mut Captures, out: &mut Sc
         }
         "h1" => cap.h1 = Some(String::new()),
         "h2" => cap.h2 = Some(String::new()),
+        "h3" | "h4" | "h5" | "h6" => cap.minor = Some(String::new()),
         "base" => out.base_href = attr(attrs, "href"),
         "meta" => meta(attrs, out, *in_head),
         "link" => link_tag(attrs, out, *in_head),
@@ -741,6 +753,11 @@ fn close(name: &str, cap: &mut Captures, out: &mut Scanned, in_head: &mut bool) 
                 out.h2.push(collapse(&t));
             }
         }
+        "h3" | "h4" | "h5" | "h6" => {
+            if let Some(t) = cap.minor.take() {
+                out.minor_headings.push(collapse(&t));
+            }
+        }
         "a" => {
             if let Some(mut a) = cap.anchor.take() {
                 a.anchor = collapse(&a.anchor);
@@ -753,7 +770,7 @@ fn close(name: &str, cap: &mut Captures, out: &mut Scanned, in_head: &mut bool) 
 
 fn text(raw: &str, cap: &mut Captures, body: &mut String, in_head: bool, in_content: bool) {
     let t = decode_entities(raw);
-    for buf in [&mut cap.title, &mut cap.h1, &mut cap.h2].into_iter().flatten() {
+    for buf in [&mut cap.title, &mut cap.h1, &mut cap.h2, &mut cap.minor].into_iter().flatten() {
         buf.push_str(&t);
     }
     if let Some(a) = cap.anchor.as_mut() {

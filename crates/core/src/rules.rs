@@ -323,9 +323,10 @@ mod tests {
         let rules = UrlRules::compile(&CrawlConfig { rewrite: dropping, ..CrawlConfig::default() }).expect("rules");
         let out = rules.rewrite(&Url::parse("https://a.test/?q=%2F&x=%7e&utm_source=n").expect("url"));
         assert_eq!(out.query(), Some("q=%2f&x=~"), "the mode also holds after a parameter is dropped");
-        let plain = UrlRules::compile(&CrawlConfig::default()).expect("rules");
+        let none = UrlRewrite { percent_encoding: PercentEncoding::None, ..UrlRewrite::default() };
+        let plain = UrlRules::compile(&CrawlConfig { rewrite: none, ..CrawlConfig::default() }).expect("rules");
         let a = plain.rewrite(&Url::parse(forms[0]).expect("url"));
         let b = plain.rewrite(&Url::parse(forms[1]).expect("url"));
-        assert_ne!(a, b, "left as found by default");
+        assert_ne!(a, b, "None leaves them as found");
     }
 }

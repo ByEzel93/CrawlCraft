@@ -44,39 +44,99 @@ pub fn from_headers(headers: &[(String, String)]) -> Vec<Cookie> {
 /// The cookies a crawl keeps and sends back, as a browser does: each is kept for its host (or, with
 /// a `Domain`, for that domain and its subdomains) and path, and a `Secure` one goes only over
 /// https. A cookie set again replaces the old one; one set with `Max-Age` 0 or an `Expires` in
-/// the past is removed.
+/// the past is removed. What a page could abuse is refused: a cookie for a whole public suffix
+/// (`co.uk`), a `Secure` one set or replaced over http, and more or bigger cookies than a browser keeps.
 #[derive(Clone, Debug, Default)]
 pub struct Jar {
     kept: Vec<Kept>,
 }
 
-#[derive(Clone, Debug)]
-struct Kept {
-    name: String,
-    value: String,
+/// A cookie as a browser keeps it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    pub name: String,
+    pub value: String,
     /// Lower case, without a leading dot.
-    domain: String,
+    pub domain: String,
     /// Sent only to this very host (no `Domain` attribute).
-    host_only: bool,
-    path: String,
-    secure: bool,
+    pub host_only: bool,
+    pub path: String,
+    pub secure: bool,
+    pub http_only: bool,
+    pub same_site: String,
 }
 
+impl Kept {
+    fn same_place(&self, other: &Kept) -> bool {
+        self.name == other.name && self.domain == other.domain && self.path == other.path
+    }
+}
+
+/// The most cookies kept for a domain, and in all; the oldest go first.
+const MAX_OF_DOMAIN: usize = 180;
+const MAX_COOKIES: usize = 3000;
+
+/// The longest name and value kept, in bytes.
+const MAX_BYTES: usize = 4096;
+
 impl Jar {
+    /// A jar that starts with `cookies`.
+    pub fn of<'a>(cookies: impl IntoIterator<Item = &'a Kept>) -> Jar {
+        let mut jar = Jar::default();
+        jar.add(cookies);
+        jar
+    }
+
+    /// Puts in cookies that a browser kept, in place of the same ones here.
+    pub fn add<'a>(&mut self, cookies: impl IntoIterator<Item = &'a Kept>) {
+        for c in cookies {
+            self.put(c.clone());
+        }
+    }
+
+    fn put(&mut self, c: Kept) {
+        self.kept.retain(|k| !k.same_place(&c));
+        self.kept.push(c);
+        self.make_room();
+    }
+
     /// Keeps what the response to `url` sets. A cookie for a domain `url` isn't on is refused.
     pub fn store(&mut self, url: &url::Url, headers: &[(String, String)], now: chrono::DateTime<chrono::Utc>) {
         let Some(host) = url.host_str().map(str::to_ascii_lowercase) else { return };
-        for c in from_headers(headers).into_iter().filter(|c| !c.name.is_empty()) {
+        let https = url.scheme() == "https";
+        for c in from_headers(headers).into_iter().filter(|c| !c.name.is_empty() && c.name.len() + c.value.len() <= MAX_BYTES && (https || !c.secure)) {
             let attr = c.domain.trim_start_matches('.').to_ascii_lowercase();
-            let (domain, host_only) = if attr.is_empty() { (host.clone(), true) } else { (attr, false) };
-            if !domain_matches(&host, &domain) {
+            // A host that is a public suffix itself can set a cookie for itself alone.
+            let host_only = attr.is_empty() || (attr == host && is_public_suffix(&attr));
+            let domain = if host_only { host.clone() } else { attr };
+            if !domain_matches(&host, &domain) || (!host_only && is_public_suffix(&domain)) {
                 continue;
             }
             let path = if c.path.starts_with('/') { c.path.clone() } else { default_path(url.path()) };
-            self.kept.retain(|k| !(k.name == c.name && k.domain == domain && k.path == path));
-            if !expired(&c.expiry, now) {
-                self.kept.push(Kept { name: c.name, value: c.value, domain, host_only, path, secure: c.secure });
+            let over = expired(&c.expiry, now);
+            let c = Kept { name: c.name, value: c.value, domain, host_only, path, secure: c.secure, http_only: c.http_only, same_site: c.same_site };
+            if !https && self.kept.iter().any(|k| k.secure && k.same_place(&c)) {
+                continue;
             }
+            if over {
+                self.kept.retain(|k| !k.same_place(&c));
+            } else {
+                self.put(c);
+            }
+        }
+    }
+
+    /// Drops the oldest cookie of the newest one's domain, or of all, when there are too many.
+    fn make_room(&mut self) {
+        let Some(newest) = self.kept.last() else { return };
+        let of_domain = |k: &Kept| k.domain == newest.domain;
+        let oldest = if self.kept.iter().filter(|k| of_domain(k)).count() > MAX_OF_DOMAIN {
+            self.kept.iter().position(of_domain)
+        } else {
+            (self.kept.len() > MAX_COOKIES).then_some(0)
+        };
+        if let Some(i) = oldest {
+            self.kept.remove(i);
         }
     }
 
@@ -104,8 +164,15 @@ impl Jar {
     }
 }
 
+/// Whether `host` is `domain` or a subdomain of it. An IP address has none.
 fn domain_matches(host: &str, domain: &str) -> bool {
-    host == domain || host.strip_suffix(domain).is_some_and(|rest| rest.ends_with('.'))
+    let is_ip = host.starts_with('[') || host.parse::<std::net::Ipv4Addr>().is_ok();
+    host == domain || (!is_ip && host.strip_suffix(domain).is_some_and(|rest| rest.ends_with('.')))
+}
+
+/// Whether anyone can register a name under `domain`, as with `com` and `co.uk`.
+fn is_public_suffix(domain: &str) -> bool {
+    psl::suffix_str(domain) == Some(domain)
 }
 
 fn path_matches(path: &str, cookie: &str) -> bool {
@@ -156,6 +223,30 @@ mod tests {
         jar.store(&at("https://shop.a.test/"), &set("site=gone; Domain=a.test; Path=/; Max-Age=0"), now);
         jar.store(&at("https://shop.a.test/"), &set("key=gone; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT"), now);
         assert_eq!(jar.header(&at("https://shop.a.test/")).as_deref(), None, "removed by Max-Age 0 and a past Expires");
+    }
+
+    #[test]
+    fn a_jar_refuses_what_a_page_could_abuse() {
+        let now = chrono::DateTime::UNIX_EPOCH;
+        let at = |u: &str| url::Url::parse(u).expect("url");
+        let set = |v: &str| vec![("Set-Cookie".to_string(), v.to_string())];
+        let mut jar = Jar::default();
+        jar.store(&at("https://evil.co.uk/"), &set("sid=1; Domain=co.uk"), now);
+        jar.store(&at("https://evil.co.uk/"), &set(&format!("big={}", "x".repeat(MAX_BYTES))), now);
+        jar.store(&at("http://10.0.0.1/"), &set("ip=1; Domain=0.0.1"), now);
+        jar.store(&at("http://a.test/"), &set("plain=1; Secure"), now);
+        assert!(jar.is_empty(), "{jar:?}");
+        jar.store(&at("https://a.test/"), &set("sid=real; Secure; Path=/"), now);
+        jar.store(&at("http://a.test/"), &set("sid=fake; Path=/"), now);
+        assert_eq!(jar.header(&at("https://a.test/")).as_deref(), Some("sid=real"), "http can't replace a secure cookie");
+        jar.store(&at("http://localhost/"), &set("dev=1; Domain=localhost"), now);
+        assert_eq!(jar.header(&at("http://localhost/")).as_deref(), Some("dev=1"));
+        for i in 0..1000 {
+            jar.store(&at("https://many.test/"), &set(&format!("c{i}=1")), now);
+        }
+        let sent = jar.header(&at("https://many.test/")).expect("cookies");
+        assert!(sent.split("; ").count() == MAX_OF_DOMAIN && sent.ends_with("c999=1"), "the newest are kept");
+        assert_eq!(jar.len(), MAX_OF_DOMAIN + 2, "other sites keep theirs");
     }
 
     #[test]

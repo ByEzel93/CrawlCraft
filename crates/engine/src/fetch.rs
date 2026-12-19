@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 
 use crate::wire::Wire;
 use crawlcraft_core::CrawlConfig;
-use crawlcraft_core::config::Credential;
 use ureq::unversioned::{
     resolver::DefaultResolver,
     transport::{Connector as _, DefaultConnector},
@@ -156,44 +155,5 @@ fn describe(e: ureq::Error) -> String {
         // alone ("invalid data") doesn't.
         ureq::Error::Io(io) => format!("Connection Error ({})", io.get_ref().map_or_else(|| io.kind().to_string(), ToString::to_string)),
         other => format!("Connection Error ({other})"),
-    }
-}
-
-/// The credentials whose URL prefix or host matches `url`.
-pub fn credential_for<'a>(list: &'a [Credential], url: &str) -> Option<&'a Credential> {
-    let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
-    list.iter().find(|c| {
-        let t = c.target.trim().to_ascii_lowercase();
-        !t.is_empty() && if t.contains("://") { url.to_ascii_lowercase().starts_with(&t) } else { host == t }
-    })
-}
-
-/// An `Authorization: Basic` value.
-pub fn basic_auth(user: &str, password: &str) -> String {
-    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let data = format!("{user}:{password}").into_bytes();
-    let mut out = String::from("Basic ");
-    for chunk in data.chunks(3) {
-        let b = [chunk[0], chunk.get(1).copied().unwrap_or(0), chunk.get(2).copied().unwrap_or(0)];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(ABC[((n >> (18 - 6 * i)) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn basic_auth_encodes_user_and_password_with_padding() {
-        assert_eq!(basic_auth("Aladdin", "open sesame"), "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
-        assert_eq!(basic_auth("a", "b"), "Basic YTpi");
     }
 }

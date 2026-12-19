@@ -439,6 +439,8 @@ pub struct JsAudit {
     pub console: Vec<ConsoleEntry>,
     /// Resources the page asked for that failed (an error status or no response).
     pub failed_resources: u32,
+    /// Their addresses; empty in crawls saved before they were kept.
+    pub failed_urls: Vec<String>,
     /// Tap targets smaller than 24 by 24 CSS pixels.
     pub small_targets: u32,
     /// Share of the visible text (0 to 1) set smaller than 12 CSS pixels.

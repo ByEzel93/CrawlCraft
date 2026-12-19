@@ -38,6 +38,7 @@ pub struct Probe {
     pub content_wider: bool,
     pub contrast_fails: u32,
     pub failed_resources: u32,
+    pub failed_urls: Vec<String>,
 }
 
 /// A browser shared by the crawl's workers; each page gets its own tab.
@@ -55,22 +56,26 @@ pub fn installed_browser() -> Option<std::path::PathBuf> {
     cdp::find_browser()
 }
 
+/// The browser to use: the one chosen in Settings, else the one found.
+pub(crate) fn browser_for(config: &CrawlConfig) -> Result<std::path::PathBuf, String> {
+    match config.system.browser.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        Some(chosen) => {
+            let p = std::path::PathBuf::from(chosen);
+            if p.is_file() { Ok(p) } else { Err(format!("The browser chosen in Settings › Embedded Browser wasn't found: {chosen}")) }
+        }
+        None => installed_browser().ok_or_else(|| "This needs Google Chrome or Chromium, and neither was found on this computer.".to_string()),
+    }
+}
+
 impl Renderer {
-    /// Starts the browser, or says why it can't.
+    /// Starts the browser, logged in where the person is, or says why it can't.
     pub fn launch(config: &CrawlConfig) -> Result<Renderer, String> {
-        let path = match config.system.browser.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-            Some(chosen) => {
-                let p = std::path::PathBuf::from(chosen);
-                if !p.is_file() {
-                    return Err(format!("The browser chosen in Settings › Embedded Browser wasn't found: {chosen}"));
-                }
-                p
-            }
-            None => installed_browser()
-                .ok_or_else(|| "JavaScript rendering needs Google Chrome or Chromium, and neither was found on this computer.".to_string())?,
-        };
         let (width, height) = config.render.window();
-        Ok(Renderer { browser: Browser::launch(&path, width, height, config.system.proxy.as_ref())?, sizes: Mutex::default() })
+        let browser = Browser::launch(&browser_for(config)?, width, height, config.system.proxy.as_ref())?;
+        if !config.auth.logins.is_empty() {
+            crate::login::give_cookies(&mut browser.new_page(Duration::from_secs(10))?, &config.auth)?;
+        }
+        Ok(Renderer { browser, sizes: Mutex::default() })
     }
 
     /// Opens `url`, waits as configured, runs the snippets for `content_type`, and reads the rendered
@@ -108,9 +113,8 @@ impl Renderer {
             .iter()
             .filter_map(|(on, kind)| (!on).then_some(*kind))
             .collect();
-            if !blocked.is_empty() {
-                tab.block(&blocked)?;
-            }
+            let passwords = if config.auth.allow { config.auth.credentials.as_slice() } else { &[] };
+            tab.intercept(&blocked, passwords, config.system.proxy.as_ref())?;
             let (width, height) = r.window();
             metrics(&mut tab, r, width, height)?;
             if r.touch {
@@ -122,6 +126,9 @@ impl Renderer {
                 let _ = tab.call("Audits.enable", json!({}));
             }
             tab.call("Page.enable", json!({}))?;
+            for script in config.auth.logins.iter().filter_map(crate::login::storage_script) {
+                tab.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": script }))?;
+            }
             tab.forget("Page.loadEventFired");
             let nav = tab.call("Page.navigate", json!({ "url": url }))?;
             if let Some(e) = nav["errorText"].as_str().filter(|e| !e.is_empty()) {
@@ -153,7 +160,7 @@ impl Renderer {
                     .unwrap_or(0) as u32;
                 if full > height {
                     metrics(&mut tab, r, width, full.min(16_000))?;
-                    std::thread::sleep(Duration::from_secs(u64::from(r.resize_secs.clamp(1, 300))));
+                    tab.idle(Duration::from_secs(u64::from(r.resize_secs.clamp(1, 300))));
                 }
             }
             let screenshot = if r.screenshots {
@@ -219,7 +226,7 @@ fn wait(tab: &mut Page, how: RenderWait, timeout_secs: f32) {
     let limit = Duration::from_secs_f32(timeout_secs.clamp(0.0, 300.0));
     match how {
         RenderWait::PageLoad => {}
-        RenderWait::FixedTimeout => std::thread::sleep(limit),
+        RenderWait::FixedTimeout => tab.idle(limit),
         RenderWait::NetworkIdle => {
             // Idle: no new resource requests for half a second.
             let start = Instant::now();
@@ -231,7 +238,7 @@ fn wait(tab: &mut Page, how: RenderWait, timeout_secs: f32) {
                 } else if last.1.elapsed() >= Duration::from_millis(500) {
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(100));
+                tab.idle(Duration::from_millis(100));
             }
         }
     }
@@ -290,6 +297,7 @@ fn parse_probe(json: &str) -> Probe {
         content_wider: v.get("wide").and_then(serde_json::Value::as_bool).unwrap_or(false),
         contrast_fails: n("contrast"),
         failed_resources: n("failed"),
+        failed_urls: v.get("failedUrls").and_then(serde_json::Value::as_array).into_iter().flatten().filter_map(|u| u.as_str().map(str::to_string)).collect(),
     }
 }
 
@@ -337,7 +345,8 @@ const PROBE: &str = r#"(() => {
     }
   }
   out.contrast = failing.size;
-  out.failed = performance.getEntriesByType('resource').filter((e) => typeof e.responseStatus === 'number' && (e.responseStatus >= 400)).length;
+  out.failedUrls = performance.getEntriesByType('resource').filter((e) => typeof e.responseStatus === 'number' && (e.responseStatus >= 400)).map((e) => e.name);
+  out.failed = out.failedUrls.length;
   return JSON.stringify(out);
 })()"#;
 

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crawlcraft_core::config::Credential;
 use crawlcraft_core::crawl_analysis::Step;
 use crawlcraft_core::crosspage::SitemapFile;
 use crawlcraft_core::dom::Dom;
@@ -22,6 +23,7 @@ use crawlcraft_core::{
 };
 use url::Url;
 
+use crate::auth;
 use crate::fetch::{self, Failure, Fetched};
 use crate::frontier::{Frontier, host_of};
 use crate::overview::FilterCounts;
@@ -136,7 +138,7 @@ enum Role {
 pub(crate) struct Job {
     pub(crate) url: String,
     role: Role,
-    depth: u32,
+    pub(crate) depth: u32,
     internal: bool,
     /// Follow its links (internal HTML in scope).
     explore: bool,
@@ -197,6 +199,9 @@ pub(crate) struct Shared {
     throttle: Throttle,
     /// Why the crawl paused itself: every host with URLs left was given up on.
     unavailable: Vec<(String, GaveUp)>,
+    /// Sites (as origins) whose password the person is still to be asked for, and all asked about.
+    passwords_wanted: VecDeque<String>,
+    passwords_asked: HashSet<String>,
     /// The Crawl Analysis steps that ran on these results; `None` before it has run.
     pub(crate) analysed: Option<BTreeSet<Step>>,
 }
@@ -237,6 +242,8 @@ impl Shared {
             next_slot: None,
             throttle: Throttle::default(),
             unavailable: Vec::new(),
+            passwords_wanted: VecDeque::new(),
+            passwords_asked: HashSet::new(),
             analysed: None,
         }
     }
@@ -251,6 +258,16 @@ impl Shared {
     fn forget_analysis(&mut self) {
         if self.analysed.take().is_some() {
             self.data.generation += 1;
+        }
+    }
+
+    /// Has the person asked for the password of `u`'s site, once. What `config` had for it didn't do.
+    fn want_password(&mut self, u: &Url, config: &CrawlConfig) {
+        let had = |c: &CrawlConfig| auth::credential_for(&c.auth.credentials, u.as_str()).cloned();
+        let site = u.origin().ascii_serialization();
+        // Another page may have brought the right one while this one was under way.
+        if had(config) == had(&self.config) && self.passwords_asked.insert(site.clone()) {
+            self.passwords_wanted.push_back(site);
         }
     }
 
@@ -444,6 +461,19 @@ impl Session {
         let all = (self.analysis(), self.filter_counts());
         self.show_segment(pick);
         all
+    }
+
+    /// The names of the custom searches and of the extractors, as configured.
+    pub fn custom_names(&self) -> [Vec<String>; 2] {
+        let s = self.lock();
+        [s.config.custom_searches.iter().map(|c| c.name.clone()).collect(), s.config.extractors.iter().map(|e| e.name.clone()).collect()]
+    }
+
+    /// The URLs found and not crawled yet, nearest the start first: depth and address.
+    pub fn queued(&self) -> Vec<(u32, String)> {
+        let mut urls: Vec<_> = self.lock().queue.jobs().map(|j| (j.depth, j.url.clone())).collect();
+        urls.sort_by_key(|(depth, _)| *depth);
+        urls
     }
 
     /// How many records each tab's filters hold, recomputed with the analysis.
@@ -702,6 +732,30 @@ impl Session {
         Ok(n)
     }
 
+    /// The next site (as an origin) the crawl needs a user name and password for. Each is named once.
+    pub fn password_wanted(&self) -> Option<String> {
+        self.lock().passwords_wanted.pop_front()
+    }
+
+    /// Keeps the password for a site the crawl asked about, and crawls the URLs it refused again.
+    pub fn give_password(&mut self, login: Credential) -> Result<usize, String> {
+        let refused: Vec<String> = {
+            let s = &mut *self.lock();
+            let site = login.target.clone();
+            for c in [&mut s.config, &mut *Arc::make_mut(&mut s.run)] {
+                c.auth.credentials.retain(|c| !c.target.trim().eq_ignore_ascii_case(&site));
+                c.auth.credentials.push(login.clone());
+            }
+            // Asked again if it turns out to be wrong.
+            s.passwords_asked.remove(&site);
+            // Its robots.txt may have been refused too.
+            s.robots.remove(&site);
+            let of_site = |r: &&PageRecord| r.status_code == 401 && Url::parse(&r.address).is_ok_and(|u| u.origin().ascii_serialization() == site);
+            s.data.records.iter().chain(&s.data.left_out).filter(of_site).map(|r| r.address.clone()).collect()
+        };
+        self.respider(&refused)
+    }
+
     /// Crawls the given URLs again, at the depth they were found at, and replaces their results.
     /// Links found on them that weren't seen yet are crawled too. Returns how many were queued.
     pub fn respider(&mut self, addresses: &[String]) -> Result<usize, String> {
@@ -782,6 +836,7 @@ fn adopt_settings(s: &mut Shared, rules: UrlRules) {
         }
     }
     s.rules = Arc::new(rules);
+    s.cookies.add(s.run.auth.cookies());
     s.checker = Arc::new(Checker::new(&s.run));
 }
 
@@ -801,6 +856,7 @@ fn take_out(d: &mut CrawlData, gone: &HashSet<&str>) -> usize {
 fn begin(s: &mut Shared, mode: CrawlMode, start: &Url) -> Result<(), String> {
     s.rules = Arc::new(compile_rules(&s.config)?);
     s.run = Arc::new(s.config.clone());
+    s.cookies.add(s.run.auth.cookies());
     s.checker = Arc::new(Checker::new(&s.run));
     s.checked_with = s.run.spelling.clone();
     s.start = Some(start.clone());
@@ -883,10 +939,12 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
                 }
                 let Some((_, a)) = agent.as_ref() else { return };
                 if job.role == Role::Discover {
-                    discover(&shared, a, &job, &config, &start);
+                    if caught(|| discover(&shared, a, &job, &config, &start)).is_none() {
+                        lock(&shared).done(&job);
+                    }
                     continue;
                 }
-                let outcome = crawl_one(&shared, a, &job, &config, renderer.as_deref());
+                let outcome = caught(|| crawl_one(&shared, a, &job, &config, renderer.as_deref())).unwrap_or_else(|| Some(unreadable(&job, &config)));
                 let mut s = lock(&shared);
                 s.done(&job);
                 match outcome {
@@ -900,6 +958,20 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
             }
         }
     }
+}
+
+/// What `work` gives, or `None` when it panics: one page that trips a fault must not hold up the crawl.
+fn caught<T>(work: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok()
+}
+
+/// The row of a URL whose reading panicked.
+fn unreadable(job: &Job, config: &CrawlConfig) -> Outcome {
+    let mut r = PageRecord::new(job.url.clone(), job.internal, job.depth);
+    r.crawl_timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    r.status = "Internal Error".into();
+    (r.indexability, r.indexability_status) = indexability_of(&r, config);
+    Outcome { record: r, scanned: None, sitemap: None }
 }
 
 struct Outcome {
@@ -1018,8 +1090,8 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         }
     }
     let asked = snapshot.as_ref().unwrap_or(&url);
-    let mut page_cookies = crawlcraft_core::cookies::Jar::default();
-    let mut fetched = request(agent, asked.as_str(), config, cookie_header(shared, config, &page_cookies, asked));
+    let mut page_cookies = crawlcraft_core::cookies::Jar::of(config.auth.cookies());
+    let mut fetched = request(agent, asked, config, cookie_header(shared, config, &page_cookies, asked));
     if again(shared, job, &fetched, config) {
         return None;
     }
@@ -1040,7 +1112,7 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         if let Some(u) = urls::escaped_fragment(&hashbang) {
             let verdict = check_robots.then(|| robots_verdict(shared, agent, &u, config));
             let allowed = verdict.as_ref().is_none_or(|v| v.allowed);
-            let snapshot = (allowed || !config.respect_robots).then(|| request(agent, u.as_str(), config, cookie_header(shared, config, &page_cookies, &u)));
+            let snapshot = (allowed || !config.respect_robots).then(|| request(agent, &u, config, cookie_header(shared, config, &page_cookies, &u)));
             if snapshot.as_ref().is_some_and(|g| again(shared, job, g, config)) {
                 return None;
             }
@@ -1081,18 +1153,20 @@ fn hsts_covers(hosts: &HashSet<String>, host: &str) -> bool {
 
 /// GETs a URL with the configured headers, answering a 401 challenge with matching credentials when standards based authentication
 /// is allowed.
-fn request(agent: &fetch::Client, url: &str, config: &CrawlConfig, cookie: Option<String>) -> Result<Fetched, Failure> {
+pub(crate) fn request(agent: &fetch::Client, url: &Url, config: &CrawlConfig, cookie: Option<String>) -> Result<Fetched, Failure> {
     let mut headers = config.http_headers.clone();
     if let Some(c) = cookie {
         headers.push(("Cookie".into(), c));
     }
-    let mut fetched = fetch::get(agent, url, config.max_body_bytes, &headers);
+    let mut fetched = fetch::get(agent, url.as_str(), config.max_body_bytes, &headers);
     if config.auth.allow
-        && fetched.as_ref().is_ok_and(|f| f.status == 401)
-        && let Some(c) = fetch::credential_for(&config.auth.credentials, url)
+        && let Ok(f) = &fetched
+        && f.status == 401
+        && let Some(c) = auth::credential_for(&config.auth.credentials, url.as_str())
+        && let Some(answer) = auth::answer(&f.headers, c, url)
     {
-        headers.push(("Authorization".into(), fetch::basic_auth(&c.username, &c.password)));
-        fetched = fetch::get(agent, url, config.max_body_bytes, &headers);
+        headers.push(("Authorization".into(), answer));
+        fetched = fetch::get(agent, url.as_str(), config.max_body_bytes, &headers);
     }
     fetched
 }
@@ -1274,6 +1348,7 @@ fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &mut Scanned,
         js_outlinks,
         console: rd.console,
         failed_resources: p.failed_resources,
+        failed_urls: p.failed_urls,
         small_targets: p.small_targets,
         small_text_share: p.small_text_share,
         content_wider: p.content_wider,
@@ -1640,12 +1715,11 @@ fn robots_verdict(shared: &Mutex<Shared>, agent: &fetch::Client, u: &Url, config
     robots_for(shared, agent, u, config).verdict(&u[url::Position::BeforePath..])
 }
 
-/// The Cookie header for a request to `u`: from the crawl's jar, from the `page`'s own, or none,
-/// as Cookie Storage says.
+/// The Cookie header for a request to `u`: from the crawl's jar or from the `page`'s own, as Cookie
+/// Storage says. Both start with the cookies of the sites logged in to.
 fn cookie_header(shared: &Mutex<Shared>, config: &CrawlConfig, page: &crawlcraft_core::cookies::Jar, u: &Url) -> Option<String> {
     match config.cookie_storage {
-        crawlcraft_core::CookieStorage::DoNotStore => None,
-        crawlcraft_core::CookieStorage::SessionOnly => page.header(u),
+        crawlcraft_core::CookieStorage::DoNotStore | crawlcraft_core::CookieStorage::SessionOnly => page.header(u),
         crawlcraft_core::CookieStorage::Persistent => lock(shared).cookies.header(u),
     }
 }
@@ -1654,6 +1728,9 @@ fn cookie_header(shared: &Mutex<Shared>, config: &CrawlConfig, page: &crawlcraft
 /// policy. Learnt from every response, so a snapshot that replaces a page doesn't lose them.
 fn learn(shared: &Mutex<Shared>, config: &CrawlConfig, page: &mut crawlcraft_core::cookies::Jar, u: &Url, f: &Fetched) {
     let mut s = lock(shared);
+    if f.status == 401 && config.auth.allow && auth::asks_for_password(&f.headers) {
+        s.want_password(u, config);
+    }
     match config.cookie_storage {
         crawlcraft_core::CookieStorage::DoNotStore => {}
         crawlcraft_core::CookieStorage::SessionOnly => page.store(u, &f.headers, chrono::Utc::now()),
@@ -1735,9 +1812,19 @@ fn respected_away(r: &PageRecord, config: &CrawlConfig) -> bool {
         || (config.respect_next_prev && !r.rel_prev.is_empty())
 }
 
+/// Notes that the sitemap `file` lists `url`.
+fn note_listed(sitemaps: &mut SitemapInfo, url: String, file: &Arc<str>) {
+    let files = sitemaps.found_in.entry(url.clone()).or_default();
+    if !files.contains(file) {
+        files.push(file.clone());
+    }
+    *sitemaps.listed.entry(url).or_default() += 1;
+}
+
 /// Notes what a sitemap lists and queues it: child sitemaps of an index, or the internal URLs of a
 /// `<urlset>` (at depth 1, as if the start page linked to them).
 fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, config: &CrawlConfig, start: &Url) {
+    let file: Arc<str> = record.address.as_str().into();
     s.data.sitemaps.read = true;
     s.data.sitemaps.files.insert(record.address.clone(), SitemapFile { entries: sm.locs.len(), bytes: record.size_bytes });
     if s.mode == CrawlMode::List {
@@ -1750,7 +1837,7 @@ fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, confi
                     s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0, tries: 0 });
                 }
             } else if config.max_urls == 0 || s.seen.len() < config.max_urls {
-                *s.data.sitemaps.listed.entry(urls::key(&u)).or_default() += 1;
+                note_listed(&mut s.data.sitemaps, urls::key(&u), &file);
                 queue_listed(s, &u);
             }
         }
@@ -1769,7 +1856,7 @@ fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, confi
             }
         } else {
             // Listed under the URL as it is crawled, after URL Rewriting.
-            *s.data.sitemaps.listed.entry(urls::key(&rules.rewrite(&u))).or_default() += 1;
+            note_listed(&mut s.data.sitemaps, urls::key(&rules.rewrite(&u)), &file);
             enqueue(s, Found { url: &u, kind: LinkKind::Sitemap, follow: true, depth: 1, hops: 0 }, config, start);
         }
     }
@@ -1877,6 +1964,15 @@ mod tests {
         c.duplicates.near = false;
         s.set_config(c);
         assert!(!s.analysis().options.duplicates.near);
+    }
+
+    #[test]
+    fn a_url_whose_reading_panics_is_listed_as_an_error() {
+        assert_eq!(caught(|| 1), Some(1));
+        assert!(caught(|| -> u8 { panic!("a fault in a parser") }).is_none());
+        let job = Job { url: "https://a.test/x".into(), role: Role::Page, depth: 2, internal: true, explore: true, hops: 0, tries: 0 };
+        let r = unreadable(&job, &CrawlConfig::default()).record;
+        assert_eq!((r.address.as_str(), r.status_code, r.status.as_str()), ("https://a.test/x", 0, "Internal Error"));
     }
 
     #[test]

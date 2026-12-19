@@ -466,12 +466,24 @@ and writes one CSV per supported tab, then prints the issues.
   - Picking a preset fills both fields. Any other text shows "Custom".
   - robots.txt groups are matched against the Robots User-Agent.
 - **HTTP Header:** extra request headers (Add, Reset to Default), sent with page, robots.txt and
-  browser requests.
-- **Authentication › Standards Based:**
-  - With "Allow standards based authentication", a 401 answer is retried once with `Authorization:
-    Basic` for the first credential whose URL prefix or host matches.
-  - Credentials are kept in memory only and never saved.
-  - Forms Based is disabled (it needs an embedded browser).
+  browser requests. Our choice: those whose name says they hold a key, password, token or cookie aren't saved
+  with a profile or a crawl.
+- **Authentication › Standards Based:** (read in the original's jar, as Forms Based is; notes in
+  `rea-notes/authentication.md`)
+  - "Allow standards based authentication" is on by default. A 401 answer is retried once with Digest (MD5 or
+    SHA-256, the strongest offered) or Basic, for the nearest address (same scheme, host and port) the URL is at or
+    below, else for its host. Pages rendered with JavaScript get the same.
+  - A site whose password isn't known, or was wrong, is asked about in the window while the crawl goes on. With
+    an answer, its 401 URLs are crawled again; Cancel leaves them, and the site isn't asked about again.
+  - Not answered: Negotiate and Kerberos.
+- **Authentication › Forms Based:**
+  - Add opens the login page in a Chrome window with a profile of its own, and the person logs in there. Done
+    keeps all its cookies, and the localStorage and sessionStorage of the site it shows then. Logging in to the
+    same site again replaces its login.
+  - The crawl starts with those cookies, whatever Cookie Storage says; that decides about the ones set later.
+    Pages rendered with JavaScript get the storages too, only on that very site.
+- Passwords and logins are kept in memory only and never saved. (The original can export them to an encrypted
+  file; ours can't.)
 - **Profiles:**
   - The configuration saves and loads as JSON (serde), without passwords. Missing settings take
     their defaults.
@@ -534,7 +546,7 @@ and writes one CSV per supported tab, then prints the issues.
       window in its colours; accent colour from eight ready-made colours or a hue slider, with
       Reset to default; Focus mode, see below), Language (System follows the
       computer's language, or a fixed one), Network (an HTTP proxy with address, port and optional
-      user name and password; Use IPv4 only, on by default), Export Filename (a pattern with the
+      user name and password, for the crawl and the browser alike; Use IPv4 only, on by default), Export Filename (a pattern with the
       tokens Date, Date and Time, Domain, Crawl Name and Report Name, an example line and Reset),
       Storage Mode (memory only; database storage is disabled) and Embedded Browser (find Chrome or
       Chromium, or use a chosen file; used for JavaScript rendering) and Trusted Certificates
@@ -669,7 +681,9 @@ and writes one CSV per supported tab, then prints the issues.
   Error" those ending in 4xx, 5xx or no response.
 - Our choice: summaries (console, accessibility, headers, cookies) count a URL once per message,
   rule or header; a cookie is told apart by its name, domain (the page's host when it sets none)
-  and path, and counts every Set-Cookie of it.
+  and path, and counts every Set-Cookie of it. The header summary doesn't show the values of cookies and keys.
+- Our choice, for every CSV file: a cell of crawled text that a spreadsheet would run as a formula (it begins with
+  `=`, `+`, `-`, `@`, a tab or a carriage return and isn't a number) gets a `'` before it.
 
 ## Crawl library (File › Crawls, Storage Mode, Crawl Retention)
 
@@ -926,6 +940,41 @@ when a Retry-After is over two minutes (on).
   no anchor text. For each: links with that alt text, all links, % of those shown, different pages at the
   other end, follow, nofollow, non-descriptive. The most used come first. Its links are listed below.
 - Export writes what the view and filters show. The search field isn't applied to it.
+
+## Bulk Export
+
+- Read in the original's jar (its menu and export classes; notes in `rea-notes/bulk-export-and-links.md`). Most
+  exports are the same four choices: a filter's pages, the links to them or on them, which of those links, and the
+  columns. The Response Codes, Canonicals, Directives, AMP, Custom Search and Custom Extraction exports list every link to
+  a filter's pages; those of Links, Security, Images and JavaScript only the links the filter is about.
+- Segments columns are written only when segments are configured. An export is of the whole crawl, whichever
+  segment is shown.
+- Images: the uses of an image that are at fault themselves. The same image with an alt text elsewhere isn't
+  listed for that place.
+- Near Duplicates and Exact Duplicates write a row for each page and each page like it; Issues a folder with a
+  file for each issue found and a list of them; structured data exports every item of the filter's pages.
+- Our choices:
+  - Page Source, Text, Markdown and Screenshots are laid out by host and path, under `original` and `rendered`,
+    in a new folder; one that holds files is refused.
+  - An `<a>` tag with an empty address has no destination, so Pages With Empty Anchor Tags counts them.
+  - Accessibility exports say how many elements break a rule, not where they are.
+  - Every row of a tab can be exported too (Bulk Export › Tabs).
+- Not yet: the archived website, PDFs, request headers, semantically similar pages, URL Inspection and AI.
+
+## Multi-Export
+
+- Read in the original's jar (its window, preset and export classes; notes in `rea-notes/bulk-export-and-links.md`).
+- Several tabs' filters, bulk exports and reports, the two sitemaps and the crawl are written in one go: sitemaps
+  first, then tabs, bulk exports, reports and the crawl. One that fails doesn't hold up the others.
+- By default they go to a new folder named after the date and time; or over the files of the folder itself.
+- File names follow a pattern, as every export's do: the tokens date, datetime, domain, crawlname and report, in any
+  letter case. An unknown token stays as written; one with nothing to say takes a `-`, `_` or `.` beside it along.
+  Here the pattern must hold the report's name.
+- "All" issues includes the files of each kind, so those aren't written twice.
+- Our choices: presets are kept in `export_presets.json` in the settings folder, and one saved to a file is what
+  the command line's `--multi` takes. The tabs' rows are those of the segment shown; the rest is the whole crawl.
+- Not yet: spreadsheet formats, one workbook for all, Google Sheets, a custom crawl overview and a file for each
+  segment.
 
 ## Custom Link Positions
 
@@ -1352,6 +1401,8 @@ From the original's settings classes, its texts and its checker's bytecode; the 
   refused); for their path (a cookie without `Path` is kept for the request's folder); `Secure`
   ones only over https. One set again replaces the old; `Max-Age` 0 or a past `Expires` removes
   it.
+- Refused: a `Domain` that is a public suffix (`co.uk`), a `Secure` cookie set or replaced over http, and one over
+  4096 bytes. At most 180 cookies are kept for a domain and 3000 in all; the oldest go first.
 - Session Only: the same, but for one page only: its cookies go with the other requests made for
   it (an escaped-fragment snapshot) and are forgotten before the next page.
 - The setting covers our own requests. Pages rendered with JavaScript share one browser profile for

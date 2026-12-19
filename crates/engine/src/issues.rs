@@ -8,7 +8,7 @@ use crawlcraft_core::{FilterId, TabId, Thresholds};
 
 use crate::overview::FilterCounts;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IssueKind {
     Issue,
     Warning,

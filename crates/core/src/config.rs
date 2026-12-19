@@ -301,7 +301,7 @@ pub struct UrlRewrite {
 }
 
 /// One set of credentials for standards based (HTTP) authentication.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Credential {
     /// A URL prefix or a host name.
     pub target: String,
@@ -309,11 +309,51 @@ pub struct Credential {
     pub password: String,
 }
 
-/// Configuration > Authentication > Standards Based. Never saved with a profile.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StandardsAuth {
+/// Leaves out the password.
+impl std::fmt::Debug for Credential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credential").field("target", &self.target).field("username", &self.username).finish_non_exhaustive()
+    }
+}
+
+/// What a browser held once the person had logged in to a site through its own form.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct SiteLogin {
+    /// The site logged in to, as an origin (`https://www.example.com`).
+    pub site: String,
+    pub cookies: Vec<crate::cookies::Kept>,
+    /// The names and values of the site's two storages, for pages rendered with JavaScript.
+    pub local_storage: Vec<(String, String)>,
+    pub session_storage: Vec<(String, String)>,
+}
+
+/// Says how much it holds, and nothing of it.
+impl std::fmt::Debug for SiteLogin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SiteLogin").field("site", &self.site).field("cookies", &self.cookies.len()).finish_non_exhaustive()
+    }
+}
+
+/// Configuration > Authentication. Never saved with a profile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Authentication {
+    /// Answer HTTP authentication, and ask for a password that isn't known.
     pub allow: bool,
     pub credentials: Vec<Credential>,
+    pub logins: Vec<SiteLogin>,
+}
+
+impl Default for Authentication {
+    fn default() -> Self {
+        Authentication { allow: true, credentials: Vec::new(), logins: Vec::new() }
+    }
+}
+
+impl Authentication {
+    /// The cookies of every site logged in to.
+    pub fn cookies(&self) -> impl Iterator<Item = &crate::cookies::Kept> {
+        self.logins.iter().flat_map(|l| &l.cookies)
+    }
 }
 
 /// Settings of the app rather than of a crawl (the Settings dialog): the network and the browser
@@ -344,6 +384,16 @@ impl std::fmt::Debug for Secret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(if self.0.is_empty() { "Secret(none)" } else { "Secret(set)" })
     }
+}
+
+/// Whether a request header of this name holds a key, a password or a session.
+pub fn is_secret_header(name: &str) -> bool {
+    let name = name.to_ascii_lowercase().replace('_', "-");
+    ["authorization", "cookie", "token", "secret", "password", "api-key", "apikey"].iter().any(|s| name.contains(s))
+}
+
+fn without_secrets<S: serde::Serializer>(headers: &[(String, String)], s: S) -> Result<S::Ok, S::Error> {
+    s.collect_seq(headers.iter().filter(|(name, _)| !is_secret_header(name)))
 }
 
 /// What Configuration › API Access connects with. Kept in memory only.
@@ -653,7 +703,8 @@ pub struct CrawlConfig {
     pub user_agent: String,
     /// The user-agent token robots.txt groups are matched against.
     pub robots_user_agent: String,
-    /// Extra request headers.
+    /// Extra request headers. Those that hold a key or password are never written down.
+    #[serde(serialize_with = "without_secrets")]
     pub http_headers: Vec<(String, String)>,
     /// Regexes a whole internal URL must match to be crawled (empty = everything).
     pub include: Vec<String>,
@@ -682,7 +733,7 @@ pub struct CrawlConfig {
     #[serde(skip)]
     pub apis: ApiAccess,
     #[serde(skip)]
-    pub auth: StandardsAuth,
+    pub auth: Authentication,
     #[serde(skip)]
     pub system: SystemSettings,
     /// Largest body read, in bytes.
@@ -973,7 +1024,7 @@ impl Default for CrawlConfig {
             cdns: Vec::new(),
             pagespeed: Default::default(),
             apis: ApiAccess::default(),
-            auth: StandardsAuth::default(),
+            auth: Authentication::default(),
             system: SystemSettings::default(),
             max_body_bytes: 50_000_000,
             soft_404_phrases: default_soft_404_phrases(),
@@ -1168,6 +1219,7 @@ mod tests {
         c.depth_limit = Limit { on: true, value: 3 };
         c.auth.credentials.push(Credential { target: "a.test".into(), username: "u".into(), password: "secret".into() });
         c.apis.pagespeed_key = Secret("secret".into());
+        c.http_headers = [("Authorization", "Bearer secret"), ("X-Api-Key", "secret"), ("Accept-Language", "tr")].map(|(k, v)| (k.into(), v.into())).into();
         let json = c.to_json();
         assert!(!json.contains("secret"));
         assert!(!format!("{:?}", c.apis).contains("secret"), "nor in a log");
@@ -1175,6 +1227,7 @@ mod tests {
         assert_eq!(back.exclude, c.exclude);
         assert_eq!(back.depth_limit, c.depth_limit);
         assert!(back.auth.credentials.is_empty());
+        assert_eq!(back.http_headers, [("Accept-Language".to_string(), "tr".to_string())]);
         assert_eq!(back.with_private_of(&c).apis, c.apis);
     }
 

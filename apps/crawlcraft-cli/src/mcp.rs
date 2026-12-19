@@ -773,6 +773,7 @@ fn progress(s: &mut Session) -> Value {
             SpiderState::Active => "crawling",
             SpiderState::Paused => "paused",
         },
+        "paused_because": s.unavailable().iter().map(|(host, why)| format!("{host} {why}")).collect::<Vec<_>>(),
         "completed": p.completed, "total": p.total, "remaining": p.remaining(), "percent": p.percent().round(),
         "urls_per_second": (p.average_rate * 10.0).round() / 10.0, "elapsed_seconds": p.elapsed_secs,
         "start": s.start_url(), "analysed": s.analysed(),

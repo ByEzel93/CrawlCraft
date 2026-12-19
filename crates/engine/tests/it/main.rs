@@ -176,6 +176,58 @@ fn a_url_path_limit_caps_the_urls_its_pattern_matches() {
     assert!(urls.iter().any(|u| u.ends_with("/about")), "other URLs aren't limited: {urls:?}");
 }
 
+/// Serves a home page linking to `/first` and `/second`. Until `open`, the first asks for a wait of a
+/// second and the second for one of an hour.
+fn serve_limited(open: std::sync::Arc<std::sync::atomic::AtomicBool>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let wait = match first.split_whitespace().nth(1) {
+                _ if open.load(std::sync::atomic::Ordering::SeqCst) => None,
+                Some("/first") => Some(1),
+                Some("/second") => Some(3600),
+                _ => None,
+            };
+            let status = wait.map_or("200 OK".to_string(), |s| format!("429 Too Many Requests\r\nRetry-After: {s}"));
+            let body = r#"<a href="/first">1</a><a href="/second">2</a>"#;
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn a_crawl_whose_host_wants_a_long_wait_pauses_and_goes_on_when_resumed() {
+    let open = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let base = serve_limited(open.clone());
+    let status = |s: &Session, path: &str| s.with_data(|d| d.crawled(&format!("{base}{path}")).map(|r| r.status_code));
+    let mut s = Session::default();
+    s.dispatch(Command::SetConfig(Box::new(crawlcraft_core::CrawlConfig { max_threads: 1, ..s.config() }))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    let began = std::time::Instant::now();
+    while s.unavailable().is_empty() {
+        assert!(began.elapsed().as_secs() < 60, "never paused");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(s.state(), crawlcraft_engine::SpiderState::Paused);
+    assert_eq!(status(&s, "/second"), Some(429), "its last answer is kept");
+    assert_eq!(status(&s, "/first"), None, "still to be tried again");
+    open.store(true, std::sync::atomic::Ordering::SeqCst);
+    s.dispatch(Command::Resume).expect("resume");
+    s.wait(|_| {});
+    assert_eq!(status(&s, "/first"), Some(200));
+    assert!(s.unavailable().is_empty());
+}
+
 /// Serves a robots.txt disallowing `/private`, and a home page linking there.
 fn serve_robots() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");

@@ -294,7 +294,9 @@ impl Page {
             P::Spelling => &["spelling"],
             P::ExcludeLinkPaths => &["exclude_link_paths"],
             P::LinkPositions => &["link_positions"],
-            P::Speed => &["max_threads", "limit_rate", "max_urls_per_sec"],
+            P::Speed => {
+                &["max_threads", "limit_rate", "max_urls_per_sec", "auto_throttle", "rate_limit_retries", "pause_on_unreachable", "stop_on_long_retry_after"]
+            }
             P::UserAgent => &["user_agent", "robots_user_agent"],
             P::HttpHeader => &["http_headers"],
             P::CustomSearch => &["custom_searches"],

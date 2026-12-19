@@ -1890,3 +1890,26 @@ iframe	iframe
 HTTP Refresh	HTTP Refresh
 Uncrawlable Link	Taranamayan Bağlantı
 Crawl requests the URLs these links lead to. Store keeps the links for the link tables and the tabs built on them.	Tara, bu bağlantıların götürdüğü URL'leri ister. Depola, bağlantıları bağlantı tabloları ve onlarla dolan sekmeler için saklar.
+Auto Throttle	Otomatik Yavaşlatma
+Slows down for a host that answers 429 or 503 or drops connections, then speeds up again step by step. A slow answer alone changes nothing.	429 ya da 503 yanıtı veren veya bağlantıyı koparan sunucu için yavaşlar, sonra adım adım yeniden hızlanır. Yalnızca yavaş yanıt vermesi bir şeyi değiştirmez.
+Rate Limited Retries	Hız Sınırı Denemeleri
+Pause crawl if a host stops responding	Sunucu yanıt vermezse taramayı duraklat
+When every request to a host has failed for 30 seconds. The crawl goes on with the other hosts and pauses once none is left.	Bir sunucuya giden tüm istekler 30 saniye boyunca başarısız olduğunda. Tarama diğer sunucularla sürer, hiçbiri kalmayınca duraklar.
+Stop if a host asks for a wait over 2 minutes	Sunucu 2 dakikadan uzun bekleme isterse dur
+Off: it is asked again after 2 minutes, whatever its Retry-After says.	Kapalıyken: Retry-After ne derse desin 2 dakika sonra yeniden istenir.
+Throttled	Yavaşlatıldı
+still failed after {0} attempts	{0} denemeden sonra da başarısız
+asks for a wait of {0} seconds	{0} saniye beklenmesini istiyor
+no longer answers	artık yanıt vermiyor
+{0}: not asked any more, it {1}	{0}: artık istek gönderilmiyor, {1}
+{0}: rate limited, waiting {1} s	{0}: hız sınırı, {1} sn bekleniyor
+{0}: connections fail, waiting {1} s	{0}: bağlantılar başarısız, {1} sn bekleniyor
+{0}: getting faster again after a rate limit	{0}: hız sınırından sonra yeniden hızlanıyor
+{0}: getting faster again after failed connections	{0}: başarısız bağlantılardan sonra yeniden hızlanıyor
+At full speed again	Yeniden tam hızda
+Last wait: {0}, {1} s	Son bekleme: {0}, {1} sn
+Waits in this crawl: {0}	Bu taramadaki bekleme sayısı: {0}
+Crawl Paused	Tarama Duraklatıldı
+No host with URLs left can be crawled for now: each one limits requests or doesn't answer. URLs on other hosts are done.	URL'si kalan hiçbir sunucu şu an taranamıyor: her biri istekleri sınırlıyor ya da yanıt vermiyor. Diğer sunuculardaki URL'ler tamamlandı.
+Resume when they are available again, or change Auto Throttle in the speed settings first.	Yeniden erişilebilir olduklarında devam edin ya da önce hız ayarlarından Otomatik Yavaşlatma'yı değiştirin.
+Speed Settings…	Hız Ayarları…

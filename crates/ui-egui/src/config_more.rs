@@ -453,6 +453,29 @@ fn speed(ui: &mut Ui, c: &mut CrawlConfig) {
             ui.add_enabled_ui(c.limit_rate, |ui| spin(ui, &mut c.max_urls_per_sec, 0.1..=1000.0));
         });
     });
+    section(ui, &tr("Auto Throttle"), None, |ui| {
+        switch(
+            ui,
+            &mut c.auto_throttle,
+            &tr("Auto Throttle"),
+            &tr("Slows down for a host that answers 429 or 503 or drops connections, then speeds up again step by step. A slow answer alone changes nothing."),
+        );
+        ui.add_enabled_ui(c.auto_throttle, |ui| {
+            number(ui, &tr("Rate Limited Retries"), &mut c.rate_limit_retries, 0..=20);
+            switch(
+                ui,
+                &mut c.pause_on_unreachable,
+                &tr("Pause crawl if a host stops responding"),
+                &tr("When every request to a host has failed for 30 seconds. The crawl goes on with the other hosts and pauses once none is left."),
+            );
+            switch(
+                ui,
+                &mut c.stop_on_long_retry_after,
+                &tr("Stop if a host asks for a wait over 2 minutes"),
+                &tr("Off: it is asked again after 2 minutes, whatever its Retry-After says."),
+            );
+        });
+    });
 }
 
 fn user_agent(ui: &mut Ui, c: &mut CrawlConfig) {

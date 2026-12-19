@@ -1,6 +1,7 @@
 //! A crawl session: the frontier, the worker threads, and the records they produce.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::hash::{BuildHasher as _, RandomState};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -21,10 +22,12 @@ use crawlcraft_core::{
 };
 use url::Url;
 
-use crate::fetch::{self, Fetched};
+use crate::fetch::{self, Failure, Fetched};
+use crate::frontier::{Frontier, host_of};
 use crate::overview::FilterCounts;
 use crate::robots::Robots;
 use crate::spelling::Checker;
+use crate::throttle::{Answer, GaveUp, Throttle, Throttling};
 
 /// How URLs get into the crawl: by following links from a start URL, or from an uploaded list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -130,8 +133,8 @@ enum Role {
     Sitemap,
 }
 
-struct Job {
-    url: String,
+pub(crate) struct Job {
+    pub(crate) url: String,
     role: Role,
     depth: u32,
     internal: bool,
@@ -139,11 +142,13 @@ struct Job {
     explore: bool,
     /// Redirects followed to reach it.
     hops: u32,
+    /// Times it was already asked for without a usable answer.
+    tries: u32,
 }
 
 pub(crate) struct Shared {
     pub(crate) data: CrawlData,
-    queue: VecDeque<Job>,
+    queue: Frontier,
     pub(crate) seen: HashSet<String>,
     in_flight: usize,
     pub(crate) state: SpiderState,
@@ -186,6 +191,10 @@ pub(crate) struct Shared {
     pub(crate) pagespeed: crate::pagespeed::Queue,
     /// Speed: the earliest the next request may start.
     next_slot: Option<Instant>,
+    /// Auto Throttle: the hosts held back.
+    throttle: Throttle,
+    /// Why the crawl paused itself: every host with URLs left was given up on.
+    unavailable: Vec<(String, GaveUp)>,
     /// The Crawl Analysis steps that ran on these results; `None` before it has run.
     pub(crate) analysed: Option<BTreeSet<Step>>,
 }
@@ -194,7 +203,7 @@ impl Shared {
     fn new(config: CrawlConfig) -> Shared {
         Shared {
             data: CrawlData::default(),
-            queue: VecDeque::new(),
+            queue: Frontier::default(),
             seen: HashSet::new(),
             in_flight: 0,
             state: SpiderState::Idle,
@@ -223,6 +232,8 @@ impl Shared {
             per_path: HashMap::new(),
             pagespeed: Default::default(),
             next_slot: None,
+            throttle: Throttle::default(),
+            unavailable: Vec::new(),
             analysed: None,
         }
     }
@@ -260,6 +271,19 @@ impl Shared {
     }
 
     /// Ends the crawl once nothing is queued or under way; says whether it is over.
+    fn pause(&mut self) {
+        if self.state == SpiderState::Active {
+            self.state = SpiderState::Paused;
+            self.paused_at = Some(Instant::now());
+        }
+    }
+
+    /// A URL's turn is over, whatever came of it.
+    fn done(&mut self, job: &Job) {
+        self.in_flight = self.in_flight.saturating_sub(1);
+        self.throttle.end(host_of(&job.url));
+    }
+
     pub(crate) fn finish_if_done(&mut self) -> bool {
         if self.state == SpiderState::Active && self.in_flight == 0 && self.queue.is_empty() && self.pagespeed.idle() {
             self.end();
@@ -482,16 +506,16 @@ impl Session {
             s.start = Some(start.clone());
             let key = urls::key(&start);
             s.seen.insert(key.clone());
-            s.queue.push_back(Job { url: key.clone(), role: Role::Page, depth: 0, internal: true, explore: true, hops: 0 });
+            s.queue.push_back(Job { url: key.clone(), role: Role::Page, depth: 0, internal: true, explore: true, hops: 0, tries: 0 });
             if s.config.crawl_sitemaps && s.config.auto_discover_sitemaps {
-                s.queue.push_back(Job { url: key, role: Role::Discover, depth: 0, internal: true, explore: false, hops: 0 });
+                s.queue.push_back(Job { url: key, role: Role::Discover, depth: 0, internal: true, explore: false, hops: 0, tries: 0 });
             }
             if s.config.crawl_sitemaps && s.config.crawl_these_sitemaps {
                 let listed: Vec<Url> = s.config.sitemap_urls.iter().filter_map(|l| Url::parse(l.trim()).ok()).collect();
                 for u in listed {
                     let key = urls::key(&u);
                     if s.seen.insert(key.clone()) {
-                        s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0 });
+                        s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0, tries: 0 });
                     }
                 }
             }
@@ -544,7 +568,7 @@ impl Session {
             for u in &list.urls {
                 let key = urls::key(u);
                 if s.seen.insert(key.clone()) {
-                    s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0 });
+                    s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0, tries: 0 });
                 }
             }
         }
@@ -579,11 +603,18 @@ impl Session {
     }
 
     pub fn pause(&self) {
-        let mut s = self.lock();
-        if s.state == SpiderState::Active {
-            s.state = SpiderState::Paused;
-            s.paused_at = Some(Instant::now());
-        }
+        self.lock().pause();
+    }
+
+    /// The hosts that made the crawl pause itself, and why each isn't asked any more.
+    pub fn unavailable(&self) -> Vec<(String, GaveUp)> {
+        self.lock().unavailable.clone()
+    }
+
+    /// What Auto Throttle is doing, if any host is held back (or was until just now).
+    pub fn throttling(&self) -> Option<Throttling> {
+        let s = self.lock();
+        if s.state == SpiderState::Idle { None } else { s.throttle.status(Instant::now()) }
     }
 
     pub fn resume(&self) {
@@ -591,6 +622,12 @@ impl Session {
         if s.state == SpiderState::Paused {
             s.state = SpiderState::Active;
             s.forget_analysis();
+            // Every host gets a fresh start, with the speed set meanwhile.
+            s.unavailable.clear();
+            s.throttle.forget(None);
+            let mut run = (*s.run).clone();
+            run.take_speed(&s.config);
+            s.run = Arc::new(run);
             if let Some(p) = s.paused_at.take() {
                 s.paused_for += p.elapsed();
             }
@@ -676,10 +713,13 @@ impl Session {
                 .filter_map(|a| s.data.crawled(a))
                 // A malformed address can't be requested; its row (and the reason) stays as is.
                 .filter(|r| Url::parse(&r.address).is_ok())
-                .map(|r| Job { url: r.address.clone(), role: Role::Page, depth: r.crawl_depth, internal: r.internal, explore: true, hops: 0 })
+                .map(|r| Job { url: r.address.clone(), role: Role::Page, depth: r.crawl_depth, internal: r.internal, explore: true, hops: 0, tries: 0 })
                 .collect();
             let gone: HashSet<&str> = jobs.iter().map(|j| j.url.as_str()).collect();
             take_out(&mut s.data, &gone);
+            for j in &jobs {
+                s.throttle.forget(Some(host_of(&j.url)));
+            }
             let n = jobs.len();
             if n > 0 {
                 s.forget_analysis();
@@ -700,11 +740,15 @@ impl Session {
         Ok(queued)
     }
 
-    /// Blocks until the crawl finishes (for the CLI).
+    /// Blocks until the crawl finishes (for the CLI). One that paused itself is stopped, since
+    /// nobody is there to resume it; [`Session::unavailable`] then says why.
     pub fn wait(&mut self, mut on_tick: impl FnMut(Progress)) {
         while self.state() != SpiderState::Idle {
             std::thread::sleep(Duration::from_millis(250));
             on_tick(self.progress());
+            if !self.unavailable().is_empty() {
+                self.stop();
+            }
         }
         for w in self.workers.drain(..) {
             let _ = w.join();
@@ -769,7 +813,7 @@ fn queue_listed(s: &mut Shared, u: &Url) {
     let key = urls::key(u);
     if s.seen.insert(key.clone()) {
         s.data.list_order.push(key.clone());
-        s.queue.push_back(Job { url: key, role: Role::Page, depth: 0, internal: true, explore: true, hops: 0 });
+        s.queue.push_back(Job { url: key, role: Role::Page, depth: 0, internal: true, explore: true, hops: 0, tries: 0 });
     }
 }
 
@@ -795,21 +839,29 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
     if max > 0 && s.data.records.len() + s.data.left_out.len() + s.in_flight >= max {
         s.queue.clear();
     }
-    if s.run.limit_rate && !s.queue.is_empty() {
-        let now = Instant::now();
-        if s.next_slot.is_some_and(|t| t > now) {
-            return Next::Wait;
-        }
-        let rate = f64::from(s.run.max_urls_per_sec.max(0.1));
-        s.next_slot = Some(now + Duration::from_secs_f64(1.0 / rate));
+    let now = Instant::now();
+    if s.run.limit_rate && s.next_slot.is_some_and(|t| t > now) {
+        return Next::Wait;
     }
-    if let Some(job) = s.queue.pop_front() {
+    let s = &mut *s;
+    if let Some(job) = s.queue.pop(&s.throttle, now) {
+        if s.run.limit_rate {
+            s.next_slot = Some(now + Duration::from_secs_f64(1.0 / f64::from(s.run.max_urls_per_sec.max(0.1))));
+        }
+        s.throttle.begin(host_of(&job.url), now);
         s.in_flight += 1;
         let (config, start) = (s.run.clone(), s.start.clone());
         return match start {
             Some(start) => Next::Job(Box::new((job, config, start))),
             None => Next::Done,
         };
+    }
+    if s.in_flight == 0 && s.pagespeed.idle() {
+        s.unavailable = s.queue.given_up(&s.throttle);
+        if !s.unavailable.is_empty() {
+            s.pause();
+            return Next::Wait;
+        }
     }
     if s.finish_if_done() { Next::Done } else { Next::Wait }
 }
@@ -821,7 +873,7 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
             Next::Done => return,
             Next::Wait => std::thread::sleep(Duration::from_millis(30)),
             Next::Job(boxed) => {
-                let (job, config, start) = *boxed;
+                let (mut job, config, start) = *boxed;
                 if agent.as_ref().is_none_or(|(ua, _)| ua != &config.user_agent) {
                     agent = Some((config.user_agent.clone(), fetch::agent(&config)));
                 }
@@ -832,9 +884,14 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
                 }
                 let outcome = crawl_one(&shared, a, &job, &config, renderer.as_deref());
                 let mut s = lock(&shared);
-                s.in_flight = s.in_flight.saturating_sub(1);
-                if !s.stop {
-                    apply(&mut s, job, outcome, &config, &start);
+                s.done(&job);
+                match outcome {
+                    _ if s.stop => {}
+                    Some(outcome) => apply(&mut s, job, outcome, &config, &start),
+                    None => {
+                        job.tries += 1;
+                        s.queue.push_back(job);
+                    }
                 }
             }
         }
@@ -851,7 +908,7 @@ struct Outcome {
 /// Finds the start host's sitemaps (robots.txt `Sitemap:` lines, else `/sitemap.xml`) and queues them.
 fn discover(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &CrawlConfig, start: &Url) {
     let Ok(url) = Url::parse(&job.url) else {
-        lock(shared).in_flight -= 1;
+        lock(shared).done(job);
         return;
     };
     let robots = robots_for(shared, agent, &url, config);
@@ -863,11 +920,11 @@ fn discover(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &C
         found.push(u);
     }
     let mut s = lock(shared);
-    s.in_flight = s.in_flight.saturating_sub(1);
+    s.done(job);
     for u in found {
         let key = urls::key(&u);
         if s.seen.insert(key.clone()) {
-            s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0 });
+            s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0, tries: 0 });
         }
     }
 }
@@ -887,7 +944,25 @@ fn robots_for(shared: &Mutex<Shared>, agent: &fetch::Client, url: &Url, config: 
     robots
 }
 
-fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
+/// Tells Auto Throttle what came of a request. Says whether the URL goes back in the queue.
+fn again(shared: &Mutex<Shared>, job: &Job, fetched: &Result<Fetched, Failure>, config: &CrawlConfig) -> bool {
+    let (answer, status) = match fetched {
+        Ok(f) => {
+            let wait = f.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("retry-after")).map(|(_, v)| v.as_str());
+            (Answer::of_status(f.status, wait), f.status)
+        }
+        Err(e) => (Answer::Failed(e.kind), 0),
+    };
+    let host = host_of(&job.url);
+    // Any spread will do for the jitter; the hasher's seed is random already.
+    let jitter = (RandomState::new().hash_one(host) % 2001) as f64 / 1000.0 - 1.0;
+    let mut s = lock(shared);
+    s.throttle.note(host, answer, config, jitter, Instant::now());
+    s.throttle.retries(host, answer, status, job.tries, config)
+}
+
+/// Fetches and reads one URL. `None`: nothing usable came, and it is to be tried again later.
+fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &CrawlConfig, renderer: Option<&Renderer>) -> Option<Outcome> {
     let mut r = PageRecord::new(job.url.clone(), job.internal, job.depth);
     r.crawl_timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let url = match Url::parse(&job.url) {
@@ -895,7 +970,7 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         Err(e) => {
             r.status = format!("Invalid URL ({e})");
             (r.indexability, r.indexability_status) = indexability_of(&r);
-            return Outcome { record: r, scanned: None, sitemap: None };
+            return Some(Outcome { record: r, scanned: None, sitemap: None });
         }
     };
     // A host that asked for HTTPS only is reached over it, as a browser does: its http:// URL is
@@ -916,7 +991,7 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
             let (i, s) = indexability_of(&r);
             r.indexability = i;
             r.indexability_status = s;
-            return Outcome { record: r, scanned: None, sitemap: None };
+            return Some(Outcome { record: r, scanned: None, sitemap: None });
         }
     }
     // The retired AJAX crawling scheme: a `#!` URL is fetched as its `?_escaped_fragment_=` form,
@@ -936,12 +1011,15 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
             let (i, s) = indexability_of(&r);
             r.indexability = i;
             r.indexability_status = s;
-            return Outcome { record: r, scanned: None, sitemap: None };
+            return Some(Outcome { record: r, scanned: None, sitemap: None });
         }
     }
     let asked = snapshot.as_ref().unwrap_or(&url);
     let mut page_cookies = crawlcraft_core::cookies::Jar::default();
     let mut fetched = request(agent, asked.as_str(), config, cookie_header(shared, config, &page_cookies, asked));
+    if again(shared, job, &fetched, config) {
+        return None;
+    }
     if let Ok(f) = &fetched {
         learn(shared, config, &mut page_cookies, asked, f);
     }
@@ -958,9 +1036,11 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         hashbang.set_fragment(Some("!"));
         if let Some(u) = urls::escaped_fragment(&hashbang) {
             let allowed = !check_robots || robots_allow(shared, agent, &u, config);
-            if (allowed || !config.respect_robots)
-                && let Ok(g) = request(agent, u.as_str(), config, cookie_header(shared, config, &page_cookies, &u))
-            {
+            let snapshot = (allowed || !config.respect_robots).then(|| request(agent, u.as_str(), config, cookie_header(shared, config, &page_cookies, &u)));
+            if snapshot.as_ref().is_some_and(|g| again(shared, job, g, config)) {
+                return None;
+            }
+            if let Some(Ok(g)) = snapshot {
                 learn(shared, config, &mut page_cookies, &u, &g);
                 if (200..300).contains(&g.status) {
                     r.robots_disallowed |= !allowed;
@@ -970,18 +1050,18 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         }
     }
     match fetched {
-        Err(reason) => {
-            r.status = reason;
+        Err(e) => {
+            r.status = e.reason;
             let (i, s) = indexability_of(&r);
             r.indexability = i;
             r.indexability_status = s;
-            Outcome { record: r, scanned: None, sitemap: None }
+            Some(Outcome { record: r, scanned: None, sitemap: None })
         }
         Ok(f) if job.role == Role::Sitemap => {
             archive(shared, config, &url, false, f.status, body_of(&f));
-            sitemap_outcome(r, f, &url, config)
+            Some(sitemap_outcome(r, f, &url, config))
         }
-        Ok(f) => fill(shared, r, f, job, &url, config, renderer),
+        Ok(f) => Some(fill(shared, r, f, job, &url, config, renderer)),
     }
 }
 
@@ -992,37 +1072,20 @@ fn hsts_covers(hosts: &HashSet<String>, host: &str) -> bool {
     hosts.contains(&host) || host.char_indices().filter(|&(_, c)| c == '.').any(|(i, _)| hosts.contains(&host[i..]))
 }
 
-/// GETs a URL with the configured headers, retrying connection failures and 5xx answers as set,
-/// and answering a 401 challenge with matching credentials when standards based authentication
+/// GETs a URL with the configured headers, answering a 401 challenge with matching credentials when standards based authentication
 /// is allowed.
-fn request(agent: &fetch::Client, url: &str, config: &CrawlConfig, cookie: Option<String>) -> Result<Fetched, String> {
+fn request(agent: &fetch::Client, url: &str, config: &CrawlConfig, cookie: Option<String>) -> Result<Fetched, Failure> {
     let mut headers = config.http_headers.clone();
     if let Some(c) = cookie {
         headers.push(("Cookie".into(), c));
     }
-    let once = |headers: &[(String, String)]| {
-        let mut f = fetch::get(agent, url, config.max_body_bytes, headers);
-        for _ in 0..config.connection_retries {
-            if f.is_ok() {
-                break;
-            }
-            f = fetch::get(agent, url, config.max_body_bytes, headers);
-        }
-        f
-    };
-    let mut fetched = once(&headers);
+    let mut fetched = fetch::get(agent, url, config.max_body_bytes, &headers);
     if config.auth.allow
         && fetched.as_ref().is_ok_and(|f| f.status == 401)
         && let Some(c) = fetch::credential_for(&config.auth.credentials, url)
     {
         headers.push(("Authorization".into(), fetch::basic_auth(&c.username, &c.password)));
-        fetched = once(&headers);
-    }
-    for _ in 0..config.retries_5xx {
-        if !fetched.as_ref().is_ok_and(|f| f.status >= 500) {
-            break;
-        }
-        fetched = once(&headers);
+        fetched = fetch::get(agent, url, config.max_body_bytes, &headers);
     }
     fetched
 }
@@ -1475,7 +1538,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         // A redirected sitemap is still a sitemap.
         let key = urls::key(&u);
         if rules.is_internal(start, &u) && s.seen.insert(key.clone()) {
-            s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: job.hops + 1 });
+            s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: job.hops + 1, tries: 0 });
         }
     }
     if config.always_follow_redirects || Url::parse(&from).is_ok_and(|f| rules.in_scope(start, &f)) {
@@ -1663,7 +1726,7 @@ fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, confi
             if sm.index {
                 let key = urls::key(&u);
                 if s.seen.insert(key.clone()) {
-                    s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0 });
+                    s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0, tries: 0 });
                 }
             } else if config.max_urls == 0 || s.seen.len() < config.max_urls {
                 *s.data.sitemaps.listed.entry(urls::key(&u)).or_default() += 1;
@@ -1681,7 +1744,7 @@ fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, confi
         let key = urls::key(&u);
         if sm.index {
             if s.seen.insert(key.clone()) {
-                s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0 });
+                s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0, tries: 0 });
             }
         } else {
             // Listed under the URL as it is crawled, after URL Rewriting.
@@ -1725,7 +1788,7 @@ fn enqueue(s: &mut Shared, found: Found<'_>, config: &CrawlConfig, start: &Url) 
         if follow {
             s.seen.insert(key.clone());
             let internal = rules.is_internal(start, u);
-            s.queue.push_back(Job { url: key, role: Role::Page, depth, internal, explore: false, hops });
+            s.queue.push_back(Job { url: key, role: Role::Page, depth, internal, explore: false, hops, tries: 0 });
         }
         return;
     }
@@ -1753,7 +1816,7 @@ fn enqueue(s: &mut Shared, found: Found<'_>, config: &CrawlConfig, start: &Url) 
     }
     let explore = internal && in_scope && (kind == LinkKind::Iframe || !kind.is_resource());
     s.seen.insert(key.clone());
-    s.queue.push_back(Job { url: key, role: Role::Page, depth, internal, explore, hops });
+    s.queue.push_back(Job { url: key, role: Role::Page, depth, internal, explore, hops, tries: 0 });
 }
 
 /// Include and the Limits page, for an internal URL about to be queued; counts it when it passes.

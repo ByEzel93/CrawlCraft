@@ -725,6 +725,12 @@
       "estimated": true
     },
     {
+      "name": "auto throttle",
+      "group": "speed",
+      "value": "on; rate limited retries 3; pause on an unresponsive host on; stop on a Retry-After over 120 s on",
+      "source": "original's throttle and performance classes (static reading)"
+    },
+    {
       "name": "include/exclude matching",
       "group": "url rules",
       "value": "whole URL",

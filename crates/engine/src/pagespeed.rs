@@ -166,7 +166,7 @@ impl Asker {
         let headers = [("X-Goog-Api-Key".to_string(), self.key.clone())];
         match fetch::get(&self.agent, url.as_str(), MAX_ANSWER, &headers) {
             Ok(f) => verdict(&f, page, &self.settings),
-            Err(e) => Verdict::Later(Failure::Connection(e), Duration::ZERO),
+            Err(e) => Verdict::Later(Failure::Connection(e.reason), Duration::ZERO),
         }
     }
 

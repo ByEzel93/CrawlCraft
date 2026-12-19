@@ -234,7 +234,7 @@ fn list(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider, known: &[
 
 /// A small square button with a picture; its name is its tooltip.
 fn glyph_button(ui: &mut Ui, g: Glyph, on: bool, name: &str) -> egui::Response {
-    let (fill, color) = if on { (Theme::accent(), Theme::c().text_on_accent) } else { (Theme::c().control, Theme::c().icon) };
+    let (fill, color) = if on { (Theme::accent(), Theme::text_on_accent()) } else { (Theme::c().control, Theme::c().icon) };
     let button = ui.add(egui::Button::new("").fill(fill).min_size(egui::vec2(BUTTON, BUTTON)));
     crate::widgets::glyph(ui.painter(), g, button.rect.center(), color);
     button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));

@@ -227,6 +227,15 @@ impl Theme {
         Self::selection_on(Self::c().table_row)
     }
 
+    /// Text and marks drawn on the accent: black or white, whichever stands out more from it.
+    pub fn text_on_accent() -> Color32 {
+        Self::text_on(Self::accent())
+    }
+
+    fn text_on(fill: Color32) -> Color32 {
+        if contrast(Color32::BLACK, fill) > contrast(Color32::WHITE, fill) { Color32::BLACK } else { Color32::WHITE }
+    }
+
     /// The accent lightened (a button under the pointer).
     pub fn accent_light() -> Color32 {
         Self::accent().lerp_to_gamma(Color32::WHITE, 0.25)
@@ -288,7 +297,7 @@ impl Theme {
         v.faint_bg_color = Self::c().inner_alt;
         v.override_text_color = Some(Self::c().text);
         v.selection.bg_fill = Self::accent();
-        v.selection.stroke = Stroke::new(1.0, Self::c().text_on_accent);
+        v.selection.stroke = Stroke::new(1.0, Self::text_on_accent());
         v.hyperlink_color = Self::accent();
         v.window_corner_radius = Self::radius();
         v.menu_corner_radius = Self::radius();
@@ -393,7 +402,6 @@ pub struct Palette {
     pub text_muted: Color32,
     pub text_prompt: Color32,
     pub text_disabled: Color32,
-    pub text_on_accent: Color32,
     pub link_blue: Color32,
     pub serp_green: Color32,
     pub toolbar: Color32,
@@ -465,7 +473,6 @@ impl Palette {
         text_muted: Color32::from_rgb(0x66, 0x66, 0x66),
         text_prompt: Color32::from_rgb(0x7a, 0x7a, 0x7a),
         text_disabled: Color32::from_rgb(0xa2, 0xa2, 0xa2),
-        text_on_accent: Color32::WHITE,
         link_blue: Color32::from_rgb(0x1a, 0x0d, 0xab),
         serp_green: Color32::from_rgb(0x00, 0x66, 0x21),
         toolbar: Color32::from_rgb(0x47, 0x47, 0x47),
@@ -536,7 +543,6 @@ impl Palette {
         text_muted: Color32::from_rgb(0x9e, 0x9e, 0xa2),
         text_prompt: Color32::from_rgb(0x8c, 0x8c, 0x90),
         text_disabled: Color32::from_rgb(0x6c, 0x6c, 0x70),
-        text_on_accent: Color32::WHITE,
         link_blue: Color32::from_rgb(0x8a, 0xb4, 0xf8),
         serp_green: Color32::from_rgb(0x5c, 0xb8, 0x6c),
         toolbar: Color32::from_rgb(0x2d, 0x2d, 0x30),
@@ -551,22 +557,22 @@ impl Palette {
     };
 }
 
+/// WCAG contrast ratio of two colours.
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let lum = |c: Color32| {
+        let ch = |v: u8| {
+            let s = v as f32 / 255.0;
+            if s <= 0.039_28 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// WCAG contrast ratio of two colours.
-    fn contrast(a: Color32, b: Color32) -> f32 {
-        let lum = |c: Color32| {
-            let ch = |v: u8| {
-                let s = v as f32 / 255.0;
-                if s <= 0.039_28 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
-            };
-            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
-        };
-        let (x, y) = (lum(a), lum(b));
-        (x.max(y) + 0.05) / (x.min(y) + 0.05)
-    }
 
     #[test]
     fn text_stays_readable_on_every_surface_in_both_themes() {
@@ -592,6 +598,14 @@ mod tests {
                     assert!(contrast(p.text, chosen) >= 4.5, "{name}: text on a chosen {what} row, hue {hue}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn text_on_the_accent_stays_readable_for_every_hue() {
+        for hue in (0..360).step_by(5).map(|d| d as f32) {
+            let fill = Theme::accent_at(hue);
+            assert!(contrast(Theme::text_on(fill), fill) >= 4.5, "hue {hue}: {:.2}:1", contrast(Theme::text_on(fill), fill));
         }
     }
 

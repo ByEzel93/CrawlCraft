@@ -89,7 +89,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let ready = crate::menu::enabled(shell, crate::menu::MenuAction::RequestApiData);
             let fill = if ready { Theme::accent() } else { Theme::accent_alpha() };
-            let colors = BarColors { fill, hover: Theme::accent().gamma_multiply(0.9), text: Theme::c().text_on_accent };
+            let colors = BarColors { fill, hover: Theme::accent().gamma_multiply(0.9), text: Theme::text_on_accent() };
             let button = crate::widgets::bar_button(ui, &tr("Request API Data"), 0.0, colors, Some(Glyph::CloudDown), ready);
             if button.on_hover_text(tr("Asks the connected APIs about every crawled page that has no answer yet.")).clicked() {
                 shell.request_api(Vec::new());

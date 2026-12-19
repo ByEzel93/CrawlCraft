@@ -185,7 +185,7 @@ pub fn check_menu(button: &Response, items: &[(String, bool)]) -> Option<usize> 
                 if *on {
                     ui.painter().rect_filled(b, Theme::radius(), Theme::accent());
                     let tick = [b.left_top() + vec2(3.5, 8.5), b.left_top() + vec2(6.5, 12.0), b.left_top() + vec2(13.0, 4.0)];
-                    ui.painter().line(tick.to_vec(), Stroke::new(1.6, Theme::c().text_on_accent));
+                    ui.painter().line(tick.to_vec(), Stroke::new(1.6, Theme::text_on_accent()));
                 } else {
                     ui.painter().rect_filled(b, Theme::radius(), Theme::c().surface);
                     ui.painter().rect_stroke(b, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), StrokeKind::Inside);
@@ -270,9 +270,9 @@ pub fn ok_cancel(ui: &mut egui::Ui, ok_enabled: bool) -> Option<bool> {
     out
 }
 
-/// A dialog's main button: white text on the accent.
+/// A dialog's main button: text on the accent.
 pub fn primary_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> Response {
-    let b = egui::Button::new(egui::RichText::new(text).color(Theme::c().text_on_accent)).fill(Theme::accent()).min_size(vec2(Theme::DIALOG_BUTTON, 0.0));
+    let b = egui::Button::new(egui::RichText::new(text).color(Theme::text_on_accent())).fill(Theme::accent()).min_size(vec2(Theme::DIALOG_BUTTON, 0.0));
     ui.add_enabled(enabled, b)
 }
 
@@ -1157,7 +1157,7 @@ pub fn toggle_button(ui: &mut Ui, label: &str, on: bool) -> Response {
         p.rect_filled(rect, Theme::radius(), if resp.hovered() { Theme::c().control_hover } else { Theme::c().control });
         p.rect_stroke(rect, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), StrokeKind::Inside);
     }
-    let text = if on { Theme::c().text_on_accent } else { Theme::c().text };
+    let text = if on { Theme::text_on_accent() } else { Theme::c().text };
     p.text(rect.center(), Align2::CENTER_CENTER, label, Theme::font(Theme::FONT), text);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, label));
     resp

@@ -1,9 +1,11 @@
 //! CrawlCraft's engine: one crawl [`Session`] and the [`commands`] that drive it. The desktop app,
 //! the CLI and any automation all go through [`Session::dispatch`].
 
+pub mod auth;
 pub mod bulk;
 mod cdp;
 pub mod certs;
+mod charset;
 pub mod commands;
 pub mod export;
 pub mod export_name;
@@ -12,6 +14,7 @@ mod frontier;
 pub mod issues;
 pub mod library;
 pub mod links;
+pub mod login;
 pub mod multi;
 pub mod overview;
 pub mod pagespeed;

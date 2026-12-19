@@ -37,7 +37,9 @@ jobs:
       - name: Version
         id: version
         shell: bash
-        run: echo "version=$(scripts/release-version.sh)" >> "$GITHUB_OUTPUT"
+        run: |
+          v=$(scripts/release-version.sh)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build
         run: |
           for t in aarch64-apple-darwin x86_64-apple-darwin; do
@@ -83,7 +85,9 @@ jobs:
       - name: Version
         id: version
         shell: bash
-        run: echo "version=$(scripts/release-version.sh)" >> "$GITHUB_OUTPUT"
+        run: |
+          v=$(scripts/release-version.sh)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build
         run: cargo build --release --locked -p crawlcraft -p crawlcraft-cli
       - name: Make the zip
@@ -127,7 +131,9 @@ jobs:
       - name: Version
         id: version
         shell: bash
-        run: echo "version=$(scripts/release-version.sh)" >> "$GITHUB_OUTPUT"
+        run: |
+          v=$(scripts/release-version.sh)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build
         run: cargo build --release --locked -p crawlcraft -p crawlcraft-cli
       # appimagetool and the AppImage runtime (the start-up part of every AppImage, which

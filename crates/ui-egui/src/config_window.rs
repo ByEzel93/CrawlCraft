@@ -178,8 +178,9 @@ impl Page {
             P::CustomJavaScript => "Run your own JavaScript in each rendered page, to read something from it or to change it before it's read.",
             P::Authentication => "Sign in to sites that need it.",
             P::StandardsAuth => {
-                "Answer a site's sign-in request (HTTP Basic) with the credentials entered here. Passwords are kept only while the app is open."
+                "Answer a site's sign-in request (HTTP Basic or Digest) with the credentials entered here. Passwords are kept only while the app is open."
             }
+            P::FormsAuth => "Log in to a site in a browser window, and crawl it as you see it there.",
             P::Profiles => "Save the configuration to a file, load one, or make it the default for new crawls. Passwords are never saved.",
             _ => crate::widgets::NOT_YET,
         }
@@ -187,7 +188,7 @@ impl Page {
 
     /// Whether this version has the page.
     pub fn available(self) -> bool {
-        !matches!(self, P::Embeddings | P::FormsAuth)
+        self != P::Embeddings
     }
 
     /// What of the page can be changed while a crawl is running or loaded: how fast it goes on, and
@@ -336,8 +337,9 @@ pub struct State {
     pub test_rewrite: String,
     /// The selected row of the page's table (rewrite rules, headers, credentials).
     pub row: Option<usize>,
-    /// The Add Authentication form, when open: (URL or host, username, password, error).
-    pub credential: Option<(String, String, String, String)>,
+    /// The Add Authentication form, when open, and how far logging in to a site is.
+    pub credential: Option<crate::login_panes::Form>,
+    pub login: crate::login_panes::Adding,
     pub confirm_clear: bool,
     /// The Segments page: the search in a rule's list of fields, and the last test's result.
     pub field_search: String,
@@ -410,8 +412,10 @@ pub fn errors(c: &CrawlConfig) -> Vec<(Page, String)> {
 }
 
 fn modified(page: Page, c: &CrawlConfig, now: &serde_json::Value, default: &serde_json::Value) -> bool {
-    if page == P::StandardsAuth {
-        return c.auth != Default::default();
+    match page {
+        P::StandardsAuth => return !c.auth.allow || !c.auth.credentials.is_empty(),
+        P::FormsAuth => return !c.auth.logins.is_empty(),
+        _ => {}
     }
     page.fields().iter().any(|f| now.get(f) != default.get(f)) || page.children().iter().any(|k| modified(*k, c, now, default))
 }

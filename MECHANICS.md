@@ -927,6 +927,26 @@ when a Retry-After is over two minutes (on).
   other end, follow, nofollow, non-descriptive. The most used come first. Its links are listed below.
 - Export writes what the view and filters show. The search field isn't applied to it.
 
+## Bulk Export
+
+- Read in the original's jar (its menu and export classes; notes in `rea-notes/bulk-export-and-links.md`). Most
+  exports are the same four choices: a filter's pages, the links to them or on them, which of those links, and the
+  columns. The Response Codes, Canonicals, Directives, AMP, Custom Search and Custom Extraction exports list every link to
+  a filter's pages; those of Links, Security, Images and JavaScript only the links the filter is about.
+- Segments columns are written only when segments are configured. An export is of the whole crawl, whichever
+  segment is shown.
+- Images: the uses of an image that are at fault themselves. The same image with an alt text elsewhere isn't
+  listed for that place.
+- Near Duplicates and Exact Duplicates write a row for each page and each page like it; Issues a folder with a
+  file for each issue found and a list of them; structured data exports every item of the filter's pages.
+- Our choices:
+  - Page Source, Text, Markdown and Screenshots are laid out by host and path, under `original` and `rendered`,
+    in a new folder; one that holds files is refused.
+  - An `<a>` tag with an empty address has no destination, so Pages With Empty Anchor Tags counts them.
+  - Accessibility exports say how many elements break a rule, not where they are.
+  - Every row of a tab can be exported too (Bulk Export › Tabs).
+- Not yet: the archived website, PDFs, request headers, semantically similar pages, URL Inspection and AI.
+
 ## Custom Link Positions
 
 - Configuration › Custom › Link Positions names the areas of a page: a name and a regex each,

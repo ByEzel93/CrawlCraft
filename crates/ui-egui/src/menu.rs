@@ -2,15 +2,18 @@
 //! macOS menu bar (in the desktop app) both draw it and run the chosen [`MenuAction`] through
 //! [`apply`]. Items this version doesn't have yet are listed disabled.
 
+use std::hash::{Hash, Hasher};
+
 use egui::Ui;
 
 use crate::Shell;
 use crate::config_window::Page;
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
 use crate::recent::{self, List};
 use crate::settings_window::SettingsPage;
 use crate::theme::Theme;
 use crawlcraft_core::{FilterId, TabId};
+use crawlcraft_engine::bulk::{self, Bulk};
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{Command, CrawlMode, SpiderState};
 
@@ -38,7 +41,10 @@ pub enum MenuAction {
     ProfileSaveAs,
     ProfileSetDefault,
     ProfileClearDefault,
-    BulkExport(TabId),
+    /// Bulk Export › Tabs: every row of a tab.
+    ExportTab(TabId),
+    /// Any other item of the Bulk Export menu.
+    BulkExport(Bulk),
     CrawlOverview,
     IssuesOverview,
     /// A report of the Reports menu, written to a CSV file.
@@ -141,7 +147,7 @@ impl MenuAction {
         v.push(A::Settings(None));
         v.extend(SettingsPage::ALL.map(|p| A::Settings(Some(p))));
         v.extend(HelpLink::ALL.map(A::Link));
-        v.extend(TabId::ALL.into_iter().filter(|t| t.supported()).map(A::BulkExport));
+        v.extend(TabId::ALL.into_iter().filter(|t| t.supported()).map(A::ExportTab));
         v.extend(Report::ALL.map(A::Report));
         v.extend([A::Import, A::Export, A::Crawls, A::Close, A::Rename, A::Delete]);
         v.extend((0..crate::crawls::RECENT).map(A::LibraryRecent));
@@ -170,7 +176,8 @@ impl MenuAction {
             A::ProfileSaveAs => "config.profiles.save_as".into(),
             A::ProfileSetDefault => "config.profiles.set_default".into(),
             A::ProfileClearDefault => "config.profiles.clear_default".into(),
-            A::BulkExport(t) => format!("export.tab.{}", t.id()),
+            A::ExportTab(t) => format!("export.tab.{}", t.id()),
+            A::BulkExport(b) => format!("{BULK}{}", b.id()),
             A::CrawlOverview => "reports.crawl_overview".into(),
             A::IssuesOverview => "reports.issues_overview".into(),
             A::Report(r) => format!("reports.{}", r.id()),
@@ -198,9 +205,14 @@ impl MenuAction {
     }
 
     pub fn from_id(id: &str) -> Option<MenuAction> {
-        MenuAction::all().into_iter().find(|a| a.id() == id)
+        // Those of custom searches and extractors aren't in the list: how many there are changes.
+        let bulk = || id.strip_prefix(BULK).and_then(Bulk::from_id).map(MenuAction::BulkExport);
+        MenuAction::all().into_iter().find(|a| a.id() == id).or_else(bulk)
     }
 }
+
+/// What the id of a Bulk Export item begins with.
+const BULK: &str = "export.bulk.";
 
 /// One menu entry.
 pub enum Entry {
@@ -252,8 +264,10 @@ fn library_recent() -> Entry {
 
 /// What the menus show changes with the language, the recently used lists and the crawl library;
 /// the system menu bar is rebuilt when this does.
-pub fn generation() -> u64 {
-    crate::i18n::generation().wrapping_add(recent::generation()).wrapping_add(crate::crawls::generation())
+pub fn generation(shell: &Shell) -> u64 {
+    let mut custom = std::hash::DefaultHasher::new();
+    shell.session.custom_names().hash(&mut custom);
+    custom.finish().wrapping_add(crate::i18n::generation()).wrapping_add(recent::generation()).wrapping_add(crate::crawls::generation())
 }
 
 /// A configuration page item: opens the dialog there, or is disabled when the page isn't built.
@@ -427,15 +441,52 @@ fn help_menu() -> Vec<Entry> {
     ]
 }
 
+/// The Bulk Export menu: every row of a tab, then the engine's exports and those still to come.
+fn export_menu(shell: &Shell) -> Vec<Entry> {
+    let names = shell.session.custom_names();
+    let tabs = TabId::ALL.into_iter().filter(|t| t.supported()).map(|t| act(t.title(), MenuAction::ExportTab(t))).collect();
+    let mut menu = vec![sub("Tabs", tabs)];
+    menu.extend(bulk::menu(names[0].len(), names[1].len()).into_iter().map(|n| export_entry(n, &names)));
+    menu.extend([sub_off("URL Inspection", &["Rich Results", "Referring Pages", "Sitemaps"]), sub_off("AI", &["Images", "Text to Speech Audio"])]);
+    menu
+}
+
+fn export_entry(node: bulk::Node, names: &[Vec<String>; 2]) -> Entry {
+    match node {
+        bulk::Node::One(b) => Entry::Action(export_label(b, names), MenuAction::BulkExport(b), None),
+        bulk::Node::Group(label, nodes) => {
+            let mut entries: Vec<Entry> = nodes.into_iter().map(|n| export_entry(n, names)).collect();
+            // The exports of a group that this version can't make yet.
+            let missing: &[&str] = match label {
+                "Web" => &["Archived Website", "All PDF Documents", "All PDF Content", "All HTTP Request Headers"],
+                "Content" => &["Semantically Similar"],
+                _ => &[],
+            };
+            entries.extend(missing.iter().map(|m| off(m)));
+            sub(label, entries)
+        }
+    }
+}
+
+fn export_label(b: Bulk, names: &[Vec<String>; 2]) -> String {
+    let named = |list: &[String], i: u8| list.get(usize::from(i)).filter(|n| !n.trim().is_empty()).cloned();
+    let (label, side) = b.label(&crawlcraft_core::Thresholds::default());
+    let custom = match b {
+        Bulk::Links(_, FilterId::CustomSearch(i)) => named(&names[0], i),
+        Bulk::Links(_, FilterId::Extractor(i)) => named(&names[1], i),
+        _ => None,
+    };
+    let label = custom.unwrap_or_else(|| tr(&label));
+    match side {
+        Some("Inlinks") => tr_args("{0} Inlinks", &[&label]),
+        Some(_) => tr_args("{0} Outlinks", &[&label]),
+        None => label,
+    }
+}
+
 /// The menu bar: each top-level menu with its entries, in the original's order.
-pub fn model() -> Vec<(String, Vec<Entry>)> {
+pub fn model(shell: &Shell) -> Vec<(String, Vec<Entry>)> {
     use MenuAction as A;
-    let th = crawlcraft_core::Thresholds::default();
-    let exports = TabId::ALL
-        .into_iter()
-        .filter(|t| t.supported())
-        .map(|t| Entry::Action(format!("{} › {}", tr(t.title()), tr(&FilterId::All.label(t, &th))), A::BulkExport(t), None))
-        .collect();
     vec![
         (tr("File"), file_menu()),
         (tr("View"), vec![act("Reset Columns for All Tables", A::ResetColumns), act("Reset Tabs", A::ResetTabs), Entry::Check(tr("Focus Mode"), A::FocusMode)]),
@@ -445,7 +496,7 @@ pub fn model() -> Vec<(String, Vec<Entry>)> {
             v
         }),
         (tr("Configuration"), config_menu()),
-        (tr("Bulk Export"), exports),
+        (tr("Bulk Export"), export_menu(shell)),
         (tr("Reports"), reports_menu()),
         (tr("Sitemaps"), vec![act("XML Sitemap...", A::XmlSitemap), act("Images Sitemap...", A::ImagesSitemap)]),
         (
@@ -586,7 +637,11 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
             shell.run(Command::SetConfig(Box::new(blank)));
             shell.message = Some((tr("The default configuration was cleared."), false));
         }
-        A::BulkExport(tab) => shell.run(Command::ExportCsv { tab, filter: FilterId::All, path: shell.export_path(&format!("{}_all", tab.id()), "csv") }),
+        A::BulkExport(b) => {
+            let path = shell.export_path(&b.id().replace('.', "_"), if b.is_folder() { "" } else { "csv" });
+            shell.run(Command::ExportBulk(b, path));
+        }
+        A::ExportTab(tab) => shell.run(Command::ExportCsv { tab, filter: FilterId::All, path: shell.export_path(&format!("{}_all", tab.id()), "csv") }),
         A::CrawlOverview => shell.run(Command::ExportOverview(shell.export_path("crawl_overview", "csv"))),
         A::IssuesOverview => shell.run(Command::ExportIssues(shell.export_path("issues_overview", "csv"))),
         A::Report(r) => shell.run(Command::ExportReport(r, shell.export_path(r.id(), "csv"))),
@@ -608,7 +663,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
 
 /// The in-window menu bar (used where the system has no global menu bar).
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
-    let menus = model();
+    let menus = model(shell);
     let mut chosen = None;
     egui::MenuBar::new().ui(ui, |ui| {
         ui.style_mut().text_styles.insert(egui::TextStyle::Button, Theme::font(12.5));

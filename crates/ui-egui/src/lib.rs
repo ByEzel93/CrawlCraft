@@ -497,7 +497,7 @@ impl Shell {
         }
     }
 
-    /// Where an export of `report` goes: the Downloads folder, named as Settings › Export File
+    /// Where an export of `report` goes (a folder when `ext` is empty): the Downloads folder, named as Settings › Export File
     /// Name says.
     pub fn export_path(&self, report: &str, ext: &str) -> std::path::PathBuf {
         let start = self.session.start_url();

@@ -1288,3 +1288,46 @@ fn a_respected_noindex_page_is_followed_but_left_out_of_the_results() {
     assert_eq!(again.respider(&[hidden]).expect("respider"), 1, "and it can be crawled again by its address");
     again.stop();
 }
+
+#[test]
+fn a_bulk_export_lists_only_the_links_its_filter_is_about() {
+    use crawlcraft_engine::bulk::{Bulk, PageFile};
+    fn page(path: &str) -> String {
+        match path {
+            "/" => r#"<title>Home</title><a href="/a" rel="nofollow">A</a><a href="/a">A</a><a href="/b"><img src="/i.png"></a><img src="/i.png" alt="Logo"><p>Hello there</p>"#,
+            "/a" => r#"<title>A</title><a href="/missing">Broken</a><a href="/">here</a>"#,
+            "/b" => "<title>B</title><p>Nothing to see</p>",
+            _ => "",
+        }
+        .into()
+    }
+    let base = serve_with(page);
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let dir = std::env::temp_dir().join(format!("crawlcraft-bulk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let mut export = |id: &str| {
+        let path = dir.join(format!("{id}.csv"));
+        s.dispatch(Command::ExportBulk(Bulk::from_id(id).expect(id), path.clone())).expect(id);
+        std::fs::read_to_string(path).expect("csv").replace(&base, "")
+    };
+    let nofollow = export("links.internal_nofollow_outlinks");
+    assert!(nofollow.lines().nth(1).is_some_and(|l| l.starts_with("Hyperlink,/,/a,")) && nofollow.lines().count() == 2, "{nofollow}");
+    assert!(!nofollow.contains("Segments"), "no segments are configured");
+    // The same image has an alt text in its other place.
+    assert_eq!(export("images.missing_alt_attribute").lines().count(), 2);
+    let unsaid = export("links.internal_outlinks_with_no_anchor_text");
+    assert!(unsaid.lines().count() == 2 && unsaid.contains("/,/b,"), "{unsaid}");
+    assert!(export("web.response_headers").starts_with("Address,"));
+
+    let folder = dir.join("text");
+    let text = Bulk::Pages(PageFile::Text);
+    s.dispatch(Command::ExportBulk(text, folder.clone())).expect("text");
+    let host = base.trim_start_matches("http://").replace(':', "_");
+    let home = std::fs::read_to_string(folder.join("original").join(host).join("index.html.txt")).expect("home");
+    assert!(home.contains("Hello there") && !home.contains('<'), "{home}");
+    assert!(s.dispatch(Command::ExportBulk(text, folder)).is_err(), "a folder that holds files isn't written over");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -330,7 +330,7 @@ pub fn export_file_name(pattern: &str, parts: &NameParts<'_>, ext: &str) -> Stri
     // Nothing a file system refuses, and never an empty name.
     let name: String = name.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c }).collect();
     let name = if name.trim().is_empty() { parts.report.to_string() } else { name };
-    format!("{name}.{ext}")
+    if ext.is_empty() { name } else { format!("{name}.{ext}") }
 }
 
 #[cfg(test)]

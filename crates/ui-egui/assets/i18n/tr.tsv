@@ -2732,3 +2732,12 @@ The screenshot can't be shown	Ekran görüntüsü gösterilemiyor
 Right-click to save the screenshot	Ekran görüntüsünü kaydetmek için sağ tıklayın
 Save Screenshot	Ekran Görüntüsünü Kaydet
 Resource	Kaynak
+# --- Image Details picture ---
+No picture selected	Görsel seçilmedi
+Several pictures selected	Birden fazla görsel seçili
+Loading...	Yükleniyor...
+The picture can't be shown	Görsel gösterilemiyor
+Reason: {0}	Sebep: {0}
+it's in a format that can't be read	biçimi okunamıyor
+only http and https addresses can be loaded	yalnızca http ve https adresleri yüklenebilir
+it isn't a full address	tam bir adres değil

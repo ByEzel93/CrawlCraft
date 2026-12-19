@@ -8,6 +8,7 @@ mod cdp;
 pub mod certs;
 mod charset;
 pub mod commands;
+pub mod download;
 pub mod export;
 pub mod export_name;
 pub mod fetch;

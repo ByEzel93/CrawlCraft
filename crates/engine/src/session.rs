@@ -22,6 +22,7 @@ use crawlcraft_core::{
 };
 use url::Url;
 
+use crate::charset;
 use crate::fetch::{self, Failure, Fetched};
 use crate::frontier::{Frontier, host_of};
 use crate::overview::FilterCounts;
@@ -1033,7 +1034,7 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         && let Ok(f) = &fetched
         && (200..300).contains(&f.status)
         && f.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("content-type") && v.to_ascii_lowercase().contains("html"))
-        && html::scan(&String::from_utf8_lossy(&f.body)).meta_fragment
+        && html::scan(&charset::decode_answer(&f.headers, &f.body)).meta_fragment
     {
         let mut hashbang = url.clone();
         hashbang.set_fragment(Some("!"));
@@ -1119,7 +1120,7 @@ fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url, config: &CrawlC
         r.redirect_url = r.header("location").and_then(|l| urls::resolve(url, l)).map(|u| u.to_string());
     }
     r.kind = ContentKind::Xml;
-    let parsed = (r.status_code == 200).then(|| sitemap::parse(&String::from_utf8_lossy(&f.body)));
+    let parsed = (r.status_code == 200).then(|| sitemap::parse(&charset::decode(&r.content_type, &f.body)));
     r.sitemap_entries = parsed.as_ref().map(|p| p.locs.len());
     let (i, s) = indexability_of(&r, config);
     r.indexability = i;
@@ -1155,7 +1156,7 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         };
     }
     if r.is_html() && r.status_code < 300 && !f.body.is_empty() {
-        let raw = String::from_utf8_lossy(&f.body).into_owned();
+        let raw = charset::decode(&r.content_type, &f.body);
         // In JavaScript mode the rendered HTML is the page; the original is kept to compare.
         let rendered = renderer.map(|rn| rn.render(&r.address, &r.content_type, config));
         let (text, original) = match rendered {

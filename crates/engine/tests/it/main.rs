@@ -235,6 +235,74 @@ fn a_crawl_whose_host_wants_a_long_wait_pauses_and_goes_on_when_resumed() {
     assert!(s.unavailable().is_empty());
 }
 
+/// Serves `page(base)` as the body of every path, with `kind` as its Content-Type; returns the base URL.
+fn serve_bytes(kind: &'static str, page: fn(&str) -> Vec<u8>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("addr"));
+    let served = base.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let body = page(&served);
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = s.write_all(&body);
+        }
+    });
+    base
+}
+
+#[test]
+fn a_page_is_read_in_the_charset_its_header_names() {
+    let base = serve_bytes("text/html; charset=windows-1252", |_| b"<html><head><title>Caf\xE9</title></head><body>Caf\xE9</body></html>".to_vec());
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let titles = s.with_data(|d| d.records.iter().find(|r| r.address == format!("{base}/")).map(|r| r.titles.clone()));
+    assert_eq!(titles, Some(vec!["Café".to_string()]));
+}
+
+#[test]
+fn a_page_names_its_charset_in_a_meta_tag_when_its_header_does_not() {
+    let base = serve_bytes("text/html", |_| {
+        b"<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=Shift_JIS\"><title>\x93\xFA\x96\x7B</title></head></html>".to_vec()
+    });
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let titles = s.with_data(|d| d.records.iter().find(|r| r.address == format!("{base}/")).map(|r| r.titles.clone()));
+    assert_eq!(titles, Some(vec!["日本".to_string()]));
+}
+
+#[test]
+fn robots_txt_is_read_in_the_charset_its_header_names() {
+    let base = serve_bytes("text/plain; charset=windows-1252", |_| b"User-agent: *\nDisallow: /caf\xE9\n".to_vec());
+    let config = crawlcraft_core::CrawlConfig::default();
+    let text = crawlcraft_engine::robots::download(&crawlcraft_engine::fetch::agent(&config), &base, &config).expect("downloaded");
+    assert!(text.contains("Disallow: /café"), "{text:?}");
+}
+
+#[test]
+fn a_sitemap_in_a_legacy_charset_lists_the_urls_as_written() {
+    let base = serve_bytes("text/xml; charset=windows-1252", |base| {
+        let mut xml = format!("<urlset><url><loc>{base}/caf").into_bytes();
+        xml.push(0xE9);
+        xml.extend_from_slice(b"</loc></url></urlset>");
+        xml
+    });
+    let mut s = Session::default();
+    s.start_sitemap_list(&format!("{base}/sitemap.xml")).expect("start");
+    s.wait(|_| {});
+    let found = s.with_data(|d| d.records.iter().any(|r| r.address.ends_with("/caf%C3%A9")));
+    assert!(found, "the é of the sitemap is kept, not replaced");
+}
+
 /// Serves a robots.txt, behind a redirect, disallowing `/private`, and a home page linking there.
 fn serve_robots() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");

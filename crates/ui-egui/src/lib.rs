@@ -8,6 +8,7 @@ pub mod api_account;
 pub mod api_pane;
 pub mod app_settings;
 pub mod code_view;
+pub mod column_chooser;
 pub mod config_more;
 pub mod config_pages;
 pub mod config_window;
@@ -238,6 +239,10 @@ pub struct Shell {
     /// The tree's closed folders (their URL prefixes), and the column widths it keeps per tab.
     pub tree_collapsed: HashSet<String>,
     pub tree_tables: HashMap<TabId, TableState>,
+    /// The order, the hidden ones and the widths of the main table's columns.
+    pub columns: column_chooser::Columns,
+    /// The window that arranges them, when it is open.
+    pub arrange: Option<column_chooser::Arrange>,
     /// The focus row's URL: the lower window shows it.
     pub selected_url: Option<String>,
     /// Every selected URL of the main table (the focus row's too when more than one is).
@@ -341,6 +346,8 @@ impl Default for Shell {
             tree_view: false,
             tree_collapsed: HashSet::new(),
             tree_tables: HashMap::new(),
+            columns: column_chooser::Columns::load(),
+            arrange: None,
             selected_url: None,
             selection: HashSet::new(),
             anchor_url: None,
@@ -725,6 +732,7 @@ impl Shell {
         settings_window::show(self, ui.ctx());
         sitemap_window::show(self, ui.ctx());
         multi_window::show(self, ui.ctx());
+        column_chooser::show(self, ui.ctx());
         update_window::show(self, ui.ctx());
         menu::about(self, ui.ctx());
         debug_window::show(self, ui.ctx());

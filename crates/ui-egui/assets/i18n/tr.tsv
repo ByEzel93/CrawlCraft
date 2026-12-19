@@ -2876,3 +2876,19 @@ Could save {0}	Kazanç: {0}
 {0} ms	{0} ms
 {0} elements	{0} öğe
 Insights	İçgörüler
+Choose columns	Sütunları seç
+Arrange Columns...	Sütunları Düzenle...
+Reset Columns	Sütunları Sıfırla
+Arrange Columns: {0}	Sütunları Düzenle: {0}
+Hidden	Gizli
+Visible	Görünür
+Show the selected columns	Seçili sütunları göster
+Show every column	Tüm sütunları göster
+Hide the selected columns	Seçili sütunları gizle
+Hide every column but the first	İlki dışında tüm sütunları gizle
+Move the selection to the start	Seçimi en başa taşı
+Move the selection up	Seçimi yukarı taşı
+Move the selection down	Seçimi aşağı taşı
+Move the selection to the end	Seçimi en sona taşı
+Undo the changes made in this window	Bu pencerede yapılan değişiklikleri geri al
+Back to the usual columns	Varsayılan sütunlara dön

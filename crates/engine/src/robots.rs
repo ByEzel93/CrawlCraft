@@ -39,8 +39,14 @@ pub struct Verdict {
 impl Robots {
     /// Parses a robots.txt body for the group that applies to `agent`.
     pub fn parse(body: &str, agent: &str) -> Robots {
-        // Each group's agent (lower case) with its rules; a repeated group adds to the first.
-        let mut groups: Vec<(String, Vec<Rule>)> = Vec::new();
+        let agent = agent.trim().to_ascii_lowercase();
+        // Few sites name us, so a crawl under our own name goes by what Googlebot is told.
+        let fallback = (agent == crawlcraft_core::config::ROBOTS_AGENT.to_ascii_lowercase()).then_some("googlebot");
+        // The names whose group can apply, most specific first. Groups for any other name are skipped, so the
+        // rules kept are bounded by the rule lines, not by how many agent lines the file repeats.
+        let wanted: Vec<&str> = [Some(agent.as_str()), fallback, Some("*")].into_iter().flatten().collect();
+        // Each wanted name's rules, or None when the file has no group of that name.
+        let mut groups: Vec<Option<Vec<Rule>>> = vec![None; wanted.len()];
         let mut current: Vec<usize> = Vec::new();
         let mut in_rules = false;
         let mut sitemaps = Vec::new();
@@ -55,11 +61,12 @@ impl Robots {
                         current.clear();
                     }
                     let name = v.to_ascii_lowercase();
-                    let at = groups.iter().position(|(n, _)| *n == name).unwrap_or_else(|| {
-                        groups.push((name, Vec::new()));
-                        groups.len() - 1
-                    });
-                    current.push(at);
+                    if let Some(at) = wanted.iter().position(|w| *w == name) {
+                        groups[at].get_or_insert_default();
+                        if !current.contains(&at) {
+                            current.push(at);
+                        }
+                    }
                 }
                 key @ ("allow" | "disallow") => {
                     in_rules = true;
@@ -73,18 +80,16 @@ impl Robots {
                         text: format!("{k}: {v}"),
                     };
                     for g in &current {
-                        groups[*g].1.push(rule.clone());
+                        if let Some(rules) = &mut groups[*g] {
+                            rules.push(rule.clone());
+                        }
                     }
                 }
                 "sitemap" if !v.is_empty() => sitemaps.push(v.to_string()),
                 _ => in_rules = true,
             }
         }
-        let agent = agent.trim().to_ascii_lowercase();
-        // Few sites name us, so a crawl under our own name goes by what Googlebot is told.
-        let fallback = (agent == crawlcraft_core::config::ROBOTS_AGENT.to_ascii_lowercase()).then_some("googlebot");
-        let rules = [Some(agent.as_str()), fallback, Some("*")].into_iter().flatten().find_map(|a| groups.iter().find(|(n, _)| n == a));
-        Robots { rules: rules.map(|(_, r)| r.clone()).unwrap_or_default(), sitemaps }
+        Robots { rules: groups.into_iter().flatten().next().unwrap_or_default(), sitemaps }
     }
 
     /// What the rules say about `path_and_query`.
@@ -220,5 +225,16 @@ mod tests {
         assert!(!r.allowed("/~user/page"), "an escaped unreserved character matches the plain one");
         assert!(!r.allowed("/caf%C3%A9"), "hex case doesn't matter");
         assert!(r.allowed("/caf%2Fe"), "a different character still differs");
+    }
+
+    #[test]
+    fn repeated_agent_lines_do_not_multiply_rules() {
+        let body = format!("{}{}", "User-agent: *\n".repeat(1000), "Disallow: /a\n".repeat(1000));
+        let r = Robots::parse(&body, "crawlcraft");
+        assert_eq!(r.rules.len(), 1000, "each rule is kept once, not once per repeated agent line");
+        let agents: String = (0..1000).map(|i| format!("User-agent: bot{i}\n")).collect();
+        let disallows = "Disallow: /a\n".repeat(1000);
+        let r = Robots::parse(&format!("{agents}{disallows}"), "crawlcraft");
+        assert!(r.rules.is_empty(), "groups for other agents aren't kept");
     }
 }

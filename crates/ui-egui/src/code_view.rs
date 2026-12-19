@@ -1,6 +1,9 @@
 //! A read-only view of a long text: line numbers, HTML colours, wrapping and search. Only the lines
 //! on screen are drawn, so a page of several megabytes scrolls as well as a short one.
 
+use std::collections::HashMap;
+use std::ops::Range;
+
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, Sense, Ui, vec2};
 
@@ -54,7 +57,7 @@ pub struct CodeText {
     lines: usize,
     pub search: String,
     searched: String,
-    hits: Vec<std::ops::Range<usize>>,
+    hits: Vec<Range<usize>>,
     hit: usize,
     /// Scroll to the current hit.
     jump: bool,
@@ -105,7 +108,7 @@ impl CodeText {
         let margin = digits * letter + 16.0;
         let columns = ((ui.available_width() - margin - 20.0) / letter).max(20.0) as usize;
         if self.rows.0 != columns {
-            self.rows = (columns, wrap(&self.text, columns));
+            self.rows = (columns, wrap(&self.text, columns, false));
         }
         let mut area = egui::ScrollArea::vertical().id_salt(id).auto_shrink(false);
         if std::mem::take(&mut self.top) {
@@ -133,7 +136,7 @@ impl CodeText {
     }
 
     /// A part of the text with its colours, the hits marked.
-    fn line(&self, part: std::ops::Range<usize>) -> LayoutJob {
+    fn line(&self, part: Range<usize>) -> LayoutJob {
         let mut job = LayoutJob::default();
         let mut cuts = vec![part.start, part.end];
         let first = self.inks.partition_point(|i| i.0 <= part.start).saturating_sub(1);
@@ -162,8 +165,8 @@ fn letter(ui: &Ui) -> (f32, f32) {
     (size.x / 20.0, size.y.ceil())
 }
 
-/// A text cut into rows of at most `columns` characters.
-fn wrap(text: &str, columns: usize) -> Vec<Row> {
+/// A text cut into rows of at most `columns` characters, `between_words` where there are spaces.
+fn wrap(text: &str, columns: usize, between_words: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut at = 0;
     for (i, line) in text.split('\n').enumerate() {
@@ -171,7 +174,13 @@ fn wrap(text: &str, columns: usize) -> Vec<Row> {
         let mut number = i + 1;
         let mut start = at;
         loop {
-            let end = text[start..line_end].char_indices().nth(columns).map_or(line_end, |(n, _)| start + n);
+            let mut end = text[start..line_end].char_indices().nth(columns).map_or(line_end, |(n, _)| start + n);
+            if between_words
+                && end < line_end
+                && let Some(space) = text[start..end].rfind(' ')
+            {
+                end = start + space + 1;
+            }
             rows.push(Row { number, start, end });
             (number, start) = (0, end);
             if end == line_end {
@@ -184,10 +193,10 @@ fn wrap(text: &str, columns: usize) -> Vec<Row> {
 }
 
 /// Where `needle` stands in `text`, in any case.
-fn hits(text: &str, needle: &str) -> Vec<std::ops::Range<usize>> {
+fn hits(text: &str, needle: &str) -> Vec<Range<usize>> {
     let needle: Vec<char> = needle.chars().flat_map(char::to_lowercase).collect();
     let Some(&first) = needle.first() else { return Vec::new() };
-    let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut out: Vec<Range<usize>> = Vec::new();
     for (at, c) in text.char_indices() {
         if out.len() == MAX_HITS {
             break;
@@ -287,11 +296,40 @@ fn tag(html: &str, open: usize, out: &mut Vec<(usize, Ink)>) -> (usize, String) 
     (html.len(), name)
 }
 
+/// The words that differ in each pair of changed lines.
+fn words(rows: &[compare::Row], old: &[&str], new: &[&str]) -> HashMap<(usize, usize), [Vec<Range<usize>>; 2]> {
+    let pairs = rows.iter().filter_map(|r| if let compare::Row::Changed(Some(i), Some(j)) = *r { Some((i, j)) } else { None });
+    pairs.map(|(i, j)| ((i, j), compare::words(old[i], new[j]))).collect()
+}
+
+/// A part of a line, with `marks` in the line on a colour of their own.
+fn marked(line: &str, part: &Range<usize>, marks: &[Range<usize>], colour: Color32) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    let mut add = |range: Range<usize>, background| {
+        if !range.is_empty() {
+            job.append(&line[range], 0.0, TextFormat { font_id: Theme::mono(SIZE), color: Theme::c().text, background, ..Default::default() });
+        }
+    };
+    let mut at = part.start;
+    for m in marks.iter().filter(|m| m.start < part.end && m.end > part.start) {
+        let (from, to) = (m.start.max(at), m.end.min(part.end));
+        add(at..from, Color32::TRANSPARENT);
+        add(from..to, colour);
+        at = to;
+    }
+    add(at..part.end, Color32::TRANSPARENT);
+    job
+}
+
 /// Two texts beside each other, row by row, with their changes marked.
 #[derive(Default)]
 pub struct Comparison {
     sides: [Vec<String>; 2],
     rows: Vec<compare::Row>,
+    /// The words that differ in each changed pair of lines.
+    words: HashMap<(usize, usize), [Vec<Range<usize>>; 2]>,
+    /// Text for reading: lines break between words.
+    prose: bool,
     /// The rows cut for a width in characters.
     cut: (usize, Vec<Cut>),
 }
@@ -301,18 +339,32 @@ enum Cut {
     /// Unchanged lines left out here.
     Gap(usize),
     /// A line of each side, and the part of it.
-    Pair { parts: [Option<(usize, std::ops::Range<usize>)>; 2], changed: bool },
+    Pair { parts: [Option<(usize, Range<usize>)>; 2], changed: bool },
 }
 
 impl Comparison {
+    /// What differs between two versions of a page, with a few lines around each change.
     pub fn new(old: &str, new: &str, html: bool) -> Self {
         let sides = [old, new].map(|text| {
             let lines = if html { compare::tag_lines(text) } else { text.lines().collect() };
             lines.into_iter().map(str::to_string).collect::<Vec<String>>()
         });
         let [a, b] = sides.each_ref().map(|side| side.iter().map(String::as_str).collect::<Vec<_>>());
-        let rows = compare::rows(&a, &b);
-        Comparison { sides, rows, cut: Default::default() }
+        let rows = compare::rows(&a, &b, Some(compare::AROUND));
+        Comparison { words: words(&rows, &a, &b), sides, rows, prose: false, cut: Default::default() }
+    }
+
+    /// Two texts in full, with what differs marked.
+    pub fn of_texts(old: &str, new: &str) -> Self {
+        let [a, b] = [old, new].map(|text| text.lines().collect::<Vec<_>>());
+        let rows = compare::rows(&a, &b, None);
+        let words = words(&rows, &a, &b);
+        Comparison { words, rows, prose: true, sides: [a, b].map(|side| side.into_iter().map(str::to_string).collect()), cut: Default::default() }
+    }
+
+    /// The width of one side of a comparison drawn in `width`.
+    pub fn side_width(width: f32) -> f32 {
+        (width - 14.0) / 2.0
     }
 
     /// Nothing differs.
@@ -331,7 +383,7 @@ impl Comparison {
                 compare::Row::Same(i, j) => ([Some(i), Some(j)], false),
                 compare::Row::Changed(i, j) => ([i, j], true),
             };
-            let parts = [0, 1].map(|side| lines[side].map(|n| (n, wrap(&self.sides[side][n], columns))));
+            let parts = [0, 1].map(|side| lines[side].map(|n| (n, wrap(&self.sides[side][n], columns, self.prose))));
             let tallest = parts.iter().flatten().map(|(_, rows)| rows.len()).max().unwrap_or(0);
             out.extend(
                 (0..tallest).map(|k| Cut::Pair {
@@ -345,13 +397,13 @@ impl Comparison {
 
     pub fn show(&mut self, ui: &mut Ui) {
         let (letter, height) = letter(ui);
-        let half = (ui.available_width() - 14.0) / 2.0;
+        let half = Self::side_width(ui.available_width());
         let columns = ((half - 12.0) / letter).max(20.0) as usize;
         if self.cut.0 != columns {
             self.cut = (columns, self.cut(columns));
         }
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        let tints = [Theme::c().danger, Theme::c().serp_green].map(|c| c.gamma_multiply(0.18));
+        let [tints, strong] = [0.12, 0.35].map(|part| [Theme::c().danger, Theme::c().serp_green].map(|c| c.gamma_multiply(part)));
         egui::ScrollArea::vertical().id_salt("source_changes").auto_shrink(false).show_rows(ui, height, self.cut.1.len(), |ui, shown| {
             for row in &self.cut.1[shown] {
                 ui.horizontal(|ui| match row {
@@ -362,15 +414,17 @@ impl Comparison {
                         ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, Theme::font(11.0), Theme::c().text_muted);
                     }
                     Cut::Pair { parts, changed } => {
+                        let pair = parts.each_ref().map(|p| p.as_ref().map(|(line, _)| *line));
+                        let words = if let ([Some(i), Some(j)], true) = (pair, *changed) { self.words.get(&(i, j)) } else { None };
                         for (side, part) in parts.iter().enumerate() {
                             let (rect, _) = ui.allocate_exact_size(vec2(half, height), Sense::hover());
                             let Some((line, part)) = part else { continue };
                             if *changed {
                                 ui.painter().rect_filled(rect.with_max_x(rect.right() - 2.0), 0.0, tints[side]);
                             }
-                            let text = &self.sides[side][*line][part.clone()];
-                            let at = rect.left_center() + vec2(6.0, 0.0);
-                            ui.painter().text(at, egui::Align2::LEFT_CENTER, text, Theme::mono(SIZE), Theme::c().text);
+                            let job = marked(&self.sides[side][*line], part, words.map_or(&[], |w| &w[side]), strong[side]);
+                            let text = ui.painter().layout_job(job);
+                            ui.painter().galley(rect.left_top() + vec2(6.0, 0.0), text, Theme::c().text);
                         }
                     }
                 });
@@ -386,9 +440,11 @@ mod tests {
     #[test]
     fn long_lines_are_cut_into_rows_that_hold_the_whole_text() {
         let text = "çok uzun bir satır\r\n\nson";
-        let rows = wrap(text, 7);
+        let rows = wrap(text, 7, false);
         assert_eq!(rows.iter().map(|r| r.number).collect::<Vec<_>>(), [1, 0, 0, 2, 3]);
         assert_eq!(rows.iter().map(|r| &text[r.start..r.end]).collect::<String>(), "çok uzun bir satırson");
+        let rows = wrap("çok uzun birkelimedir", 7, true);
+        assert_eq!(rows.iter().map(|r| &"çok uzun birkelimedir"[r.start..r.end]).collect::<Vec<_>>(), ["çok ", "uzun ", "birkeli", "medir"]);
     }
 
     #[test]

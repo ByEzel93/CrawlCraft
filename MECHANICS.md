@@ -1027,7 +1027,7 @@ when a Retry-After is over two minutes (on).
 - Only internal HTML pages answered with a 2xx are compared, and only pairs sharing a band of
   values. Bands are 4 values long, or 2 or 1 at lower thresholds, so a pair alike enough always
   shares one. A band shared by 500 pages or more is passed over: large sets of nearly identical
-  pages can be missed. Duplicate Details compares the selected page with every other, so it can
+  pages can be missed. Duplicate Details compares a selected page with every other, so it can
   list near duplicates the filter and its columns missed this way.
 - A change works the analysis out again at once, without a new crawl.
 
@@ -1450,6 +1450,17 @@ From the original's panel classes and texts.
   that isn't in the crawl is listed too (ours).
 - A screenshot too tall to be seen whole is shown by its width and scrolled (ours). Its
   context menu saves it, as PNG (the original saves JPG).
+
+## Duplicate Details tab
+
+- A row for each duplicate of each selected page, the closest first: both addresses, the similarity, and
+  the duplicate's indexability and its status (jar); the kind of duplicate is ours. Exact duplicates
+  count as 100% (jar).
+- Beside the table, the text of both pages by the content area, the rendered page's when there is one,
+  with the words that differ marked; white space makes no difference (jar). Both sides scroll
+  together, each under its address (jar).
+- With up to 20 pages selected, each is compared with every other page. With more, the pairs are found
+  as for the Near Duplicates filter. The table shows 5,000 rows at most; Export writes all (ours).
 
 ## Image Details tab: the picture
 

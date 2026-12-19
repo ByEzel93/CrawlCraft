@@ -7,7 +7,7 @@ use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{DataTable, Glyph, TabSpec, TableState, light_button, overflow_button, placeholder, search_field, tab_strip};
 use crate::{DetailTab, Shell};
-use crawlcraft_core::{AnalysisOptions, Duplicate, PageRecord, TabId};
+use crawlcraft_core::{PageRecord, TabId};
 use crawlcraft_engine::proofing::OnPage;
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{Command, LINK_HEADERS, LinkRow, LinkTable};
@@ -74,7 +74,7 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
         crate::rendered_pane::toolbar(shell, ui, &urls);
         return search(shell, ui);
     }
-    let exportable = !urls.is_empty() && (table.is_some() || language || shell.detail_tab == DetailTab::UrlDetails);
+    let exportable = !urls.is_empty() && (table.is_some() || language || matches!(shell.detail_tab, DetailTab::UrlDetails | DetailTab::DuplicateDetails));
     let tip = if urls.is_empty() {
         tr("No URL selected")
     } else if exportable {
@@ -92,6 +92,10 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
             None if language => {
                 let path = shell.export_path(Report::LanguageErrors.id(), "csv");
                 shell.run(Command::ExportLanguageErrors { urls: urls.clone(), path });
+            }
+            None if shell.detail_tab == DetailTab::DuplicateDetails => {
+                let path = shell.export_path("duplicates", "csv");
+                shell.run(Command::ExportDuplicates { urls: urls.clone(), path });
             }
             None => {
                 let path = shell.export_path("url_details", "csv");
@@ -177,6 +181,11 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         shell.detail_context((tab, urls));
         return crate::link_panes::body(shell, ui, table);
     }
+    if tab == DetailTab::DuplicateDetails && record.is_some() {
+        let urls = shell.selected_urls();
+        shell.detail_context((tab, urls.clone()));
+        return crate::duplicate_pane::show(shell, ui, urls);
+    }
     if tab == DetailTab::SpellingDetails && record.is_some() {
         let urls = shell.selected_urls();
         shell.detail_context((tab, urls.clone()));
@@ -206,7 +215,6 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             }
         },
         (DetailTab::Cookies, Some(r)) => cookies(r),
-        (DetailTab::DuplicateDetails, Some(r)) => duplicates(shell, r, &a.options),
         (DetailTab::StructuredDataDetails, Some(r)) => {
             let rows = Rows::Shared(shell.page_rows(r, structured));
             return table_of(shell, ui, &rows, true);
@@ -248,7 +256,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         DetailTab::RenderedPage => &crawlcraft_engine::reports::RESOURCE_HEADERS,
         DetailTab::ChromeConsoleLog => &["Type", "Message"],
         DetailTab::Cookies => &["Cookie Name", "Cookie Value", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite"],
-        DetailTab::DuplicateDetails => &["Address", "Similarity", "Type"],
+        DetailTab::DuplicateDetails => &crawlcraft_engine::reports::DUPLICATE_HEADERS,
         DetailTab::StructuredDataDetails => &["Property", "Value", "Severity", "Problem"],
         DetailTab::PageSpeedDetails => &crate::pagespeed::DETAILS,
         DetailTab::SpellingDetails => &crate::proofing_panes::DETAILS,
@@ -266,6 +274,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         _ if shell.detail_tab == DetailTab::PageSpeedDetails => vec![170.0, 330.0, 90.0, 110.0, 100.0, 80.0, 300.0],
         _ if shell.detail_tab == DetailTab::SpellingDetails => vec![80.0, 130.0, 330.0, 220.0, 260.0, 120.0, 300.0],
         3 => vec![500.0, 160.0, 120.0],
+        _ if shell.detail_tab == DetailTab::DuplicateDetails => vec![180.0, 180.0, 85.0, 120.0, 150.0, 130.0],
         6 => vec![240.0, 90.0, 170.0, 100.0, 130.0, 170.0],
         8 => vec![160.0, 260.0, 160.0, 80.0, 200.0, 70.0, 80.0, 80.0],
         n => vec![160.0; n],
@@ -276,7 +285,10 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         .enumerate()
         .map(|(i, h)| {
             (counts && (1..7).contains(&i))
-                || matches!(*h, "Status Code" | "Elements" | "Size (Bytes)" | "Transferred (Bytes)" | "Savings (Bytes)" | "Savings (ms)" | "Time (ms)")
+                || matches!(
+                    *h,
+                    "Status Code" | "Similarity" | "Elements" | "Size (Bytes)" | "Transferred (Bytes)" | "Savings (Bytes)" | "Savings (ms)" | "Time (ms)"
+                )
         })
         .collect();
     let mut state: TableState = std::mem::take(&mut shell.detail_table);
@@ -287,6 +299,8 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         tr("Nothing matches the search")
     } else if shell.detail_tab == DetailTab::SpellingDetails {
         crate::proofing_panes::why_none(shell)
+    } else if has_url && shell.detail_tab == DetailTab::DuplicateDetails {
+        tr("No duplicate content found")
     } else if has_url {
         tr("No data")
     } else {
@@ -333,6 +347,16 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
         let picked: Vec<OnPage> = shell.detail_selection.rows.iter().filter_map(|&r| errors.get(r)).cloned().collect();
         return crate::proofing_panes::menu(shell, ui, &picked);
     }
+    if let (DetailTab::DuplicateDetails, Rows::Shared(found)) = (shell.detail_tab, rows) {
+        for (col, label) in [(0, "Open Address in Browser"), (1, "Open Duplicate Address in Browser")] {
+            if ui.button(tr(label)).clicked() {
+                let mut urls: Vec<&str> = shell.detail_selection.rows.iter().filter_map(|&r| found.get(r)).map(|r| r[col].as_str()).collect();
+                urls.dedup();
+                crate::widgets::open_in_browser(ui.ctx(), &urls);
+            }
+        }
+        return;
+    }
     let Rows::Links(links) = rows else { return };
     let picked: Vec<&LinkRow> = shell.detail_selection.rows.iter().filter_map(|&r| links.get(r)).collect();
     let ends = |to: bool| -> Vec<String> {
@@ -369,23 +393,6 @@ fn level_name(level: &str) -> String {
 fn cookies(r: &PageRecord) -> Vec<Vec<String>> {
     let yes_no = |b: bool| tr(if b { "True" } else { "False" });
     r.cookies().into_iter().map(|c| vec![c.name, c.value, c.domain, c.path, c.expiry, yes_no(c.secure), yes_no(c.http_only), c.same_site]).collect()
-}
-
-/// Pages with the same content or nearly the same, by the rule of the Content filters. Every page is
-/// compared, so it also finds those the filters miss among 500 nearly identical pages or more.
-fn duplicates(shell: &Shell, r: &PageRecord, options: &AnalysisOptions) -> Vec<Vec<String>> {
-    shell.session.with_data(|d| {
-        let mut out: Vec<(f32, Vec<String>)> = Vec::new();
-        for o in d.records.iter().filter(|o| o.address != r.address) {
-            match options.duplicate(r, o) {
-                Some(Duplicate::Exact) => out.push((1.1, vec![o.address.clone(), "100%".into(), tr("Exact Duplicates")])),
-                Some(Duplicate::Near(alike)) => out.push((alike, vec![o.address.clone(), format!("{:.0}%", alike * 100.0), tr("Near Duplicates")])),
-                None => {}
-            }
-        }
-        out.sort_by(|a, b| b.0.total_cmp(&a.0));
-        out.into_iter().map(|(_, row)| row).collect()
-    })
 }
 
 /// A problem, after the rich result feature it stands in the way of.

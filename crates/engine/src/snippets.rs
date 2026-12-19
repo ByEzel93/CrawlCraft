@@ -117,7 +117,7 @@ fn add(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Fetches `url` and saves it under `folder`, laid out as the website archive is.
-fn download(agent: &ureq::Agent, url: &str, folder: &Path, config: &CrawlConfig) -> Result<PathBuf, String> {
+fn download(agent: &fetch::Client, url: &str, folder: &Path, config: &CrawlConfig) -> Result<PathBuf, String> {
     let mut at = url::Url::parse(url).map_err(|_| "it isn't a full address".to_string())?;
     for _ in 0..=MAX_REDIRECTS {
         if !matches!(at.scheme(), "http" | "https") {

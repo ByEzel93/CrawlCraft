@@ -4,6 +4,8 @@
 //! A small script we wrote ([`PROBE`]) measures what only a laid-out page can tell: tap target
 //! sizes, font sizes, sideways scrolling and text contrast.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -17,6 +19,8 @@ use crate::cdp::{self, Browser, Page};
 #[derive(Debug, Default)]
 pub struct Rendered {
     pub html: String,
+    /// The bytes the page and everything it loaded took over the network.
+    pub weight: u64,
     pub console: Vec<ConsoleEntry>,
     pub probe: Probe,
     pub screenshot: Option<Vec<u8>>,
@@ -40,6 +44,9 @@ pub struct Probe {
 #[derive(Debug)]
 pub struct Renderer {
     browser: Browser,
+    /// The bytes each URL took when it was loaded. Pages share the browser's cache, and a file that
+    /// comes from there still belongs to the page's weight.
+    sizes: Mutex<HashMap<String, u64>>,
 }
 
 /// The Chrome or Chromium JavaScript rendering finds by itself (the `CRAWLCRAFT_CHROME` or `CHROME`
@@ -63,7 +70,7 @@ impl Renderer {
                 .ok_or_else(|| "JavaScript rendering needs Google Chrome or Chromium, and neither was found on this computer.".to_string())?,
         };
         let (width, height) = config.render.window();
-        Ok(Renderer { browser: Browser::launch(&path, width, height)? })
+        Ok(Renderer { browser: Browser::launch(&path, width, height)?, sizes: Mutex::default() })
     }
 
     /// Opens `url`, waits as configured, runs the snippets for `content_type`, and reads the rendered
@@ -75,6 +82,32 @@ impl Renderer {
     /// Opens a URL that isn't a page only to run the snippets for its type.
     pub fn run_snippets(&self, url: &str, content_type: &str, config: &CrawlConfig) -> Result<Vec<Option<Outcome>>, String> {
         self.open(url, content_type, config, false).map(|r| r.snippets)
+    }
+
+    /// What the tab's page and everything it loaded so far took over the network.
+    fn weight(&self, tab: &Page) -> u64 {
+        let mut urls: HashMap<&str, &str> = HashMap::new();
+        let mut sizes = self.sizes.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut total = 0;
+        for e in tab.events() {
+            let p = &e["params"];
+            let Some(id) = p["requestId"].as_str() else { continue };
+            match e["method"].as_str() {
+                Some("Network.responseReceived") => {
+                    urls.insert(id, p["response"]["url"].as_str().unwrap_or_default());
+                }
+                Some("Network.loadingFinished") => {
+                    let Some(url) = urls.get(id).filter(|u| u.starts_with("http")) else { continue };
+                    let bytes = p["encodedDataLength"].as_f64().unwrap_or(0.0) as u64;
+                    if bytes > 0 {
+                        sizes.insert((*url).to_string(), bytes);
+                    }
+                    total += if bytes > 0 { bytes } else { sizes.get(*url).copied().unwrap_or(0) };
+                }
+                _ => {}
+            }
+        }
+        total
     }
 
     fn open(&self, url: &str, content_type: &str, config: &CrawlConfig, read: bool) -> Result<Rendered, String> {
@@ -142,9 +175,10 @@ impl Renderer {
             } else {
                 None
             };
+            let weight = self.weight(&tab);
             // Last, so that a snippet can't change what was read.
             let snippets = crate::snippets::extract(&mut tab, content_type, config);
-            Ok::<_, String>(Rendered { html, console: Vec::new(), probe, screenshot, snippets, failed_actions })
+            Ok::<_, String>(Rendered { html, weight, console: Vec::new(), probe, screenshot, snippets, failed_actions })
         })()
         .map_err(fail)?;
         if r.console_log {

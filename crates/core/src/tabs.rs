@@ -486,6 +486,10 @@ impl TabId {
                 C::XRobotsTag1,
                 C::Canonical1,
                 C::Size,
+                C::Transferred,
+                C::TotalTransferred,
+                C::Co2,
+                C::CarbonRating,
                 C::WordCount,
                 C::CrawlDepth,
                 C::LinkScore,
@@ -499,8 +503,6 @@ impl TabId {
                 C::HttpVersion,
                 C::LastModified,
                 C::Hash,
-                C::Co2,
-                C::CarbonRating,
             ],
             TabId::External => vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::CrawlDepth, C::Inlinks, C::ResponseTime, C::RedirectUrl],
             TabId::Security => vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::Indexability, C::IndexabilityStatus],
@@ -1986,15 +1988,29 @@ fn validation(f: FilterId, r: &PageRecord, t: &Thresholds) -> bool {
         F::DocumentOver15Mb => html && r.size_bytes > t.max_document_mb * 1024 * 1024,
         F::ResourceOver15Mb => !html && r.size_bytes > t.max_resource_mb * 1024 * 1024,
         F::BodyBeforeHtml => html && s.body_before_html,
-        F::HighCarbon => carbon_rating(co2_mg(r.size_bytes)) == "F",
+        F::HighCarbon => page_rating(r) == Some("F"),
         _ => false,
     }
 }
 
-/// Estimated CO2 of one page view in milligrams, from the transfer size, with the sustainable web
-/// design model (0.81 kWh per GB, 442 g per kWh, 75% first visits and 25% returns reloading 2%).
-pub fn co2_mg(bytes: u64) -> f64 {
-    bytes as f64 / 1e9 * 0.81 * 442.0 * (0.75 + 0.25 * 0.02) * 1000.0
+/// Estimated CO2 of loading `bytes` once, in milligrams, with the fourth version of the Sustainable
+/// Web Design model. Per GB, data centres, networks and devices use 0.055, 0.059 and 0.080 kWh to run
+/// and 0.012, 0.013 and 0.081 kWh to be made, at the world's average of 494 g CO2 per kWh. On green
+/// hosting the data centres' running share counts as nothing.
+pub fn co2_mg(bytes: u64, green_host: bool) -> f64 {
+    let data_centres = if green_host { 0.0 } else { 0.055 };
+    let kwh_per_gb = data_centres + 0.059 + 0.080 + 0.012 + 0.013 + 0.081;
+    bytes as f64 / 1e9 * kwh_per_gb * 494.0 * 1000.0
+}
+
+/// A page's estimated CO2: of all it loads when it was rendered, else of its own bytes.
+fn page_co2(r: &PageRecord) -> Option<f64> {
+    r.page_weight.or(r.transferred_bytes).map(|b| co2_mg(b, r.green_host))
+}
+
+/// The rating of a rendered page. HTML alone says nothing about a whole page's weight.
+fn page_rating(r: &PageRecord) -> Option<&'static str> {
+    r.page_weight.map(|b| carbon_rating(co2_mg(b, r.green_host)))
 }
 
 /// The digital carbon rating of a page view (A+ to F) from its CO2 in milligrams.
@@ -2284,6 +2300,8 @@ pub enum Column {
     MetaRefresh1,
     Canonical1,
     Size,
+    Transferred,
+    TotalTransferred,
     WordCount,
     CrawlDepth,
     LinkScore,
@@ -2394,6 +2412,8 @@ impl Column {
             C::MetaRefresh1 => "Meta Refresh 1",
             C::Canonical1 => "Canonical Link Element 1",
             C::Size => "Size (bytes)",
+            C::Transferred => "Transferred (bytes)",
+            C::TotalTransferred => "Total Transferred (bytes)",
             C::WordCount => "Word Count",
             C::CrawlDepth => "Crawl Depth",
             C::LinkScore => "Link Score",
@@ -2507,6 +2527,8 @@ impl Column {
                 | C::H2FirstLength
                 | C::H2SecondLength
                 | C::Size
+                | C::Transferred
+                | C::TotalTransferred
                 | C::WordCount
                 | C::CrawlDepth
                 | C::LinkScore
@@ -2655,8 +2677,10 @@ impl Column {
                 crate::page::PageAudit::tag(tags, name).unwrap_or_default().to_string()
             }
             C::ReadingEase => r.audit.reading_ease.map(|s| format!("{s:.3}")).unwrap_or_default(),
-            C::Co2 => format!("{:.1}", co2_mg(r.size_bytes)),
-            C::CarbonRating => carbon_rating(co2_mg(r.size_bytes)).into(),
+            C::Transferred => r.transferred_bytes.map(|b| b.to_string()).unwrap_or_default(),
+            C::TotalTransferred => r.page_weight.or(r.transferred_bytes).map(|b| b.to_string()).unwrap_or_default(),
+            C::Co2 => page_co2(r).map(|mg| format!("{mg:.3}")).unwrap_or_default(),
+            C::CarbonRating => page_rating(r).unwrap_or_default().into(),
             C::Viewport => r.audit.viewport.clone().unwrap_or_default(),
             C::MobileAlt => r.audit.mobile_alt.clone().unwrap_or_default(),
             C::PageSpeedStatus => r.pagespeed.as_ref().map(|p| p.status()).unwrap_or_default(),
@@ -2734,6 +2758,19 @@ mod tests {
         r.kind = ContentKind::Html;
         r.titles = vec![title.into()];
         r
+    }
+
+    #[test]
+    fn only_a_rendered_page_is_rated_and_green_hosting_lowers_its_co2() {
+        let mut p = page("https://a.com/", "A");
+        p.transferred_bytes = Some(40_000);
+        assert!(page_rating(&p).is_none() && page_co2(&p).is_some(), "its HTML alone isn't the page's weight");
+        // Just over the limit of the lowest rating on ordinary hosting.
+        p.page_weight = Some(6_000_000);
+        let grey = page_co2(&p);
+        assert_eq!(page_rating(&p), Some("F"));
+        p.green_host = true;
+        assert!(page_co2(&p) < grey && page_rating(&p) != Some("F"));
     }
 
     #[test]

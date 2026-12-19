@@ -11,12 +11,13 @@ use crawlcraft_engine::ai::{Trial, connected, models, not_ready, try_prompt};
 use egui::{RichText, TextEdit, Ui};
 
 use crate::Shell;
+use crate::api_account::Connecting;
 use crate::config_pages::section;
 use crate::custom_window::combo;
 use crate::i18n::{problem, tr, tr_args};
 use crate::pages_dialog::{Note, divider, field, note, number, switch};
 use crate::theme::Theme;
-use crate::widgets::{Glyph, TabSpec, tab_strip};
+use crate::widgets::Glyph;
 
 type Names = Result<Vec<String>, String>;
 
@@ -24,11 +25,11 @@ type Names = Result<Vec<String>, String>;
 #[derive(Default)]
 pub struct State {
     provider: Option<Provider>,
-    part: Part,
+    /// The part in view: account, prompts or advanced.
+    part: usize,
     /// The prompt whose settings are open under the list, by its position.
     open: Option<usize>,
-    /// The provider to connect to when its list of models arrives.
-    connecting: Option<Provider>,
+    connecting: BTreeMap<Provider, Connecting>,
     url: String,
     /// The prompt being tried, by its position, and how that went.
     trying: Option<(usize, Receiver<Result<Trial, String>>)>,
@@ -51,13 +52,10 @@ impl State {
     }
 
     /// Takes in what has arrived from the threads.
-    fn receive(&mut self, ctx: &egui::Context, c: &mut CrawlConfig) {
+    fn receive(&mut self, ctx: &egui::Context) {
         if let Some((p, from)) = &self.listing {
             match from.try_recv() {
                 Ok(list) => {
-                    if self.connecting.take() == Some(*p) && list.is_ok() {
-                        c.ai.of_mut(*p).enabled = true;
-                    }
                     self.models.insert(*p, list);
                     self.listing = None;
                 }
@@ -88,18 +86,9 @@ fn muted(ui: &mut Ui, text: &str) {
     ui.add(egui::Label::new(RichText::new(text).color(Theme::c().text_muted)).wrap());
 }
 
-/// The page's three parts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Part {
-    #[default]
-    Account,
-    Prompts,
-    Advanced,
-}
-
 pub fn page(shell: &mut Shell, ui: &mut Ui) {
     let (st, c) = (&mut shell.config_ui.ai, &mut shell.config_draft);
-    st.receive(ui.ctx(), c);
+    st.receive(ui.ctx());
     // Opens at a provider that is in use.
     let p = *st.provider.get_or_insert_with(|| c.ai.prompts.first().map_or(Provider::OpenAi, |p| p.provider));
     ui.horizontal(|ui| {
@@ -114,16 +103,11 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
         0 => tr("Prompts"),
         n => format!("{} ({n})", tr("Prompts")),
     };
-    let parts = [(Part::Account, tr("Account")), (Part::Prompts, prompts), (Part::Advanced, tr("Advanced"))];
-    let tabs: Vec<TabSpec<'_>> = parts.iter().map(|(part, label)| TabSpec { label, selected: *part == st.part }).collect();
-    if let (Some(i), _) = tab_strip(ui, "ai_parts", &tabs, true, 0.0) {
-        st.part = parts[i].0;
-    }
-    ui.add_space(10.0);
+    crate::api_account::parts(ui, "ai_parts", &[tr("Account"), prompts, tr("Advanced")], &mut st.part);
     match st.part {
-        Part::Account => account(ui, st, c, p),
-        Part::Prompts => prompts_part(ui, st, c, p),
-        Part::Advanced => advanced(ui, c, p),
+        0 => account(ui, st, c, p),
+        1 => prompts_part(ui, st, c, p),
+        _ => advanced(ui, c, p),
     }
 }
 
@@ -141,58 +125,16 @@ fn account(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
         );
         ui.add_space(6.0);
         if let Some(variable) = p.key_variable() {
-            field(ui, &tr("API Key"), &tr("Kept until CrawlCraft quits; it is never saved."), |ui| {
-                let key = &mut c.apis.ai_keys.entry(p).or_default().0;
-                let edit = ui.add(TextEdit::singleline(key).password(true).desired_width(260.0));
-                edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("API Key")));
-            });
-            ui.horizontal(|ui| {
-                if ui.link(tr_args("Get a key from {0}", &[p.label()])).clicked() {
-                    crate::widgets::open_in_browser(ui.ctx(), &[p.sign_up()]);
-                }
-                muted(ui, &tr_args("Or set it in the environment variable {0}.", &[variable]));
-            });
+            crate::api_account::key(ui, &mut c.apis.ai_keys.entry(p).or_default().0, p.label(), p.sign_up(), variable);
         } else if ui.link(tr("Get Ollama")).clicked() {
             crate::widgets::open_in_browser(ui.ctx(), &[p.sign_up()]);
         }
-        divider(ui);
-        connection(ui, st, c, p);
+        // Asking for the models needs a key that works, and costs nothing. A server of one's own
+        // may answer prompts without having a list of models.
+        let (missing, config) = (not_ready(c, p), c.clone());
+        let check = move || models(&config, p).map(|_| ());
+        st.connecting.entry(p).or_default().show(ui, &mut c.ai.of_mut(p).enabled, missing, true, check);
     });
-}
-
-/// Connect asks for the provider's models: that needs a key that works, and costs nothing.
-fn connection(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
-    let on = connected(c, p);
-    let busy = st.listing.as_ref().is_some_and(|(of, _)| *of == p);
-    ui.horizontal(|ui| {
-        if on {
-            if ui.button(tr("Disconnect")).clicked() {
-                c.ai.of_mut(p).enabled = false;
-            }
-        } else if crate::widgets::primary_button(ui, &tr("Connect"), st.listing.is_none()).clicked() {
-            match not_ready(c, p) {
-                Some(why) => {
-                    st.models.insert(p, Err(why));
-                }
-                None => {
-                    st.connecting = Some(p);
-                    st.list(c, p);
-                }
-            }
-        }
-        if busy {
-            ui.spinner();
-        } else {
-            crate::api_pane::status(ui, on);
-        }
-    });
-    if let Some(Err(why)) = st.models.get(&p).filter(|_| !busy && !on) {
-        ui.add(egui::Label::new(RichText::new(problem(why)).color(Theme::c().danger)).wrap());
-        // A server of one's own may answer prompts without having a list of models.
-        if not_ready(c, p).is_none() && ui.link(tr("Connect anyway")).clicked() {
-            c.ai.of_mut(p).enabled = true;
-        }
-    }
 }
 
 /// The columns of the list of prompts: name, type, model, prompt, content.

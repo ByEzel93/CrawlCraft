@@ -1,91 +1,83 @@
 //! PageSpeed in the window: its settings page (Configuration › API Access › PageSpeed) and the lines
 //! of the PageSpeed Details tab.
 
+use crate::api_account::{Connecting, key, parts};
 use crate::config_pages::section;
 use crate::details::TextRows;
 use crate::i18n::tr;
-use crate::pages_dialog::{Note, divider, field, note, number, switch};
+use crate::pages_dialog::{divider, field, number};
 use crate::theme::Theme;
 use crawlcraft_core::pagespeed::{METRICS, Metric, PageSpeedConfig, Row, Strategy};
 use crawlcraft_core::{CrawlConfig, PageRecord};
-use crawlcraft_engine::pagespeed::KEY_VARIABLE;
+use crawlcraft_engine::pagespeed::{KEY_VARIABLE, check, not_ready};
 use egui::Ui;
 
 const GET_A_KEY: &str = "https://developers.google.com/speed/docs/insights/v5/get-started";
 
-pub fn page(ui: &mut Ui, c: &mut CrawlConfig) {
-    if c.pagespeed.enabled && crawlcraft_engine::pagespeed::key(c).is_none() {
-        note(ui, Note::Warning, &tr("Enter an API key: without one, Google answers no requests."), |_| {});
-        ui.add_space(8.0);
-    }
-    section(ui, "Connection", None, |ui| {
-        switch(
-            ui,
-            &mut c.pagespeed.enabled,
-            &tr("Ask About Every Page"),
-            &tr("Google tests each internal HTML page as it's crawled, so their addresses are sent to Google. A test takes up to a minute."),
-        );
-        divider(ui);
-        field(ui, &tr("API Key"), &tr("Kept until CrawlCraft quits; it is never saved."), |ui| {
-            let key = ui.add(egui::TextEdit::singleline(&mut c.apis.pagespeed_key.0).password(true).desired_width(260.0));
-            key.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("API Key")));
-        });
-        ui.horizontal(|ui| {
-            if ui.link(tr("Get a free key from Google")).clicked() {
-                crate::widgets::open_in_browser(ui.ctx(), &[GET_A_KEY]);
-            }
-            ui.label(egui::RichText::new(crate::i18n::tr_args("Or set it in the environment variable {0}.", &[KEY_VARIABLE])).color(Theme::c().text_muted));
-        });
-    });
-    section(ui, "Test", None, |ui| {
-        field(ui, &tr("Device"), &tr("Mobile tests with a slower phone and network, as Google ranks pages."), |ui| {
-            let now = c.pagespeed.strategy;
-            egui::ComboBox::from_id_salt("cfg_pagespeed_device").selected_text(tr(now.label())).width(160.0).show_ui(ui, |ui| {
-                for s in Strategy::ALL {
-                    if crate::widgets::dropdown_item(ui, s == now, &tr(s.label()), None).clicked() {
-                        c.pagespeed.strategy = s;
-                    }
-                }
-            });
-        });
-        divider(ui);
-        number(ui, &tr("Max Requests a Minute"), &mut c.pagespeed.per_minute, 1..=240);
-    });
-    metrics(ui, &mut c.pagespeed);
+/// What the page keeps while the dialog is open.
+#[derive(Default)]
+pub struct State {
+    /// The part in view: account, metrics or advanced.
+    part: usize,
+    connecting: Connecting,
 }
 
-/// The measurements to show, under their groups.
+pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
+    parts(ui, "pagespeed_parts", &[tr("Account"), tr("Metrics"), tr("Advanced")], &mut st.part);
+    match st.part {
+        0 => section(ui, "Account", None, |ui| {
+            let text = tr("Google tests each internal HTML page as it's crawled, so their addresses are sent to Google. A test takes up to a minute.");
+            ui.add(egui::Label::new(egui::RichText::new(text).color(Theme::c().text_muted)).wrap());
+            ui.add_space(6.0);
+            key(ui, &mut c.apis.pagespeed_key.0, "Google", GET_A_KEY, KEY_VARIABLE);
+            let (missing, config) = (not_ready(c), c.clone());
+            st.connecting.show(ui, &mut c.pagespeed.enabled, missing, false, move || check(&config));
+        }),
+        1 => metrics(ui, &mut c.pagespeed),
+        _ => section(ui, "Advanced", None, |ui| {
+            number(ui, &tr("Max Requests a Minute"), &mut c.pagespeed.per_minute, 1..=240);
+        }),
+    }
+}
+
+/// The device, and the measurements to show as a tree of their groups.
 fn metrics(ui: &mut Ui, c: &mut PageSpeedConfig) {
-    let mut groups: Vec<&str> = Vec::new();
-    for m in METRICS {
-        if !groups.contains(&m.group) {
-            groups.push(m.group);
-        }
-    }
-    for group in groups {
-        section(ui, group, None, |ui| {
-            let all: Vec<Metric> = Metric::all().filter(|m| m.info().group == group).collect();
-            ui.horizontal(|ui| {
-                for (label, on) in [("Select All", true), ("Select None", false)] {
-                    if ui.button(tr(label)).clicked() {
-                        all.iter().for_each(|m| set(c, *m, on));
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            egui::Grid::new(("cfg_pagespeed", group)).num_columns(2).spacing([24.0, 4.0]).show(ui, |ui| {
-                for (i, m) in all.iter().enumerate() {
-                    let mut on = c.shows(*m);
-                    if ui.checkbox(&mut on, tr(m.info().label)).changed() {
-                        set(c, *m, on);
-                    }
-                    if i % 2 == 1 {
-                        ui.end_row();
-                    }
-                }
-            });
+    section(ui, "Metrics", None, |ui| {
+        field(ui, &tr("Device"), &tr("Mobile tests with a slower phone and network, as Google ranks pages."), |ui| {
+            crate::custom_window::combo(ui, "cfg_pagespeed_device", &mut c.strategy, &Strategy::ALL, Strategy::label, 160.0);
         });
-    }
+        divider(ui);
+        let all: Vec<Metric> = Metric::all().collect();
+        let mut groups: Vec<&str> = METRICS.iter().map(|m| m.group).collect();
+        groups.dedup();
+        branch(ui, c, "All Metric Groups", &all, true, |ui, c| {
+            for group in groups {
+                let own: Vec<Metric> = all.iter().copied().filter(|m| m.info().group == group).collect();
+                branch(ui, c, group, &own, false, |ui, c| {
+                    for m in &own {
+                        let mut on = c.shows(*m);
+                        if ui.checkbox(&mut on, tr(m.info().label)).changed() {
+                            set(c, *m, on);
+                        }
+                    }
+                });
+            }
+        });
+    });
+}
+
+/// A branch of the tree: its box ticks all of `own`, and shows a dash while only some are.
+fn branch(ui: &mut Ui, c: &mut PageSpeedConfig, label: &str, own: &[Metric], open: bool, inside: impl FnOnce(&mut Ui, &mut PageSpeedConfig)) {
+    let id = ui.make_persistent_id(("pagespeed_metrics", label));
+    let shown = own.iter().filter(|m| c.shows(**m)).count();
+    let header = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open).show_header(ui, |ui| {
+        let mut on = shown == own.len();
+        let text = format!("{} ({shown}/{})", tr(label), own.len());
+        if ui.add(egui::Checkbox::new(&mut on, text).indeterminate(shown > 0 && shown < own.len())).changed() {
+            own.iter().for_each(|m| set(c, *m, on));
+        }
+    });
+    header.body(|ui| inside(ui, c));
 }
 
 /// Shows or hides a measurement, keeping the list in the table's order.

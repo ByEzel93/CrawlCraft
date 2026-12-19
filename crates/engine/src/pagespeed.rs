@@ -40,6 +40,24 @@ pub fn key(config: &CrawlConfig) -> Option<String> {
     requests::key(&config.apis.pagespeed_key.0, KEY_VARIABLE)
 }
 
+/// Why the API can't be asked; none when it can.
+pub fn not_ready(config: &CrawlConfig) -> Option<String> {
+    key(config).is_none().then(|| NO_KEY.into())
+}
+
+/// Whether Google takes the key. Asked about no page, it looks at the key and tests nothing. Blocks
+/// until it answers.
+pub fn check(config: &CrawlConfig) -> Result<(), String> {
+    let asker = Asker::new(config);
+    asker.ready()?;
+    match asker.test("") {
+        Verdict::Halt(why) => Err(why),
+        Verdict::Later(why, _) | Verdict::Failed(why @ Failure::Connection(_)) => Err(why.text()),
+        // It only misses the page.
+        Verdict::Failed(_) | Verdict::Done(_) => Ok(()),
+    }
+}
+
 struct Asker {
     agent: fetch::Client,
     endpoint: String,

@@ -987,7 +987,9 @@ fn pages_are_tested_by_pagespeed_before_the_crawl_ends() {
     assert_eq!(s.with_data(|d| d.records.len()), 2);
 
     // With a good one the finished crawl is asked about, and ends again.
+    assert!(crawlcraft_engine::pagespeed::check(&c).is_err());
     c.apis.pagespeed_key = Secret("good".into());
+    assert_eq!(crawlcraft_engine::pagespeed::check(&c), Ok(()));
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::RequestPageSpeed(Vec::new())).expect("request");
     s.wait(|_| {});

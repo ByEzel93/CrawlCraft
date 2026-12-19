@@ -1677,12 +1677,9 @@ Short Cache Lifetimes	Kısa Önbellek Süreleri
 Late LCP Image Request	Geç İstenen LCP Görseli
 Forced Reflow	Zorunlu Yeniden Düzenleme
 Duplicated JavaScript	Yinelenen JavaScript
-Enter an API key: without one, Google answers no requests.	Bir API anahtarı girin: anahtar olmadan Google hiçbir isteği yanıtlamaz.
-Ask About Every Page	Her Sayfayı Sor
 Google tests each internal HTML page as it's crawled, so their addresses are sent to Google. A test takes up to a minute.	Google her dahili HTML sayfasını tarandıkça test eder, bu yüzden adresleri Google'a gönderilir. Bir test bir dakikayı bulabilir.
 API Key	API Anahtarı
 Kept until CrawlCraft quits; it is never saved.	CrawlCraft kapanana kadar tutulur, hiçbir zaman kaydedilmez.
-Get a free key from Google	Google'dan ücretsiz anahtar al
 Or set it in the environment variable {0}.	Ya da {0} ortam değişkenine yazın.
 Device	Cihaz
 Mobile tests with a slower phone and network, as Google ranks pages.	Mobil, daha yavaş bir telefon ve ağla test eder; Google sayfaları buna göre sıralar.
@@ -2156,3 +2153,5 @@ Prefix (optional)	Önek (isteğe bağlı)
 Edit and Test	Düzenle ve Dene
 List the Models	Modelleri Listele
 Not connected	Bağlı değil
+Metrics	Metrikler
+All Metric Groups	Tüm Metrik Grupları

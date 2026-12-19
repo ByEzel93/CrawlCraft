@@ -11,7 +11,7 @@ use crawlcraft_core::ai::Provider;
 use crawlcraft_engine::Command;
 use crawlcraft_engine::ai::connected;
 use crawlcraft_engine::requests::Progress;
-use egui::{Align2, Color32, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 const ROW: f32 = 82.0;
 const PICTURE: f32 = 40.0;
@@ -66,7 +66,7 @@ impl Api {
     /// Whether crawled pages are asked about, or why not; nothing for one this version doesn't have.
     fn connected(self, c: &CrawlConfig) -> Option<bool> {
         match self {
-            Api::PageSpeed => Some(c.pagespeed.enabled && crawlcraft_engine::pagespeed::key(c).is_some()),
+            Api::PageSpeed => Some(c.pagespeed.enabled && crawlcraft_engine::pagespeed::not_ready(c).is_none()),
             Api::Ai(p) => Some(connected(c, p)),
             _ => None,
         }
@@ -245,12 +245,6 @@ pub fn stopped_text(name: &str, why: &str) -> String {
 pub fn in_use(shell: &Shell) -> Vec<(&'static str, Progress)> {
     let all = Api::ALL.into_iter().map(|a| (a.label(), a.progress(shell)));
     all.filter(|(_, p)| p.total() > 0 || p.halted.is_some()).collect()
-}
-
-/// "Connected" or why not, for a settings page.
-pub fn status(ui: &mut Ui, connected: bool) {
-    let (text, color) = if connected { ("Connected", Theme::MARK_GREEN) } else { ("Not Connected", Theme::c().text_muted) };
-    ui.label(RichText::new(tr(text)).color(color));
 }
 
 impl Shell {

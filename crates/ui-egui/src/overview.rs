@@ -40,7 +40,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         OverviewTab::SiteStructure => depth(shell, ui),
         OverviewTab::ResponseTimes => response_times(shell, ui),
         OverviewTab::Segments => crate::segments_pane::show(shell, ui),
-        OverviewTab::Api => crate::pagespeed::pane(shell, ui),
+        OverviewTab::Api => crate::api_pane::show(shell, ui),
         OverviewTab::Spelling => crate::proofing_panes::pane(shell, ui),
         OverviewTab::SemanticSearch => placeholder(ui, &tr(crate::widgets::NOT_YET)),
     }

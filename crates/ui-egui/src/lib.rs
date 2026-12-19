@@ -2,6 +2,8 @@
 //! draws one part of the window and asks for changes through [`Shell::run`], which dispatches
 //! engine commands.
 
+pub mod ai_panes;
+pub mod api_pane;
 pub mod app_settings;
 pub mod config_more;
 pub mod config_pages;

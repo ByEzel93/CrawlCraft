@@ -102,6 +102,14 @@ impl CrawlData {
         self.index.get(url).and_then(|&i| self.records.get(i))
     }
 
+    /// Changes a page, if it's still among the results.
+    pub(crate) fn change(&mut self, url: &str, how: impl FnOnce(&mut PageRecord)) {
+        if let Some(r) = self.index.get(url).and_then(|&i| self.records.get_mut(i)) {
+            how(r);
+            self.generation += 1;
+        }
+    }
+
     /// [`CrawlData::get`], or a page the Respect switches left out of the results.
     pub fn crawled(&self, url: &str) -> Option<&PageRecord> {
         self.get(url).or_else(|| self.left_out.iter().find(|r| r.address == url))
@@ -196,7 +204,9 @@ pub(crate) struct Shared {
     /// The texts many links share, each kept once.
     pub(crate) texts: crate::links::Texts,
     /// Pages to ask the PageSpeed API about.
-    pub(crate) pagespeed: crate::pagespeed::Queue,
+    pub(crate) pagespeed: crate::requests::Queue<String>,
+    /// AI prompts to run on pages.
+    pub(crate) ai: crate::ai::Queues,
     /// Speed: the earliest the next request may start.
     next_slot: Option<Instant>,
     /// Auto Throttle: the hosts held back.
@@ -254,6 +264,7 @@ impl Shared {
             per_path: HashMap::new(),
             texts: Default::default(),
             pagespeed: Default::default(),
+            ai: Default::default(),
             next_slot: None,
             throttle: Throttle::default(),
             unavailable: Vec::new(),
@@ -319,10 +330,16 @@ impl Shared {
         self.throttle.end(host_of(&job.url));
     }
 
+    /// No API is being asked about a page.
+    fn apis_idle(&self) -> bool {
+        self.pagespeed.idle() && self.ai.idle()
+    }
+
     pub(crate) fn finish_if_done(&mut self) -> bool {
-        if self.state == SpiderState::Active && self.in_flight == 0 && self.queue.is_empty() && self.pagespeed.idle() {
+        if self.state == SpiderState::Active && self.in_flight == 0 && self.queue.is_empty() && self.apis_idle() {
             self.end();
             self.pagespeed.dismiss();
+            self.ai.all().for_each(crate::requests::Queue::dismiss);
             self.state = SpiderState::Idle;
         }
         self.state == SpiderState::Idle
@@ -641,6 +658,7 @@ impl Session {
             Rendering::TextOnly | Rendering::OldAjax => None,
         };
         crate::pagespeed::join_crawl(&self.shared, &config);
+        crate::ai::join_crawl(&self.shared, &config);
         let threads = config.max_threads.clamp(1, 32);
         for _ in 0..threads {
             let shared = self.shared.clone();
@@ -707,6 +725,7 @@ impl Session {
             let mut s = self.lock();
             s.stop = true;
             s.pagespeed.cancel();
+            s.ai.all().for_each(crate::requests::Queue::cancel);
             if let Some(r) = s.recheck.take() {
                 r.cancel();
                 s.data.generation += 1;
@@ -797,7 +816,7 @@ impl Session {
                 s.forget_analysis();
             }
             s.queue.extend(jobs);
-            // While only PageSpeed requests are left, the state is Active but no worker may be there.
+            // While only API requests are left, the state is Active but no worker may be there.
             let woke = n > 0 && (s.state == SpiderState::Idle || self.workers.iter().all(std::thread::JoinHandle::is_finished));
             if woke {
                 s.reopen();
@@ -932,7 +951,7 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
             None => Next::Done,
         };
     }
-    if s.in_flight == 0 && s.pagespeed.idle() {
+    if s.in_flight == 0 && s.apis_idle() {
         s.unavailable = s.queue.given_up(&s.throttle);
         if !s.unavailable.is_empty() {
             s.pause();
@@ -1718,7 +1737,8 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         s.finished.push_back(Instant::now());
         return;
     }
-    s.pagespeed.offer(&record);
+    crate::pagespeed::offer(s, &record);
+    crate::ai::offer(s, &record, config);
     let idx = s.data.records.len();
     s.data.index.insert(record.address.clone(), idx);
     s.data.records.push(record);

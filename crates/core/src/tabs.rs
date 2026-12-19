@@ -64,6 +64,7 @@ impl TabId {
             TabId::StructuredData => c.structured.on(),
             TabId::Sitemaps => c.crawl_sitemaps,
             TabId::PageSpeed => c.pagespeed.enabled,
+            TabId::Ai => !c.ai.prompts.is_empty(),
             TabId::CustomSearch => !c.custom_searches.is_empty(),
             TabId::CustomExtraction => !c.extractors.is_empty(),
             TabId::CustomJavaScript => !c.snippets.is_empty(),
@@ -195,7 +196,7 @@ impl TabId {
 
     /// Tabs this version doesn't analyse yet: they say so instead of showing an empty table.
     pub fn supported(self) -> bool {
-        !matches!(self, TabId::Dashboard | TabId::Analytics | TabId::SearchConsole | TabId::LinkMetrics | TabId::Ai)
+        !matches!(self, TabId::Dashboard | TabId::Analytics | TabId::SearchConsole | TabId::LinkMetrics)
     }
 
     pub fn filters(self) -> Vec<FilterId> {
@@ -605,6 +606,7 @@ impl TabId {
                 v.extend([C::Indexability, C::IndexabilityStatus]);
                 v
             }
+            TabId::Ai => vec![C::Address, C::AiStatus],
             TabId::PageSpeed => {
                 let mut v = vec![C::Address, C::PageSpeedStatus];
                 v.extend(Metric::all().map(C::PageSpeed));
@@ -715,6 +717,7 @@ impl TabId {
             }
             TabId::CustomJavaScript => r.internal && (200..300).contains(&r.status_code) && (r.is_html() || r.audit.snippets.iter().any(|s| !s.is_empty())),
             TabId::PageSpeed => r.pagespeed.is_some(),
+            TabId::Ai => crawled_html && (200..300).contains(&r.status_code),
             TabId::Sitemaps => r.internal && ((r.is_html() && r.status_code > 0) || r.sitemap_entries.is_some()),
             _ => false,
         }
@@ -1335,6 +1338,8 @@ pub struct Analysis {
     pub searches: Vec<String>,
     pub extractors: Vec<String>,
     pub snippets: Vec<String>,
+    /// The names of the AI prompts.
+    pub prompts: Vec<String>,
     /// Most values any page has per extractor (one column each).
     pub extract_width: Vec<usize>,
     pub snippet_width: Vec<usize>,
@@ -2169,6 +2174,7 @@ impl TabId {
             TabId::CustomSearch => v.extend(n(a.searches.len()).map(Column::SearchHits)),
             TabId::CustomExtraction => v.extend(each(&a.extractors, &a.extract_width, Column::Extracted)),
             TabId::CustomJavaScript => v.extend(each(&a.snippets, &a.snippet_width, Column::Snippet)),
+            TabId::Ai => v.extend(n(a.prompts.len()).map(Column::Ai)),
             _ => {}
         }
         v
@@ -2197,6 +2203,7 @@ impl Column {
         };
         match self {
             Column::SearchHits(i) => named(&a.searches, i, "Filter"),
+            Column::Ai(i) => named(&a.prompts, i, "Prompt"),
             Column::Extracted(i, k) => format!("{} {}", named(&a.extractors, i, "Extractor"), u16::from(k) + 1),
             Column::Snippet(i, k) => format!("{} {}", named(&a.snippets, i, "Snippet"), u16::from(k) + 1),
             c => c.header().to_string(),
@@ -2210,6 +2217,7 @@ impl Analysis {
         self.searches = c.custom_searches.iter().map(|s| s.name.clone()).collect();
         self.extractors = c.extractors.iter().map(|e| e.name.clone()).collect();
         self.snippets = c.snippets.iter().filter(|s| s.kind == SnippetKind::Extraction).map(|s| s.name.clone()).collect();
+        self.prompts = c.ai.prompts.iter().map(|p| p.name.clone()).collect();
         self
     }
 }
@@ -2414,6 +2422,10 @@ pub enum Column {
     /// Whether the PageSpeed API answered, or why not.
     PageSpeedStatus,
     PageSpeed(Metric),
+    /// Whether the AI prompts were answered, and what failed.
+    AiStatus,
+    /// An AI prompt's answer.
+    Ai(u8),
     HtmlWordCount,
     JsWordCount,
     WordCountChange,
@@ -2523,6 +2535,8 @@ impl Column {
             C::Viewport => "Viewport",
             C::MobileAlt => "Mobile Alternate Link",
             C::PageSpeedStatus => "PageSpeed Status",
+            C::AiStatus => "AI Status",
+            C::Ai(_) => "Prompt",
             C::PageSpeed(m) => m.info().label,
             C::A11yAll => "All Violations",
             C::A11yLevel(l) => match l {
@@ -2566,7 +2580,8 @@ impl Column {
             C::Address | C::RedirectUrl | C::Canonical1 | C::NextUrl | C::PrevUrl | C::HreflangUrl(_) => 500.0,
             C::SchemaTypes => 220.0,
             C::Title1 | C::Meta1 | C::Keywords1 | C::H1First | C::H1Second | C::H2First | C::H2Second | C::AltText => 220.0,
-            C::ContentType | C::PageSpeedStatus | C::PageSpeed(_) => 200.0,
+            C::ContentType | C::PageSpeedStatus | C::PageSpeed(_) | C::AiStatus => 200.0,
+            C::Ai(_) => 320.0,
             C::Segments | C::IndexabilityStatus | C::MetaRobots1 | C::XRobotsTag1 | C::MetaRefresh1 | C::LastModified => 150.0,
             C::Hash => 140.0,
             C::Status | C::Indexability => 110.0,
@@ -2746,6 +2761,8 @@ impl Column {
             C::CarbonRating => page_rating(r).unwrap_or_default().into(),
             C::Viewport => r.audit.viewport.clone().unwrap_or_default(),
             C::MobileAlt => r.audit.mobile_alt.clone().unwrap_or_default(),
+            C::AiStatus => crate::ai::status(&r.ai, &a.prompts),
+            C::Ai(i) => a.prompts.get(usize::from(i)).and_then(|n| r.ai.get(n)).map(crate::ai::Answer::text).unwrap_or_default(),
             C::PageSpeedStatus => r.pagespeed.as_ref().map(|p| p.status()).unwrap_or_default(),
             C::PageSpeed(m) => r.pagespeed.as_ref().and_then(|p| p.value(m)).map(|v| m.text(v)).unwrap_or_default(),
             C::A11yAll => r.audit.a11y.iter().map(|(_, n)| n).sum::<u32>().to_string(),

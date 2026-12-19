@@ -392,7 +392,7 @@ pub fn is_secret_header(name: &str) -> bool {
     ["authorization", "cookie", "token", "secret", "password", "api-key", "apikey"].iter().any(|s| name.contains(s))
 }
 
-fn without_secrets<S: serde::Serializer>(headers: &[(String, String)], s: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn without_secrets<S: serde::Serializer>(headers: &[(String, String)], s: S) -> Result<S::Ok, S::Error> {
     s.collect_seq(headers.iter().filter(|(name, _)| !is_secret_header(name)))
 }
 
@@ -402,6 +402,8 @@ pub struct ApiAccess {
     pub pagespeed_key: Secret,
     /// Where the PageSpeed API is, when not at Google (the tests' own server).
     pub pagespeed_endpoint: Option<String>,
+    /// The AI providers' keys.
+    pub ai_keys: std::collections::BTreeMap<crate::ai::Provider, Secret>,
 }
 
 /// An HTTP proxy every request goes through. The password is kept in memory only.
@@ -730,6 +732,7 @@ pub struct CrawlConfig {
     /// Hosts (or URL prefixes) treated as internal, such as a site's CDN.
     pub cdns: Vec<String>,
     pub pagespeed: crate::pagespeed::PageSpeedConfig,
+    pub ai: crate::ai::AiConfig,
     #[serde(skip)]
     pub apis: ApiAccess,
     #[serde(skip)]
@@ -1023,6 +1026,7 @@ impl Default for CrawlConfig {
             rewrite: UrlRewrite::default(),
             cdns: Vec::new(),
             pagespeed: Default::default(),
+            ai: Default::default(),
             apis: ApiAccess::default(),
             auth: Authentication::default(),
             system: SystemSettings::default(),
@@ -1219,6 +1223,8 @@ mod tests {
         c.depth_limit = Limit { on: true, value: 3 };
         c.auth.credentials.push(Credential { target: "a.test".into(), username: "u".into(), password: "secret".into() });
         c.apis.pagespeed_key = Secret("secret".into());
+        c.apis.ai_keys.insert(crate::ai::Provider::OpenAi, Secret("secret".into()));
+        c.ai.openai.headers.push(("Authorization".into(), "Bearer secret".into()));
         c.http_headers = [("Authorization", "Bearer secret"), ("X-Api-Key", "secret"), ("Accept-Language", "tr")].map(|(k, v)| (k.into(), v.into())).into();
         let json = c.to_json();
         assert!(!json.contains("secret"));

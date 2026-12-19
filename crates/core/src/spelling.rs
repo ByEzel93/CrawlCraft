@@ -307,6 +307,11 @@ enum Step {
     EndIncluded,
 }
 
+/// The text of a page's [cleaned](ContentArea::cleaned) content area, a paragraph a line.
+pub fn plain_text(html: &str, area: &ContentArea) -> String {
+    paragraphs(html, area, "").iter().map(|p| p.text.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
 /// The text of a page's [cleaned](ContentArea::cleaned) content area in paragraphs, as written in
 /// `language`.
 pub fn paragraphs(html: &str, area: &ContentArea, language: &str) -> Vec<Paragraph> {

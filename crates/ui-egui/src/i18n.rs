@@ -204,6 +204,12 @@ pub fn cell(col: crawlcraft_core::Column, value: String) -> String {
         C::IndexabilityStatus => value.split(',').map(tr).collect::<Vec<_>>().join(", "),
         C::Indexability | C::Status | C::Readability if !value.is_empty() => tr(&value),
         C::PageSpeedStatus => message(&value),
+        // "Success", or each failed prompt's name with the reason.
+        C::AiStatus => value
+            .split("; ")
+            .map(|one| one.split_once(": ").map_or_else(|| tr(one), |(name, why)| format!("{name}: {}", problem(why))))
+            .collect::<Vec<_>>()
+            .join("; "),
         C::CheckedLanguage => match value.strip_suffix(" (no dictionary)") {
             Some(tag) => tr_args("{0} (no dictionary)", &[tag]),
             None => value,

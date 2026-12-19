@@ -17,6 +17,9 @@ within a week, agree a date for the fix and its disclosure with you, and credit 
 - **Passwords** for HTTP authentication, the cookies of sites logged in to, and request headers that
   hold a key or password, are held in memory only and never written to profiles, saved crawls, settings or logs. A password is sent only to
   the server it was entered for.
+- **API keys** are held in memory only too. One from an environment variable is sent only to the provider's
+  own server, so a configuration that names another server doesn't get it.
+- **AI prompts** send the page content they name to the provider chosen, and only once it is connected.
 - **Exports:** text from a crawled site can't run as a formula in a spreadsheet.
 - **Updates:** an update is downloaded only from this repository's own release, checked against
   the release's `SHA256SUMS.txt` and, on macOS, against the app's bundle id and version, before

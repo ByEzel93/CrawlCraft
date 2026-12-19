@@ -3,7 +3,7 @@
 use crate::i18n::tr;
 use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, SearchIn, SearchMode, search_pattern};
 
-fn combo<T: Copy + PartialEq>(
+pub(crate) fn combo<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
     value: &mut T,

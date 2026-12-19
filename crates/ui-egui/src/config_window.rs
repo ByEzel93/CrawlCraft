@@ -49,6 +49,7 @@ pub enum Page {
     CustomJavaScript,
     ApiAccess,
     PageSpeedApi,
+    Ai,
     Authentication,
     StandardsAuth,
     FormsAuth,
@@ -72,7 +73,7 @@ pub const TREE: &[(Page, &[Page])] = &[
     (P::UserAgent, &[]),
     (P::HttpHeader, &[]),
     (P::Custom, &[P::CustomSearch, P::CustomExtraction, P::LinkPositions, P::CustomJavaScript]),
-    (P::ApiAccess, &[P::PageSpeedApi]),
+    (P::ApiAccess, &[P::PageSpeedApi, P::Ai]),
     (P::Authentication, &[P::StandardsAuth, P::FormsAuth, P::Profiles]),
     (P::Segments, &[]),
     (P::CrawlAnalysis, &[]),
@@ -118,6 +119,7 @@ impl Page {
             P::CustomJavaScript => "Custom JavaScript",
             P::ApiAccess => "API Access",
             P::PageSpeedApi => "PageSpeed",
+            P::Ai => "AI",
             P::Authentication => "Authentication",
             P::StandardsAuth => "Standards Based",
             P::FormsAuth => "Forms Based",
@@ -167,6 +169,7 @@ impl Page {
                 "Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it must match the whole path."
             }
             P::ApiAccess => "Add what other services know about the crawled pages.",
+            P::Ai => "Have a language model read the crawled pages and answer your own prompts about them. Answers show in the AI tab.",
             P::PageSpeedApi => "Have Google's PageSpeed Insights API test the crawled pages. Results show in the PageSpeed tab.",
             P::Speed => "How many requests run at once, and how many a second at most.",
             P::UserAgent => "The user-agent sent with each request, and the one robots.txt is read for.",
@@ -195,7 +198,7 @@ impl Page {
     /// how its results are read.
     fn while_loaded(self) -> Editable {
         match self {
-            P::Speed | P::Duplicates | P::Segments | P::CrawlAnalysis | P::PageSpeedApi => Editable::All,
+            P::Speed | P::Duplicates | P::Segments | P::CrawlAnalysis | P::PageSpeedApi | P::Ai => Editable::All,
             P::Preferences | P::Advanced => Editable::Some,
             _ => Editable::None,
         }
@@ -297,6 +300,7 @@ impl Page {
             P::Duplicates => &["duplicates"],
             P::CrawlAnalysis => &["crawl_analysis"],
             P::PageSpeedApi => &["pagespeed"],
+            P::Ai => &["ai"],
             P::Segments => &["segments"],
             P::Markdown => &["markdown"],
             P::Spelling => &["spelling"],
@@ -347,6 +351,7 @@ pub struct State {
     /// The Custom JavaScript page: the URL to try a snippet on, and how that went.
     pub snippet_url: String,
     pub snippet_trial: crate::snippets_window::Trying,
+    pub ai: crate::ai_panes::State,
     pub robots: crate::robots_window::Editing,
     pub spelling: crate::spelling_window::State,
 }
@@ -358,6 +363,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_ui.row = None;
     shell.config_ui.segment_test = None;
     shell.config_ui.snippet_trial = Default::default();
+    shell.config_ui.ai = Default::default();
     shell.config_ui.robots = Default::default();
     shell.config_ui.spelling = Default::default();
     if let Some(parent) = page.parent() {
@@ -396,6 +402,10 @@ pub fn errors(c: &CrawlConfig) -> Vec<(Page, String)> {
     if let Some((i, e)) = crawlcraft_core::snippets::problem(&c.snippets) {
         let name = c.snippets.get(i).map(|s| s.name.trim()).unwrap_or_default();
         out.push((P::CustomJavaScript, format!("{name}: {}", tr(e))));
+    }
+    if let Some((i, e)) = crawlcraft_core::ai::problem(c) {
+        let name = c.ai.prompts.get(i).map(|p| p.name.trim()).unwrap_or_default();
+        out.push((P::Ai, format!("{name}: {}", crate::i18n::problem(&e))));
     }
     if let Some((i, e)) = crawlcraft_core::config::custom_robots_problem(&c.custom_robots) {
         let site = c.custom_robots.get(i).map(|s| s.site.trim()).unwrap_or_default();

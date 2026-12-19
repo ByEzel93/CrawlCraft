@@ -86,13 +86,27 @@ fn proxy(p: &crawlcraft_core::ProxySettings) -> Option<ureq::Proxy> {
 
 /// GETs `url`. `Err` carries the reason there was no response (shown as the Status).
 pub fn get(client: &Client, url: &str, limit: u64, headers: &[(String, String)]) -> Result<Fetched, Failure> {
-    let started = Instant::now();
-    client.wire.reset();
-    let mut req = client.agent.get(url);
+    let req = with(client.agent.get(url), headers);
+    send(client, limit, || req.call())
+}
+
+/// POSTs `body` to `url`, as [`get`] GETs.
+pub fn post(client: &Client, url: &str, limit: u64, headers: &[(String, String)], body: &str) -> Result<Fetched, Failure> {
+    let req = with(client.agent.post(url), headers);
+    send(client, limit, || req.send(body))
+}
+
+fn with<B>(mut req: ureq::RequestBuilder<B>, headers: &[(String, String)]) -> ureq::RequestBuilder<B> {
     for (k, v) in headers.iter().filter(|(k, _)| !k.trim().is_empty()) {
         req = req.header(k.trim(), v.as_str());
     }
-    let mut resp = req.call().map_err(|e| Failure { kind: kind(&e, started.elapsed()), reason: describe(e) })?;
+    req
+}
+
+fn send(client: &Client, limit: u64, go: impl FnOnce() -> Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Fetched, Failure> {
+    let started = Instant::now();
+    client.wire.reset();
+    let mut resp = go().map_err(|e| Failure { kind: kind(&e, started.elapsed()), reason: describe(e) })?;
     let status = resp.status();
     let reason = status.canonical_reason().unwrap_or("").to_string();
     let mut headers: Vec<(String, String)> = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();

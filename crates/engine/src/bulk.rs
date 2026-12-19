@@ -630,9 +630,8 @@ fn page_file(what: PageFile, source: &str, r: &PageRecord, area: &ContentArea, o
     match what {
         PageFile::Source => Some(("html", source.to_string())),
         PageFile::Text => {
-            let found = crawlcraft_core::spelling::paragraphs(source, area, "");
-            let text: Vec<&str> = found.iter().map(|p| p.text.trim()).filter(|t| !t.is_empty()).collect();
-            (!text.is_empty()).then(|| ("txt", text.join("\n") + "\n"))
+            let text = crawlcraft_core::spelling::plain_text(source, area);
+            (!text.is_empty()).then(|| ("txt", text + "\n"))
         }
         PageFile::Markdown => {
             let title = r.titles.first().map(String::as_str).unwrap_or_default();

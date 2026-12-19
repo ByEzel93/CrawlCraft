@@ -8,6 +8,7 @@
 //! - [`html`]: a small, forgiving HTML scanner that pulls out the SEO elements of a page.
 //! - [`markdown`]: a page's content as Markdown.
 //! - [`page`]: the record kept for every URL the crawl meets.
+//! - [`ai`]: prompts that AI providers run on a page, and their answers.
 //! - [`pagespeed`]: what the PageSpeed API says about a page.
 //! - [`config`]: crawl settings and filter thresholds.
 //! - [`rules`]: URL Rewriting, Include, Exclude, CDNs and subdomains, applied before queueing.
@@ -17,6 +18,7 @@
 //! - [`tabs`]: the tabs, their filters and columns, and which records each filter keeps.
 
 pub mod a11y;
+pub mod ai;
 pub mod archive;
 pub mod codes;
 pub mod config;

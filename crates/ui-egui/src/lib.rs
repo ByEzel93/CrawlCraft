@@ -15,6 +15,7 @@ pub mod debug_window;
 pub mod details;
 pub mod i18n;
 pub mod issues_pane;
+mod link_panes;
 pub mod list_mode;
 pub mod main_table;
 pub mod markdown;
@@ -184,9 +185,6 @@ type RowKey = (u64, TabId, FilterId, String, Option<(usize, bool)>);
 /// What a lower tab's lines about a page depend on: tab, view generation, URL and search.
 type PageRowsKey = (DetailTab, u64, String, String);
 
-/// What the lower window's link rows depend on: view generation, table, URLs and search.
-type DetailLinksKey = (u64, crawlcraft_engine::LinkTable, Vec<String>, String);
-
 /// The rows of the current tab and filter, sorted, cached by data generation.
 #[derive(Default)]
 struct RowCache {
@@ -222,8 +220,8 @@ pub struct Shell {
     /// The selected rows of the lower table, and what the table showed when they were picked.
     pub detail_selection: widgets::RowSelection,
     detail_context: Option<(DetailTab, Vec<String>, String)>,
-    /// The link rows the lower table shows, cached by view generation, table and URLs.
-    detail_links: Option<(DetailLinksKey, Arc<Vec<crawlcraft_engine::LinkRow>>)>,
+    /// The link tables of the lower window.
+    pub links: link_panes::State,
     /// The structured data or PageSpeed lines shown in the lower window, by tab, data generation and
     /// address.
     page_rows: Option<(PageRowsKey, Arc<details::TextRows>)>,
@@ -304,7 +302,7 @@ impl Default for Shell {
             anchor_url: None,
             detail_selection: widgets::RowSelection::default(),
             detail_context: None,
-            detail_links: None,
+            links: Default::default(),
             page_rows: None,
             cell_popup: None,
             detail_tab: DetailTab::UrlDetails,
@@ -517,30 +515,6 @@ impl Shell {
         let rows = self.visible_rows();
         let sel = &self.selection;
         self.session.with_data(|d| rows.iter().filter_map(|&i| d.records.get(i)).filter(|r| sel.contains(&r.address)).map(|r| r.address.clone()).collect())
-    }
-
-    /// The lower window's rows of `table` for `urls`, worked out again only when they change.
-    pub fn detail_links(&mut self, table: crawlcraft_engine::LinkTable, urls: Vec<String>) -> Arc<Vec<crawlcraft_engine::LinkRow>> {
-        /// The most rows the lower table shows; Export writes them all.
-        const SHOWN: usize = 5000;
-        let key = (self.session.view_generation(), table, urls, self.detail_needle());
-        if let Some((k, rows)) = &self.detail_links
-            && *k == key
-        {
-            return rows.clone();
-        }
-        let rows = self.session.with_data(|d| {
-            if key.3.is_empty() {
-                return crawlcraft_engine::links::rows(d, table, &key.2, SHOWN);
-            }
-            let mut all = crawlcraft_engine::links::rows(d, table, &key.2, usize::MAX);
-            all.retain(|l| (0..crawlcraft_engine::LINK_HEADERS.len()).any(|c| details::link_cell(l, c).to_lowercase().contains(&key.3)));
-            all.truncate(SHOWN);
-            all
-        });
-        let rows = Arc::new(rows);
-        self.detail_links = Some((key, rows.clone()));
-        rows
     }
 
     /// The lower tab's lines about a page, worked out by `make` again only when they change.

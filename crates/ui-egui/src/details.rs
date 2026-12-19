@@ -78,7 +78,8 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
         match table {
             Some(table) => {
                 let path = shell.export_path(table.id(), "csv");
-                shell.run(Command::ExportLinks { table, urls: urls.clone(), path });
+                let view = shell.links.view(table);
+                shell.run(Command::ExportLinks { table, urls: urls.clone(), view, path });
             }
             None if language => {
                 let path = shell.export_path(Report::LanguageErrors.id(), "csv");
@@ -93,10 +94,13 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     if language {
         crate::proofing_panes::toolbar(shell, ui, &urls);
     }
+    if let Some(table) = table {
+        crate::link_panes::toolbar(shell, ui, table);
+    }
     if matches!(shell.detail_tab, DetailTab::SerpSnippet | DetailTab::RenderedPage | DetailTab::ViewSource) {
         return;
     }
-    let half = ui.max_rect().width() / 2.0 - 8.0;
+    let half = (ui.max_rect().width() / 2.0 - 8.0).min(ui.available_width() - 6.0).max(80.0);
     ui.add_space((ui.available_width() - half).max(0.0));
     search_field(ui, &mut shell.detail_search, half, "detail_search", &tr("Search..."), true);
 }
@@ -115,10 +119,12 @@ fn link_table(tab: DetailTab) -> Option<LinkTable> {
 /// What the lower table lists: text rows, or the selected URLs' link rows.
 pub(crate) type TextRows = Vec<Vec<String>>;
 
-enum Rows {
+pub(crate) enum Rows {
     Text(Vec<Vec<String>>),
     Shared(std::sync::Arc<TextRows>),
     Links(std::sync::Arc<Vec<LinkRow>>),
+    /// Links put together by anchor text.
+    Anchors(LinkTable, std::sync::Arc<TextRows>),
     Language(std::sync::Arc<Vec<OnPage>>),
 }
 
@@ -126,7 +132,7 @@ impl Rows {
     fn len(&self) -> usize {
         match self {
             Rows::Text(r) => r.len(),
-            Rows::Shared(r) => r.len(),
+            Rows::Shared(r) | Rows::Anchors(_, r) => r.len(),
             Rows::Links(r) => r.len(),
             Rows::Language(r) => r.len(),
         }
@@ -135,23 +141,10 @@ impl Rows {
     fn cell(&self, row: usize, col: usize) -> String {
         match self {
             Rows::Text(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
-            Rows::Shared(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
+            Rows::Shared(r) | Rows::Anchors(_, r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
             Rows::Language(r) => r.get(row).map(|e| crate::proofing_panes::cell(e, col)).unwrap_or_default(),
-            Rows::Links(r) => r.get(row).map(|l| link_cell(l, col)).unwrap_or_default(),
+            Rows::Links(r) => r.get(row).map(|l| crate::link_panes::cell(l, col)).unwrap_or_default(),
         }
-    }
-}
-
-pub(crate) fn link_cell(l: &LinkRow, col: usize) -> String {
-    match col {
-        0 => tr(l.kind.label()),
-        1 => l.from.clone(),
-        2 => l.to.clone(),
-        3 => l.anchor.clone(),
-        4 => l.alt.clone(),
-        5 => tr(if l.follow { "True" } else { "False" }),
-        6 => l.status.clone(),
-        _ => l.position.to_string(),
     }
 }
 
@@ -171,9 +164,8 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         && record.is_some()
     {
         let urls = shell.selected_urls();
-        shell.detail_context((tab, urls.clone()));
-        let rows = Rows::Links(shell.detail_links(table, urls));
-        return table_of(shell, ui, &rows, true);
+        shell.detail_context((tab, urls));
+        return crate::link_panes::body(shell, ui, table);
     }
     if tab == DetailTab::SpellingDetails && record.is_some() {
         let urls = shell.selected_urls();
@@ -237,8 +229,14 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
 }
 
 /// Draws the lower table with its selection, keys and context menu; returns how many rows it has.
-fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize {
+pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize {
+    let anchors;
     let names: &[&str] = match shell.detail_tab {
+        _ if matches!(rows, Rows::Links(_)) => &LINK_HEADERS,
+        _ if let Rows::Anchors(table, _) = rows => {
+            anchors = crawlcraft_engine::links::anchor_headers(*table);
+            &anchors
+        }
         DetailTab::UrlDetails | DetailTab::HttpHeaders | DetailTab::SerpSnippet | DetailTab::ViewSource | DetailTab::RenderedPage => &["Name", "Value"],
         DetailTab::ChromeConsoleLog => &["Type", "Message"],
         DetailTab::Cookies => &["Cookie Name", "Cookie Value", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite"],
@@ -251,7 +249,10 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
     };
     let headers: Vec<String> = names.iter().map(|h| tr(h)).collect();
     let widths: Vec<f32> = match names.len() {
-        _ if names == LINK_HEADERS => vec![90.0, 300.0, 300.0, 180.0, 140.0, 60.0, 90.0, 110.0],
+        _ if names == LINK_HEADERS => {
+            vec![110.0, 300.0, 300.0, 180.0, 140.0, 120.0, 60.0, 70.0, 110.0, 90.0, 100.0, 120.0, 110.0, 300.0, 110.0, 130.0, 90.0, 110.0]
+        }
+        _ if matches!(rows, Rows::Anchors(..)) => vec![200.0, 80.0, 130.0, 100.0, 140.0, 110.0, 120.0, 120.0],
         2 => vec![260.0, 900.0],
         _ if shell.detail_tab == DetailTab::StructuredDataDetails => vec![190.0, 190.0, 80.0, 520.0],
         _ if shell.detail_tab == DetailTab::PageSpeedDetails => vec![170.0, 330.0, 90.0, 110.0, 100.0, 80.0, 300.0],
@@ -260,11 +261,18 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
         8 => vec![160.0, 260.0, 160.0, 80.0, 200.0, 70.0, 80.0, 80.0],
         n => vec![160.0; n],
     };
-    let numeric: Vec<bool> =
-        names.iter().map(|h| matches!(*h, "Status Code" | "Elements" | "Size (Bytes)" | "Savings (Bytes)" | "Savings (ms)" | "Time (ms)")).collect();
+    let counts = matches!(rows, Rows::Anchors(..));
+    let numeric: Vec<bool> = names
+        .iter()
+        .enumerate()
+        .map(|(i, h)| {
+            (counts && (1..7).contains(&i))
+                || matches!(*h, "Status Code" | "Elements" | "Size (Bytes)" | "Transferred (Bytes)" | "Savings (Bytes)" | "Savings (ms)" | "Time (ms)")
+        })
+        .collect();
     let mut state: TableState = std::mem::take(&mut shell.detail_table);
     state.ensure(&widths);
-    let id = format!("detail_{:?}", shell.detail_tab);
+    let id = format!("detail_{:?}_{}", shell.detail_tab, names.len());
     let name = tr(shell.detail_tab.title());
     let empty = if has_url && !shell.detail_needle().is_empty() {
         tr("Nothing matches the search")
@@ -320,7 +328,7 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
     let picked: Vec<&LinkRow> = shell.detail_selection.rows.iter().filter_map(|&r| links.get(r)).collect();
     let ends = |to: bool| -> Vec<String> {
         let mut seen = std::collections::HashSet::new();
-        picked.iter().map(|l| if to { l.to.clone() } else { l.from.clone() }).filter(|u| seen.insert(u.clone())).collect()
+        picked.iter().map(|l| if to { l.link.to.clone() } else { l.link.from.clone() }).filter(|u| seen.insert(u.clone())).collect()
     };
     let (sources, targets) = (ends(false), ends(true));
     if ui.button(tr("Open Source in Browser")).clicked() {

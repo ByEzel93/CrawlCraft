@@ -111,6 +111,8 @@ pub enum Command {
     ExportLinks {
         table: LinkTable,
         urls: Vec<String>,
+        /// Which of the links, and whether one by one or by their anchor text.
+        view: crate::links::LinkView,
         path: PathBuf,
     },
     ExportLanguageErrors {
@@ -284,8 +286,10 @@ impl Session {
                 let n = self.with_data(|d| export::rows_csv(d, &a, tab, &urls, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
-            Command::ExportLinks { table, urls, path } => {
-                let n = self.with_data(|d| crate::links::csv(d, table, &urls, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+            Command::ExportLinks { table, urls, view, path } => {
+                let phrases = self.config().non_descriptive_anchors;
+                let t = self.with_data(|d| crate::links::table(d, table, &urls, &view, &phrases));
+                let n = crate::reports::csv(&t, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
             Command::ExportLanguageErrors { urls, path } => {

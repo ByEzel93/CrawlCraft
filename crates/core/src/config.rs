@@ -1036,7 +1036,7 @@ impl CrawlConfig {
             K::Swf => (self.crawl_swf, self.store_swf),
             K::Iframe => (self.crawl_iframes, self.store_iframes),
             K::Canonical => (self.crawl_canonicals, self.store_canonicals),
-            K::Pagination => (self.crawl_pagination, self.store_pagination),
+            K::RelNext | K::RelPrev => (self.crawl_pagination, self.store_pagination),
             K::Hreflang => (self.crawl_hreflang, self.store_hreflang),
             K::Amp => (self.crawl_amp, self.store_amp),
             K::MetaRefresh | K::HttpRefresh => (self.crawl_meta_refresh, self.store_meta_refresh),

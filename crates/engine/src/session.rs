@@ -17,8 +17,8 @@ use crate::render::{Rendered, Renderer};
 use crawlcraft_core::html::{self, Scanned};
 use crawlcraft_core::tabs::indexability_of;
 use crawlcraft_core::{
-    Analysis, AnalysisOptions, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkRecord, PageAudit, PageRecord, SitemapInfo, a11y, custom, sitemap, structured,
-    urls,
+    Analysis, AnalysisOptions, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkRecord, PageAudit, PageRecord, PathType, SitemapInfo, a11y, custom, sitemap,
+    structured, urls,
 };
 use url::Url;
 
@@ -187,6 +187,8 @@ pub(crate) struct Shared {
     per_host: HashMap<String, u32>,
     /// URLs queued per Limit by URL Path rule.
     per_path: HashMap<usize, u32>,
+    /// The texts many links share, each kept once.
+    pub(crate) texts: crate::links::Texts,
     /// Pages to ask the PageSpeed API about.
     pub(crate) pagespeed: crate::pagespeed::Queue,
     /// Speed: the earliest the next request may start.
@@ -230,6 +232,7 @@ impl Shared {
             per_depth: HashMap::new(),
             per_host: HashMap::new(),
             per_path: HashMap::new(),
+            texts: Default::default(),
             pagespeed: Default::default(),
             next_slot: None,
             throttle: Throttle::default(),
@@ -1172,7 +1175,7 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         let saved = if original.is_some() { text.as_bytes() } else { &f.body };
         archive(shared, config, url, true, f.status, Ok(saved));
         let rules = lock(shared).rules.clone();
-        let s = scan_page(&text, &rules);
+        let mut s = scan_page(&text, &rules);
         r.titles = s.titles.clone();
         r.meta_descriptions = s.meta_descriptions.clone();
         r.meta_keywords = s.meta_keywords.clone();
@@ -1200,7 +1203,7 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
             r.audit.language = checker.check(&r, &text).map(Box::new);
         }
         if let Some((raw, rd)) = original {
-            js_audit(&mut r, &raw, rd, &s, &base, &rules);
+            js_audit(&mut r, &raw, rd, &mut s, &base, &rules);
             const CAP: usize = 512 * 1024;
             r.rendered_source = Some(if text.len() > CAP { text.chars().take(CAP).collect() } else { text.clone() });
             r.source = Some(if raw.len() > CAP { raw.chars().take(CAP).collect() } else { raw });
@@ -1238,7 +1241,7 @@ fn scan_page(html: &str, rules: &UrlRules) -> Scanned {
 }
 
 /// Compares the original HTML with the rendered one and keeps what the browser reported.
-fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &Scanned, base: &Url, rules: &UrlRules) {
+fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &mut Scanned, base: &Url, rules: &UrlRules) {
     let o = scan_page(raw, rules);
     let resolve = |v: &[String]| v.iter().filter_map(|h| urls::resolve(base, h)).map(|u| u.to_string()).collect::<Vec<_>>();
     let links = |s: &Scanned| {
@@ -1252,6 +1255,7 @@ fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &Scanned, bas
     let before = links(&o);
     let mut js_outlinks: Vec<String> = links(rendered).into_iter().filter(|l| !before.contains(l)).collect();
     js_outlinks.sort();
+    crate::links::compare(o.links, &mut rendered.links, base);
     let p = rd.probe;
     for (rule, n) in [("color-contrast", p.contrast_fails), ("target-size", p.small_targets)] {
         if n > 0
@@ -1456,6 +1460,13 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
                 has_size_attrs: l.has_size_attrs,
                 has_title: l.has_title,
                 position: l.position.clone(),
+                path: l.path.clone(),
+                title: l.title.as_str().into(),
+                target: l.target.as_str().into(),
+                rel: l.rel.as_str().into(),
+                path_type: PathType::of(&l.href),
+                origin: l.origin,
+                internal: None,
             };
             let Some(u) = urls::resolve_link(&base, &l.href, keep_fragment).map(|u| rules.rewrite(&u)) else {
                 if config.crawl_invalid_links
@@ -1506,7 +1517,7 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
             }
         }
     }
-    for (list, kind) in [(&record.rel_next, LinkKind::Pagination), (&record.rel_prev, LinkKind::Pagination)] {
+    for (list, kind) in [(&record.rel_next, LinkKind::RelNext), (&record.rel_prev, LinkKind::RelPrev)] {
         for to in list {
             if config.store_pagination {
                 out.links.push(LinkRecord::declared(&from, to, kind));
@@ -1533,7 +1544,11 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     let rules = s.rules.clone();
     let from = record.address.clone();
     let mut redirect_target = record.redirect_url.as_deref().and_then(|u| Url::parse(u).ok()).filter(|_| job.hops < config.max_redirects);
-    let Gathered { links, refreshes, targets, invalid } = gather(&mut record, scanned.as_ref(), config, &rules, start);
+    let Gathered { mut links, refreshes, targets, invalid } = gather(&mut record, scanned.as_ref(), config, &rules, start);
+    for l in &mut links {
+        l.internal = Some(Url::parse(&l.to).map_or_else(|_| invalid_is_internal(start, &l.to), |u| rules.is_internal(start, &u)));
+        s.texts.share(l);
+    }
     if let Some(sm) = sitemap {
         read_sitemap(s, &record, sm, config, start);
     }

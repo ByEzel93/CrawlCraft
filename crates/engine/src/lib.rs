@@ -27,6 +27,6 @@ mod wire;
 
 pub use commands::{COMMANDS, Command, CommandInfo};
 pub use issues::{Issue, IssueKind, Priority};
-pub use links::{LINK_HEADERS, LinkRow, LinkTable};
+pub use links::{AnchorRow, LINK_HEADERS, LinkGroup, LinkRow, LinkTable, LinkView};
 pub use overview::FilterCounts;
 pub use session::{CrawlData, CrawlMode, ListSummary, Progress, Session, SpiderState};

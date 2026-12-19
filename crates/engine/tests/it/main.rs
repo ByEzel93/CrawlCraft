@@ -123,13 +123,20 @@ fn link_tables_of_several_urls_are_put_together_and_exported_whole() {
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
     s.wait(|_| {});
     let (start, linked) = (format!("{base}/"), format!("{base}/linked"));
-    let one = s.with_data(|d| crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Inlinks, std::slice::from_ref(&linked), usize::MAX).len());
-    let both = s.with_data(|d| crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Inlinks, &[linked.clone(), start.clone()], usize::MAX).len());
-    let start_only = s.with_data(|d| crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Inlinks, std::slice::from_ref(&start), usize::MAX).len());
+    let one = s.with_data(|d| {
+        crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Inlinks, std::slice::from_ref(&linked), &Default::default(), usize::MAX).len()
+    });
+    let both = s.with_data(|d| {
+        crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Inlinks, &[linked.clone(), start.clone()], &Default::default(), usize::MAX).len()
+    });
+    let start_only = s.with_data(|d| {
+        crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Inlinks, std::slice::from_ref(&start), &Default::default(), usize::MAX).len()
+    });
     assert!(one > 0);
     assert_eq!(both, one + start_only);
     let path = std::env::temp_dir().join(format!("crawlcraft-inlinks-{}.csv", std::process::id()));
-    s.dispatch(Command::ExportLinks { table: crawlcraft_engine::LinkTable::Inlinks, urls: vec![linked, start], path: path.clone() }).expect("export");
+    s.dispatch(Command::ExportLinks { table: crawlcraft_engine::LinkTable::Inlinks, urls: vec![linked, start], view: Default::default(), path: path.clone() })
+        .expect("export");
     let lines = std::fs::read_to_string(&path).expect("read").lines().count();
     let _ = std::fs::remove_file(&path);
     assert_eq!(lines, both + 1, "a header and every row");
@@ -505,9 +512,43 @@ fn the_link_tables_show_where_each_link_sits() {
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
     s.wait(|_| {});
-    let rows = s.with_data(|d| crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Outlinks, &[format!("{base}/")], usize::MAX));
-    let got: Vec<(&str, &str)> = rows.iter().map(|r| (r.to.trim_start_matches(&base), &*r.position)).collect();
+    let rows =
+        s.with_data(|d| crawlcraft_engine::links::rows(d, crawlcraft_engine::LinkTable::Outlinks, &[format!("{base}/")], &Default::default(), usize::MAX));
+    let got: Vec<(&str, &str)> = rows.iter().map(|r| (r.link.to.trim_start_matches(&base), &*r.link.position)).collect();
     assert_eq!(got, [("/menu", "Navigation"), ("/sale", "Promo")]);
+}
+
+#[test]
+fn links_can_be_hidden_and_put_together_by_anchor_text() {
+    use crawlcraft_core::{LinkOrigin, PathType};
+    use crawlcraft_engine::{LinkGroup, LinkTable, LinkView, links};
+    const PAGE: &str = r#"<html><body><a href="/a" rel="nofollow" target="_blank">More</a><a href="b">more</a><a href="/b">More</a>
+        <a href="/b"><img src="/i.png" alt="More"></a><a href="//x.test/">Other</a></body></html>"#;
+    let base = serve_with(|_| PAGE.into());
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.check_external = false;
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let urls = [format!("{base}/")];
+    let rows = |view: &LinkView| s.with_data(|d| links::rows(d, LinkTable::Outlinks, &urls, view, usize::MAX));
+    let all = rows(&LinkView::default());
+    let first = &all[0].link;
+    assert_eq!((&*first.rel, &*first.target, &*first.path, first.origin), ("nofollow", "_blank", "/html/body/a", LinkOrigin::Html));
+    let types: Vec<PathType> = all.iter().map(|r| r.link.path_type).collect();
+    assert_eq!(types, [PathType::RootRelative, PathType::PathRelative, PathType::RootRelative, PathType::RootRelative, PathType::ProtocolRelative]);
+
+    let mut view = LinkView::default();
+    for g in [LinkGroup::External, LinkGroup::Nofollow] {
+        view.hidden[LinkGroup::ALL.iter().position(|x| *x == g).expect("group")] = true;
+    }
+    assert_eq!(rows(&view).len(), 3, "without the external and the nofollow link");
+
+    let anchors = s.with_data(|d| links::anchors(d, LinkTable::Outlinks, &urls, &LinkView::default(), &["more".into()]));
+    let more = &anchors[0];
+    assert_eq!((more.text.as_str(), more.links, more.with_alt, more.unique, more.follow, more.non_descriptive), ("More", 3, 1, 2, 2, true));
+    assert_eq!(anchors.iter().map(|a| a.links).sum::<usize>(), all.len());
 }
 
 #[test]

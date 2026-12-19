@@ -3,7 +3,7 @@
 //! It isn't a full HTML parser: it never builds a tree and tolerates broken markup.
 
 use crate::config::ContentArea;
-use crate::page::LinkKind;
+use crate::page::{LinkKind, LinkOrigin};
 
 /// One link or resource reference found in the page.
 #[derive(Clone, Debug, Default)]
@@ -22,14 +22,21 @@ pub struct ScannedLink {
     pub srcset: bool,
     /// The page area the link sits in ([`ScanRules::position`]); empty when none is asked for.
     pub position: std::sync::Arc<str>,
+    /// The link's path: the open elements from `html` down to its own.
+    pub path: std::sync::Arc<str>,
+    /// The element's `title`, `target` and `rel`.
+    pub title: String,
+    pub target: String,
+    pub rel: String,
+    /// Set when the served page is compared with the rendered one.
+    pub origin: LinkOrigin,
 }
 
 /// Names the page area a link path is in.
 pub type NamePath<'a> = dyn Fn(&str) -> std::sync::Arc<str> + 'a;
 
 /// What a scan makes of the place things have in the page. A link's path is the open elements from
-/// `html` down to its own, each with its `id` and `class` (`/html/body/footer[@class='site']/a`);
-/// none is built when neither link rule is given.
+/// `html` down to its own, each with its `id` and `class` (`/html/body/footer[@class='site']/a`).
 #[derive(Clone, Copy, Default)]
 pub struct ScanRules<'a> {
     /// Whether the link is left out, as if it weren't there.
@@ -91,6 +98,16 @@ struct OpenElements<'a> {
 struct Placed {
     left_out: bool,
     position: std::sync::Arc<str>,
+    path: std::sync::Arc<str>,
+}
+
+impl Placed {
+    /// Notes on a link where it is and what its element says of it.
+    fn mark(&self, link: &mut ScannedLink, attrs: &[(String, String)]) {
+        (link.position, link.path) = (self.position.clone(), self.path.clone());
+        let read = |name: &str| attr(attrs, name).map(|v| collapse(&v)).unwrap_or_default();
+        (link.title, link.target, link.rel) = (read("title"), read("target"), read("rel"));
+    }
 }
 
 impl OpenElements<'_> {
@@ -103,8 +120,9 @@ impl OpenElements<'_> {
             Some(f) if !left_out && links < MAX_POSITIONS => f(&self.path),
             _ => Default::default(),
         };
+        let path = if !left_out && links < MAX_POSITIONS { self.path.as_str().into() } else { Default::default() };
         self.path.truncate(before);
-        Placed { left_out, position }
+        Placed { left_out, position, path }
     }
 
     fn add(&mut self, label: &str) {
@@ -112,11 +130,6 @@ impl OpenElements<'_> {
             self.path.push('/');
             self.path.push_str(label);
         }
-    }
-
-    /// Whether links need their path.
-    fn has_paths(&self) -> bool {
-        self.rules.excluded.is_some() || self.rules.position.is_some()
     }
 
     fn is_open(&self, tag: &str) -> bool {
@@ -157,7 +170,7 @@ impl OpenElements<'_> {
         }
     }
 
-    fn open(&mut self, name: &str, attrs: &[(String, String)], label: Option<&str>) {
+    fn open(&mut self, name: &str, attrs: &[(String, String)], label: &str) {
         let (class, id) = (attr(attrs, "class"), attr(attrs, "id"));
         let included = self.content.include.picks(name, class.as_deref(), id.as_deref());
         let excluded = self.content.exclude.picks(name, class.as_deref(), id.as_deref());
@@ -165,9 +178,7 @@ impl OpenElements<'_> {
         self.excluded += usize::from(excluded);
         *self.tags.entry(name.to_string()).or_default() += 1;
         self.open.push(Open { tag: name.to_string(), before: self.path.len(), included, excluded });
-        if let Some(label) = label {
-            self.add(label);
-        }
+        self.add(label);
     }
 
     fn close(&mut self, name: &str) {
@@ -384,13 +395,12 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
             // The element's step in the path, and what the rules say of a link on it.
             let mut placed = Placed::default();
             place.implied_end(&name);
-            let label = place.has_paths().then(|| element_label(&name, &attrs));
+            let label = element_label(&name, &attrs);
             let astray = uncrawlable(&name, &attrs);
-            if let Some(label) = &label
-                && (matches!(name.as_str(), "a" | "img" | "amp-img" | "source" | "link" | "script" | "iframe" | "video" | "audio" | "embed" | "param")
-                    || !astray.is_empty())
+            if matches!(name.as_str(), "a" | "img" | "amp-img" | "source" | "link" | "script" | "iframe" | "video" | "audio" | "embed" | "param")
+                || !astray.is_empty()
             {
-                placed = place.place(label, out.links.len());
+                placed = place.place(&label, out.links.len());
             }
             if name == "script"
                 && !attrs.iter().any(|(n, v)| {
@@ -419,12 +429,9 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
                     if src.trim_start().starts_with("//") {
                         out.protocol_relative += 1;
                     }
-                    out.links.push(ScannedLink {
-                        href: src,
-                        kind: LinkKindSlot(Some(LinkKind::JavaScript)),
-                        position: placed.position.clone(),
-                        ..ScannedLink::default()
-                    });
+                    let mut link = ScannedLink { href: src, kind: LinkKindSlot(Some(LinkKind::JavaScript)), ..ScannedLink::default() };
+                    placed.mark(&mut link, &attrs);
+                    out.links.push(link);
                 }
                 let close_tag = format!("</{name}");
                 let body_end = find_ci(html, i, &close_tag).unwrap_or(b.len());
@@ -443,21 +450,25 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
                     (out.protocol_relative, out.empty_hrefs) = (before.1, before.2);
                 } else if name == "a" {
                     if let Some(a) = &mut cap.anchor {
-                        a.position = placed.position.clone();
+                        placed.mark(a, &attrs);
                     }
                 } else {
                     let media = [("video", LinkKind::Video), ("audio", LinkKind::Audio)].into_iter().find(|(t, _)| *t == name || place.is_open(t));
                     out.links.extend(embedded(&name, &attrs, media.map(|(_, k)| k)));
                     for l in &mut out.links[before.0..] {
-                        l.position = placed.position.clone();
+                        placed.mark(l, &attrs);
                     }
                 }
                 if !placed.left_out {
                     let kind = LinkKindSlot(Some(LinkKind::Uncrawlable));
-                    out.links.extend(astray.into_iter().map(|href| ScannedLink { href, kind, position: placed.position.clone(), ..ScannedLink::default() }));
+                    out.links.extend(astray.into_iter().map(|href| {
+                        let mut link = ScannedLink { href, kind, ..ScannedLink::default() };
+                        placed.mark(&mut link, &attrs);
+                        link
+                    }));
                 }
                 if place.stays_open(&name, inner.ends_with('/')) {
-                    place.open(&name, &attrs, label.as_deref());
+                    place.open(&name, &attrs, &label);
                 }
             }
         } else {

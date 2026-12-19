@@ -939,7 +939,14 @@ fn robots_for(shared: &Mutex<Shared>, agent: &fetch::Client, url: &Url, config: 
         return r.clone();
     }
     let own = config.custom_robots.iter().find(|c| c.on && c.origin().as_deref() == Some(origin.as_str()));
-    let body = own.map(|c| c.text.clone()).unwrap_or_else(|| crate::robots::download(agent, &origin, config).unwrap_or_default());
+    let body = match own {
+        Some(c) => c.text.clone(),
+        None => match crate::robots::download(agent, &origin, config) {
+            Ok(body) => body,
+            // Not kept, so the next URL on this origin asks again. Until an answer comes, this one is allowed.
+            Err(_) => return Arc::new(Robots::default()),
+        },
+    };
     let robots = Arc::new(Robots::parse(&body, &config.robots_user_agent));
     lock(shared).robots.insert(origin, robots.clone());
     robots

@@ -305,6 +305,51 @@ fn a_custom_robots_file_replaces_the_sites_and_blocked_urls_can_be_hidden() {
     assert_eq!(other, (0, Some((3, "Disallow: /priv".into()))));
 }
 
+/// Serves a robots.txt that answers 503 to its first request and disallows `/x` after that, and a
+/// home page linking to `/x`.
+fn serve_flaky_robots() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        let mut robots_asked = 0;
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let (status, body) = match path.as_str() {
+                "/robots.txt" => {
+                    robots_asked += 1;
+                    if robots_asked == 1 {
+                        ("503 Service Unavailable", String::new())
+                    } else {
+                        ("200 OK", "User-agent: *\nDisallow: /x\n".to_string())
+                    }
+                }
+                "/" => ("200 OK", r#"<html><body><a href="/x">x</a></body></html>"#.to_string()),
+                _ => ("200 OK", "<html><body>x</body></html>".to_string()),
+            };
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn a_failed_robots_request_is_asked_again_not_taken_for_no_rules() {
+    let base = serve_flaky_robots();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let x = s.with_data(|d| d.records.iter().find(|r| r.address.ends_with("/x")).map(|r| (r.status_code, r.blocked_by_robots)));
+    assert_eq!(x, Some((0, true)), "the answer after the 503 disallows /x, so /x is not fetched");
+}
+
 /// Serves a home page with two links that aren't valid URLs and one that is.
 fn serve_invalid() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");

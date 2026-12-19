@@ -25,6 +25,7 @@ use crawlcraft_core::{
 use url::Url;
 
 use crate::auth;
+use crate::charset;
 use crate::fetch::{self, Failure, Fetched};
 use crate::frontier::{Frontier, host_of};
 use crate::overview::FilterCounts;
@@ -1106,7 +1107,7 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         && let Ok(f) = &fetched
         && (200..300).contains(&f.status)
         && f.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("content-type") && v.to_ascii_lowercase().contains("html"))
-        && html::scan(&String::from_utf8_lossy(&f.body)).meta_fragment
+        && html::scan(&charset::decode_answer(&f.headers, &f.body)).meta_fragment
     {
         let mut hashbang = url.clone();
         hashbang.set_fragment(Some("!"));
@@ -1194,7 +1195,7 @@ fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url, config: &CrawlC
         r.redirect_url = r.header("location").and_then(|l| urls::resolve(url, l)).map(|u| u.to_string());
     }
     r.kind = ContentKind::Xml;
-    let parsed = (r.status_code == 200).then(|| sitemap::parse(&sitemap_xml(&f.body, config.max_body_bytes)));
+    let parsed = (r.status_code == 200).then(|| sitemap::parse(&charset::decode(&r.content_type, &inflated(&f.body, config.max_body_bytes))));
     r.sitemap_entries = parsed.as_ref().map(|p| p.locs.len());
     let (i, s) = indexability_of(&r, config);
     r.indexability = i;
@@ -1202,16 +1203,16 @@ fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url, config: &CrawlC
     Outcome { record: r, scanned: None, sitemap: parsed }
 }
 
-/// A sitemap's XML. A gzip file (`sitemap.xml.gz`, often served without `Content-Encoding`) is inflated
+/// A sitemap's bytes. A gzip file (`sitemap.xml.gz`, often served without `Content-Encoding`) is inflated
 /// first, up to `limit` bytes so a small file can't expand without bound; a damaged stream keeps the
 /// text that inflated before the damage.
-fn sitemap_xml(body: &[u8], limit: u64) -> String {
+fn inflated(body: &[u8], limit: u64) -> std::borrow::Cow<'_, [u8]> {
     if !body.starts_with(&[0x1f, 0x8b]) {
-        return String::from_utf8_lossy(body).into_owned();
+        return body.into();
     }
     let mut xml = Vec::new();
     let _ = flate2::read::GzDecoder::new(body).take(limit).read_to_end(&mut xml);
-    String::from_utf8_lossy(&xml).into_owned()
+    xml.into()
 }
 
 fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, url: &Url, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
@@ -1242,7 +1243,7 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         };
     }
     if r.is_html() && r.status_code < 300 && !f.body.is_empty() {
-        let raw = String::from_utf8_lossy(&f.body).into_owned();
+        let raw = charset::decode(&r.content_type, &f.body);
         // In JavaScript mode the rendered HTML is the page; the original is kept to compare.
         let rendered = renderer.map(|rn| rn.render(&r.address, &r.content_type, config));
         let (text, original) = match rendered {

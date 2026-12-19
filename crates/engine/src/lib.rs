@@ -5,6 +5,7 @@ pub mod auth;
 pub mod bulk;
 mod cdp;
 pub mod certs;
+mod charset;
 pub mod commands;
 pub mod export;
 pub mod export_name;

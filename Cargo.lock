@@ -1143,6 +1143,7 @@ dependencies = [
  "craft-font-store",
  "craft-proof",
  "crawlcraft-core",
+ "encoding_rs",
  "flate2",
  "md-5",
  "rcgen",

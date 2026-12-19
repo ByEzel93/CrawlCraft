@@ -6,6 +6,7 @@ use std::sync::mpsc;
 
 use crawlcraft_core::CrawlConfig;
 
+use crate::charset;
 use crate::fetch;
 
 /// Only this much of the file is read.
@@ -115,7 +116,7 @@ pub fn download(agent: &fetch::Client, origin: &str, config: &CrawlConfig) -> Re
                 if let Some(e) = f.body_error {
                     return Err(e);
                 }
-                return Ok(String::from_utf8_lossy(&f.body[..f.body.len().min(MAX_BYTES)]).into_owned());
+                return Ok(charset::decode_answer(&f.headers, &f.body[..f.body.len().min(MAX_BYTES)]));
             }
             300..=399 => {
                 let to = f.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location")).and_then(|(_, v)| at.join(v).ok());

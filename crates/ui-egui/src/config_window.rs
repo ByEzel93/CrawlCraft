@@ -352,6 +352,7 @@ pub struct State {
     pub snippet_url: String,
     pub snippet_trial: crate::snippets_window::Trying,
     pub ai: crate::ai_panes::State,
+    pub pagespeed: crate::pagespeed::State,
     pub robots: crate::robots_window::Editing,
     pub spelling: crate::spelling_window::State,
 }
@@ -364,6 +365,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_ui.segment_test = None;
     shell.config_ui.snippet_trial = Default::default();
     shell.config_ui.ai = Default::default();
+    shell.config_ui.pagespeed = Default::default();
     shell.config_ui.robots = Default::default();
     shell.config_ui.spelling = Default::default();
     if let Some(parent) = page.parent() {

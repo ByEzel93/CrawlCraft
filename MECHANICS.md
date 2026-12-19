@@ -1282,7 +1282,8 @@ a page, limits and their defaults follow the original (jar); the wording, names 
   on one page and shows what was sent.
 - With a segment, only pages it holds are asked about; one that needs Crawl Analysis holds none yet.
 
-- Connect asks the provider for its list of models, which needs a key that works and costs nothing (ours).
+- Connect tries the key first (ours): AI providers are asked for their models, Google about no page at all,
+  so it costs nothing.
   Crawled pages are asked about only while connected.
 
 The API tab on the right lists every API: a picture, a progress bar with a button for its settings,

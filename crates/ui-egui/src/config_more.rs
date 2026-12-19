@@ -50,7 +50,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         Page::HttpHeader => headers(ui, c, &mut st.row),
         Page::CustomSearch => crate::custom_window::searches(ui, &mut c.custom_searches),
         Page::CustomExtraction => crate::custom_window::extractors(ui, &mut c.extractors),
-        Page::PageSpeedApi => crate::pagespeed::page(ui, c),
+        Page::PageSpeedApi => crate::pagespeed::page(ui, c, &mut st.pagespeed),
         Page::Ai => crate::ai_panes::page(shell, ui),
         Page::StandardsAuth => crate::login_panes::standards(shell, ui),
         Page::FormsAuth => crate::login_panes::forms(shell, ui),

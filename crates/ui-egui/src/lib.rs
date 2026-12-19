@@ -3,6 +3,7 @@
 //! engine commands.
 
 pub mod ai_panes;
+pub mod api_account;
 pub mod api_pane;
 pub mod app_settings;
 pub mod config_more;

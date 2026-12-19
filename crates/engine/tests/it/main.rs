@@ -1834,3 +1834,30 @@ fn a_pages_source_is_saved_as_the_view_shows_it() {
     assert!(markdown.contains("# Shoes"), "{markdown}");
     assert!(rendered.is_err(), "the page wasn't rendered");
 }
+
+#[test]
+fn a_file_is_fetched_through_its_redirects_and_an_error_says_its_status() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("addr"));
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut lines = BufReader::new(&stream).lines().map_while(Result::ok).take_while(|l| !l.is_empty());
+            let path = lines.next().and_then(|l| l.split_whitespace().nth(1).map(str::to_string)).unwrap_or_default();
+            lines.by_ref().for_each(drop);
+            let answer = match path.as_str() {
+                "/old.png" => "301 Moved Permanently\r\nLocation: /new.png\r\nContent-Length: 0",
+                "/round.png" => "302 Found\r\nLocation: /round.png\r\nContent-Length: 0",
+                "/new.png" => "200 OK\r\nContent-Length: 4",
+                _ => "404 Not Found\r\nContent-Length: 0",
+            };
+            let body = if path == "/new.png" { "data" } else { "" };
+            let _ = write!(stream, "HTTP/1.1 {answer}\r\nConnection: close\r\n\r\n{body}");
+        }
+    });
+    let config = crawlcraft_core::CrawlConfig::default();
+    let get = |path: &str| crawlcraft_engine::download::file(&format!("{base}{path}"), &config);
+    assert_eq!(get("/old.png").as_deref(), Ok(b"data".as_slice()));
+    assert_eq!(get("/gone.png").unwrap_err(), "it answered 404");
+    assert_eq!(get("/round.png").unwrap_err(), "it redirects too often");
+    assert!(crawlcraft_engine::download::file("ftp://a.com/x.png", &config).is_err());
+}

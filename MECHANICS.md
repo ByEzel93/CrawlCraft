@@ -1451,6 +1451,14 @@ From the original's panel classes and texts.
 - A screenshot too tall to be seen whole is shown by its width and scrolled (ours). Its
   context menu saves it, as PNG (the original saves JPG).
 
+## Image Details tab: the picture
+
+- Beside the table, the picture at the selected row's address (jar). It's fetched when the row is
+  selected, with the crawl's settings (jar), and follows redirects (ours). Rows with several addresses
+  selected show none (jar).
+- PNG, JPEG, GIF (its first frame), WebP, BMP and ICO are shown. SVG and AVIF aren't; the pane says why
+  a picture can't be shown.
+
 ## View Source tab
 
 - A choice of HTML, Visible Content or Markdown, a Show Differences button, and the original beside the

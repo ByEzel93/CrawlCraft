@@ -340,21 +340,13 @@ pub fn split(ui: &Ui, id: &str, area: Rect, share: &mut f32, beside: bool) -> (R
     (first, second)
 }
 
-/// A picture file as a texture; `None` when it can't be read.
-pub fn texture(ctx: &egui::Context, name: &str, file: &[u8]) -> Option<egui::TextureHandle> {
-    let rgba = image::load_from_memory(file).ok()?.to_rgba8();
-    let size = [rgba.width() as usize, rgba.height() as usize];
+/// A picture file's pixels, at most `most` of them on a side; `None` when it can't be read.
+pub fn decode(file: &[u8], most: usize) -> Option<egui::ColorImage> {
+    let image = image::load_from_memory(file).ok()?;
     // A longer one is refused by the graphics card, and would close the window.
-    let most = ctx.input(|i| i.max_texture_side);
-    let rgba = if size[0].max(size[1]) > most {
-        let scale = most as f32 / size[0].max(size[1]) as f32;
-        let to = |side: usize| ((side as f32 * scale) as u32).clamp(1, most as u32);
-        image::imageops::thumbnail(&rgba, to(size[0]), to(size[1]))
-    } else {
-        rgba
-    };
-    let size = [rgba.width() as usize, rgba.height() as usize];
-    Some(ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()), egui::TextureOptions::LINEAR))
+    let image = if image.width().max(image.height()) as usize > most { image.thumbnail(most as u32, most as u32) } else { image };
+    let rgba = image.to_rgba8();
+    Some(egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()))
 }
 
 /// Draws a picture in the middle of the room there is, made smaller if it's wider. One that is much

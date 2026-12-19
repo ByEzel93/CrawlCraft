@@ -17,9 +17,8 @@ use crate::render::Renderer;
 /// Longest a snippet may keep the page busy before it's cut off, in milliseconds. One that waits for
 /// something has as long as the page itself has to load.
 const BUSY_MS: u64 = 15_000;
-/// Most files one snippet downloads from a page, and redirects followed for each.
+/// Most files one snippet downloads from a page.
 const MAX_DOWNLOADS: usize = 200;
-const MAX_REDIRECTS: usize = 5;
 
 fn of_kind(config: &CrawlConfig, kind: SnippetKind) -> impl Iterator<Item = &Snippet> {
     config.snippets.iter().filter(move |s| s.kind == kind)
@@ -118,27 +117,10 @@ fn add(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 /// Fetches `url` and saves it under `folder`, laid out as the website archive is.
 fn download(agent: &fetch::Client, url: &str, folder: &Path, config: &CrawlConfig) -> Result<PathBuf, String> {
-    let mut at = url::Url::parse(url).map_err(|_| "it isn't a full address".to_string())?;
-    for _ in 0..=MAX_REDIRECTS {
-        if !matches!(at.scheme(), "http" | "https") {
-            return Err("only http and https addresses can be saved".into());
-        }
-        let f = fetch::get(agent, at.as_str(), config.max_body_bytes, &config.http_headers)?;
-        let header = |name: &str| f.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str());
-        match f.status {
-            200..=299 => {
-                if let Some(e) = f.body_error {
-                    return Err(e);
-                }
-                let html = header("content-type").is_some_and(|t| t.trim_start().to_ascii_lowercase().starts_with("text/html"));
-                let path = folder.join(crawlcraft_core::archive::path_for(&at, html));
-                return crate::session::write_whole(&path, &f.body).map(|()| path);
-            }
-            300..=399 => at = header("location").and_then(|l| at.join(l).ok()).ok_or("it redirects nowhere")?,
-            n => return Err(format!("it answered {n}")),
-        }
-    }
-    Err("it redirects too often".into())
+    let (at, f) = crate::download::follow(agent, url, config)?;
+    let kind = f.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-type")).map(|(_, v)| v.trim_start().to_ascii_lowercase());
+    let path = folder.join(crawlcraft_core::archive::path_for(&at, kind.is_some_and(|t| t.starts_with("text/html"))));
+    crate::session::write_whole(&path, &f.body).map(|()| path)
 }
 
 /// What trying a snippet on one URL came to.

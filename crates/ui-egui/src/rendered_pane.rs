@@ -90,7 +90,9 @@ fn picture(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) {
         return placeholder(ui, &tr("Screenshots are off in Configuration > Crawl > Rendering"));
     };
     if shell.rendered.shot.as_ref().is_none_or(|(a, _)| *a != r.address) {
-        shell.rendered.shot = widgets::texture(ui.ctx(), "rendered_page", png).map(|t| (r.address.clone(), t));
+        let image = widgets::decode(png, ui.input(|i| i.max_texture_side));
+        let shot = image.map(|i| ui.ctx().load_texture("rendered_page", i, egui::TextureOptions::LINEAR));
+        shell.rendered.shot = shot.map(|t| (r.address.clone(), t));
     }
     let Some((_, texture)) = &shell.rendered.shot else { return placeholder(ui, &tr("The screenshot can't be shown")) };
     let resp = widgets::fitted(ui, texture);

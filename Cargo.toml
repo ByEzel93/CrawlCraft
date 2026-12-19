@@ -28,7 +28,7 @@ craft-font-store = { git = "https://github.com/storytold/craft-libs", rev = "d51
 # external
 eframe = { version = "0.38" }
 egui = { version = "0.38" }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
 ureq = { version = "3.5", features = ["platform-verifier"] }
 url = "2.5"
 # Where a site's own domain ends (blog.example.co.uk is example.co.uk's): Mozilla's list, built in.

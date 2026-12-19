@@ -180,8 +180,18 @@ fn anchors(shell: &mut Shell, table: LinkTable, urls: &[String]) -> Arc<TextRows
 pub fn body(shell: &mut Shell, ui: &mut Ui, table: LinkTable) -> usize {
     let urls = shell.selected_urls();
     if !(shell.links.view(table).by_anchor && has_anchors(table)) {
-        let rows = Rows::Links(rows(shell, table, &urls, None));
-        return table_of(shell, ui, &rows, true);
+        let links = rows(shell, table, &urls, None);
+        let rows = Rows::Links(links.clone());
+        if table != LinkTable::Images {
+            return table_of(shell, ui, &rows, true);
+        }
+        let area = ui.available_rect_before_wrap();
+        let (left, right) = widgets::split(ui, "picture_edge", area, &mut shell.picture.share, true);
+        let n = table_of(shell, &mut ui.new_child(egui::UiBuilder::new().max_rect(left)), &rows, true);
+        ui.painter().vline(right.left(), right.y_range(), egui::Stroke::new(1.0, Theme::c().border));
+        let targets = shell.detail_selection.rows.iter().filter_map(|&r| links.get(r)).map(|l| l.link.to.clone()).collect();
+        crate::picture_pane::show(shell, &mut ui.new_child(egui::UiBuilder::new().max_rect(right)), targets);
+        return n;
     }
     let found = anchors(shell, table, &urls);
     let full = ui.available_rect_before_wrap();

@@ -205,6 +205,7 @@ mod tests {
             status,
             reason: "Reason".into(),
             headers: Vec::new(),
+            asked: Vec::new(),
             body: body.as_bytes().to_vec(),
             transferred: 0,
             body_error: None,

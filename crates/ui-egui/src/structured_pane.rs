@@ -239,7 +239,7 @@ fn text(p: &Problem) -> String {
 
 /// The name of the picked row above its issues, errors first.
 fn issues(ui: &mut Ui, line: &Line, state: &mut TableState) {
-    heading(ui, &format!("{} {}", tr("Property:"), line.name));
+    widgets::heading(ui, &format!("{} {}", tr("Property:"), line.name));
     state.ensure(&[130.0, 90.0, 420.0]);
     let empty = if line.under.is_some() { "No issues here, but a property under it has one" } else { "No issues" };
     let ev = DataTable {
@@ -275,20 +275,10 @@ fn cell(p: &Problem, col: usize) -> String {
     }
 }
 
-fn heading(ui: &mut Ui, text: &str) {
-    let bar = ui.available_rect_before_wrap();
-    let bar = bar.with_max_y(bar.top() + Theme::HEADER_HEIGHT);
-    ui.painter().rect_filled(bar, 0.0, Theme::c().background);
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(egui::vec2(8.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
-    child.add(egui::Label::new(egui::RichText::new(text).font(Theme::bold(Theme::FONT))).truncate());
-    ui.painter().hline(bar.x_range(), bar.bottom(), Stroke::new(1.0, Theme::c().border_faint));
-    ui.advance_cursor_after_rect(bar);
-}
-
 /// Why a block couldn't be read, and a button that shows it.
 fn unread(ui: &mut Ui, error: &str, block: Option<usize>, show_block: &mut Option<usize>) {
     ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, Theme::c().surface);
-    heading(ui, &tr("Can't Be Read"));
+    widgets::heading(ui, &tr("Can't Be Read"));
     egui::Frame::new().inner_margin(10).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 10.0;
         ui.label(error);

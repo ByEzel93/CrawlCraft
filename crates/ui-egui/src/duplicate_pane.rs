@@ -11,7 +11,7 @@ use egui::{Sense, Stroke, Ui, vec2};
 
 use crate::Shell;
 use crate::code_view::Comparison;
-use crate::details::{Rows, TextRows, containing, table_of};
+use crate::details::{Rows, TextRows, table_of};
 use crate::i18n::{cell, tr};
 use crate::theme::Theme;
 use crate::widgets::{self, placeholder};
@@ -19,25 +19,21 @@ use crate::widgets::{self, placeholder};
 /// The most rows the table shows; Export writes them all.
 const SHOWN: usize = 5000;
 
-/// What the rows depend on: view generation, URLs and search.
-type Key = (u64, Vec<String>, String);
-
 pub struct State {
     /// The table's share of the width.
     share: f32,
-    rows: Option<(Key, Arc<TextRows>)>,
     /// The two pages shown and the data's generation; nothing when a text is missing.
     compared: Option<([String; 2], u64, Option<Comparison>)>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { share: 0.55, rows: None, compared: None }
+        State { share: 0.55, compared: None }
     }
 }
 
 /// Draws the table and the two texts; returns how many duplicates are listed.
-pub fn show(shell: &mut Shell, ui: &mut Ui, urls: Vec<String>) -> usize {
+pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
     let rows = rows(shell, urls);
     let area = ui.available_rect_before_wrap();
     let (left, right) = widgets::split(ui, "duplicate_edge", area, &mut shell.duplicates.share, true);
@@ -53,23 +49,16 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, urls: Vec<String>) -> usize {
     shown
 }
 
-fn rows(shell: &mut Shell, urls: Vec<String>) -> Arc<TextRows> {
-    let key = (shell.session.view_generation(), urls, shell.detail_needle());
-    if let Some((k, rows)) = &shell.duplicates.rows
-        && *k == key
-    {
-        return rows.clone();
-    }
-    let options = &shell.analysis().options;
-    let mut found = shell.session.with_data(|d| reports::duplicates(d, options, &key.1, SHOWN)).rows;
-    for row in &mut found {
-        row[3] = cell(Column::Indexability, std::mem::take(&mut row[3]));
-        row[4] = cell(Column::IndexabilityStatus, std::mem::take(&mut row[4]));
-        row[5] = tr(&row[5]);
-    }
-    let found = Arc::new(containing(found, &key.2));
-    shell.duplicates.rows = Some((key, found.clone()));
-    found
+fn rows(shell: &mut Shell, urls: &[String]) -> Arc<TextRows> {
+    shell.detail_rows(urls, |d, options| {
+        let mut found = reports::duplicates(d, options, urls, SHOWN).rows;
+        for row in &mut found {
+            row[3] = cell(Column::Indexability, std::mem::take(&mut row[3]));
+            row[4] = cell(Column::IndexabilityStatus, std::mem::take(&mut row[4]));
+            row[5] = tr(&row[5]);
+        }
+        found
+    })
 }
 
 /// The text of both pages, each under its address.

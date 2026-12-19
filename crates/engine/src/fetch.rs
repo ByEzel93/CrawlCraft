@@ -14,6 +14,8 @@ pub struct Fetched {
     pub status: u16,
     pub reason: String,
     pub headers: Vec<(String, String)>,
+    /// The request's headers, passwords included.
+    pub asked: Vec<(String, String)>,
     pub body: Vec<u8>,
     /// Why the body couldn't be read (too large, or the connection broke); `body` is then empty.
     pub body_error: Option<String>,
@@ -132,6 +134,7 @@ fn send(client: &Client, limit: u64, go: impl FnOnce() -> Result<ureq::http::Res
         status: status.as_u16(),
         reason,
         headers,
+        asked: client.wire.asked(),
         body,
         body_error,
         too_large,

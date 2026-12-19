@@ -340,6 +340,17 @@ pub fn split(ui: &Ui, id: &str, area: Rect, share: &mut f32, beside: bool) -> (R
     (first, second)
 }
 
+/// A title over the table drawn next.
+pub fn heading(ui: &mut Ui, text: &str) {
+    let bar = ui.available_rect_before_wrap();
+    let bar = bar.with_max_y(bar.top() + Theme::HEADER_HEIGHT);
+    ui.painter().rect_filled(bar, 0.0, Theme::c().background);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    child.add(egui::Label::new(egui::RichText::new(text).font(Theme::bold(Theme::FONT))).truncate());
+    ui.painter().hline(bar.x_range(), bar.bottom(), Stroke::new(1.0, Theme::c().border_faint));
+    ui.advance_cursor_after_rect(bar);
+}
+
 /// A picture file's pixels, at most `most` of them on a side; `None` when it can't be read.
 pub fn decode(file: &[u8], most: usize) -> Option<egui::ColorImage> {
     let image = image::load_from_memory(file).ok()?;

@@ -2769,3 +2769,31 @@ Open in JSON-LD Playground	JSON-LD Playground'da Aç
 Opens the JSON-LD project's own test page in the browser, with this text in the address	JSON-LD projesinin kendi deneme sayfasını, bu metin adreste olacak şekilde tarayıcıda açar
 Too long to open in the browser: copy it instead	Tarayıcıda açmak için çok uzun: bunun yerine kopyalayın
 Outdated Format	Eski Biçim
+# --- HTTP Headers, Cookies and empty link tables ---
+HTTP Request Headers	HTTP İstek Başlıkları
+HTTP Response Headers	HTTP Yanıt Başlıkları
+No headers found	Başlık bulunamadı
+(not kept)	(saklanmadı)
+Copy Header Name	Başlık Adını Kopyala
+Copy Header Value	Başlık Değerini Kopyala
+HTTP headers weren't kept. Turn them on in Configuration > Crawl > Extraction.	HTTP başlıkları saklanmadı. Yapılandırma > Tarama > Çıkarma bölümünden açın.
+Cookies weren't kept. Turn them on in Configuration > Crawl > Extraction.	Çerezler saklanmadı. Yapılandırma > Tarama > Çıkarma bölümünden açın.
+No cookies found	Çerez bulunamadı
+No inlinks found. Possible reasons:	Gelen bağlantı bulunamadı. Olası sebepler:
+It's the first URL of the crawl	Taramanın ilk URL'si
+It was given in a list or found in a sitemap	Listeyle verildi veya site haritasında bulundu
+The pages that link to it were removed or are being crawled again	Ona bağlantı veren sayfalar kaldırıldı veya yeniden taranıyor
+Keeping links of this kind is off in the configuration	Bu tür bağlantıları saklama yapılandırmada kapalı
+The types or sources above leave them out	Yukarıdaki tür veya kaynak seçimi onları dışarıda bırakıyor
+No outlinks found. Possible reasons:	Giden bağlantı bulunamadı. Olası sebepler:
+The page has no links, or isn't a page	Sayfada bağlantı yok veya bu bir sayfa değil
+End of Session	Oturum Sonu
+Immediately	Hemen
+{} Day	{} Gün
+{} Days	{} Gün
+{} Hour	{} Saat
+{} Hours	{} Saat
+{} Minute	{} Dakika
+{} Minutes	{} Dakika
+{} Second	{} Saniye
+{} Seconds	{} Saniye

@@ -6,9 +6,10 @@ use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{DataTable, Glyph, TabSpec, TableState, light_button, overflow_button, placeholder, search_field, tab_strip};
 use crate::{DetailTab, Shell};
-use crawlcraft_core::{PageRecord, TabId};
+use crawlcraft_core::TabId;
+use crawlcraft_core::extraction::Item;
 use crawlcraft_engine::proofing::OnPage;
-use crawlcraft_engine::reports::Report;
+use crawlcraft_engine::reports::{self, DetailTable, Report};
 use crawlcraft_engine::{Command, LINK_HEADERS, LinkRow, LinkTable};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
@@ -68,13 +69,13 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
 fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     let urls = shell.selected_urls();
     let table = link_table(shell.detail_tab);
+    let details = detail_table(shell.detail_tab);
     let language = shell.detail_tab == DetailTab::SpellingDetails;
     if shell.detail_tab == DetailTab::RenderedPage {
         crate::rendered_pane::toolbar(shell, ui, &urls);
         return search(shell, ui);
     }
-    let exportable = !urls.is_empty()
-        && (table.is_some() || language || matches!(shell.detail_tab, DetailTab::UrlDetails | DetailTab::DuplicateDetails | DetailTab::StructuredDataDetails));
+    let exportable = !urls.is_empty() && (table.is_some() || language || details.is_some() || shell.detail_tab == DetailTab::UrlDetails);
     let tip = if urls.is_empty() {
         tr("No URL selected")
     } else if exportable {
@@ -93,13 +94,9 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
                 let path = shell.export_path(Report::LanguageErrors.id(), "csv");
                 shell.run(Command::ExportLanguageErrors { urls: urls.clone(), path });
             }
-            None if shell.detail_tab == DetailTab::DuplicateDetails => {
-                let path = shell.export_path("duplicates", "csv");
-                shell.run(Command::ExportDuplicates { urls: urls.clone(), path });
-            }
-            None if shell.detail_tab == DetailTab::StructuredDataDetails => {
-                let path = shell.export_path("structured_data_details", "csv");
-                shell.run(Command::ExportStructured { urls: urls.clone(), path });
+            None if let Some(table) = details => {
+                let path = shell.export_path(table.id(), "csv");
+                shell.run(Command::ExportDetails { table, urls: urls.clone(), path });
             }
             None => {
                 let path = shell.export_path("url_details", "csv");
@@ -121,6 +118,17 @@ fn search(shell: &mut Shell, ui: &mut Ui) {
     let half = (ui.max_rect().width() / 2.0 - 8.0).min(ui.available_width() - 6.0).max(80.0);
     ui.add_space((ui.available_width() - half).max(0.0));
     search_field(ui, &mut shell.detail_search, half, "detail_search", &tr("Search..."), true);
+}
+
+/// The table a lower tab exports for the selected URLs, if it isn't one of links.
+fn detail_table(tab: DetailTab) -> Option<DetailTable> {
+    match tab {
+        DetailTab::HttpHeaders => Some(DetailTable::Headers),
+        DetailTab::Cookies => Some(DetailTable::Cookies),
+        DetailTab::DuplicateDetails => Some(DetailTable::Duplicates),
+        DetailTab::StructuredDataDetails => Some(DetailTable::StructuredData),
+        _ => None,
+    }
 }
 
 /// The link table a lower tab shows, if it is one.
@@ -188,7 +196,13 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
     if tab == DetailTab::DuplicateDetails && record.is_some() {
         let urls = shell.selected_urls();
         shell.detail_context((tab, urls.clone()));
-        return crate::duplicate_pane::show(shell, ui, urls);
+        return crate::duplicate_pane::show(shell, ui, &urls);
+    }
+    if tab == DetailTab::Cookies && record.is_some() {
+        let urls = shell.selected_urls();
+        shell.detail_context((tab, urls.clone()));
+        let rows = Rows::Shared(cookies(shell, &urls));
+        return table_of(shell, ui, &rows, true);
     }
     if tab == DetailTab::SpellingDetails && record.is_some() {
         let urls = shell.selected_urls();
@@ -207,7 +221,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             return 0;
         }
         (DetailTab::RenderedPage, Some(r)) => return crate::rendered_pane::show(shell, ui, r),
-        (DetailTab::RenderedPage | DetailTab::SerpSnippet | DetailTab::StructuredDataDetails, None) => {
+        (DetailTab::RenderedPage | DetailTab::SerpSnippet | DetailTab::StructuredDataDetails | DetailTab::HttpHeaders, None) => {
             placeholder(ui, &tr("No URL selected"));
             return 0;
         }
@@ -218,10 +232,10 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
                 return 0;
             }
         },
-        (DetailTab::Cookies, Some(r)) => cookies(r),
         (DetailTab::StructuredDataDetails, Some(r)) => return crate::structured_pane::show(shell, ui, r),
         (DetailTab::PageSpeedDetails, Some(r)) => {
-            let rows = Rows::Shared(shell.page_rows(r, crate::pagespeed::details));
+            let rows =
+                Rows::Shared(shell.detail_rows(std::slice::from_ref(&r.address), |d, _| d.get(&r.address).map(crate::pagespeed::details).unwrap_or_default()));
             return table_of(shell, ui, &rows, true);
         }
         (DetailTab::AccessibilityDetails, Some(r)) => r
@@ -237,7 +251,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             .chain(r.robots_line.is_some().then_some(&crawlcraft_core::tabs::Column::RobotsLine))
             .map(|c| vec![tr(c.header()), crate::i18n::cell(*c, c.value(r, &a))])
             .collect(),
-        (DetailTab::HttpHeaders, Some(r)) => r.shown_headers().iter().map(|(k, v)| vec![k.clone(), v.clone()]).collect(),
+        (DetailTab::HttpHeaders, Some(r)) => return crate::headers_pane::show(shell, ui, r),
         _ => Vec::new(),
     };
     let rows = Rows::Text(containing(rows, &shell.detail_needle()));
@@ -253,10 +267,10 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
             anchors = crawlcraft_engine::links::anchor_headers(*table);
             &anchors
         }
-        DetailTab::UrlDetails | DetailTab::HttpHeaders | DetailTab::SerpSnippet | DetailTab::ViewSource => &["Name", "Value"],
+        DetailTab::UrlDetails | DetailTab::SerpSnippet | DetailTab::ViewSource => &["Name", "Value"],
         DetailTab::RenderedPage => &crawlcraft_engine::reports::RESOURCE_HEADERS,
         DetailTab::ChromeConsoleLog => &["Type", "Message"],
-        DetailTab::Cookies => &["Cookie Name", "Cookie Value", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite"],
+        DetailTab::Cookies => &reports::COOKIE_HEADERS,
         DetailTab::DuplicateDetails => &crawlcraft_engine::reports::DUPLICATE_HEADERS,
         DetailTab::PageSpeedDetails => &crate::pagespeed::DETAILS,
         DetailTab::SpellingDetails => &crate::proofing_panes::DETAILS,
@@ -275,7 +289,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         3 => vec![500.0, 160.0, 120.0],
         _ if shell.detail_tab == DetailTab::DuplicateDetails => vec![180.0, 180.0, 85.0, 120.0, 150.0, 130.0],
         6 => vec![240.0, 90.0, 170.0, 100.0, 130.0, 170.0],
-        8 => vec![160.0, 260.0, 160.0, 80.0, 200.0, 70.0, 80.0, 80.0],
+        _ if shell.detail_tab == DetailTab::Cookies => vec![220.0, 140.0, 200.0, 140.0, 60.0, 190.0, 70.0, 80.0, 80.0],
         n => vec![160.0; n],
     };
     let counts = matches!(rows, Rows::Anchors(..));
@@ -294,17 +308,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
     state.ensure(&widths);
     let id = format!("detail_{:?}_{}", shell.detail_tab, names.len());
     let name = tr(shell.detail_tab.title());
-    let empty = if has_url && !shell.detail_needle().is_empty() {
-        tr("Nothing matches the search")
-    } else if shell.detail_tab == DetailTab::SpellingDetails {
-        crate::proofing_panes::why_none(shell)
-    } else if has_url && shell.detail_tab == DetailTab::DuplicateDetails {
-        tr("No duplicate content found")
-    } else if has_url {
-        tr("No data")
-    } else {
-        tr("No URL selected")
-    };
+    let empty = why_none(shell, has_url);
     let sel = shell.detail_selection.clone();
     let marked = |r: usize| sel.rows.contains(&r);
     let ev = DataTable {
@@ -334,6 +338,40 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         resp.context_menu(|ui| link_menu(shell, ui, rows, menu_cell));
     }
     rows.len()
+}
+
+/// What an empty lower table says.
+fn why_none(shell: &mut Shell, has_url: bool) -> String {
+    let reasons = |title: &str, why: &[&str]| why.iter().fold(tr(title), |text, line| format!("{text}\n• {}", tr(line)));
+    if !has_url {
+        return tr("No URL selected");
+    }
+    if !shell.detail_needle().is_empty() {
+        return tr("Nothing matches the search");
+    }
+    let urls = shell.selected_urls();
+    let not_kept = shell.session.with_data(|d| urls.iter().filter_map(|u| d.get(u)).all(|r| !r.has(Item::Cookies)));
+    match shell.detail_tab {
+        DetailTab::SpellingDetails => crate::proofing_panes::why_none(shell),
+        DetailTab::DuplicateDetails => tr("No duplicate content found"),
+        DetailTab::Cookies if not_kept => tr("Cookies weren't kept. Turn them on in Configuration > Crawl > Extraction."),
+        DetailTab::Cookies => tr("No cookies found"),
+        DetailTab::Inlinks => reasons(
+            "No inlinks found. Possible reasons:",
+            &[
+                "It's the first URL of the crawl",
+                "It was given in a list or found in a sitemap",
+                "The pages that link to it were removed or are being crawled again",
+                "Keeping links of this kind is off in the configuration",
+                "The types or sources above leave them out",
+            ],
+        ),
+        DetailTab::Outlinks => reasons(
+            "No outlinks found. Possible reasons:",
+            &["The page has no links, or isn't a page", "Keeping links of this kind is off in the configuration", "The types or sources above leave them out"],
+        ),
+        _ => tr("No data"),
+    }
 }
 
 /// The lower table's context menu: Copy for every table; for link tables also opening and
@@ -388,8 +426,11 @@ fn level_name(level: &str) -> String {
     .to_string()
 }
 
-/// The cookies the page's response set.
-fn cookies(r: &PageRecord) -> Vec<Vec<String>> {
-    let yes_no = |b: bool| tr(if b { "True" } else { "False" });
-    r.cookies().into_iter().map(|c| vec![c.name, c.value, c.domain, c.path, c.expiry, yes_no(c.secure), yes_no(c.http_only), c.same_site]).collect()
+/// The cookies the responses of these pages set.
+fn cookies(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
+    shell.detail_rows(urls, |d, _| {
+        let mut rows = reports::cookies_of(urls.iter().filter_map(|u| d.get(u))).rows;
+        rows.iter_mut().flat_map(|row| &mut row[5..8]).for_each(|text| *text = tr(text));
+        rows
+    })
 }

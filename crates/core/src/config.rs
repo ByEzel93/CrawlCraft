@@ -27,24 +27,46 @@ impl CookieStorage {
     }
 }
 
-/// How far the crawl may go from the start URL.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Which URLs of the site a crawl goes through: one choice for the settings behind it
+/// ([`CrawlConfig::scope`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// Only URLs in the start URL's folder and below.
-    Subfolder,
     /// Every URL on the start URL's host.
     Subdomain,
+    /// Only URLs in the start URL's folder and below.
+    Subfolder,
+    /// Every URL on the site's domain, whatever the subdomain.
+    AllSubdomains,
+    /// The start URL alone.
+    ExactUrl,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 2] = [Scope::Subfolder, Scope::Subdomain];
+    pub const ALL: [Scope; 4] = [Scope::Subdomain, Scope::Subfolder, Scope::AllSubdomains, Scope::ExactUrl];
 
     pub fn label(self) -> &'static str {
         match self {
-            Scope::Subfolder => "Subfolder",
             Scope::Subdomain => "Subdomain",
+            Scope::Subfolder => "Subfolder",
+            Scope::AllSubdomains => "All Subdomains",
+            Scope::ExactUrl => "Exact URL",
         }
     }
+}
+
+/// Reads `crawl_outside_folder`, which profiles and crawls saved by 0.1.6 and before hold as the
+/// name of a scope.
+fn outside_folder<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Now(bool),
+        Before(String),
+    }
+    Ok(match Saved::deserialize(d)? {
+        Saved::Now(on) => on,
+        Saved::Before(scope) => scope != "Subfolder",
+    })
 }
 
 /// How pages are read: as sent, or after running their JavaScript in a browser.
@@ -471,9 +493,15 @@ pub struct CrawlConfig {
     pub query_strings: Limit,
     /// Most URLs crawled on each subdomain.
     pub per_subdomain: Limit,
-    /// Check (but don't explore) internal links outside the start folder in Subfolder scope.
+    /// The depth limit the Exact URL scope took the place of, to bring it back.
+    #[serde(skip)]
+    pub depth_before_exact: Option<Limit>,
+    /// Check (but don't explore) internal links outside the start folder when the crawl keeps to it.
     pub check_outside_folder: bool,
-    /// Treat every subdomain of the start host as internal.
+    /// Crawl the whole host, not only the start URL's folder.
+    #[serde(alias = "scope", deserialize_with = "outside_folder")]
+    pub crawl_outside_folder: bool,
+    /// Treat every subdomain of the site's domain as internal.
     pub crawl_all_subdomains: bool,
     /// Extra tries after a connection failure (not after a 5xx answer).
     pub connection_retries: u32,
@@ -545,7 +573,6 @@ pub struct CrawlConfig {
     pub always_follow_redirects: bool,
     /// List mode: follow canonicals to the final target, whatever the depth limit.
     pub always_follow_canonicals: bool,
-    pub scope: Scope,
     pub user_agent: String,
     /// The user-agent token robots.txt groups are matched against.
     pub robots_user_agent: String,
@@ -748,7 +775,9 @@ impl Default for CrawlConfig {
             folder_depth: Limit::off(5),
             query_strings: Limit::off(5),
             per_subdomain: Limit::off(1000),
+            depth_before_exact: None,
             check_outside_folder: true,
+            crawl_outside_folder: true,
             crawl_all_subdomains: false,
             connection_retries: 2,
             retries_5xx: 0,
@@ -788,7 +817,6 @@ impl Default for CrawlConfig {
             sitemap_urls: Vec::new(),
             always_follow_redirects: false,
             always_follow_canonicals: false,
-            scope: Scope::Subfolder,
             user_agent: default_agent(),
             robots_user_agent: "CrawlCraft".into(),
             http_headers: Vec::new(),
@@ -843,6 +871,38 @@ impl CrawlConfig {
     /// Reads a configuration saved by [`CrawlConfig::to_json`]; missing settings take their defaults.
     pub fn from_json(text: &str) -> Result<CrawlConfig, String> {
         serde_json::from_str(text).map_err(|e| e.to_string())
+    }
+
+    /// The scope these settings come down to.
+    pub fn scope(&self) -> Scope {
+        if self.depth_limit == (Limit { on: true, value: 0 }) {
+            Scope::ExactUrl
+        } else if self.crawl_all_subdomains {
+            Scope::AllSubdomains
+        } else if self.crawl_outside_folder {
+            Scope::Subdomain
+        } else {
+            Scope::Subfolder
+        }
+    }
+
+    /// Sets what `scope` stands for. Leaving Exact URL brings the depth limit before it back.
+    pub fn set_scope(&mut self, scope: Scope) {
+        if scope == Scope::ExactUrl {
+            if self.scope() != Scope::ExactUrl {
+                self.depth_before_exact = Some(self.depth_limit);
+            }
+            self.depth_limit = Limit { on: true, value: 0 };
+            return;
+        }
+        if self.scope() == Scope::ExactUrl {
+            self.depth_limit = self.depth_before_exact.take().unwrap_or(Limit::off(0));
+        }
+        self.crawl_all_subdomains = scope == Scope::AllSubdomains;
+        if scope != Scope::AllSubdomains {
+            self.crawl_outside_folder = scope == Scope::Subdomain;
+            self.check_outside_folder = scope == Scope::Subdomain;
+        }
     }
 
     /// The user-agent preset whose strings these are, if any.
@@ -928,5 +988,25 @@ mod tests {
         assert_eq!(back.depth_limit, c.depth_limit);
         assert!(back.auth.credentials.is_empty());
         assert_eq!(back.with_private_of(&c).apis, c.apis);
+    }
+
+    #[test]
+    fn a_scope_stands_for_settings_and_back() {
+        let mut c = CrawlConfig { depth_limit: Limit { on: true, value: 3 }, ..CrawlConfig::default() };
+        for s in [Scope::Subfolder, Scope::AllSubdomains, Scope::ExactUrl, Scope::Subdomain] {
+            c.set_scope(s);
+            assert_eq!(c.scope(), s);
+        }
+        assert_eq!(c.depth_limit, Limit { on: true, value: 3 }, "Exact URL gives the depth limit back");
+        c.depth_limit.value = 0;
+        assert_eq!(c.scope(), Scope::ExactUrl, "the settings decide, whoever set them");
+    }
+
+    #[test]
+    fn a_profile_from_before_names_its_scope() {
+        let scope = |t: &str| CrawlConfig::from_json(t).expect("reads").scope();
+        assert_eq!(scope(r#"{"scope": "Subfolder"}"#), Scope::Subfolder);
+        assert_eq!(scope(r#"{"scope": "Subdomain"}"#), Scope::Subdomain);
+        assert_eq!(scope(r#"{"scope": "Subfolder", "crawl_all_subdomains": true}"#), Scope::AllSubdomains);
     }
 }

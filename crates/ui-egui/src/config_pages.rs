@@ -6,7 +6,7 @@ use crate::config_window::Page;
 use crate::i18n::tr;
 use crate::theme::Theme;
 use crawlcraft_core::config::{Limit, WINDOW_PRESETS};
-use crawlcraft_core::{CrawlConfig, RenderWait, Rendering, Scope};
+use crawlcraft_core::{CrawlConfig, RenderWait, Rendering};
 use egui::Ui;
 
 /// Draws `page`. `locked`: a crawl is running or loaded, so a page with both kinds of settings greys
@@ -120,10 +120,7 @@ fn behaviour(ui: &mut Ui, c: &mut CrawlConfig) {
         &tr("Check Links Outside of Start Folder"),
         &tr("Fetch links that leave the start folder to see their status, without crawling on from them."),
     );
-    let mut outside = c.scope == Scope::Subdomain;
-    if switch(ui, &mut outside, &tr("Crawl Outside of Start Folder"), &tr("Crawl the whole host, not only the start folder.")).changed() {
-        c.scope = if outside { Scope::Subdomain } else { Scope::Subfolder };
-    }
+    switch(ui, &mut c.crawl_outside_folder, &tr("Crawl Outside of Start Folder"), &tr("Crawl the whole host, not only the start folder."));
     switch(ui, &mut c.crawl_all_subdomains, &tr("Crawl All Subdomains"), &tr("Treat other subdomains of the site as internal."));
     switch(ui, &mut c.follow_nofollow, &tr("Follow Internal \"nofollow\""), "");
     switch(ui, &mut c.follow_external_nofollow, &tr("Follow External \"nofollow\""), "");

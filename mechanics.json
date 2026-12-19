@@ -167,8 +167,8 @@
     {
       "name": "default scope",
       "group": "crawl",
-      "value": "Subfolder",
-      "estimated": true
+      "value": "Subdomain",
+      "source": "seo.spider.config.id1212766584.<init> (both modes: outside the start folder on)"
     },
     {
       "name": "subdomains are external",

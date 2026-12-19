@@ -210,7 +210,7 @@ impl Page {
                 "check_css",
                 "check_javascript",
                 "check_outside_folder",
-                "scope",
+                "crawl_outside_folder",
                 "crawl_all_subdomains",
                 "follow_nofollow",
                 "follow_external_nofollow",

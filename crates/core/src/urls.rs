@@ -2,8 +2,6 @@
 
 use url::Url;
 
-use crate::config::Scope;
-
 /// Parses what the person typed into the address field: a bare host gets `https://`.
 pub fn parse_start(input: &str) -> Option<Url> {
     let t = input.trim();
@@ -129,40 +127,35 @@ pub fn escaped_fragment(u: &Url) -> Option<Url> {
     Some(out)
 }
 
-/// The folder a URL sits in (`/blog/post` → `/blog/`).
-fn folder(u: &Url) -> &str {
-    let p = u.path();
-    match p.rfind('/') {
-        Some(i) => &p[..=i],
-        None => "/",
+/// Whether `u` is on `site`'s host, with or without `www.` and over http or https, or with
+/// `subdomains` anywhere on its domain. Another port is another site.
+pub fn same_site(site: &Url, u: &Url, subdomains: bool) -> bool {
+    let (Some(a), Some(b)) = (site.host_str(), u.host_str()) else { return false };
+    if !matches!(u.scheme(), "http" | "https") || site.port() != u.port() {
+        return false;
     }
-}
-
-/// Whether `u` is on the same host as the start URL (subdomains count as external).
-pub fn is_internal(start: &Url, u: &Url) -> bool {
-    match (start.host_str(), u.host_str()) {
-        (Some(a), Some(b)) => bare_host(a).eq_ignore_ascii_case(bare_host(b)),
-        _ => false,
+    if !subdomains || matches!(site.host(), Some(url::Host::Ipv4(_) | url::Host::Ipv6(_))) {
+        return bare_host(a) == bare_host(b);
     }
+    let domain = psl::domain_str(a).unwrap_or(bare_host(a));
+    b.strip_suffix(domain).is_some_and(|sub| sub.is_empty() || sub.ends_with('.'))
 }
 
 /// The host without a leading `www.`: a site and its `www.` twin are one site, so a start URL
 /// that redirects from `example.com` to `www.example.com` (or back) is still crawled.
 fn bare_host(h: &str) -> &str {
-    match h.get(..4) {
-        Some(p) if p.eq_ignore_ascii_case("www.") => &h[4..],
-        _ => h,
-    }
+    h.strip_prefix("www.").unwrap_or(h)
 }
 
-/// Whether an internal URL is inside the crawl's scope and may be crawled further.
-pub fn in_scope(start: &Url, u: &Url, scope: Scope) -> bool {
-    if !is_internal(start, u) {
-        return false;
-    }
-    match scope {
-        Scope::Subdomain => true,
-        Scope::Subfolder => u.path().starts_with(folder(start)),
+/// Whether `u`'s path is in the start URL's folder: `/blog/` and `/blog` both keep to `/blog` and
+/// below, while a last part with a dot is a file, so `/blog/post.html` keeps to `/blog/`.
+pub fn in_folder(start: &Url, u: &Url) -> bool {
+    let path = start.path();
+    let (folder, last) = path.split_at(path.rfind('/').map_or(0, |i| i + 1));
+    if last.is_empty() || last.contains('.') {
+        u.path().starts_with(folder)
+    } else {
+        u.path().strip_prefix(path).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     }
 }
 
@@ -270,20 +263,13 @@ mod tests {
     }
 
     #[test]
-    fn subfolder_scope_keeps_the_start_folder_and_below() {
-        let start = parse_start("example.com/blog/").unwrap();
-        let inside = resolve(&start, "/blog/a/b").unwrap();
-        let outside = resolve(&start, "/shop/").unwrap();
-        assert!(in_scope(&start, &inside, Scope::Subfolder));
-        assert!(!in_scope(&start, &outside, Scope::Subfolder));
-        assert!(in_scope(&start, &outside, Scope::Subdomain));
-    }
-
-    #[test]
-    fn other_hosts_are_external() {
-        let start = parse_start("https://example.com").unwrap();
-        let ext = resolve(&start, "https://shop.example.com/").unwrap();
-        assert!(!is_internal(&start, &ext));
+    fn the_start_folder_is_kept_to_with_or_without_its_slash() {
+        let kept = |start: &str, u: &str| in_folder(&parse_start(start).unwrap(), &parse_start(u).unwrap());
+        for start in ["a.test/blog/", "a.test/blog"] {
+            assert!(kept(start, "a.test/blog/a/b") && !kept(start, "a.test/shop/") && !kept(start, "a.test/blogs/x"), "{start}");
+        }
+        assert!(kept("a.test/blog", "a.test/blog?p=2"));
+        assert!(kept("a.test/blog/post.html", "a.test/blog/other") && !kept("a.test/blog/post.html", "a.test/"));
     }
 
     #[test]
@@ -299,13 +285,16 @@ mod tests {
     }
 
     #[test]
-    fn www_and_the_bare_domain_are_one_site() {
-        let start = parse_start("https://example.com/").unwrap();
-        let www = resolve(&start, "https://www.example.com/a").unwrap();
-        let sub = resolve(&start, "https://blog.example.com/").unwrap();
-        assert!(is_internal(&start, &www));
-        assert!(in_scope(&start, &www, Scope::Subfolder));
-        assert!(!is_internal(&start, &sub));
+    fn a_site_is_its_host_or_its_whole_domain() {
+        let same = |a: &str, b: &str, sub: bool| same_site(&parse_start(a).unwrap(), &parse_start(b).unwrap(), sub);
+        assert!(same("https://example.com/", "http://www.example.com/a", false));
+        assert!(!same("https://example.com/", "https://shop.example.com/", false));
+        assert!(!same("https://example.com/", "https://example.com:8443/", false), "another port is another site");
+        // Started on one subdomain, the others belong to the site too.
+        assert!(same("https://blog.example.co.uk/", "https://shop.example.co.uk/", true));
+        assert!(!same("https://example.co.uk/", "https://other.co.uk/", true), "a public suffix is nobody's domain");
+        assert!(!same("https://example.com/", "https://notexample.com/", true));
+        assert!(!same("http://10.0.0.1/", "http://9.0.0.1/", true));
     }
 
     #[test]

@@ -949,6 +949,25 @@ fn crawled_with(base: &str, set: impl FnOnce(&mut crawlcraft_core::CrawlConfig))
 }
 
 #[test]
+fn the_scope_decides_which_urls_are_crawled() {
+    use crawlcraft_core::Scope;
+    let base = serve_with(|path| match path {
+        "/blog/" => r#"<html><body><a href="/blog/post">p</a><a href="/shop">s</a><img src="/blog/i.png"></body></html>"#.into(),
+        "/shop" => r#"<html><body><a href="/shop/shoes">s</a></body></html>"#.into(),
+        _ => "<html><body>page</body></html>".into(),
+    });
+    let crawl = |scope| {
+        let mut found = crawled_with(&format!("{base}/blog"), |c| c.set_scope(scope));
+        found.iter_mut().for_each(|u| *u = u.trim_start_matches(&base).to_string());
+        found.sort();
+        found
+    };
+    assert_eq!(crawl(Scope::Subdomain), ["/blog/", "/blog/i.png", "/blog/post", "/shop", "/shop/shoes"]);
+    assert_eq!(crawl(Scope::Subfolder), ["/blog/", "/blog/i.png", "/blog/post"]);
+    assert_eq!(crawl(Scope::ExactUrl), ["/blog/"], "not even the page's images");
+}
+
+#[test]
 fn srcset_images_and_fragments_are_crawled_only_when_switched_on() {
     let base = serve_parts();
     let plain = crawled_with(&base, |_| {});

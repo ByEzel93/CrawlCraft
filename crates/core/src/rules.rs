@@ -5,6 +5,7 @@ use regex::{Regex, RegexBuilder};
 use url::Url;
 
 use crate::config::{CrawlConfig, Normalise, PercentEncoding, UrlRewrite};
+use crate::urls;
 
 #[derive(Debug, Default)]
 pub struct UrlRules {
@@ -15,8 +16,9 @@ pub struct UrlRules {
     content_area: crate::config::ContentArea,
     replace: Vec<(Regex, String)>,
     rewrite: UrlRewrite,
-    cdns: Vec<String>,
+    cdns: Vec<Url>,
     subdomains: bool,
+    outside_folder: bool,
     path_limits: Vec<(Regex, u32)>,
 }
 
@@ -32,6 +34,17 @@ pub(crate) fn whole(pattern: &str, case_insensitive: bool) -> Result<Regex, Stri
 
 pub(crate) fn lines(list: &[String]) -> impl Iterator<Item = &str> {
     list.iter().map(|s| s.trim()).filter(|s| !s.is_empty())
+}
+
+/// A line of the CDNs list: a host, with a folder when only that is meant and with or without its
+/// scheme.
+pub fn cdn(line: &str) -> Option<Url> {
+    let text = if line.contains("://") { line.to_string() } else { format!("https://{line}") };
+    let mut u = Url::parse(&text).ok().filter(|u| u.has_host() && matches!(u.scheme(), "http" | "https"))?;
+    if !u.path().ends_with('/') {
+        u.set_path(&format!("{}/", u.path()));
+    }
+    Some(u)
 }
 
 impl UrlRules {
@@ -60,8 +73,9 @@ impl UrlRules {
                 .collect::<Result<_, _>>()?,
             replace,
             rewrite: c.rewrite.clone(),
-            cdns: lines(&c.cdns).map(|s| s.to_ascii_lowercase()).collect(),
+            cdns: lines(&c.cdns).filter_map(cdn).collect(),
             subdomains: c.crawl_all_subdomains,
+            outside_folder: c.crawl_outside_folder,
             path_limits: c
                 .path_limits
                 .iter()
@@ -128,23 +142,16 @@ impl UrlRules {
 
     /// Whether `u` counts as internal: the start host, its subdomains when asked, or a CDN.
     pub fn is_internal(&self, start: &Url, u: &Url) -> bool {
-        if crate::urls::is_internal(start, u) {
-            return true;
-        }
-        let (Some(a), Some(b)) = (start.host_str(), u.host_str()) else { return false };
-        let b = b.to_ascii_lowercase();
-        if self.subdomains {
-            let root = a.to_ascii_lowercase();
-            let root = root.strip_prefix("www.").unwrap_or(&root);
-            if b.ends_with(&format!(".{root}")) {
-                return true;
-            }
-        }
-        self.cdns.iter().any(
-            |c| {
-                if c.contains("://") { u.as_str().to_ascii_lowercase().starts_with(c.as_str()) } else { b == *c || b.ends_with(&format!(".{c}")) }
-            },
-        )
+        u == start || urls::same_site(start, u, self.subdomains) || self.on_cdn(u)
+    }
+
+    /// Whether an internal URL is one the crawl goes through, rather than only checks.
+    pub fn in_scope(&self, start: &Url, u: &Url) -> bool {
+        u == start || (urls::same_site(start, u, self.subdomains) && (self.outside_folder || urls::in_folder(start, u))) || self.on_cdn(u)
+    }
+
+    fn on_cdn(&self, u: &Url) -> bool {
+        self.cdns.iter().any(|c| urls::same_site(c, u, false) && u.path().starts_with(c.path()))
     }
 
     /// `u` after URL Rewriting.
@@ -296,7 +303,10 @@ mod tests {
         let cdn = Url::parse("https://cdn.example.net/x.css").expect("url");
         assert!(!rules(|_| {}).is_internal(&start, &sub));
         assert!(rules(|c| c.crawl_all_subdomains = true).is_internal(&start, &sub));
-        assert!(rules(|c| c.cdns = vec!["cdn.example.net".into()]).is_internal(&start, &cdn));
+        assert!(rules(|c| c.cdns = vec!["cdn.example.net".into()]).in_scope(&start, &cdn));
+        let folder = rules(|c| c.cdns = vec!["cdn.example.net/assets".into()]);
+        let inside = Url::parse("http://cdn.example.net/assets/x.css").expect("url");
+        assert!(folder.is_internal(&start, &inside) && !folder.is_internal(&start, &cdn));
     }
 
     #[test]

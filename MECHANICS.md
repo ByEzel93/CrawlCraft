@@ -1118,7 +1118,7 @@ From the original's settings classes, its texts and its checker's bytecode; the 
 | Not checked | Code, `translate="no"`, text in another `lang`, names such as `crates.io` or `snake_case`, words in letters the language isn't written in, capitals, words with digits, addresses | Our choice |
 | Grammar | No capital is asked of a paragraph's first word, as headings and captions are fragments | Our choice |
 | Issues | Spelling Errors and Grammar Errors: Issue, Medium | Observed |
-| Dictionaries | English is built in (craft-proof's word list). 75 others are craft-i18n's Language packs, downloaded from GitHub on request, checked against their SHA-256 and kept in the app's folder | Our choice |
+| Dictionaries | English is built in (craft-proof's word list). 75 others are craft-i18n's Language packs, downloaded from GitHub on request, checked against their SHA-256 and kept in the app's folder. A Hunspell dictionary of the language that's already on the computer (the system's, LibreOffice's) is read before either, so results can differ a little between computers | Our choice |
 
 ## Tree view
 

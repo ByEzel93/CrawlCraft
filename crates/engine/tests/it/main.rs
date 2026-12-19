@@ -757,7 +757,7 @@ fn misspelt_words_are_reported_and_accepted_ones_are_not() {
     let base = serve_with(|path| {
         match path {
             "/" => {
-                "<html lang=en><title>A tset page</title><nav>Menuu</nav><p>The <b>adress</b> of the the Zorblax office.</p><pre>lett x</pre>\
+                "<html lang=en><title>A tset page</title><nav>Menuu</nav><p>The <b>qadresz</b> of the the Zorblax office.</p><pre>lett x</pre>\
                  <a href=/plain>more</a><a href=/other>more</a>"
             }
             "/plain" => "<html lang=en><title>Fine</title><p>Nothing is wrong with this page.",
@@ -780,8 +780,8 @@ fn misspelt_words_are_reported_and_accepted_ones_are_not() {
     let home = found(&s, "/");
     let errors: Vec<_> = home.errors.iter().map(|e| (e.kind, e.section, e.text.as_str())).collect();
     use ErrorKind::{Grammar, Spelling};
-    assert_eq!(errors, [(Spelling, Section::Body, "adress"), (Grammar, Section::Body, "the the"), (Spelling, Section::Title, "tset")]);
-    assert_eq!(home.errors[0].in_context(), "The adress of the the Zorblax office.");
+    assert_eq!(errors, [(Spelling, Section::Body, "qadresz"), (Grammar, Section::Body, "the the"), (Spelling, Section::Title, "tset")]);
+    assert_eq!(home.errors[0].in_context(), "The qadresz of the the Zorblax office.");
     assert!(found(&s, "/plain").errors.is_empty());
     let unknown = found(&s, "/other");
     assert!(unknown.no_dictionary && unknown.errors.is_empty(), "never checked in another language");

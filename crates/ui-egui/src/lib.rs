@@ -33,6 +33,7 @@ pub mod pages_dialog;
 pub mod pagespeed;
 pub mod proofing_panes;
 pub mod recent;
+pub mod rendered_pane;
 pub mod robots_window;
 pub mod segments_pane;
 pub mod segments_window;
@@ -95,7 +96,7 @@ impl DetailTab {
             DetailTab::Cookies => c.extracts(Item::Cookies),
             DetailTab::DuplicateDetails => c.extracts(Item::Hash) || c.duplicates.near,
             DetailTab::AccessibilityDetails => c.extracts(Item::Accessibility),
-            DetailTab::RenderedPage => rendered && c.render.screenshots,
+            DetailTab::RenderedPage => rendered,
             DetailTab::ChromeConsoleLog => rendered && c.render.console_log,
             DetailTab::StructuredDataDetails => c.structured.on(),
             DetailTab::PageSpeedDetails => c.pagespeed.enabled,
@@ -254,8 +255,8 @@ pub struct Shell {
     pub snippet: snippet_pane::State,
     /// The View Source tab's texts and choices.
     pub source: source_pane::State,
-    /// The rendered-page screenshot on screen: (address, texture).
-    pub screenshot: Option<(String, egui::TextureHandle)>,
+    /// The Rendered Page tab's choices and picture.
+    pub rendered: rendered_pane::State,
     pub config_draft: CrawlConfig,
     pub config_ui: config_window::State,
     pub segments_view: segments_pane::SegmentsView,
@@ -340,7 +341,7 @@ impl Default for Shell {
             show_config: false,
             snippet: Default::default(),
             source: Default::default(),
-            screenshot: None,
+            rendered: Default::default(),
             config_draft,
             config_ui: config_window::State::default(),
             segments_view: Default::default(),

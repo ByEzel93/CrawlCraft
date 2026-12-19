@@ -4,16 +4,16 @@
 //! A small script we wrote ([`PROBE`]) measures what only a laid-out page can tell: tap target
 //! sizes, font sizes, sideways scrolling and text contrast.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use crawlcraft_core::snippets::Outcome;
-use crawlcraft_core::{ConsoleEntry, CrawlConfig, RenderWait};
+use crawlcraft_core::{ConsoleEntry, CrawlConfig, RenderWait, Resource};
 use serde_json::{Value, json};
 
-use crate::cdp::{self, Browser, Page};
+use crate::cdp::{self, Browser, Gate, Page};
 
 /// What the browser gave back for one page.
 #[derive(Debug, Default)]
@@ -21,6 +21,8 @@ pub struct Rendered {
     pub html: String,
     /// The bytes the page and everything it loaded took over the network.
     pub weight: u64,
+    /// What it loaded, or tried to.
+    pub resources: Vec<Resource>,
     pub console: Vec<ConsoleEntry>,
     pub probe: Probe,
     pub screenshot: Option<Vec<u8>>,
@@ -37,8 +39,6 @@ pub struct Probe {
     pub small_text_share: f32,
     pub content_wider: bool,
     pub contrast_fails: u32,
-    pub failed_resources: u32,
-    pub failed_urls: Vec<String>,
 }
 
 /// A browser shared by the crawl's workers; each page gets its own tab.
@@ -79,17 +79,17 @@ impl Renderer {
     }
 
     /// Opens `url`, waits as configured, runs the snippets for `content_type`, and reads the rendered
-    /// page.
-    pub fn render(&self, url: &str, content_type: &str, config: &CrawlConfig) -> Result<Rendered, String> {
-        self.open(url, content_type, config, true)
+    /// page. Files `gate` refuses aren't loaded.
+    pub fn render(&self, url: &str, content_type: &str, config: &CrawlConfig, gate: Option<Gate<'_>>) -> Result<Rendered, String> {
+        self.open(url, content_type, config, gate, true)
     }
 
     /// Opens a URL that isn't a page only to run the snippets for its type.
-    pub fn run_snippets(&self, url: &str, content_type: &str, config: &CrawlConfig) -> Result<Vec<Option<Outcome>>, String> {
-        self.open(url, content_type, config, false).map(|r| r.snippets)
+    pub fn run_snippets(&self, url: &str, content_type: &str, config: &CrawlConfig, gate: Option<Gate<'_>>) -> Result<Vec<Option<Outcome>>, String> {
+        self.open(url, content_type, config, gate, false).map(|r| r.snippets)
     }
 
-    fn open(&self, url: &str, content_type: &str, config: &CrawlConfig, read: bool) -> Result<Rendered, String> {
+    fn open(&self, url: &str, content_type: &str, config: &CrawlConfig, gate: Option<Gate<'_>>, read: bool) -> Result<Rendered, String> {
         let r = &config.render;
         let timeout = Duration::from_secs(config.response_timeout_secs.max(5) + r.ajax_timeout_secs.ceil() as u64);
         let mut tab = self.browser.new_page(timeout)?;
@@ -114,7 +114,7 @@ impl Renderer {
             .filter_map(|(on, kind)| (!on).then_some(*kind))
             .collect();
             let passwords = if config.auth.allow { config.auth.credentials.as_slice() } else { &[] };
-            tab.intercept(&blocked, passwords, config.system.proxy.as_ref())?;
+            tab.intercept(&blocked, gate, passwords, config.system.proxy.as_ref())?;
             let (width, height) = r.window();
             metrics(&mut tab, r, width, height)?;
             if r.touch {
@@ -170,10 +170,10 @@ impl Renderer {
             } else {
                 None
             };
-            let weight = weigh(tab.events(), &mut self.sizes.lock().unwrap_or_else(PoisonError::into_inner));
+            let (resources, weight) = resources(tab.events(), &tab.refused, &mut self.sizes.lock().unwrap_or_else(PoisonError::into_inner));
             // Last, so that a snippet can't change what was read.
             let snippets = crate::snippets::extract(&mut tab, content_type, config);
-            Ok::<_, String>(Rendered { html, weight, console: Vec::new(), probe, screenshot, snippets, failed_actions })
+            Ok::<_, String>(Rendered { html, weight, resources, console: Vec::new(), probe, screenshot, snippets, failed_actions })
         })()
         .map_err(fail)?;
         if r.console_log {
@@ -183,30 +183,66 @@ impl Renderer {
     }
 }
 
-/// The bytes a tab's page and everything it loaded took over the network, from the tab's events.
-/// What came from the browser's cache counts as much as when it was loaded, which `sizes` remembers.
-fn weigh(events: &[Value], sizes: &mut HashMap<String, u64>) -> u64 {
-    let mut urls: HashMap<&str, &str> = HashMap::new();
-    let mut total = 0;
+/// The most files kept for a page; one that goes on asking isn't followed for ever.
+const MAX_RESOURCES: usize = 2000;
+
+/// The files a tab's page asked for, and the bytes it took over the network with them, from the
+/// tab's events. What came from the browser's cache counts as much as when it was loaded, which
+/// `sizes` remembers. `refused` are the addresses robots.txt didn't let it load.
+fn resources(events: &[Value], refused: &HashSet<String>, sizes: &mut HashMap<String, u64>) -> (Vec<Resource>, u64) {
+    let mut all: Vec<Resource> = Vec::new();
+    let mut known: HashMap<&str, usize> = HashMap::new();
+    // The page's own request, and where its last entry ends: it is no file of its own.
+    let (mut page, mut own) = (None, 0);
+    let mut weight = 0;
     for e in events {
         let p = &e["params"];
         let Some(id) = p["requestId"].as_str() else { continue };
-        match e["method"].as_str() {
-            Some("Network.responseReceived") => {
-                urls.insert(id, p["response"]["url"].as_str().unwrap_or_default());
+        let method = e["method"].as_str().unwrap_or_default();
+        let answer = match method {
+            "Network.requestWillBeSent" => &p["redirectResponse"],
+            "Network.responseReceived" => &p["response"],
+            _ => &Value::Null,
+        };
+        if let (Some(status), Some(&i)) = (answer["status"].as_u64(), known.get(id)) {
+            let r = &mut all[i];
+            r.status_code = status as u16;
+            let name = ureq::http::StatusCode::from_u16(r.status_code).ok().and_then(|s| s.canonical_reason()).unwrap_or_default();
+            r.status = answer["statusText"].as_str().filter(|t| !t.is_empty()).unwrap_or(name).to_string();
+            r.content_type = answer["mimeType"].as_str().unwrap_or_default().to_string();
+        }
+        if method == "Network.requestWillBeSent" {
+            known.insert(id, all.len());
+            all.push(Resource { url: p["request"]["url"].as_str().unwrap_or_default().to_string(), ..Resource::default() });
+            if *page.get_or_insert(id) == id {
+                own = all.len();
             }
-            Some("Network.loadingFinished") => {
-                let Some(url) = urls.get(id).filter(|u| u.starts_with("http")) else { continue };
+            continue;
+        }
+        let Some(r) = known.get(id).map(|&i| &mut all[i]).filter(|r| r.url.starts_with("http")) else { continue };
+        match method {
+            "Network.dataReceived" => r.size += p["dataLength"].as_u64().unwrap_or(0),
+            "Network.loadingFinished" => {
                 let bytes = p["encodedDataLength"].as_f64().unwrap_or(0.0) as u64;
                 if bytes > 0 {
-                    sizes.insert((*url).to_string(), bytes);
+                    sizes.insert(r.url.clone(), bytes);
                 }
-                total += if bytes > 0 { bytes } else { sizes.get(*url).copied().unwrap_or(0) };
+                r.transferred = if bytes > 0 { bytes } else { sizes.get(&r.url).copied().unwrap_or(0) };
+                weight += r.transferred;
             }
+            "Network.loadingFailed" if refused.contains(&r.url) => r.status = "Blocked by robots.txt".into(),
+            // The page changed its mind, or the configuration leaves out files of this kind.
+            "Network.loadingFailed" if p["canceled"] == true || p["blockedReason"] == "inspector" => {}
+            "Network.loadingFailed" if r.status_code == 0 => r.status = p["errorText"].as_str().unwrap_or("Failed").to_string(),
             _ => {}
         }
     }
-    total
+    all.drain(..own);
+    let mut seen = HashSet::new();
+    // Without a status the page stopped waiting for it, or was read before it came.
+    all.retain(|r| r.url.starts_with("http") && !(r.status_code == 0 && r.status.is_empty()) && seen.insert(r.url.clone()));
+    all.truncate(MAX_RESOURCES);
+    (all, weight)
 }
 
 /// Sets the emulated window: size, scaling factor and whether it's a mobile device.
@@ -296,8 +332,6 @@ fn parse_probe(json: &str) -> Probe {
         small_text_share: if total > 0.0 { (small / total) as f32 } else { 0.0 },
         content_wider: v.get("wide").and_then(serde_json::Value::as_bool).unwrap_or(false),
         contrast_fails: n("contrast"),
-        failed_resources: n("failed"),
-        failed_urls: v.get("failedUrls").and_then(serde_json::Value::as_array).into_iter().flatten().filter_map(|u| u.as_str().map(str::to_string)).collect(),
     }
 }
 
@@ -345,8 +379,6 @@ const PROBE: &str = r#"(() => {
     }
   }
   out.contrast = failing.size;
-  out.failedUrls = performance.getEntriesByType('resource').filter((e) => typeof e.responseStatus === 'number' && (e.responseStatus >= 400)).map((e) => e.name);
-  out.failed = out.failedUrls.length;
   return JSON.stringify(out);
 })()"#;
 
@@ -360,25 +392,72 @@ mod tests {
 
     #[test]
     fn a_probe_report_turns_into_shares_and_counts() {
-        let p = parse_probe(r#"{"smallTargets":3,"smallText":50,"totalText":200,"contrast":2,"failed":1,"wide":true}"#);
-        assert!(p.small_targets > 0 && p.contrast_fails > 0 && p.failed_resources > 0 && p.content_wider);
+        let p = parse_probe(r#"{"smallTargets":3,"smallText":50,"totalText":200,"contrast":2,"wide":true}"#);
+        assert!(p.small_targets > 0 && p.contrast_fails > 0 && p.content_wider);
         assert!(p.small_text_share > 0.0 && p.small_text_share < 1.0);
         assert_eq!(parse_probe("not json"), Probe::default());
     }
 
+    /// The events of a request answered with `status`.
+    fn load(id: &str, url: &str, status: u16, bytes: u32) -> Vec<Value> {
+        vec![
+            ev("Network.requestWillBeSent", json!({ "requestId": id, "request": { "url": url } })),
+            ev("Network.responseReceived", json!({ "requestId": id, "response": { "url": url, "status": status, "statusText": "", "mimeType": "text/css" } })),
+            ev("Network.dataReceived", json!({ "requestId": id, "dataLength": 2 * bytes })),
+            ev("Network.loadingFinished", json!({ "requestId": id, "encodedDataLength": bytes })),
+        ]
+    }
+
     #[test]
     fn a_file_from_the_browsers_cache_counts_in_every_page_that_uses_it() {
-        let load = |id: &str, url: &str, bytes: u32| {
-            [
-                ev("Network.responseReceived", json!({ "requestId": id, "response": { "url": url } })),
-                ev("Network.loadingFinished", json!({ "requestId": id, "encodedDataLength": bytes })),
+        let css = "https://a.com/s.css";
+        let first = [load("1", "https://a.com/", 200, 100), load("2", css, 200, 900)].concat();
+        let second = [load("3", "https://a.com/b", 200, 50), load("4", css, 200, 0), load("5", "data:image/png;base64,AA", 200, 70)].concat();
+        let mut sizes = HashMap::new();
+        let mut weigh = |events: &[Value]| resources(events, &HashSet::new(), &mut sizes).1;
+        assert_eq!((weigh(&first), weigh(&second)), (1000, 950));
+    }
+
+    #[test]
+    fn a_pages_files_are_listed_with_what_came_of_them() {
+        let failed = |id: &str, url: &str, more: Value| {
+            let mut p = json!({ "requestId": id, "errorText": "net::ERR_NAME_NOT_RESOLVED" });
+            p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            vec![ev("Network.requestWillBeSent", json!({ "requestId": id, "request": { "url": url } })), ev("Network.loadingFailed", p)]
+        };
+        let moved = |id: &str, from: &str, to: &str| {
+            vec![
+                ev("Network.requestWillBeSent", json!({ "requestId": id, "request": { "url": from } })),
+                ev("Network.requestWillBeSent", json!({ "requestId": id, "request": { "url": to }, "redirectResponse": { "status": 301 } })),
             ]
         };
-        let css = "https://a.com/s.css";
-        let first = [load("1", "https://a.com/", 100), load("2", css, 900)].concat();
-        let second = [load("3", "https://a.com/b", 50), load("4", css, 0), load("5", "data:image/png;base64,AA", 70)].concat();
-        let mut sizes = HashMap::new();
-        assert_eq!((weigh(&first, &mut sizes), weigh(&second, &mut sizes)), (1000, 950));
+        let events = [
+            moved("1", "https://a.com", "https://a.com/"),
+            load("1", "https://a.com/", 200, 100)[1..].to_vec(),
+            load("2", "https://a.com/s.css", 200, 900),
+            load("3", "https://a.com/gone.png", 404, 10),
+            load("4", "https://a.com/s.css", 200, 0),
+            moved("5", "https://a.com/old.js", "https://a.com/new.js"),
+            failed("6", "https://nowhere.test/x.js", json!({})),
+            failed("7", "https://a.com/private/y.js", json!({ "blockedReason": "inspector" })),
+            failed("8", "https://a.com/movie.mp4", json!({ "blockedReason": "inspector" })),
+            failed("9", "https://a.com/stopped", json!({ "canceled": true })),
+        ]
+        .concat();
+        let refused = HashSet::from(["https://a.com/private/y.js".to_string()]);
+        let (found, _) = resources(&events, &refused, &mut HashMap::new());
+        let short: Vec<_> = found.iter().map(|r| (r.url.rsplit('/').next().unwrap(), r.status_code, r.status.as_str(), r.blocked())).collect();
+        assert_eq!(
+            short,
+            [
+                ("s.css", 200, "OK", false),
+                ("gone.png", 404, "Not Found", true),
+                ("old.js", 301, "Moved Permanently", false),
+                ("x.js", 0, "net::ERR_NAME_NOT_RESOLVED", true),
+                ("y.js", 0, "Blocked by robots.txt", true),
+            ]
+        );
+        assert_eq!((found[0].size, found[0].transferred, found[0].content_type.as_str()), (1800, 900, "text/css"));
     }
 
     #[test]

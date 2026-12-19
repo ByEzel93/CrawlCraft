@@ -165,7 +165,7 @@ pub fn try_snippet(config: &CrawlConfig, snippet: &Snippet, url: &str) -> Trial 
         t.error = Some("Enter a valid http(s) URL".into());
         return t;
     }
-    let r = match Renderer::launch(&c).and_then(|rn| rn.render(&address, "", &c)) {
+    let r = match Renderer::launch(&c).and_then(|rn| rn.render(&address, "", &c, None)) {
         Ok(r) => r,
         Err(e) => {
             t.error = Some(e);

@@ -1,7 +1,7 @@
 //! The lower part of the Issues tab: what the selected issue means, how to fix it and where to read
 //! more, or its tab's graph.
 
-use egui::{Align2, CursorIcon, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Rect, RichText, Sense, Stroke, Ui, vec2};
 
 use crate::Shell;
 use crate::i18n::{tr, tr_args};
@@ -13,27 +13,14 @@ use crawlcraft_engine::issues::{self, Issue};
 /// The pane's choices, kept between frames.
 pub struct Details {
     graph: bool,
-    /// Its share of the height.
-    share: f32,
+    /// The list's share of the height above it.
+    pub share: f32,
 }
 
 impl Default for Details {
     fn default() -> Self {
-        Details { graph: false, share: 0.45 }
+        Details { graph: false, share: 0.55 }
     }
-}
-
-/// The height of the edge that is dragged.
-const EDGE: f32 = 7.0;
-
-/// The list's part of `area` and the pane's, with an edge between them that can be dragged.
-pub fn split(shell: &mut Shell, ui: &Ui, area: Rect) -> (Rect, Rect) {
-    let share = &mut shell.issues_view.details.share;
-    let y = area.bottom() - area.height() * *share;
-    let edge = Rect::from_min_max(pos2(area.left(), y - EDGE), pos2(area.right(), y));
-    let drag = ui.interact(edge, ui.scope_id().with("issues_edge"), Sense::drag()).on_hover_cursor(CursorIcon::ResizeVertical);
-    *share = (*share - drag.drag_delta().y / area.height().max(1.0)).clamp(0.2, 0.75);
-    (area.with_max_y(edge.top()), area.with_min_y(y))
 }
 
 pub fn show(shell: &mut Shell, ui: &mut Ui, rect: Rect, picked: &[&Issue]) {

@@ -216,7 +216,7 @@ fn download(url: &str, to: &Path, status: &Mutex<Status>, cancel: &AtomicBool) -
     let resp = agent().get(url).call().map_err(|e| e.to_string())?;
     let total = resp.body().content_length().unwrap_or(0);
     let mut reader = resp.into_body().into_with_config().limit(MAX_DOWNLOAD).reader();
-    let mut file = std::fs::File::create(to).map_err(|e| e.to_string())?;
+    let mut file = std::fs::File::create_new(to).map_err(|e| e.to_string())?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     let mut got = 0u64;
@@ -256,13 +256,13 @@ fn install_steps(release: &Release, status: &Mutex<Status>, cancel: &AtomicBool)
     }
     let sums_text = agent().get(&sums.url).call().map_err(|e| e.to_string())?.body_mut().read_to_string().map_err(|e| e.to_string())?;
     let want = checksum_for(&sums_text, &asset.name).ok_or("The checksums don't list this system's file.")?;
-    let dir = std::env::temp_dir().join(format!("crawlcraft-update-{}", release.version));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Nobody else can change the file here between its check and its installation.
+    let dir = crawlcraft_engine::private_temp::folder("update").map_err(|e| e.to_string())?;
     let file = dir.join(&asset.name);
     set(status, Status::Downloading { got: 0, total: asset.size });
-    let got = download(&asset.url, &file, status, cancel)?;
+    let got = download(&asset.url, &file, status, cancel).inspect_err(|_| _ = std::fs::remove_dir_all(&dir))?;
     if got != want {
-        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_dir_all(&dir);
         return Err("The download doesn't match the release's checksum, so it wasn't installed.".into());
     }
     set(status, Status::Installing);

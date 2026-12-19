@@ -260,7 +260,7 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, th: &Thresholds, count
         R::NoindexReturnLinks => hreflang(d, |c| c.noindex_return),
         R::StructuredErrorsSummary => structured_summary(d),
         R::StructuredErrors => structured_errors(d),
-        R::StructuredItems => structured_items(d),
+        R::StructuredItems => structured_items(d, |_| true),
         R::StructuredParseErrors => parse_errors(d),
         R::RichResultsSummary => rich_summary(d),
         R::RichResults => rich_results(d),
@@ -288,14 +288,20 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, th: &Thresholds, count
 
 /// Writes a table to `path`; returns how many rows.
 pub fn csv(t: &Table, path: &Path) -> std::io::Result<usize> {
-    let line = |cells: &[String]| cells.iter().map(|c| field(c)).collect::<Vec<_>>().join(",");
+    csv_rows(&t.headers, t.rows.iter(), path)
+}
+
+/// [`csv`] of rows made one at a time, so a long export needn't fit in memory.
+pub(crate) fn csv_rows<H: AsRef<str>, R: AsRef<[String]>>(headers: &[H], rows: impl Iterator<Item = R>, path: &Path) -> std::io::Result<usize> {
     let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(f, "{}", line(&t.headers))?;
-    for r in &t.rows {
-        writeln!(f, "{}", line(r))?;
+    writeln!(f, "{}", headers.iter().map(|h| field(h.as_ref())).collect::<Vec<_>>().join(","))?;
+    let mut n = 0;
+    for r in rows {
+        writeln!(f, "{}", r.as_ref().iter().map(|c| field(c)).collect::<Vec<_>>().join(","))?;
+        n += 1;
     }
     f.flush()?;
-    Ok(t.rows.len())
+    Ok(n)
 }
 
 fn status_text(r: Option<&PageRecord>) -> (String, String) {
@@ -623,10 +629,10 @@ fn structured_summary(d: &CrawlData) -> Table {
     t
 }
 
-/// Every item of every page with its properties, read again from the pages' kept source.
-fn structured_items(d: &CrawlData) -> Table {
+/// Every item of every page that `keep` picks with its properties, read again from the pages' kept source.
+pub(crate) fn structured_items(d: &CrawlData, keep: impl Fn(&PageRecord) -> bool) -> Table {
     let mut t = Table::new(&["Address", "Format", "Level", "Item", "Property", "Value", "Value's Address", "Problems"]);
-    for r in d.records.iter().filter(|r| r.internal && r.structured.any()) {
+    for r in d.records.iter().filter(|r| r.internal && r.structured.any() && keep(r)) {
         for l in crawlcraft_core::structured::of_page(r) {
             let problems = l.problems.iter().map(|p| format!("{}: {}", p.check(), p.text())).collect::<Vec<_>>().join("; ");
             t.rows.push(vec![r.address.clone(), l.format.label().into(), l.depth.to_string(), l.item, l.property, l.value, l.id, problems]);
@@ -863,6 +869,8 @@ fn headers(d: &CrawlData) -> Table {
     rows.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
     for (name, (n, values)) in rows {
         let common = values.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|v| v.0.to_string()).unwrap_or_default();
+        // A session in a report that is passed around would let others in.
+        let common = if crawlcraft_core::config::is_secret_header(&name) { "(not shown)".into() } else { common };
         t.rows.push(vec![name, n.to_string(), values.len().to_string(), common]);
     }
     t

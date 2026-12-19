@@ -382,13 +382,13 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
             i = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
         } else if rest.starts_with("</") {
             let end = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
-            let name = tag_name(&html[i + 2..end.saturating_sub(1).max(i + 2)]);
+            let name = tag_name(tag_body(&html[i + 2..end]));
             close(&name, &mut cap, &mut out, &mut in_head);
             place.close(&name);
             i = end;
         } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
             let end = tag_end(b, i + 1);
-            let inner = &html[i + 1..end.saturating_sub(1).max(i + 1)];
+            let inner = tag_body(&html[i + 1..end]);
             let name = tag_name(inner);
             let attrs = attributes(inner.get(name.len()..).unwrap_or(""));
             i = end;
@@ -502,6 +502,11 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
 }
 
 /// Where a start tag ends: the `>` that isn't inside a quoted attribute value.
+/// A tag without its closing `>`, which a page cut off inside the tag doesn't have.
+pub(crate) fn tag_body(tag: &str) -> &str {
+    tag.strip_suffix('>').unwrap_or(tag)
+}
+
 pub(crate) fn tag_end(b: &[u8], from: usize) -> usize {
     let mut quote: Option<u8> = None;
     let mut j = from;
@@ -1169,5 +1174,14 @@ mod tests {
         assert_eq!(s.hreflang.len(), 2);
         assert!(s.hreflang_outside_head);
         assert_eq!(s.empty_hrefs, 1);
+    }
+
+    #[test]
+    fn a_page_cut_off_inside_a_tag_is_still_read() {
+        for end in ["<b é", "</é", "<a title=\"Café", "<", "</", "<b"] {
+            let html = format!("<title>T</title><a href=\"/x\">x</a>{end}");
+            assert_eq!(scan(&html).links.len(), 1, "{end:?}");
+            assert_eq!(crate::dom::Dom::parse(&html).select("a[href]").unwrap().len(), 1, "{end:?}");
+        }
     }
 }

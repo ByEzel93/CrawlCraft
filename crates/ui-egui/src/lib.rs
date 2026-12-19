@@ -20,6 +20,7 @@ pub mod list_mode;
 pub mod main_table;
 pub mod markdown;
 pub mod menu;
+pub mod multi_window;
 pub mod notify;
 pub mod overview;
 pub mod pages_dialog;
@@ -48,7 +49,7 @@ use std::sync::Arc;
 
 use crawlcraft_core::tabs::matches;
 use crawlcraft_core::{Analysis, Column, CrawlConfig, FilterId, Scope, TabId};
-use crawlcraft_engine::{Command, CrawlMode, FilterCounts, Session, SpiderState};
+use crawlcraft_engine::{Command, CrawlMode, FilterCounts, Session, SpiderState, export_name};
 
 pub use theme::Theme;
 use widgets::TableState;
@@ -243,6 +244,8 @@ pub struct Shell {
     pub settings: settings_window::SettingsState,
     /// The Sitemaps menu's export window, when open.
     pub sitemap: Option<sitemap_window::SitemapWindow>,
+    /// The Multi-Export window, when open.
+    pub multi: Option<multi_window::MultiWindow>,
     pub updates: updates::Updates,
     pub dashboard: dashboard::Board,
     pub show_about: bool,
@@ -320,6 +323,7 @@ impl Default for Shell {
             proofing: Default::default(),
             settings: settings_window::SettingsState::default(),
             sitemap: None,
+            multi: None,
             updates: updates::Updates::default(),
             dashboard: dashboard::Board::load(),
             show_about: false,
@@ -497,12 +501,12 @@ impl Shell {
         }
     }
 
-    /// Where an export of `report` goes: the Downloads folder, named as Settings › Export File
+    /// Where an export of `report` goes (a folder when `ext` is empty): the Downloads folder, named as Settings › Export File
     /// Name says.
     pub fn export_path(&self, report: &str, ext: &str) -> std::path::PathBuf {
         let start = self.session.start_url();
-        let parts = app_settings::NameParts { report, start: start.as_deref(), now: chrono::Local::now() };
-        menu::downloads().join(app_settings::export_file_name(&self.app.export_name, &parts, ext))
+        let parts = export_name::NameParts { report, start: start.as_deref(), now: chrono::Local::now() };
+        menu::downloads().join(export_name::file_name(&self.app.export_name, &parts, ext))
     }
 
     /// The selected URLs in table order; the focus row alone when no more are selected.
@@ -655,6 +659,7 @@ impl Shell {
         config_window::show(self, ui.ctx());
         settings_window::show(self, ui.ctx());
         sitemap_window::show(self, ui.ctx());
+        multi_window::show(self, ui.ctx());
         update_window::show(self, ui.ctx());
         menu::about(self, ui.ctx());
         debug_window::show(self, ui.ctx());
@@ -699,19 +704,5 @@ fn sort_rows(v: &mut [usize], col: Column, asc: bool, records: &[crawlcraft_core
 pub fn window_title(start: Option<&str>) -> String {
     let app = format!("CrawlCraft {}", env!("CARGO_PKG_VERSION"));
     let Some(url) = start.filter(|u| !u.is_empty()) else { return app };
-    format!("{} - {app}", crawl_name(url))
-}
-
-/// A crawl's name: its start address with every run of characters other than letters and digits
-/// made one "-" ("https-example-com-").
-pub fn crawl_name(start: &str) -> String {
-    let mut name = String::with_capacity(start.len());
-    for c in start.chars() {
-        if c.is_alphanumeric() {
-            name.push(c);
-        } else if !name.ends_with('-') {
-            name.push('-');
-        }
-    }
-    name
+    format!("{} - {app}", export_name::crawl_name(url))
 }

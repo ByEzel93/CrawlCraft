@@ -24,6 +24,9 @@ pub struct SitemapInfo {
     pub read: bool,
     /// URL → how many sitemaps list it.
     pub listed: HashMap<String, u32>,
+    /// URL → the sitemaps that list it; empty in crawls saved before this was kept.
+    #[serde(default)]
+    pub found_in: HashMap<String, Vec<std::sync::Arc<str>>>,
     pub files: HashMap<String, SitemapFile>,
 }
 
@@ -80,6 +83,11 @@ pub fn normalise_anchor(s: &str) -> String {
     s.trim_matches(|c: char| c.is_whitespace() || "\"'!.".contains(c)).to_lowercase()
 }
 
+/// What a link says: its anchor text, or the alt text of its image.
+pub fn link_text(l: &LinkRecord) -> &str {
+    if l.anchor.trim().is_empty() { l.alt.as_deref().unwrap_or_default() } else { &l.anchor }
+}
+
 /// The default list of non-descriptive anchors, as the editable preference starts.
 pub fn default_non_descriptive_anchors() -> Vec<String> {
     NON_DESCRIPTIVE_ANCHORS.iter().map(|s| (*s).to_string()).collect()
@@ -106,7 +114,7 @@ fn host(url: &str) -> &str {
     }
 }
 
-fn is_localhost(url: &str) -> bool {
+pub fn is_localhost(url: &str) -> bool {
     let h = host(url).to_ascii_lowercase();
     h == "localhost" || h.ends_with(".localhost") || h.starts_with("127.") || h == "::1" || h == "0.0.0.0"
 }
@@ -196,7 +204,7 @@ pub fn compute(
         if !l.follow {
             f.nofollow_outlinks = true;
         }
-        let text = if l.anchor.trim().is_empty() { l.alt.as_deref().unwrap_or("") } else { l.anchor.as_str() };
+        let text = link_text(l);
         if normalise_anchor(text).is_empty() {
             f.no_anchor_outlinks = true;
         } else if is_non_descriptive(text, &anchors) {

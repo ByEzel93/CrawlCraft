@@ -55,9 +55,10 @@ pub fn stack(ui: &mut Ui, count: usize, mut draw: impl FnMut(&mut Ui, usize)) {
 }
 
 /// A number setting switched on and off: the switch on the right, its value left of it.
-fn limit(ui: &mut Ui, label: &str, l: &mut Limit, min: u32) {
+fn limit(ui: &mut Ui, label: &str, help: &str, l: &mut Limit, min: u32) {
     use crate::pages_dialog::{field, spin};
-    field(ui, &tr(label), "", |ui| {
+    let help = if help.is_empty() { String::new() } else { tr(help) };
+    field(ui, &tr(label), &help, |ui| {
         crate::widgets::toggle(ui, &mut l.on, &tr(label));
         ui.add_enabled_ui(l.on, |ui| spin(ui, &mut l.value, min..=u32::MAX));
     });
@@ -77,31 +78,44 @@ pub fn lines(ui: &mut Ui, v: &mut Vec<String>, rows: usize, width: f32, hint: &s
 const CRAWL_STORE: &str = "Crawl requests the URLs these links lead to. Store keeps the links for the link tables and the tabs built on them.";
 
 fn crawl(ui: &mut Ui, c: &mut CrawlConfig) {
-    use crate::pages_dialog::{Cell, table_header, table_row};
-    let pair = |ui: &mut Ui, label: &str, crawl: &mut bool, store: &mut bool| table_row(ui, label, vec![Cell::Edit(crawl), Cell::Edit(store)]);
+    use crate::pages_dialog::{Cell, table_header, table_row_with};
+    let pair = |ui: &mut Ui, label: &str, help: &str, crawl: &mut bool, store: &mut bool| {
+        table_row_with(ui, label, help, vec![Cell::Edit(crawl), Cell::Edit(store)]);
+    };
     stack(ui, 4, |ui, i| match i {
-        0 => section(ui, "Crawl Behaviour", None, |ui| behaviour(ui, c)),
-        1 => section(ui, "Resource Links", None, |ui| {
+        1 => section(ui, "Crawl Behaviour", None, |ui| behaviour(ui, c)),
+        0 => section(ui, "Resource Links", None, |ui| {
             ui.label(egui::RichText::new(tr(CRAWL_STORE)).color(Theme::c().text_muted));
             table_header(ui, &["Crawl", "Store"]);
-            pair(ui, "Images", &mut c.check_images, &mut c.store_images);
-            pair(ui, "Media", &mut c.crawl_media, &mut c.store_media);
-            pair(ui, "CSS", &mut c.check_css, &mut c.store_css);
-            pair(ui, "JavaScript", &mut c.check_javascript, &mut c.store_javascript);
-            pair(ui, "SWF", &mut c.crawl_swf, &mut c.store_swf);
+            pair(ui, "Images", "From <img> tags. An image linked with <a> is checked either way.", &mut c.check_images, &mut c.store_images);
+            pair(ui, "Media", "From <video> and <audio> tags.", &mut c.crawl_media, &mut c.store_media);
+            pair(ui, "CSS", "From <link rel=\"stylesheet\"> tags.", &mut c.check_css, &mut c.store_css);
+            pair(ui, "JavaScript", "From the src of <script> tags.", &mut c.check_javascript, &mut c.store_javascript);
+            pair(ui, "SWF", "From <param> and <embed> tags.", &mut c.crawl_swf, &mut c.store_swf);
         }),
         2 => section(ui, "Page Links", None, |ui| {
             table_header(ui, &["Crawl", "Store"]);
-            pair(ui, "Internal Hyperlinks", &mut c.crawl_internal, &mut c.store_internal);
-            pair(ui, "External Links", &mut c.check_external, &mut c.store_external);
-            pair(ui, "Canonicals", &mut c.crawl_canonicals, &mut c.store_canonicals);
-            pair(ui, "Pagination (Rel Next/Prev)", &mut c.crawl_pagination, &mut c.store_pagination);
-            pair(ui, "Hreflang", &mut c.crawl_hreflang, &mut c.store_hreflang);
-            pair(ui, "AMP", &mut c.crawl_amp, &mut c.store_amp);
-            pair(ui, "Meta Refresh", &mut c.crawl_meta_refresh, &mut c.store_meta_refresh);
-            pair(ui, "iframes", &mut c.crawl_iframes, &mut c.store_iframes);
-            pair(ui, "Mobile Alternate", &mut c.crawl_mobile_alternate, &mut c.store_mobile_alternate);
-            table_row(ui, "Uncrawlable Links", vec![Cell::Empty, Cell::Edit(&mut c.store_uncrawlable)]);
+            pair(ui, "Internal Hyperlinks", "Links to other pages of the site.", &mut c.crawl_internal, &mut c.store_internal);
+            pair(ui, "External Links", "Links to other sites. Their pages are checked, never read.", &mut c.check_external, &mut c.store_external);
+            pair(ui, "Canonicals", "From <link rel=\"canonical\"> tags.", &mut c.crawl_canonicals, &mut c.store_canonicals);
+            pair(ui, "Pagination (Rel Next/Prev)", "From <link rel=\"next\"> and <link rel=\"prev\"> tags.", &mut c.crawl_pagination, &mut c.store_pagination);
+            pair(ui, "Hreflang", "From <link rel=\"alternate\"> tags that name a language.", &mut c.crawl_hreflang, &mut c.store_hreflang);
+            pair(ui, "AMP", "From <link rel=\"amphtml\"> tags.", &mut c.crawl_amp, &mut c.store_amp);
+            pair(ui, "Meta Refresh", "From <meta http-equiv=\"refresh\"> tags.", &mut c.crawl_meta_refresh, &mut c.store_meta_refresh);
+            pair(ui, "iframes", "From <iframe> tags.", &mut c.crawl_iframes, &mut c.store_iframes);
+            pair(
+                ui,
+                "Mobile Alternate",
+                "From <link rel=\"alternate\"> tags for screens up to 640 pixels wide.",
+                &mut c.crawl_mobile_alternate,
+                &mut c.store_mobile_alternate,
+            );
+            table_row_with(
+                ui,
+                "Uncrawlable Links",
+                "Links a crawler can't follow, such as javascript: ones.",
+                vec![Cell::Empty, Cell::Edit(&mut c.store_uncrawlable)],
+            );
         }),
         _ => section(ui, "XML Sitemaps", None, |ui| sitemaps(ui, c)),
     });
@@ -180,13 +194,13 @@ fn limits(ui: &mut Ui, c: &mut CrawlConfig) {
     use crate::pages_dialog::number;
     section(ui, "Crawl Limits", None, |ui| {
         let mut total = Limit { on: c.max_urls > 0, value: if c.max_urls > 0 { c.max_urls.min(u32::MAX as usize) as u32 } else { 5_000_000 } };
-        limit(ui, "Limit Crawl Total", &mut total, 1);
+        limit(ui, "Limit Crawl Total", "", &mut total, 1);
         c.max_urls = if total.on { total.value as usize } else { 0 };
-        limit(ui, "Limit Crawl Depth", &mut c.depth_limit, 0);
-        limit(ui, "Limit URLs Per Crawl Depth", &mut c.urls_per_depth, 1);
-        limit(ui, "Limit Max Folder Depth", &mut c.folder_depth, 0);
-        limit(ui, "Limit Number of Query Strings", &mut c.query_strings, 0);
-        limit(ui, "Limit Crawl Total Per Subdomain", &mut c.per_subdomain, 1);
+        limit(ui, "Limit Crawl Depth", "Depth is the fewest links from the start URL.", &mut c.depth_limit, 0);
+        limit(ui, "Limit URLs Per Crawl Depth", "", &mut c.urls_per_depth, 1);
+        limit(ui, "Limit Max Folder Depth", "2 leaves out /a/b/c/page.html.", &mut c.folder_depth, 0);
+        limit(ui, "Limit Number of Query Strings", "2 leaves out /?a=1&b=2&c=3.", &mut c.query_strings, 0);
+        limit(ui, "Limit Crawl Total Per Subdomain", "", &mut c.per_subdomain, 1);
     });
     section(ui, "Per URL", None, |ui| {
         number(ui, &tr("Max Redirects to Follow"), &mut c.max_redirects, 1..=20);
@@ -378,9 +392,42 @@ fn sample(ui: &mut Ui, (w, h): (u32, u32)) {
     });
 }
 
+/// One list, in the original's order. What only counts while crawling is locked once there are results.
 fn advanced(ui: &mut Ui, c: &mut CrawlConfig, locked: bool) {
     use crate::pages_dialog::{field, number, switch};
-    section(ui, "Following", None, |ui| {
+    section(ui, "", None, |ui| {
+        ui.add_enabled_ui(!locked, |ui| {
+            field(
+                ui,
+                &tr("Cookie Storage"),
+                &tr("Send back the cookies sites set: never, only while the same page is fetched, or during the whole crawl."),
+                |ui| {
+                    egui::ComboBox::from_id_salt("cfg_cookies").selected_text(tr(c.cookie_storage.label())).width(220.0).show_ui(ui, |ui| {
+                        for k in crawlcraft_core::CookieStorage::ALL {
+                            if crate::widgets::dropdown_item(ui, c.cookie_storage == k, &tr(k.label()), None).clicked() {
+                                c.cookie_storage = k;
+                            }
+                        }
+                    });
+                },
+            );
+        });
+        switch(
+            ui,
+            &mut c.ignore_non_indexable_issues,
+            &tr("Ignore Non-Indexable URLs for Issues"),
+            &tr(
+                "Don't flag non-indexable pages for their titles, descriptions, headings, social tags, structured data, little or hard to read content, crawl depth or being orphans.",
+            ),
+        );
+        switch(
+            ui,
+            &mut c.ignore_paginated_duplicates,
+            &tr("Ignore Paginated URLs for Duplicate Filters"),
+            &tr(
+                "Leave pages 2 and on of a series (with rel=\"prev\") out of the duplicate filters of titles, descriptions, keywords, headings and social tags.",
+            ),
+        );
         ui.add_enabled_ui(!locked, |ui| {
             switch(ui, &mut c.always_follow_redirects, &tr("Always Follow Redirects"), &tr("Follow redirects to the end, also in list mode."));
             switch(ui, &mut c.always_follow_canonicals, &tr("Always Follow Canonicals"), &tr("Crawl canonical targets, also in list mode."));
@@ -415,40 +462,6 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig, locked: bool) {
             &tr("Respect Self Referencing Meta Refresh"),
             &tr("Take a meta refresh that reloads the page itself as a reload, and leave it out of Redirection (Meta Refresh)."),
         );
-    });
-    section(ui, "Analysis", None, |ui| {
-        ui.add_enabled_ui(!locked, |ui| {
-            field(
-                ui,
-                &tr("Cookie Storage"),
-                &tr("Send back the cookies sites set: never, only while the same page is fetched, or during the whole crawl."),
-                |ui| {
-                    egui::ComboBox::from_id_salt("cfg_cookies").selected_text(tr(c.cookie_storage.label())).width(220.0).show_ui(ui, |ui| {
-                        for k in crawlcraft_core::CookieStorage::ALL {
-                            if crate::widgets::dropdown_item(ui, c.cookie_storage == k, &tr(k.label()), None).clicked() {
-                                c.cookie_storage = k;
-                            }
-                        }
-                    });
-                },
-            );
-        });
-        switch(
-            ui,
-            &mut c.ignore_non_indexable_issues,
-            &tr("Ignore Non-Indexable URLs for Issues"),
-            &tr(
-                "Don't flag non-indexable pages for their titles, descriptions, headings, social tags, structured data, little or hard to read content, crawl depth or being orphans.",
-            ),
-        );
-        switch(
-            ui,
-            &mut c.ignore_paginated_duplicates,
-            &tr("Ignore Paginated URLs for Duplicate Filters"),
-            &tr(
-                "Leave pages 2 and on of a series (with rel=\"prev\") out of the duplicate filters of titles, descriptions, keywords, headings and social tags.",
-            ),
-        );
         ui.add_enabled_ui(!locked, |ui| {
             switch(
                 ui,
@@ -475,10 +488,6 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig, locked: bool) {
                 &tr("Turn on if the site is hosted on green energy: its pages then count as less CO2. This isn't checked."),
             );
             switch(ui, &mut c.assume_html, &tr("Assume Pages are HTML"), &tr("Read an answer with no Content-Type as an HTML page, whatever its URL ends in."));
-        });
-    });
-    section(ui, "Connection", None, |ui| {
-        ui.add_enabled_ui(!locked, |ui| {
             number(ui, &tr("Response Timeout (secs)"), &mut c.response_timeout_secs, 1..=u64::from(u32::MAX));
             number(ui, &tr("5xx Response Retries"), &mut c.retries_5xx, 0..=u32::MAX);
             number(ui, &tr("Connection Failure Retries"), &mut c.connection_retries, 0..=20);

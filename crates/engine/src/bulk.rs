@@ -335,8 +335,8 @@ impl Bulk {
             Bulk::Structured(filter) => reports::structured_items(d, |r| c.shows(TabId::StructuredData, filter, r)),
             Bulk::ExactDuplicates => exact_duplicates(c),
             Bulk::NearDuplicates => near_duplicates(c),
-            Bulk::LanguageErrors => reports::build(Report::LanguageErrors, d, c.analysis, &c.config.thresholds, c.counts),
-            Bulk::LanguageSummary => reports::build(Report::LanguageErrorsSummary, d, c.analysis, &c.config.thresholds, c.counts),
+            Bulk::LanguageErrors => reports::build(Report::LanguageErrors, d, c.analysis, c.config, c.counts),
+            Bulk::LanguageSummary => reports::build(Report::LanguageErrorsSummary, d, c.analysis, c.config, c.counts),
             Bulk::BlockedResources => {
                 let failed = |r: &PageRecord| r.js.iter().flat_map(|j| &j.failed_urls).map(|u| vec![r.address.clone(), u.clone()]).collect::<Vec<_>>();
                 Table { rows: d.records.iter().flat_map(failed).collect(), ..Table::new(&["Source", "Destination"]) }
@@ -646,7 +646,7 @@ fn page_file(what: PageFile, source: &str, r: &PageRecord, area: &ContentArea, o
 fn issue_files(c: &Crawl<'_>, kind: Option<IssueKind>, folder: &Path) -> Result<usize, String> {
     new_folder(folder, c.replace)?;
     let th = &c.config.thresholds;
-    let mut found = issues::list(c.counts, th);
+    let mut found = issues::list(c.counts, c.config);
     found.retain(|i| kind.is_none_or(|k| k == i.kind));
     let failed = |path: &Path, e: std::io::Error| format!("Couldn't write {}: {e}", path.display());
     let list = folder.join("issues_overview.csv");

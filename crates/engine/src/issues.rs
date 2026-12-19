@@ -4,43 +4,12 @@ use crawlcraft_core::a11y::Level;
 use crawlcraft_core::pagespeed::Audit;
 use crawlcraft_core::spelling::ErrorKind;
 use crawlcraft_core::tabs::{Resp, Side};
-use crawlcraft_core::{FilterId, TabId, Thresholds};
+use crawlcraft_core::{CrawlConfig, FilterId, TabId};
 
+use crate::multi::tab_id;
 use crate::overview::FilterCounts;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum IssueKind {
-    Issue,
-    Warning,
-    Opportunity,
-}
-
-impl IssueKind {
-    pub fn label(self) -> &'static str {
-        match self {
-            IssueKind::Issue => "Issue",
-            IssueKind::Warning => "Warning",
-            IssueKind::Opportunity => "Opportunity",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Priority {
-    High,
-    Medium,
-    Low,
-}
-
-impl Priority {
-    pub fn label(self) -> &'static str {
-        match self {
-            Priority::High => "High",
-            Priority::Medium => "Medium",
-            Priority::Low => "Low",
-        }
-    }
-}
+pub use crawlcraft_core::issue::{IssueChange, IssueChanges, IssueKind, Priority};
 
 #[derive(Clone, Debug)]
 pub struct Issue {
@@ -51,6 +20,17 @@ pub struct Issue {
     pub percent: f32,
     pub tab: TabId,
     pub filter: FilterId,
+    /// Switched off by the person.
+    pub disabled: bool,
+    /// Its kind and priority before the person's changes.
+    pub default: (IssueKind, Priority),
+}
+
+impl Issue {
+    /// The name its changes are kept under.
+    pub fn key(&self) -> String {
+        tab_id(self.tab, self.filter)
+    }
 }
 
 const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
@@ -295,41 +275,84 @@ const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
     ]
 };
 
-/// Every check that counts as an issue: its tab, filter, kind and priority.
-pub(crate) fn rules() -> impl Iterator<Item = &'static (TabId, FilterId, IssueKind, Priority)> {
-    RULES.iter()
+/// Every check that counts as an issue: its tab, filter, kind and priority as the person set them,
+/// without those switched off.
+pub(crate) fn rules(changes: &IssueChanges) -> Vec<(TabId, FilterId, IssueKind, Priority)> {
+    let changed = |&(tab, filter, kind, priority): &(TabId, FilterId, IssueKind, Priority)| {
+        let c = changes.get(&tab_id(tab, filter));
+        (!c.disabled).then_some((tab, filter, c.kind.unwrap_or(kind), c.priority.unwrap_or(priority)))
+    };
+    RULES.iter().filter_map(changed).collect()
+}
+
+/// The first name in `changes` that is no issue.
+pub fn unknown(changes: &IssueChanges) -> Option<&str> {
+    changes.names().find(|n| !RULES.iter().any(|r| tab_id(r.0, r.1) == *n))
 }
 
 /// The issues found so far, issues first, then by priority and size.
-pub fn list(counts: &FilterCounts, th: &Thresholds) -> Vec<Issue> {
-    build(counts, th, false)
+pub fn list(counts: &FilterCounts, config: &CrawlConfig) -> Vec<Issue> {
+    let mut found = all(counts, config);
+    found.retain(|i| i.urls > 0 && !i.disabled);
+    found
 }
 
-/// Every issue CrawlCraft checks for, found or not, in the same order as [`list`].
-pub fn all(counts: &FilterCounts, th: &Thresholds) -> Vec<Issue> {
-    build(counts, th, true)
-}
-
-fn build(counts: &FilterCounts, th: &Thresholds, unfound: bool) -> Vec<Issue> {
+/// Every issue CrawlCraft checks for, found or not and those switched off too, in the same order
+/// as [`list`].
+pub fn all(counts: &FilterCounts, config: &CrawlConfig) -> Vec<Issue> {
     let mut out: Vec<Issue> = RULES
         .iter()
-        .filter_map(|&(tab, filter, kind, priority)| {
+        .map(|&(tab, filter, kind, priority)| {
             let urls = counts.get(tab, filter);
-            if urls == 0 && !unfound {
-                return None;
-            }
             let all = counts.get(tab, FilterId::All).max(1);
-            Some(Issue {
-                name: format!("{}: {}", tab.title(), filter.label(tab, th)),
-                kind,
-                priority,
+            let change = config.issue_changes.get(&tab_id(tab, filter));
+            Issue {
+                name: format!("{}: {}", tab.title(), filter.label(tab, &config.thresholds)),
+                kind: change.kind.unwrap_or(kind),
+                priority: change.priority.unwrap_or(priority),
                 urls,
                 percent: urls as f32 * 100.0 / all as f32,
                 tab,
                 filter,
-            })
+                disabled: change.disabled,
+                default: (kind, priority),
+            }
         })
         .collect();
     out.sort_by(|a, b| a.kind.cmp(&b.kind).then(a.priority.cmp(&b.priority)).then(b.urls.cmp(&a.urls)));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crawlcraft_core::{Analysis, PageRecord};
+
+    #[test]
+    fn changes_count_in_every_list() {
+        let page = PageRecord { status_code: 200, content_type: "text/html".into(), ..PageRecord::new("https://s.test/".into(), true, 0) };
+        let mut config = CrawlConfig::default();
+        let counts = FilterCounts::compute(&[page], &Analysis::default(), &config.thresholds);
+        let title = |c: &CrawlConfig| list(&counts, c).into_iter().find(|i| (i.tab, i.filter) == (TabId::PageTitles, FilterId::Missing));
+        let before = title(&config).expect("a page without a title");
+        assert_eq!((before.kind, before.key().as_str()), (IssueKind::Issue, "page_titles:Missing"));
+        config.issue_changes.change(&before.key(), |c| (c.kind, c.priority) = (Some(IssueKind::Opportunity), Some(Priority::Low)));
+        let after = title(&config).expect("still listed");
+        assert_eq!((after.kind, after.priority, after.default), (IssueKind::Opportunity, Priority::Low, (IssueKind::Issue, Priority::High)));
+        config.issue_changes.change(&before.key(), |c| c.disabled = true);
+        assert!(title(&config).is_none());
+        assert_eq!(rules(&config.issue_changes).len(), RULES.len() - 1);
+        assert_eq!(all(&counts, &config).len(), RULES.len(), "a person can find it again");
+    }
+
+    #[test]
+    fn every_issue_has_its_own_name() {
+        let names: std::collections::HashSet<String> = RULES.iter().map(|r| tab_id(r.0, r.1)).collect();
+        assert_eq!(names.len(), RULES.len());
+        let mut changes = IssueChanges::default();
+        changes.change("page_titles:Missing", |c| c.disabled = true);
+        assert_eq!(unknown(&changes), None);
+        changes.change("page_titles:Nonsense", |c| c.disabled = true);
+        assert_eq!(unknown(&changes), Some("page_titles:Nonsense"));
+    }
 }

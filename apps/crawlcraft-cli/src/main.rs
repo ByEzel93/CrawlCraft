@@ -666,9 +666,8 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     if let Some(path) = o_save {
         eprintln!("{}", s.dispatch(Command::SaveCrawl(path))?);
     }
-    let th = s.config().thresholds;
     let counts = s.filter_counts();
-    for i in issues::list(&counts, &th) {
+    for i in issues::list(&counts, &s.config()) {
         println!("{:<12} {:<7} {:>6}  {}", i.kind.label(), i.priority.label(), i.urls, i.name);
     }
     Ok(())

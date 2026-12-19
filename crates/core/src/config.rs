@@ -746,6 +746,8 @@ pub struct CrawlConfig {
     /// Phrases in a title, a heading or a short page's text that mark a 200 page as a soft 404.
     pub soft_404_phrases: Vec<String>,
     pub thresholds: Thresholds,
+    /// The issues a person disabled, or gave another type or priority.
+    pub issue_changes: crate::issue::IssueChanges,
     /// Anchor text the Links tab counts as non-descriptive (one phrase an entry).
     pub non_descriptive_anchors: Vec<String>,
     /// Named groups of URLs (see [`crate::segments`]).
@@ -1047,6 +1049,7 @@ impl Default for CrawlConfig {
             max_body_bytes: 50_000_000,
             soft_404_phrases: default_soft_404_phrases(),
             thresholds: Thresholds::default(),
+            issue_changes: Default::default(),
             non_descriptive_anchors: crate::crosspage::default_non_descriptive_anchors(),
             segments: Vec::new(),
             custom_searches: Vec::new(),

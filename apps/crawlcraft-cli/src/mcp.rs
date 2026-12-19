@@ -257,7 +257,13 @@ impl Tools for Crawler {
                 Effect::Files,
             ),
             tool("overview", "Crawl overview", "The crawl's totals and every tab and filter with how many URLs it shows.", none(), Effect::ReadOnly),
-            tool("issues", "Issues", "The problems the crawl found, each with its type, priority and how many URLs have it.", none(), Effect::ReadOnly),
+            tool(
+                "issues",
+                "Issues",
+                "The problems the crawl found, each with its type, priority and how many URLs have it. To disable one or give it another type or priority, set `issue_changes` with `config_set`: an object from an issue's `key` to {disabled, kind: \"Issue\" | \"Warning\" | \"Opportunity\", priority: \"High\" | \"Medium\" | \"Low\"}. It replaces the earlier changes.",
+                object(json!({"all": {"type": "boolean", "description": "Every issue checked for, also those not found or disabled (default false)."}}), &[]),
+                Effect::ReadOnly,
+            ),
             tool(
                 "rows",
                 "A tab's URLs",
@@ -562,6 +568,9 @@ impl Crawler {
                 if let Some((i, e)) = segments::problem(&c.segments, &segments::basis(&c)) {
                     return Err(format!("Segment {} can't be used: {e}. `segment_fields` lists what rules can be about.", i + 1));
                 }
+                if let Some(key) = issues::unknown(&c.issue_changes) {
+                    return Err(format!("There is no issue `{key}`; `issues` with `all` lists their keys."));
+                }
                 if let Some((i, e)) = snippets::problem(&c.snippets) {
                     return Err(format!("Snippet {}: {e}", i + 1));
                 }
@@ -606,12 +615,12 @@ impl Crawler {
                     Some(v) => View::from_id(v).ok_or_else(|| format!("There is no view `{v}`"))?,
                     None => View::default(),
                 };
-                let th = s.config().thresholds;
+                let config = s.config();
                 let a = s.analysis();
                 if a.segments.is_empty() {
                     return Err("There are no segments; add them with `config_set`.".into());
                 }
-                let t = s.with_data(|d| crawlcraft_engine::segments::table(&d.records, &a, &th, view));
+                let t = s.with_data(|d| crawlcraft_engine::segments::table(&d.records, &a, &config, view));
                 Ok(json!({"columns": t.headers, "rows": t.rows}))
             }
             "segments_show" => {
@@ -628,12 +637,11 @@ impl Crawler {
                 Ok(json!({"fields": fields, "operators": Op::ALL}))
             }
             "issues" => {
-                let th = s.config().thresholds;
+                let every = args.get("all").and_then(Value::as_bool).unwrap_or(false);
                 let counts = s.filter_counts();
-                let list: Vec<Value> = issues::list(&counts, &th)
-                    .into_iter()
-                    .map(|i| json!({"issue": i.name, "type": i.kind.label(), "priority": i.priority.label(), "urls": i.urls, "percent": i.percent, "tab": i.tab.id()}))
-                    .collect();
+                let found = if every { issues::all(&counts, &s.config()) } else { issues::list(&counts, &s.config()) };
+                let line = |i: issues::Issue| json!({"issue": i.name, "key": i.key(), "type": i.kind.label(), "priority": i.priority.label(), "disabled": i.disabled, "urls": i.urls, "percent": i.percent, "tab": i.tab.id()});
+                let list: Vec<Value> = found.into_iter().map(line).collect();
                 Ok(Value::Array(list))
             }
             "rows" => {

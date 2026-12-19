@@ -192,8 +192,8 @@ pub fn crawl_ended(shell: &mut Shell) {
     let p = shell.session.progress();
     let (urls, seconds) = (p.completed as u64, p.elapsed_secs);
     let (before, spent) = std::mem::replace(&mut shell.usage.counted, (urls, seconds));
-    let th = shell.session.config().thresholds;
-    let found: Vec<String> = if before == 0 { issues::list(&shell.counts(), &th).into_iter().map(|i| i.name).collect() } else { Vec::new() };
+    let config = shell.session.config();
+    let found: Vec<String> = if before == 0 { issues::list(&shell.counts(), &config).into_iter().map(|i| i.name).collect() } else { Vec::new() };
     shell.usage.count(|c| {
         c.urls += urls.saturating_sub(before);
         c.seconds += seconds.saturating_sub(spent);

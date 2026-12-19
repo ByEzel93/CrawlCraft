@@ -319,7 +319,9 @@ fn list_window(shell: &mut Shell, ctx: &Context) {
         Some(Action::Reveal) => {
             if let Some(dir) = shell.app.library_folder() {
                 let _ = std::fs::create_dir_all(&dir);
-                crate::updates::open_path(&dir);
+                if let Err(e) = crate::updates::open_path(&dir) {
+                    shell.message = Some((format!("{} {e}", tr("The folder couldn't be opened:")), true));
+                }
             }
         }
         None => {}

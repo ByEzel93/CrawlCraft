@@ -48,7 +48,11 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
         Choice::Install(r) => shell.updates.start_install(r, ctx),
         Choice::Skip(v) => shell.updates.skip(&v),
         Choice::Cancel => shell.updates.cancel_download(),
-        Choice::Page(url) => open_path(url),
+        Choice::Page(url) => {
+            if let Err(e) = open_path(url) {
+                shell.message = Some((format!("{} {e}", tr("The page couldn't be opened:")), true));
+            }
+        }
     }
 }
 

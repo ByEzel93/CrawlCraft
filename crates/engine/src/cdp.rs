@@ -98,6 +98,9 @@ impl Browser {
                 "--disable-sync",
                 "--disable-background-networking",
                 "--disable-component-update",
+                // The profile is thrown away, so its cookies need no key from the Mac's keychain. Asking
+                // for one stalls every page where the keychain can't be opened.
+                "--use-mock-keychain",
                 "--mute-audio",
                 "--hide-scrollbars",
                 "about:blank",

@@ -290,8 +290,13 @@ fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], prio
         return;
     }
     let row_h = 22.0;
-    let cols = [body.width() - 300.0, 90.0, 80.0, 55.0, 75.0];
-    let heads = ["Issue Name", "Issue Type", "Issue Priority", "URLs", "% of Total"];
+    let heads = ["Issue Name", "Issue Type", "Issue Priority", "URLs", "% of Total"].map(tr);
+    // Each column fits its head; the name gets the rest.
+    let mut cols = [0.0_f32, 90.0, 80.0, 55.0, 75.0];
+    for (w, h) in cols.iter_mut().zip(&heads).skip(1) {
+        *w = w.max(crate::widgets::text_width(ui.painter(), h, &Theme::bold(Theme::FONT)) + 12.0);
+    }
+    cols[0] = (body.width() - cols.iter().sum::<f32>()).max(60.0);
     let x = |i: usize| body.left() + cols[..i].iter().sum::<f32>();
     let p = ui.painter().with_clip_rect(body);
     for (i, h) in heads.iter().enumerate() {
@@ -300,7 +305,7 @@ fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], prio
         } else {
             (pos2(x(i) + 4.0, body.top() + row_h / 2.0), Align2::LEFT_CENTER)
         };
-        p.text(pos, align, tr(h), Theme::bold(Theme::FONT), Theme::c().text);
+        p.text(pos, align, h, Theme::bold(Theme::FONT), Theme::c().text);
     }
     let rows = Rect::from_min_max(pos2(body.left(), body.top() + row_h), body.max);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rows));
@@ -421,7 +426,8 @@ fn bars(ui: &Ui, body: Rect, parts: &[(String, usize)]) {
     let shown: Vec<(usize, &(String, usize))> = parts.iter().enumerate().filter(|(_, x)| x.1 > 0).collect();
     let max = shown.iter().map(|(_, x)| x.1).max().unwrap_or(1).max(1) as f32;
     let row_h = (body.height() / shown.len().max(1) as f32).min(26.0);
-    let label_w = body.width() * 0.4;
+    let widest = shown.iter().map(|(_, x)| crate::widgets::text_width(&p, &x.0, &Theme::font(Theme::FONT))).fold(0.0, f32::max);
+    let label_w = (widest + 12.0).clamp(body.width() * 0.4, body.width() * 0.6);
     for (k, (i, (label, n))) in shown.iter().enumerate() {
         let y = body.top() + row_h * (k as f32 + 0.5);
         p.text(

@@ -1333,7 +1333,10 @@ fn fill(
             }
             Some(Err(e)) => {
                 snippets = crate::snippets::all_failed(&e, &r.content_type, config);
-                r.js = Some(Box::new(JsAudit { console: vec![ConsoleEntry { level: "error".into(), text: e }], ..JsAudit::default() }));
+                r.js = Some(Box::new(JsAudit {
+                    console: vec![ConsoleEntry { level: "error".into(), text: e, count: 1, ..ConsoleEntry::default() }],
+                    ..JsAudit::default()
+                }));
                 (raw, None)
             }
             None => (raw, None),

@@ -512,7 +512,8 @@ impl Crawler {
                 let kind = if args["action"] == true { SnippetKind::Action } else { SnippetKind::Extraction };
                 let snippet = Snippet { kind, code: text("code").into(), ..Snippet::default() };
                 let t = crawlcraft_engine::snippets::try_snippet(&s.config(), &snippet, text("url"));
-                let console: Vec<Value> = t.console.iter().map(|c| json!({"level": c.level, "text": c.text})).collect();
+                let console: Vec<Value> =
+                    t.console.iter().map(|c| json!({"level": c.level, "text": c.text, "count": c.occurrences(), "stack": c.stack, "url": c.url})).collect();
                 Ok(json!({"values": t.values, "error": t.error, "would_save": t.would_save, "console": console}))
             }
             "crawl_clear" => command(s, Command::Clear),

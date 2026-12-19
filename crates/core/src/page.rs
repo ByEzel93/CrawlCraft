@@ -456,10 +456,41 @@ pub struct PageRecord {
 /// What one page's HTML says about the checks that need no other page.
 /// One Chrome console entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ConsoleEntry {
     /// `error`, `warning`, `issue`, `info` or `debug`.
     pub level: String,
     pub text: String,
+    /// How often it came; 0 in crawls saved before this was counted.
+    pub count: u32,
+    /// The place in the script it came from.
+    pub stack: String,
+    /// The file it is about.
+    pub url: String,
+}
+
+impl ConsoleEntry {
+    const LEVELS: [(&str, &str); 5] = [
+        ("error", "JavaScript Error"),
+        ("warning", "JavaScript Warning"),
+        ("info", "JavaScript Info"),
+        ("debug", "JavaScript Debug"),
+        ("issue", "Chrome Issue"),
+    ];
+
+    /// Its level's place among the levels, the most serious first.
+    pub fn rank(&self) -> usize {
+        Self::LEVELS.iter().position(|(l, _)| *l == self.level).unwrap_or(2)
+    }
+
+    /// Its level's name.
+    pub fn level_name(&self) -> &'static str {
+        Self::LEVELS[self.rank()].1
+    }
+
+    pub fn occurrences(&self) -> usize {
+        self.count.max(1) as usize
+    }
 }
 
 /// A file a page asked for while it was rendered.
@@ -518,7 +549,7 @@ impl JsAudit {
     }
 
     pub fn count(&self, level: &str) -> usize {
-        self.console.iter().filter(|c| c.level == level).count()
+        self.console.iter().filter(|c| c.level == level).map(ConsoleEntry::occurrences).sum()
     }
 }
 

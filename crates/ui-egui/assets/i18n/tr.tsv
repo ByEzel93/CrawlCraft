@@ -2797,3 +2797,13 @@ Immediately	Hemen
 {} Minutes	{} Dakika
 {} Second	{} Saniye
 {} Seconds	{} Saniye
+# --- Chrome Console Log ---
+JavaScript Error	JavaScript Hatası
+JavaScript Warning	JavaScript Uyarısı
+JavaScript Info	JavaScript Bilgisi
+JavaScript Debug	JavaScript Hata Ayıklama
+Chrome Issue	Chrome Sorunu
+Stack Trace	Yığın İzi
+Issue URL	Sorun URL'si
+The console had nothing to say	Konsolda hiçbir şey yok
+Only available when JavaScript Error Reporting is enabled	Yalnızca JavaScript Hata Bildirimi açıkken kullanılabilir

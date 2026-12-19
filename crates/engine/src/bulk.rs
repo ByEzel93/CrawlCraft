@@ -341,7 +341,7 @@ impl Bulk {
                 let failed = |r: &PageRecord| r.js.iter().flat_map(|j| j.blocked_urls()).map(|u| vec![r.address.clone(), u.clone()]).collect::<Vec<_>>();
                 Table { rows: d.records.iter().flat_map(failed).collect(), ..Table::new(&["Source", "Destination"]) }
             }
-            Bulk::JavaScriptIssues => javascript_issues(d),
+            Bulk::JavaScriptIssues => reports::console_of(&d.records, true),
             Bulk::Violations(filter) => violations(c, filter),
             _ => Table::default(),
         }
@@ -539,15 +539,6 @@ fn near_duplicates(c: &Crawl<'_>) -> Table {
         let mut others = near.remove(r.address.as_str()).unwrap_or_default();
         others.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1)));
         t.rows.extend(others.into_iter().map(|(alike, o)| vec![r.address.clone(), o.to_string(), format!("{:.2}", alike * 100.0)]));
-    }
-    t
-}
-
-fn javascript_issues(d: &CrawlData) -> Table {
-    let mut t = Table::new(&["Address", "Level", "Description"]);
-    for r in &d.records {
-        let found = r.js.iter().flat_map(|j| &j.console).filter(|e| matches!(e.level.as_str(), "error" | "warning" | "issue"));
-        t.rows.extend(found.map(|e| vec![r.address.clone(), e.level.clone(), e.text.clone()]));
     }
     t
 }

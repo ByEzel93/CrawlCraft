@@ -246,6 +246,7 @@ pub enum DetailTable {
     AllResources,
     Headers,
     Cookies,
+    Console,
     Duplicates,
     StructuredData,
 }
@@ -258,6 +259,7 @@ impl DetailTable {
             DetailTable::AllResources => "all_resources",
             DetailTable::Headers => "http_headers",
             DetailTable::Cookies => "cookies",
+            DetailTable::Console => "chrome_console_log",
             DetailTable::Duplicates => "duplicates",
             DetailTable::StructuredData => "structured_data_details",
         }
@@ -271,6 +273,7 @@ impl DetailTable {
             }
             DetailTable::Headers => headers_of(pages()),
             DetailTable::Cookies => cookies_of(pages()),
+            DetailTable::Console => console_of(pages(), false),
             DetailTable::Duplicates => duplicates(d, options, urls, usize::MAX),
             DetailTable::StructuredData => structured_items(d, |r| urls.contains(&r.address)),
         }
@@ -308,6 +311,20 @@ pub fn cookies_of<'a>(pages: impl IntoIterator<Item = &'a PageRecord>) -> Table 
         for k in r.cookies() {
             t.rows.push(vec![r.address.clone(), k.name, k.value, k.domain, k.path, k.expiry, yes_no(k.secure), yes_no(k.http_only), k.same_site]);
         }
+    }
+    t
+}
+
+/// The column names of [`console_of`], in English.
+pub const CONSOLE_HEADERS: [&str; 6] = ["Level", "Description", "Occurrences", "Stack Trace", "Issue URL", "Address"];
+
+/// The console entries of these pages, or only those that tell of a problem.
+pub fn console_of<'a>(pages: impl IntoIterator<Item = &'a PageRecord>, problems: bool) -> Table {
+    let mut t = Table::new(&CONSOLE_HEADERS);
+    for r in pages {
+        let found = r.js.iter().flat_map(|j| &j.console).filter(|e| !problems || matches!(e.level.as_str(), "error" | "warning" | "issue"));
+        t.rows
+            .extend(found.map(|e| vec![e.level_name().into(), e.text.clone(), e.occurrences().to_string(), e.stack.clone(), e.url.clone(), r.address.clone()]));
     }
     t
 }
@@ -842,7 +859,7 @@ fn console(d: &CrawlData) -> Table {
     let mut order = Vec::new();
     for r in &d.records {
         let Some(js) = &r.js else { continue };
-        let mine: HashSet<(&str, &str)> = js.console.iter().map(|c| (c.level.as_str(), c.text.as_str())).collect();
+        let mine: HashSet<(&str, &str)> = js.console.iter().map(|c| (c.level_name(), c.text.as_str())).collect();
         for key in mine {
             let e = seen.entry(key).or_insert_with(|| {
                 order.push(key);

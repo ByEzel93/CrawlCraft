@@ -1111,7 +1111,6 @@ The user-agent sent with each request, and the one robots.txt is read for.	Her i
 Extra headers sent with each request.	Her istekle gönderilen ek başlıklar.
 Your own searches and extractions, run on every internal HTML page.	Her dahili HTML sayfasında çalışan kendi aramalarınız ve çıkarmalarınız.
 Sign in to sites that need it.	Giriş gerektiren sitelerde oturum açın.
-Answer a site's sign-in request (HTTP Basic) with the credentials entered here. Passwords are kept only while the app is open.	Bir sitenin giriş isteğini (HTTP Basic) burada girilen bilgilerle yanıtlayın. Parolalar yalnızca uygulama açıkken tutulur.
 Save the configuration to a file, load one, or make it the default for new crawls. Passwords are never saved.	Yapılandırmayı bir dosyaya kaydedin, bir dosyadan yükleyin ya da yeni taramalar için varsayılan yapın. Parolalar hiçbir zaman kaydedilmez.
 Fix the errors in the configuration before saving it.	Kaydetmeden önce yapılandırmadaki hataları düzeltin.
 Collapse	Daralt
@@ -1313,7 +1312,6 @@ Patterns	Desenler
 One regular expression a line; it must match the whole URL.	Her satıra bir düzenli ifade; URL'nin tamamıyla eşleşmelidir.
 Keep the crawl from asking a site for too much at once.	Taramanın bir siteden aynı anda çok fazla istekte bulunmasını önler.
 The name robots.txt rules are matched against.	robots.txt kurallarının eşleştirildiği ad.
-Answer Basic and Digest login requests with the data below.	Basic ve Digest giriş isteklerini aşağıdaki bilgilerle yanıtlar.
 Load a configuration saved as JSON.	JSON olarak kaydedilmiş bir yapılandırmayı yükler.
 A crawl marked Keep in File › Crawls is never deleted automatically, and neither is the one open.	Dosya › Taramalar'da Sakla olarak işaretlenen tarama ve açık olan tarama hiçbir zaman otomatik silinmez.
 A kept crawl isn't deleted when the retention period (Settings › Crawl Retention) is over.	Saklanan bir tarama, saklama süresi (Ayarlar › Tarama Saklama) dolduğunda silinmez.
@@ -2041,3 +2039,27 @@ With the choices of Sitemaps › Images Sitemap.	Site Haritaları › Görsel Si
 With the choices of Sitemaps › XML Sitemap.	Site Haritaları › XML Site Haritası'ndaki seçimlerle.
 {0} chosen	{0} seçili
 {0} of {1} exports	{0} / {1} dışa aktarma
+Answer Basic and Digest login requests with the data below, and ask for what is missing.	Basic ve Digest giriş isteklerini aşağıdaki bilgilerle yanıtlar, eksik olanı sorar.
+Password Needed	Parola Gerekli
+{0} asks for a user name and password.	{0} kullanıcı adı ve parola istiyor.
+It is the site being crawled or one it links to. Cancel leaves the protected pages out. The password is kept only while the app is open.	Bu, taranan site ya da bağlantı verdiği bir sitedir. İptal, korumalı sayfaları atlar. Parola yalnızca uygulama açıkken saklanır.
+Crawling again: {0}	Yeniden taranıyor: {0}
+Sites Logged In To	Giriş Yapılan Siteler
+Not logged in to any site	Hiçbir siteye giriş yapılmadı
+{0} cookies, {1} stored values	{0} çerez, {1} saklanan değer
+Good to know	Bilmekte fayda var
+A crawl opens every link it finds, also those that change or delete something. Exclude them first.	Tarama, bir şeyi değiştiren ya da silenler dahil bulduğu her bağlantıyı açar. Önce onları hariç tutun.
+A login lasts until the site ends it. Then log in again. Logins are kept only while the app is open.	Giriş, site onu sonlandırana kadar sürer. Sonra yeniden giriş yapın. Girişler yalnızca uygulama açıkken saklanır.
+The browser stopped	Tarayıcı durdu
+Opening the browser...	Tarayıcı açılıyor...
+Reading the login...	Giriş okunuyor...
+The browser was closed before Done was chosen.	Bitti seçilmeden önce tarayıcı kapatıldı.
+The site kept nothing in the browser, so there is no login to crawl with.	Site tarayıcıda hiçbir şey saklamadı, bu yüzden taramada kullanılacak bir giriş yok.
+Log In to a Site	Bir Siteye Giriş Yap
+Address of the login page	Giriş sayfasının adresi
+Log in to the site in the browser window that opened. Come back when you see the page for members, and choose Done.	Açılan tarayıcı penceresinde siteye giriş yapın. Üyelere özel sayfayı görünce buraya dönüp Bitti'yi seçin.
+Done	Bitti
+That isn't a web address.	Bu bir web adresi değil.
+This needs Google Chrome or Chromium, and neither was found on this computer.	Bunun için Google Chrome ya da Chromium gerekir, bu bilgisayarda ikisi de bulunamadı.
+Answer a site's sign-in request (HTTP Basic or Digest) with the credentials entered here. Passwords are kept only while the app is open.	Bir sitenin giriş isteğini (HTTP Basic ya da Digest) burada girilen bilgilerle yanıtlar. Parolalar yalnızca uygulama açıkken saklanır.
+Log in to a site in a browser window, and crawl it as you see it there.	Bir siteye tarayıcı penceresinde giriş yapın ve siteyi orada gördüğünüz haliyle tarayın.

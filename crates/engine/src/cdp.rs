@@ -5,12 +5,14 @@
 //! Each page has a connection of its own, so the crawl's workers never share one: a command is
 //! sent, and messages are read until its answer comes; events read on the way are kept for later.
 
+use std::collections::HashSet;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crawlcraft_core::config::Credential;
 use serde_json::{Value, json};
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Message, WebSocket};
@@ -78,28 +80,35 @@ impl std::fmt::Debug for Browser {
 }
 
 impl Browser {
-    /// Starts `exe` without a window, with a fresh profile, and waits until it listens.
+    /// Starts `exe` without a window, with a fresh profile.
     pub fn launch(exe: &Path, width: u32, height: u32) -> Result<Browser, String> {
+        let size = format!("--window-size={width},{height}");
+        Self::start(exe, &["--headless=new", "--disable-background-networking", "--mute-audio", "--hide-scrollbars", &size])
+    }
+
+    /// Opens a window of `exe` for the person to use, with a fresh profile.
+    pub fn open_window(exe: &Path, user_agent: &str) -> Result<Browser, String> {
+        Self::start(exe, &["--window-size=1100,800", &format!("--user-agent={user_agent}")])
+    }
+
+    /// Starts `exe` and waits until it listens.
+    fn start(exe: &Path, how: &[&str]) -> Result<Browser, String> {
         // The debugging port is read from it, so nobody else may write there.
         let profile = crate::private_temp::folder("chrome").map_err(|e| format!("Chrome couldn't be started: {e}"))?;
         let mut command = Command::new(exe);
         command
-            .arg("--headless=new")
+            .args(how)
             .arg("--remote-debugging-port=0")
             .arg(format!("--user-data-dir={}", profile.display()))
-            .arg(format!("--window-size={width},{height}"))
             .args([
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--disable-extensions",
                 "--disable-sync",
-                "--disable-background-networking",
                 "--disable-component-update",
                 // The profile is thrown away, so its cookies need no key from the Mac's keychain. Asking
                 // for one stalls every page where the keychain can't be opened.
                 "--use-mock-keychain",
-                "--mute-audio",
-                "--hide-scrollbars",
                 "about:blank",
             ])
             .stdin(Stdio::null())
@@ -141,12 +150,30 @@ impl Browser {
         let url = format!("http://127.0.0.1:{}/json/new?about:blank", self.port);
         let text = self.http.put(&url).send_empty().and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| format!("Chrome couldn't open a tab: {e}"))?;
         let target: Value = serde_json::from_str(&text).map_err(|e| format!("Chrome couldn't open a tab: {e}"))?;
-        let id = target["id"].as_str().unwrap_or_default().to_string();
+        let close = target["id"].as_str().map(|id| format!("http://127.0.0.1:{}/json/close/{id}", self.port));
+        self.connect(&target, close, timeout)
+    }
+
+    /// Connects to the tab used last, which stays open.
+    pub fn current_page(&self, timeout: Duration) -> Result<Page, String> {
+        let url = format!("http://127.0.0.1:{}/json/list", self.port);
+        let text = self.http.get(&url).call().and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| format!("Chrome doesn't answer: {e}"))?;
+        let targets: Vec<Value> = serde_json::from_str(&text).map_err(|e| format!("Chrome doesn't answer: {e}"))?;
+        let page = targets.iter().find(|t| t["type"] == "page").ok_or("The browser has no page open.")?;
+        self.connect(page, None, timeout)
+    }
+
+    /// Whether the browser is still open.
+    pub fn running(&self) -> bool {
+        self.child.lock().is_ok_and(|mut c| matches!(c.try_wait(), Ok(None)))
+    }
+
+    /// Connects to a tab the browser named; `close` is the address that closes it afterwards.
+    fn connect(&self, target: &Value, close: Option<String>, timeout: Duration) -> Result<Page, String> {
         let ws = target["webSocketDebuggerUrl"].as_str().unwrap_or_default().to_string();
-        if id.is_empty() || !ws.starts_with(&format!("ws://127.0.0.1:{}/", self.port)) {
+        if !ws.starts_with(&format!("ws://127.0.0.1:{}/", self.port)) {
             return Err("Chrome couldn't open a tab: it gave no address for it.".into());
         }
-        let close = format!("http://127.0.0.1:{}/json/close/{id}", self.port);
         let connect = || -> Result<WebSocket<TcpStream>, String> {
             let stream = TcpStream::connect(("127.0.0.1", self.port)).map_err(|e| e.to_string())?;
             stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
@@ -156,9 +183,20 @@ impl Browser {
             tungstenite::client::client_with_config(ws.as_str(), stream, Some(config)).map(|(s, _)| s).map_err(|e| e.to_string())
         };
         match connect() {
-            Ok(ws) => Ok(Page { ws, next: 0, events: Vec::new(), timeout, close: Some((self.http.clone(), close)) }),
+            Ok(ws) => Ok(Page {
+                ws,
+                next: 0,
+                events: Vec::new(),
+                timeout,
+                close: close.map(|c| (self.http.clone(), c)),
+                blocked: Vec::new(),
+                credentials: Vec::new(),
+                answered: HashSet::new(),
+            }),
             Err(e) => {
-                let _ = self.http.get(&close).call();
+                if let Some(c) = close {
+                    let _ = self.http.get(&c).call();
+                }
                 Err(format!("Chrome couldn't open a tab: {e}"))
             }
         }
@@ -182,6 +220,11 @@ pub struct Page {
     events: Vec<Value>,
     timeout: Duration,
     close: Option<(ureq::Agent, String)>,
+    /// The resource types that aren't loaded.
+    blocked: Vec<String>,
+    /// What sites that ask for a password get, and the requests that got it already.
+    credentials: Vec<Credential>,
+    answered: HashSet<String>,
 }
 
 impl Page {
@@ -227,10 +270,54 @@ impl Page {
         Ok(false)
     }
 
-    /// Stops the page from loading resources of these types.
-    pub fn block(&mut self, types: &[&str]) -> Result<(), String> {
-        let patterns: Vec<Value> = types.iter().map(|t| json!({ "urlPattern": "*", "resourceType": t })).collect();
-        self.call("Fetch.enable", json!({ "patterns": patterns })).map(|_| ())
+    /// Stops the page from loading resources of these types, and answers sites that ask for a password.
+    pub fn intercept(&mut self, blocked: &[&str], credentials: &[Credential]) -> Result<(), String> {
+        let asked = !credentials.is_empty();
+        if blocked.is_empty() && !asked {
+            return Ok(());
+        }
+        self.blocked = blocked.iter().map(ToString::to_string).collect();
+        self.credentials = credentials.to_vec();
+        // Only a request that was paused says when it needs a password.
+        let patterns: Vec<Value> =
+            if asked { vec![json!({ "urlPattern": "*" })] } else { blocked.iter().map(|t| json!({ "urlPattern": "*", "resourceType": t })).collect() };
+        self.call("Fetch.enable", json!({ "patterns": patterns, "handleAuthRequests": asked })).map(|_| ())
+    }
+
+    /// The command that lets an intercepted request go on, or not; `None` for any other event.
+    fn decide(&mut self, event: &Value) -> Option<(&'static str, Value)> {
+        let p = &event["params"];
+        let id = &p["requestId"];
+        match event["method"].as_str()? {
+            "Fetch.requestPaused" if self.blocked.iter().any(|b| p["resourceType"] == b.as_str()) => {
+                Some(("Fetch.failRequest", json!({ "requestId": id, "errorReason": "BlockedByClient" })))
+            }
+            "Fetch.requestPaused" => Some(("Fetch.continueRequest", json!({ "requestId": id }))),
+            "Fetch.authRequired" => {
+                let of_site = p["authChallenge"]["source"] != "Proxy";
+                let known = crate::auth::credential_for(&self.credentials, p["request"]["url"].as_str().unwrap_or_default()).filter(|_| of_site);
+                // Asked for the same request again, it was the wrong one.
+                let answer = match known {
+                    Some(c) if self.answered.insert(id.to_string()) => {
+                        json!({ "response": "ProvideCredentials", "username": c.username, "password": c.password })
+                    }
+                    _ => json!({ "response": "CancelAuth" }),
+                };
+                Some(("Fetch.continueWithAuth", json!({ "requestId": id, "authChallengeResponse": answer })))
+            }
+            _ => None,
+        }
+    }
+
+    /// Waits for `time` while the page goes on; what it asks meanwhile is answered.
+    pub fn idle(&mut self, time: Duration) {
+        let deadline = Instant::now() + time;
+        while let Ok(Some(msg)) = self.read(deadline) {
+            if msg.get("method").is_some() {
+                self.events.push(msg);
+            }
+        }
+        std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
     }
 
     /// Forgets the events of kind `method` read so far.
@@ -245,12 +332,7 @@ impl Page {
 
     /// The events read so far, after reading what arrives within `grace`.
     pub fn take_events(&mut self, grace: Duration) -> Vec<Value> {
-        let deadline = Instant::now() + grace;
-        while let Ok(Some(msg)) = self.read(deadline) {
-            if msg.get("method").is_some() {
-                self.events.push(msg);
-            }
-        }
+        self.idle(grace);
         std::mem::take(&mut self.events)
     }
 
@@ -275,13 +357,9 @@ impl Page {
             match self.ws.read() {
                 Ok(Message::Text(t)) => {
                     let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else { continue };
-                    if v["method"].as_str() != Some("Fetch.requestPaused") {
-                        return Ok(Some(v));
-                    }
-                    // Only what [`Self::block`] named is ever paused.
+                    let Some((method, params)) = self.decide(&v) else { return Ok(Some(v)) };
                     self.next += 1;
-                    let params = json!({ "requestId": v["params"]["requestId"], "errorReason": "BlockedByClient" });
-                    let text = json!({ "id": self.next, "method": "Fetch.failRequest", "params": params }).to_string();
+                    let text = json!({ "id": self.next, "method": method, "params": params }).to_string();
                     self.ws.send(Message::text(text)).map_err(|e| e.to_string())?;
                 }
                 Ok(Message::Close(_)) => return Err("Chrome closed the tab".into()),

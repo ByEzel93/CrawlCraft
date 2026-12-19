@@ -17,6 +17,7 @@ pub mod i18n;
 pub mod issues_pane;
 mod link_panes;
 pub mod list_mode;
+pub mod login_panes;
 pub mod main_table;
 pub mod markdown;
 pub mod menu;
@@ -258,6 +259,8 @@ pub struct Shell {
     pub list_dialog: Option<list_mode::ListDialog>,
     /// The "Crawl Paused" window was closed for this pause.
     pub hosts_dialog_closed: bool,
+    /// The password a site is asking for.
+    pub password: Option<login_panes::Form>,
     pub lower_height: f32,
     /// The menus live in the system menu bar (macOS), so the window draws none.
     pub native_menu: bool,
@@ -334,6 +337,7 @@ impl Default for Shell {
             list_source: None,
             list_dialog: None,
             hosts_dialog_closed: false,
+            password: None,
             lower_height: Theme::LOWER_PANE,
             native_menu: false,
             app,
@@ -667,6 +671,7 @@ impl Shell {
         crawls::tick(self, ui.ctx());
         list_mode::dialog(self, ui.ctx());
         throttle_panes::dialog(self, ui.ctx());
+        login_panes::ask_password(self, ui.ctx());
         cell_popup(self, ui.ctx());
     }
 }

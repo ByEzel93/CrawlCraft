@@ -164,6 +164,7 @@ impl eframe::App for App {
 
 fn main() -> eframe::Result<()> {
     let args = Args::parse();
+    crawlcraft_ui_egui::debug_window::note_crashes();
     let quiet = args.screenshot.is_some();
     // The app id names the window to Linux desktops (Wayland app id, X11 class), so it matches
     // packaging/linux/io.github.byezel93.crawlcraft.desktop and shows its icon.

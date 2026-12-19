@@ -53,7 +53,9 @@ pub enum MenuAction {
     CheckUpdates,
     /// Help > Auto Check for Updates (ticked when on).
     AutoUpdates,
-    /// Help > User Guide, Support, Feedback: a page of the project on GitHub.
+    /// Help > Debug...: details for a problem report.
+    Debug,
+    /// Help > User Guide, FAQ, Support, Feedback: a page of the project on GitHub.
     Link(HelpLink),
     /// File > Import...: opens a saved crawl.
     Import,
@@ -77,16 +79,18 @@ pub enum MenuAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HelpLink {
     UserGuide,
+    Faq,
     Support,
     Feedback,
 }
 
 impl HelpLink {
-    pub const ALL: [HelpLink; 3] = [HelpLink::UserGuide, HelpLink::Support, HelpLink::Feedback];
+    pub const ALL: [HelpLink; 4] = [HelpLink::UserGuide, HelpLink::Faq, HelpLink::Support, HelpLink::Feedback];
 
     pub fn url(self) -> &'static str {
         match self {
             HelpLink::UserGuide => "https://github.com/ByEzel93/CrawlCraft#readme",
+            HelpLink::Faq => "https://github.com/ByEzel93/CrawlCraft/blob/main/docs/faq.md",
             HelpLink::Support => "https://github.com/ByEzel93/CrawlCraft/issues",
             HelpLink::Feedback => "https://github.com/ByEzel93/CrawlCraft/issues/new/choose",
         }
@@ -95,6 +99,7 @@ impl HelpLink {
     fn id(self) -> &'static str {
         match self {
             HelpLink::UserGuide => "user_guide",
+            HelpLink::Faq => "faq",
             HelpLink::Support => "support",
             HelpLink::Feedback => "feedback",
         }
@@ -126,6 +131,7 @@ impl MenuAction {
             A::About,
             A::CheckUpdates,
             A::AutoUpdates,
+            A::Debug,
         ];
         v.extend(Page::all().into_iter().map(A::Config));
         v.extend(CrawlMode::ALL.map(A::Mode));
@@ -170,6 +176,7 @@ impl MenuAction {
             A::Analyse => "analysis.start".into(),
             A::RequestApiData => "api.request".into(),
             A::About => "help.about".into(),
+            A::Debug => "help.debug".into(),
             A::CheckUpdates => "help.check_updates".into(),
             A::AutoUpdates => "help.auto_check_updates".into(),
             A::Link(l) => format!("help.{}", l.id()),
@@ -402,7 +409,7 @@ fn report(r: Report) -> Entry {
 fn help_menu() -> Vec<Entry> {
     vec![
         act("User Guide", MenuAction::Link(HelpLink::UserGuide)),
-        off("FAQ"),
+        act("FAQ", MenuAction::Link(HelpLink::Faq)),
         act("Support", MenuAction::Link(HelpLink::Support)),
         act("Feedback", MenuAction::Link(HelpLink::Feedback)),
         Entry::Separator,
@@ -410,7 +417,7 @@ fn help_menu() -> Vec<Entry> {
         Entry::Check(tr("Auto Check for Updates"), MenuAction::AutoUpdates),
         off("Usage Stats"),
         Entry::Separator,
-        off("Debug..."),
+        act("Debug...", MenuAction::Debug),
         Entry::Separator,
         act("About", MenuAction::About),
     ]
@@ -584,6 +591,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::RequestApiData => shell.run(Command::RequestPageSpeed(Vec::new())),
         A::ImagesSitemap => crate::sitemap_window::open(shell, true, Default::default()),
         A::About => shell.show_about = true,
+        A::Debug => crate::debug_window::open(shell),
         A::CheckUpdates => shell.updates.check(true, ctx),
         A::AutoUpdates => {
             let on = !shell.updates.prefs.auto;

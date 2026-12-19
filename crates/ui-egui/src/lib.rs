@@ -11,6 +11,7 @@ pub mod custom_window;
 pub mod dashboard;
 pub mod dashboard_model;
 pub mod dashboard_widgets;
+pub mod debug_window;
 pub mod details;
 pub mod i18n;
 pub mod issues_pane;
@@ -244,6 +245,7 @@ pub struct Shell {
     pub updates: updates::Updates,
     pub dashboard: dashboard::Board,
     pub show_about: bool,
+    pub debug: debug_window::DebugWindow,
     /// Spider (follow links from a URL) or list (crawl an uploaded list).
     pub mode: CrawlMode,
     /// The last list uploaded in list mode, crawled again by Start.
@@ -317,6 +319,7 @@ impl Default for Shell {
             updates: updates::Updates::default(),
             dashboard: dashboard::Board::load(),
             show_about: false,
+            debug: debug_window::DebugWindow::default(),
             library: crawls::Library::default(),
             mode: CrawlMode::Spider,
             list_source: None,
@@ -664,6 +667,7 @@ impl Shell {
         sitemap_window::show(self, ui.ctx());
         update_window::show(self, ui.ctx());
         menu::about(self, ui.ctx());
+        debug_window::show(self, ui.ctx());
         crawls::tick(self, ui.ctx());
         list_mode::dialog(self, ui.ctx());
         cell_popup(self, ui.ctx());

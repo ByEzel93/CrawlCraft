@@ -815,7 +815,6 @@ Google Search Console	Google Search Console
 PageSpeed Insights	PageSpeed Insights
 Only available when JavaScript Rendering is enabled	Yalnızca JavaScript Oluşturma etkinleştirildiğinde kullanılabilir
 Only available when JavaScript Rendering is enabled and configured to take screenshots	Yalnızca JavaScript Oluşturma etkinleştirildiğinde ve ekran görüntüsü alacak şekilde yapılandırıldığında kullanılabilir
-Always on in this version.	Bu sürümde her zaman açık.
 Stored whenever crawled in this version.	Bu sürümde taranan her şey saklanır.
 Info	Bilgi
 Debug	Hata Ayıklama
@@ -2155,3 +2154,14 @@ List the Models	Modelleri Listele
 Not connected	Bağlı değil
 Metrics	Metrikler
 All Metric Groups	Tüm Metrik Grupları
+Only the Indexability columns. The filters that depend on it keep working.	Yalnızca Dizinlenebilirlik sütunları. Ona bakan filtreler çalışmaya devam eder.
+The Low Content Pages filter needs it.	Düşük İçerikli Sayfalar filtresi buna ihtiyaç duyar.
+The Readability filters need it.	Okunabilirlik filtreleri buna ihtiyaç duyar.
+The Exact Duplicates filter needs it.	Tam Yinelenenler filtresi buna ihtiyaç duyar.
+The filters on the size of images and documents and on the carbon rating need it.	Görsel ve belge boyutu ile karbon derecelendirmesi filtreleri buna ihtiyaç duyar.
+The Security filters on forms need it.	Güvenlik sekmesinin form filtreleri buna ihtiyaç duyar.
+Off, the images these tags name aren't looked up either.	Kapalıyken bu etiketlerdeki görsellere de bakılmaz.
+The HTTP Headers tab and exports. The Security filters keep working.	HTTP Başlıkları sekmesi ve dışa aktarımları. Güvenlik filtreleri çalışmaya devam eder.
+Off, the noindex and nofollow it holds aren't seen.	Kapalıyken içindeki noindex ve nofollow görülmez.
+View Source, the page exports and AI prompts that read the HTML need it.	Kaynağı Görüntüle, sayfa dışa aktarımları ve HTML okuyan yapay zeka istemleri buna ihtiyaç duyar.
+With JavaScript rendering, View Source, the page exports and AI prompts that read the HTML need it.	JavaScript işlemede Kaynağı Görüntüle, sayfa dışa aktarımları ve HTML okuyan yapay zeka istemleri buna ihtiyaç duyar.

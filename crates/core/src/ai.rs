@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::config::ContentArea;
+use crate::extraction::Item;
 use crate::page::PageRecord;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -133,6 +134,17 @@ pub enum Target {
 }
 
 impl Target {
+    /// What the target has nothing to send without, where an empty value wouldn't say so itself.
+    fn item(self) -> Option<Item> {
+        Some(match self {
+            Target::Indexability | Target::IndexabilityStatus => Item::Indexability,
+            Target::WordCount => Item::WordCount,
+            Target::Size => Item::PageSize,
+            Target::ResponseTime => Item::ResponseTime,
+            _ => return None,
+        })
+    }
+
     /// Those every page has.
     pub const FIXED: [Target; 21] = [
         Target::PageText,
@@ -205,8 +217,10 @@ impl Target {
             true => text.chars().skip(settings.content_start).take(settings.content_max).collect(),
             false => text,
         };
-        // In JavaScript mode the rendered HTML is the page.
-        let html = || r.rendered_source.as_deref().or(r.source.as_deref()).unwrap_or_default();
+        let html = || r.html().unwrap_or_default();
+        if self.item().is_some_and(|i| !r.has(i)) {
+            return String::new();
+        }
         match self {
             Target::PageText => cut(crate::spelling::plain_text(html(), area)),
             Target::Html => cut(html().to_string()),

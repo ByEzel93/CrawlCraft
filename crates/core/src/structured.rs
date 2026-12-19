@@ -254,7 +254,7 @@ pub struct Row {
 /// The items of a crawled page, read again from its kept source as they were when it was crawled.
 pub fn of_page(r: &PageRecord) -> Vec<Row> {
     let d = &r.structured;
-    let (Some(source), Some(base)) = (r.rendered_source.as_ref().or(r.source.as_ref()), r.base()) else { return Vec::new() };
+    let (Some(source), Some(base)) = (r.html(), r.base()) else { return Vec::new() };
     if !d.any() {
         return Vec::new();
     }

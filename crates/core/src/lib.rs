@@ -4,6 +4,7 @@
 //! - [`a11y`]: accessibility rules read from the HTML.
 //! - [`custom`]: user-set custom searches and extractors.
 //! - [`dom`]: a forgiving HTML tree with CSS selector and XPath subsets.
+//! - [`extraction`]: what is read from each URL, and what a record does without.
 //! - [`flatten`]: a rendered page's shadow roots and iframes, written into its HTML.
 //! - [`html`]: a small, forgiving HTML scanner that pulls out the SEO elements of a page.
 //! - [`markdown`]: a page's content as Markdown.
@@ -27,6 +28,7 @@ pub mod crawl_analysis;
 pub mod crosspage;
 pub mod custom;
 pub mod dom;
+pub mod extraction;
 pub mod flatten;
 pub mod html;
 pub mod link_score;

@@ -1168,6 +1168,20 @@ Named, coloured groups of a site's internal URLs. Source: jar (`SegmentInfo`,
   path. A page in two segments is in both files. Off by default. The original puts the segment's name
   first and calls the index `segments-sitemapindex.xml`.
 
+## Extraction
+
+- Spider › Extraction has a switch for each thing read from a URL. What is off is missing from every tab,
+  export and prompt, and no filter judges a page by it; switching it on later doesn't fill in a crawl
+  already run (jar). Each record notes what it was crawled without, so a missing title and one nobody read
+  stay apart in saved crawls too (ours).
+- Indexability hides its columns only. HTTP Headers hides the tab and exports; the headers the Security
+  filters read are kept. Page Size covers sizes, transferred bytes and CO2, and the filters on them (jar).
+- Meta Robots and X-Robots-Tag off: the noindex in them isn't seen (jar), nor the nofollow (estimated).
+- Store Rendered HTML off: what reads a rendered page's HTML finds none, rather than the original HTML.
+- HTTP Headers, Cookies and Accessibility start on here and off in the original; we read them anyway, and
+  accessibility needs no browser here.
+- Not built: text to code ratio and the PDF switches.
+
 ## Structured data
 
 From the original's settings class, validator classes and texts; the reading rules are from the public
@@ -1361,8 +1375,8 @@ From the original's settings classes, its texts and its checker's bytecode; the 
   (jar). Tabs unticked by hand stay hidden.
 - A tab follows its own setting: External, Images, Sitemaps, Structured Data (any format), JavaScript
   (rendering), PageSpeed, Segments, Spelling & Grammar, and the custom tabs once one is set up. Tabs
-  this version can't fill are hidden. What we always read (titles, headings, directives...) has no
-  setting here, so those tabs always show; the original hides them with their extraction switched off.
+  this version can't fill are hidden. The tabs of titles, headings, social tags, directives and
+  accessibility, and the lower tabs of headers, cookies and source, follow their Extraction switch.
 - The open tab shows even when its setting is off, so a click in Overview always leads somewhere (ours).
 
 ## Tree view

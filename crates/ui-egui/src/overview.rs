@@ -11,6 +11,7 @@ use crate::widgets::{
     TabSpec, bold_text, header_background, header_cell, overflow_button, placeholder, row_rule, search_field, tab_strip, triangle_down, triangle_right,
 };
 use crate::{OverviewTab, Shell};
+use crawlcraft_core::extraction::Item;
 use crawlcraft_core::{FilterId, Side, TabId};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
@@ -585,7 +586,7 @@ pub(crate) fn response_buckets(shell: &mut Shell) -> Vec<(String, usize)> {
     let mut buckets: Vec<(String, usize)> = edges.iter().map(|e| (e.2.to_string(), 0)).collect();
     let a = shell.analysis();
     shell.session.with_data(|d| {
-        for r in d.records.iter().filter(|r| r.internal && r.is_html() && r.status_code > 0 && a.picked(r)) {
+        for r in d.records.iter().filter(|r| r.internal && r.is_html() && r.status_code > 0 && r.has(Item::ResponseTime) && a.picked(r)) {
             if let Some(i) = edges.iter().position(|e| r.response_time_ms >= e.0 && r.response_time_ms < e.1) {
                 buckets[i].1 += 1;
             }

@@ -221,7 +221,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             .chain(r.robots_line.is_some().then_some(&crawlcraft_core::tabs::Column::RobotsLine))
             .map(|c| vec![tr(c.header()), crate::i18n::cell(*c, c.value(r, &a))])
             .collect(),
-        (DetailTab::HttpHeaders, Some(r)) => r.headers.iter().map(|(k, v)| vec![k.clone(), v.clone()]).collect(),
+        (DetailTab::HttpHeaders, Some(r)) => r.shown_headers().iter().map(|(k, v)| vec![k.clone(), v.clone()]).collect(),
         _ => Vec::new(),
     };
     let rows = Rows::Text(containing(rows, &shell.detail_needle()));
@@ -449,10 +449,7 @@ fn level_name(level: &str) -> String {
 /// The cookies the page's response set.
 fn cookies(r: &PageRecord) -> Vec<Vec<String>> {
     let yes_no = |b: bool| tr(if b { "True" } else { "False" });
-    crawlcraft_core::cookies::from_headers(&r.headers)
-        .into_iter()
-        .map(|c| vec![c.name, c.value, c.domain, c.path, c.expiry, yes_no(c.secure), yes_no(c.http_only), c.same_site])
-        .collect()
+    r.cookies().into_iter().map(|c| vec![c.name, c.value, c.domain, c.path, c.expiry, yes_no(c.secure), yes_no(c.http_only), c.same_site]).collect()
 }
 
 /// Pages with the same content or nearly the same, by the rule of the Content filters. Every page is

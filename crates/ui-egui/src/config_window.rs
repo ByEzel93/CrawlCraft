@@ -344,6 +344,8 @@ pub struct State {
     pub test_exclude: String,
     pub test_link_path: String,
     pub test_rewrite: String,
+    /// The start and the tested URL on the CDNs page.
+    pub test_cdn: [String; 2],
     /// The selected row of the page's table (rewrite rules, headers, credentials).
     pub row: Option<usize>,
     /// The Add Authentication form, when open, and how far logging in to a site is.
@@ -417,6 +419,9 @@ pub fn errors(c: &CrawlConfig) -> Vec<(Page, String)> {
     if let Some((i, e)) = crawlcraft_core::config::custom_robots_problem(&c.custom_robots) {
         let site = c.custom_robots.get(i).map(|s| s.site.trim()).unwrap_or_default();
         out.push((P::CustomRobots, format!("{site}: {}", tr(e))));
+    }
+    for line in c.cdns.iter().map(|l| l.trim()).filter(|l| !l.is_empty() && crawlcraft_core::rules::cdn(l).is_none()) {
+        out.push((P::Cdns, tr("{0} is not a valid URL").replace("{0}", line)));
     }
     if c.crawl_sitemaps && c.crawl_these_sitemaps {
         for line in c.sitemap_urls.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {

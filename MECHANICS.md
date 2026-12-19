@@ -443,6 +443,7 @@ and writes one CSV per supported tab, then prints the issues.
 - **URL Rewriting:**
   - Discovered links are rewritten before they are queued and recorded. The start URL is rewritten
     too.
+  - `www.` is added only to a domain without a subdomain (jar), never to an IP address.
   - Normalisation: `www.` and Trailing Slash, each None/Add/Remove (estimated options); Convert
     HTTP to HTTPS; Lowercase discovered URLs. Percent Encoding Mode is disabled.
   - Remove Parameters drops query parameters by name.
@@ -457,7 +458,9 @@ and writes one CSV per supported tab, then prints the issues.
   - The tester shows "Included ({pattern})", "Not Included", "No Includes configured", or
     "Input URL invalid" (and the Exclude equivalents).
   - Exclude › Link Paths: see "Exclude Link Paths".
-- **CDNs** (layout estimated): listed hosts (or URL prefixes) count as internal.
+- **CDNs**: listed hosts (or URL prefixes) count as internal. An entry that is no address keeps OK from
+  saving. The test says whether a URL is internal for a start URL, with the list and Crawl All
+  Subdomains as they are set (jar).
 - **Speed:** Max Threads; Limit URL/s with Max URL/s (default 2.0, estimated), spaced across all
   threads. Auto Throttle: see "Speed".
 - **User-Agent:**

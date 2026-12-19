@@ -200,7 +200,6 @@ pub fn row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 /// One cell of a [`table_row`]: a setting to change, or a fixed state with the reason on hover.
 pub enum Cell<'a> {
     Edit(&'a mut bool),
-    Always,
     Never,
     /// The column means nothing for this row.
     Empty,
@@ -221,9 +220,17 @@ pub fn table_header(ui: &mut Ui, columns: &[&str]) {
 /// A row of a small table of switches: its name on the left and a cell under each column (one
 /// cell alone says whether a fixed feature is on).
 pub fn table_row(ui: &mut Ui, label: &str, cells: Vec<Cell<'_>>) {
+    table_row_with(ui, label, "", cells);
+}
+
+/// [`table_row`] with a tooltip on its name.
+pub fn table_row_with(ui: &mut Ui, label: &str, help: &str, cells: Vec<Cell<'_>>) {
     row(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(tr(label)).color(Theme::c().text));
+            let name = ui.label(RichText::new(tr(label)).color(Theme::c().text));
+            if !help.is_empty() {
+                name.on_hover_text(tr(help));
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 for cell in cells.into_iter().rev() {
                     ui.allocate_ui_with_layout(
@@ -232,10 +239,6 @@ pub fn table_row(ui: &mut Ui, label: &str, cells: Vec<Cell<'_>>) {
                         |ui| match cell {
                             Cell::Edit(v) => {
                                 ui.vertical_centered(|ui| crate::widgets::toggle(ui, v, &tr(label)));
-                            }
-                            Cell::Always => {
-                                ui.label(RichText::new(tr("Always")).size(Theme::FONT_SMALL).color(Theme::c().text_muted))
-                                    .on_hover_text(tr("Always on in this version."));
                             }
                             Cell::Empty => {}
                             Cell::Never => {

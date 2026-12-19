@@ -882,7 +882,7 @@ fn cookies(d: &CrawlData) -> Table {
     let mut seen: HashMap<(String, String, String), (crawlcraft_core::cookies::Cookie, usize, &str)> = HashMap::new();
     let mut order = Vec::new();
     for r in &d.records {
-        for c in crawlcraft_core::cookies::from_headers(&r.headers) {
+        for c in r.cookies() {
             let host = url::Url::parse(&r.address).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
             let domain = if c.domain.is_empty() { host } else { c.domain.clone() };
             let key = (c.name.clone(), domain, c.path.clone());

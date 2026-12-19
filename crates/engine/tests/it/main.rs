@@ -1387,6 +1387,29 @@ fn cookies_are_sent_back_only_when_storage_keeps_them() {
     assert_eq!(title(crawlcraft_core::CookieStorage::Persistent).as_deref(), Some("with cookie"));
 }
 
+#[test]
+fn what_extraction_leaves_out_is_not_in_the_crawl() {
+    use crawlcraft_core::extraction::Item;
+    let base = serve_noindex();
+    let run = |left_out: &[Item]| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.respect_noindex = true;
+        c.not_extracted = left_out.iter().copied().collect();
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.with_data(|d| {
+            let home = d.records.iter().find(|r| r.address == format!("{base}/")).expect("home");
+            (d.records.len(), home.source.is_some(), home.response_time_ms, home.left_out.len())
+        })
+    };
+    let (all, source, _, none) = run(&[]);
+    assert!(source && none == 0);
+    let (seen, source, time, two) = run(&[Item::MetaRobots, Item::Html, Item::ResponseTime]);
+    assert_eq!((seen, source, time, two), (all + 1, false, 0, 3), "the noindex page is reported when nobody reads its directive");
+}
+
 /// Serves a home page linking to a noindex page, which links on to `/after`.
 fn serve_noindex() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");

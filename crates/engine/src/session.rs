@@ -1239,6 +1239,7 @@ fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url, config: &CrawlC
     r.kind = ContentKind::Xml;
     let parsed = (r.status_code == 200).then(|| sitemap::parse(&charset::decode(&r.content_type, &inflated(&f.body, config.max_body_bytes))));
     r.sitemap_entries = parsed.as_ref().map(|p| p.locs.len());
+    r.leave_out(&config.not_extracted);
     let (i, s) = indexability_of(&r, config);
     r.indexability = i;
     r.indexability_status = s;
@@ -1350,6 +1351,7 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         }
     }
     r.audit.snippets = snippets;
+    r.leave_out(&config.not_extracted);
     let (i, s) = indexability_of(&r, config);
     r.indexability = i;
     r.indexability_status = s;

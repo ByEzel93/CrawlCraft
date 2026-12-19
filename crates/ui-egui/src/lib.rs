@@ -51,6 +51,7 @@ pub mod widgets;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crawlcraft_core::extraction::Item;
 use crawlcraft_core::tabs::matches;
 use crawlcraft_core::{Analysis, Column, CrawlConfig, FilterId, Scope, TabId};
 use crawlcraft_engine::{Command, CrawlMode, FilterCounts, Session, SpiderState, export_name};
@@ -85,6 +86,11 @@ impl DetailTab {
         let rendered = c.render.mode == crawlcraft_core::Rendering::JavaScript;
         match self {
             DetailTab::ImageDetails => c.store_images,
+            DetailTab::ViewSource => c.extracts(Item::Html) || (rendered && c.extracts(Item::RenderedHtml)),
+            DetailTab::HttpHeaders => c.extracts(Item::HttpHeaders),
+            DetailTab::Cookies => c.extracts(Item::Cookies),
+            DetailTab::DuplicateDetails => c.extracts(Item::Hash) || c.duplicates.near,
+            DetailTab::AccessibilityDetails => c.extracts(Item::Accessibility),
             DetailTab::RenderedPage => rendered && c.render.screenshots,
             DetailTab::ChromeConsoleLog => rendered && c.render.console_log,
             DetailTab::StructuredDataDetails => c.structured.on(),
@@ -154,6 +160,7 @@ impl OverviewTab {
         match self {
             OverviewTab::Segments => !c.segments.is_empty(),
             OverviewTab::Spelling => c.spelling.on(),
+            OverviewTab::ResponseTimes => c.extracts(Item::ResponseTime),
             OverviewTab::SemanticSearch => false,
             _ => true,
         }

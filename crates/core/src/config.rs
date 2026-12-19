@@ -636,6 +636,8 @@ pub struct CrawlConfig {
     pub green_hosting: bool,
     /// Check each page's HTML structure (the Validation tab).
     pub html_validation: bool,
+    /// Spider › Extraction: what is not read from the URLs.
+    pub not_extracted: crate::extraction::LeftOut,
     pub structured: StructuredChecks,
     /// Non-indexable pages are left out of the on-page filters and duplicate counts.
     pub ignore_non_indexable_issues: bool,
@@ -963,6 +965,7 @@ impl Default for CrawlConfig {
             assume_html: false,
             green_hosting: false,
             html_validation: true,
+            not_extracted: Default::default(),
             structured: StructuredChecks::default(),
             ignore_non_indexable_issues: true,
             ignore_paginated_duplicates: true,
@@ -1060,6 +1063,11 @@ impl CrawlConfig {
         self.rate_limit_retries = from.rate_limit_retries;
         self.pause_on_unreachable = from.pause_on_unreachable;
         self.stop_on_long_retry_after = from.stop_on_long_retry_after;
+    }
+
+    /// Whether `item` is read from the URLs (Spider › Extraction).
+    pub fn extracts(&self, item: crate::extraction::Item) -> bool {
+        !self.not_extracted.contains(&item)
     }
 
     /// Whether the URLs that links of this kind lead to are crawled. (External ones also need

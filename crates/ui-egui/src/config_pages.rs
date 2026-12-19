@@ -139,36 +139,15 @@ fn sitemaps(ui: &mut Ui, c: &mut CrawlConfig) {
     });
 }
 
-/// Everything here but the structured data is read from every page in this version, or not read at all.
+/// A switch for each thing read from a URL; the PDF ones wait for a PDF reader.
 fn extraction(ui: &mut Ui, c: &mut CrawlConfig) {
-    use crate::pages_dialog::{Cell, table_row};
-    const GROUPS: [(&str, &[(&str, bool)]); 5] = [
-        (
-            "Page Details",
-            &[
-                ("Page Title", true),
-                ("Meta Description", true),
-                ("Meta Keywords", true),
-                ("H1", true),
-                ("H2", true),
-                ("Indexability", true),
-                ("Word Count", true),
-                ("Readability", true),
-                ("Text to Code Ratio", true),
-                ("Hash Value", true),
-                ("Page Size", true),
-                ("Forms", true),
-                ("Social Meta Tags", true),
-                ("Accessibility", true),
-            ],
-        ),
-        ("URL Details", &[("Response Time", true), ("Last Modified", true), ("HTTP Headers", true), ("Cookies", true)]),
-        ("Directives", &[("Meta Robots", true), ("X-Robots-Tag", true)]),
-        ("HTML", &[("Store HTML", true), ("Store Rendered HTML", true)]),
-        ("PDF", &[("Store PDF", false), ("Extract PDF Properties", false), ("Extract Links", false), ("Extract Link Text", false)]),
-    ];
-    stack(ui, GROUPS.len() + 1, |ui, i| {
-        let Some(&(title, items)) = i.checked_sub(1).and_then(|i| GROUPS.get(i)) else {
+    use crate::pages_dialog::{Cell, table_row, table_row_with};
+    use crawlcraft_core::extraction::GROUPS;
+    const NOT_READ: [(&str, &[&str]); 1] = [("PDF", &["Store PDF", "Extract PDF Properties", "Extract Links", "Extract Link Text"])];
+    /// Its place among the groups.
+    const STRUCTURED: usize = 3;
+    stack(ui, GROUPS.len() + 2, |ui, i| {
+        if i == STRUCTURED {
             let s = &mut c.structured;
             return section(ui, "Structured Data", None, |ui| {
                 table_row(ui, "JSON-LD", vec![Cell::Edit(&mut s.jsonld)]);
@@ -178,10 +157,20 @@ fn extraction(ui: &mut Ui, c: &mut CrawlConfig) {
                 table_row(ui, "Rich Result Validation", vec![Cell::Edit(&mut s.rich_results)]);
                 table_row(ui, "Case-Sensitive", vec![Cell::Edit(&mut s.case_sensitive)]);
             });
+        }
+        let Some((title, items)) = GROUPS.get(i - usize::from(i > STRUCTURED)) else {
+            let (title, items) = NOT_READ[0];
+            return section(ui, title, None, |ui| items.iter().for_each(|item| table_row(ui, item, vec![Cell::Never])));
         };
         section(ui, title, None, |ui| {
-            for (item, on) in items {
-                table_row(ui, item, vec![if *on { Cell::Always } else { Cell::Never }]);
+            for item in *items {
+                let mut on = c.extracts(*item);
+                table_row_with(ui, item.label(), item.help(), vec![Cell::Edit(&mut on)]);
+                if on {
+                    c.not_extracted.remove(item);
+                } else {
+                    c.not_extracted.insert(*item);
+                }
             }
         });
     });

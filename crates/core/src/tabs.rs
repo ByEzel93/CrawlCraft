@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crate::config::Thresholds;
 use crate::crawl_analysis::Step;
 use crate::crosspage::{self, PageFlags, SitemapInfo};
+use crate::extraction::Item;
 use crate::page::{ContentKind, Indexability, LinkKind, LinkRecord, PageRecord};
 use crate::pagespeed::{Audit, Metric};
 use crate::snippets::SnippetKind;
@@ -55,6 +56,14 @@ impl TabId {
     pub fn in_use(self, c: &crate::CrawlConfig) -> bool {
         match self {
             TabId::Dashboard => true,
+            TabId::PageTitles => c.extracts(Item::PageTitle),
+            TabId::MetaDescription => c.extracts(Item::MetaDescription),
+            TabId::MetaKeywords => c.extracts(Item::MetaKeywords),
+            TabId::H1 => c.extracts(Item::H1),
+            TabId::H2 => c.extracts(Item::H2),
+            TabId::Social => c.extracts(Item::SocialTags),
+            TabId::Directives => c.extracts(Item::MetaRobots) || c.extracts(Item::XRobotsTag),
+            TabId::Accessibility => c.extracts(Item::Accessibility),
             TabId::External => c.check_external,
             TabId::Images => c.store_images,
             TabId::Canonicals => c.store_canonicals,
@@ -1606,7 +1615,7 @@ pub fn holds(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thr
     if filter == FilterId::All {
         return true;
     }
-    if a.waits_for(tab, filter).is_some() {
+    if a.waits_for(tab, filter).is_some() || !r.can_answer(tab, filter) {
         return false;
     }
     if let Some(k) = kind_filter(filter) {
@@ -2647,6 +2656,9 @@ impl Column {
     /// The cell text for record `r`.
     pub fn value(self, r: &PageRecord, a: &Analysis) -> String {
         use Column as C;
+        if !r.shows(self) {
+            return String::new();
+        }
         let language = |of: &dyn Fn(&crate::spelling::PageErrors) -> String| r.audit.language.as_deref().map(of).unwrap_or_default();
         let nth = |v: &Vec<String>, i: usize| v.get(i).cloned().unwrap_or_default();
         let len = |v: &Vec<String>, i: usize| v.get(i).map(|s| s.chars().count().to_string()).unwrap_or_else(|| "0".into());

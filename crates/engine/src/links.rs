@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use crawlcraft_core::crosspage::{anchor_phrases, is_non_descriptive, link_text};
+use crawlcraft_core::extraction::Item;
 use crawlcraft_core::html::ScannedLink;
 use crawlcraft_core::{LinkKind, LinkOrigin, LinkRecord, urls};
 
@@ -168,7 +169,7 @@ impl LinkRow {
             link: l.clone(),
             status_code: target.map(|t| t.status_code.to_string()).unwrap_or_default(),
             status: target.map(|t| t.status.clone()).unwrap_or_default(),
-            size: target.map(|t| t.size_bytes.to_string()).unwrap_or_default(),
+            size: target.filter(|t| t.has(Item::PageSize)).map(|t| t.size_bytes.to_string()).unwrap_or_default(),
             transferred: target.and_then(|t| t.transferred_bytes).map(|n| n.to_string()).unwrap_or_default(),
         }
     }

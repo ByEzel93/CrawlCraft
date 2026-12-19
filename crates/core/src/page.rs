@@ -415,6 +415,8 @@ pub struct PageRecord {
     pub pagespeed: Option<Box<crate::pagespeed::PageSpeed>>,
     /// What AI providers answered about the page.
     pub ai: crate::ai::Answers,
+    /// What the crawl was told not to read.
+    pub left_out: crate::extraction::LeftOut,
 }
 
 /// What one page's HTML says about the checks that need no other page.
@@ -593,6 +595,7 @@ impl PageRecord {
             source: None,
             pagespeed: None,
             ai: Default::default(),
+            left_out: Default::default(),
             js: None,
             rendered_source: None,
             audit: PageAudit::default(),

@@ -7,6 +7,7 @@ use std::path::Path;
 use crawlcraft_core::a11y::{self, Level};
 use crawlcraft_core::config::{ContentArea, MarkdownExport};
 use crawlcraft_core::crosspage::{anchor_phrases, is_localhost, is_non_descriptive, link_text, normalise_anchor};
+use crawlcraft_core::extraction::Item;
 use crawlcraft_core::tabs::{Resp, Side, matches, near_pairs};
 use crawlcraft_core::{
     Analysis, CrawlConfig, FilterId, LinkKind, LinkOrigin, LinkRecord, PageRecord, PathType, TabId, Thresholds, archive, html, markdown, urls,
@@ -451,7 +452,7 @@ fn link_rows(c: &Crawl<'_>, rule: &Rule<'_>, path: &Path) -> std::io::Result<usi
 fn insecure_forms(c: &Crawl<'_>) -> Table {
     let mut t = Table::new(&["Source", "Form Address"]);
     for r in c.data.records.iter().filter(|r| c.shows(TabId::Security, FilterId::FormUrlInsecure, r)) {
-        let (Some(source), Some(base)) = (r.rendered_source.as_ref().or(r.source.as_ref()), r.base()) else { continue };
+        let (Some(source), Some(base)) = (r.html(), r.base()) else { continue };
         let actions = html::scan(source).form_actions;
         let insecure = actions.iter().filter_map(|a| urls::resolve(&base, a)).filter(|u| u.scheme() == "http");
         t.rows.extend(insecure.map(|u| vec![r.address.clone(), u.to_string()]));
@@ -475,7 +476,7 @@ fn in_sitemaps(c: &Crawl<'_>, filter: FilterId) -> Table {
                 r.address.clone(),
                 r.indexability.label().into(),
                 r.indexability_status.clone(),
-                r.size_bytes.to_string(),
+                if r.has(Item::PageSize) { r.size_bytes.to_string() } else { String::new() },
                 r.status_code.to_string(),
                 r.status.clone(),
             ]);
@@ -489,9 +490,9 @@ fn headers(d: &CrawlData) -> Table {
     let mut names: Vec<String> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
     let mut rows = Vec::new();
-    for r in d.records.iter().filter(|r| !r.headers.is_empty()) {
+    for r in d.records.iter().filter(|r| !r.shown_headers().is_empty()) {
         let mut row = vec![r.address.clone()];
-        for (name, value) in &r.headers {
+        for (name, value) in r.shown_headers() {
             let i = *at.entry(name.to_ascii_lowercase()).or_insert_with(|| {
                 names.push(name.to_ascii_lowercase());
                 names.len()
@@ -515,7 +516,7 @@ fn cookies(d: &CrawlData) -> Table {
     let yes_no = |b: bool| if b { "True" } else { "False" }.to_string();
     let mut t = Table::new(&["Address", "Cookie Name", "Cookie Value", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite"]);
     for r in &d.records {
-        for k in crawlcraft_core::cookies::from_headers(&r.headers) {
+        for k in r.cookies() {
             let domain = if k.domain.is_empty() { r.base().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default() } else { k.domain };
             t.rows.push(vec![r.address.clone(), k.name, k.value, domain, k.path, k.expiry, yes_no(k.secure), yes_no(k.http_only), k.same_site]);
         }

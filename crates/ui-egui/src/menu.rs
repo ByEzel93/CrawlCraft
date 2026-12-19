@@ -53,6 +53,8 @@ pub enum MenuAction {
     CheckUpdates,
     /// Help > Auto Check for Updates (ticked when on).
     AutoUpdates,
+    /// Help > Usage Stats: counts kept on this computer.
+    UsageStats,
     /// Help > Debug...: details for a problem report.
     Debug,
     /// Help > User Guide, FAQ, Support, Feedback: a page of the project on GitHub.
@@ -132,6 +134,7 @@ impl MenuAction {
             A::CheckUpdates,
             A::AutoUpdates,
             A::Debug,
+            A::UsageStats,
         ];
         v.extend(Page::all().into_iter().map(A::Config));
         v.extend(CrawlMode::ALL.map(A::Mode));
@@ -177,6 +180,7 @@ impl MenuAction {
             A::RequestApiData => "api.request".into(),
             A::About => "help.about".into(),
             A::Debug => "help.debug".into(),
+            A::UsageStats => "help.usage_stats".into(),
             A::CheckUpdates => "help.check_updates".into(),
             A::AutoUpdates => "help.auto_check_updates".into(),
             A::Link(l) => format!("help.{}", l.id()),
@@ -415,7 +419,7 @@ fn help_menu() -> Vec<Entry> {
         Entry::Separator,
         act("Check for Updates", MenuAction::CheckUpdates),
         Entry::Check(tr("Auto Check for Updates"), MenuAction::AutoUpdates),
-        off("Usage Stats"),
+        act("Usage Stats", MenuAction::UsageStats),
         Entry::Separator,
         act("Debug...", MenuAction::Debug),
         Entry::Separator,
@@ -592,6 +596,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::ImagesSitemap => crate::sitemap_window::open(shell, true, Default::default()),
         A::About => shell.show_about = true,
         A::Debug => crate::debug_window::open(shell),
+        A::UsageStats => shell.usage.open = true,
         A::CheckUpdates => shell.updates.check(true, ctx),
         A::AutoUpdates => {
             let on = !shell.updates.prefs.auto;

@@ -22,7 +22,7 @@ Yes: Mode › List, then paste the addresses, or open a text file, a spreadsheet
 Yes. `crawlcraft-cli crawl <URL>` crawls and writes CSV files, and `crawlcraft-cli mcp` serves the crawler to an AI assistant. `--help` lists the options.
 
 **What leaves my computer?**
-Requests to the sites you crawl, a check for updates on GitHub that you can switch off in the Help menu, and what you switch on yourself, such as PageSpeed. Usage figures are not collected.
+Requests to the sites you crawl, a check for updates on GitHub that you can switch off in the Help menu, and what you switch on yourself, such as PageSpeed. Help › Usage Stats is counted on your computer only.
 
 **How do I report a problem?**
 Help › Debug... › Copy gives the details of your version and system. Paste them into a [new issue](https://github.com/ByEzel93/CrawlCraft/issues/new/choose) and say what you did and what happened.

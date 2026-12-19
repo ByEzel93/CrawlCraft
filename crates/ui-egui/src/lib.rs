@@ -33,6 +33,7 @@ pub mod snippets_window;
 pub mod spelling_window;
 pub mod status_bar;
 pub mod theme;
+pub mod throttle_panes;
 pub mod toolbar;
 pub mod update_window;
 pub mod updates;
@@ -253,6 +254,8 @@ pub struct Shell {
     /// The last list uploaded in list mode, crawled again by Start.
     pub list_source: Option<list_mode::ListSource>,
     pub list_dialog: Option<list_mode::ListDialog>,
+    /// The "Crawl Paused" window was closed for this pause.
+    pub hosts_dialog_closed: bool,
     pub lower_height: f32,
     /// The menus live in the system menu bar (macOS), so the window draws none.
     pub native_menu: bool,
@@ -327,6 +330,7 @@ impl Default for Shell {
             mode: CrawlMode::Spider,
             list_source: None,
             list_dialog: None,
+            hosts_dialog_closed: false,
             lower_height: Theme::LOWER_PANE,
             native_menu: false,
             app,
@@ -682,6 +686,7 @@ impl Shell {
         usage::show(self, ui.ctx());
         crawls::tick(self, ui.ctx());
         list_mode::dialog(self, ui.ctx());
+        throttle_panes::dialog(self, ui.ctx());
         cell_popup(self, ui.ctx());
     }
 }

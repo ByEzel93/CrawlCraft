@@ -553,6 +553,9 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     eprintln!("{}", s.dispatch(start)?);
     s.wait(|p| eprint!("\rCompleted {} of {} ({:.0}%) {} Remaining   ", p.completed, p.total, p.percent(), p.remaining()));
     eprintln!();
+    for (host, why) in s.unavailable() {
+        eprintln!("Stopped early: {host} {why}");
+    }
     if let Some(why) = s.pagespeed_progress().halted {
         eprintln!("PageSpeed requests stopped: {why}");
     }

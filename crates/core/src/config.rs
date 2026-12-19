@@ -482,6 +482,14 @@ pub struct CrawlConfig {
     /// Speed: cap requests per second.
     pub limit_rate: bool,
     pub max_urls_per_sec: f32,
+    /// Speed: slow down for a host that answers 429 or 503, or drops connections.
+    pub auto_throttle: bool,
+    /// Extra tries after a 429 or 503 while Auto Throttle is on.
+    pub rate_limit_retries: u32,
+    /// Give up on a host that stays silent (the crawl pauses once no other host is left).
+    pub pause_on_unreachable: bool,
+    /// Give up on a host whose Retry-After is over two minutes, rather than wait two minutes.
+    pub stop_on_long_retry_after: bool,
     /// Most URLs fetched (0 = no limit).
     pub max_urls: usize,
     /// Deepest crawl depth followed.
@@ -504,7 +512,7 @@ pub struct CrawlConfig {
     pub crawl_outside_folder: bool,
     /// Treat every subdomain of the site's domain as internal.
     pub crawl_all_subdomains: bool,
-    /// Extra tries after a connection failure (not after a 5xx answer).
+    /// Extra tries after a dropped connection or a timeout. Other failures get one at most.
     pub connection_retries: u32,
     /// Extra tries after a 5xx answer.
     pub retries_5xx: u32,
@@ -825,6 +833,10 @@ impl Default for CrawlConfig {
             max_threads: 5,
             limit_rate: false,
             max_urls_per_sec: 2.0,
+            auto_throttle: true,
+            rate_limit_retries: 3,
+            pause_on_unreachable: true,
+            stop_on_long_retry_after: true,
             max_urls: 5_000_000,
             depth_limit: Limit::off(0),
             urls_per_depth: Limit::off(1000),
@@ -936,6 +948,17 @@ pub fn default_agent() -> String {
 }
 
 impl CrawlConfig {
+    /// Takes over the speed settings a paused crawl can go on with. (The number of threads is
+    /// fixed while it runs.)
+    pub fn take_speed(&mut self, from: &CrawlConfig) {
+        self.limit_rate = from.limit_rate;
+        self.max_urls_per_sec = from.max_urls_per_sec;
+        self.auto_throttle = from.auto_throttle;
+        self.rate_limit_retries = from.rate_limit_retries;
+        self.pause_on_unreachable = from.pause_on_unreachable;
+        self.stop_on_long_retry_after = from.stop_on_long_retry_after;
+    }
+
     /// Whether the URLs that links of this kind lead to are crawled. (External ones also need
     /// `check_external`, and a nofollow hyperlink the follow settings.)
     pub fn crawls(&self, kind: LinkKind, internal: bool) -> bool {

@@ -10,6 +10,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let rect = ui.available_rect_before_wrap();
     let p = shell.session.progress();
     let state = shell.state();
+    let throttling = shell.session.throttling();
     let painter = ui.painter();
     let y = rect.center().y;
     painter.text(
@@ -64,15 +65,17 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let text = shown.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>().join("  ·  ");
     if !text.is_empty() {
         let color = if shown.iter().any(|(_, e)| *e) { Theme::c().danger } else { Theme::c().text_muted };
-        painter.with_clip_rect(Rect::from_min_max(pos2(rect.center().x + 110.0, rect.top()), pos2(bar.left() - 10.0, rect.bottom()))).text(
-            pos2(bar.left() - 10.0, y),
-            Align2::RIGHT_CENTER,
-            &text,
-            Theme::font(11.5),
-            color,
-        );
+        painter
+            .with_clip_rect(Rect::from_min_max(
+                pos2(rect.center().x + if throttling.is_some() { 180.0 } else { 110.0 }, rect.top()),
+                pos2(bar.left() - 10.0, rect.bottom()),
+            ))
+            .text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, &text, Theme::font(11.5), color);
     }
     let bar = ui.allocate_rect(rect, Sense::hover());
+    if let Some(t) = &throttling {
+        crate::throttle_panes::mark(ui, t, rect.center().x + 70.0, rect);
+    }
     if !text.is_empty() {
         // The message is painted, so name it for assistive technology.
         bar.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));

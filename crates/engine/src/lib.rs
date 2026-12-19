@@ -6,6 +6,7 @@ pub mod certs;
 pub mod commands;
 pub mod export;
 pub mod fetch;
+mod frontier;
 pub mod issues;
 pub mod library;
 pub mod links;
@@ -21,6 +22,7 @@ pub mod session;
 pub mod sitemap_export;
 pub mod snippets;
 pub mod spelling;
+pub mod throttle;
 mod wire;
 
 pub use commands::{COMMANDS, Command, CommandInfo};

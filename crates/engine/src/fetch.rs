@@ -24,6 +24,30 @@ pub struct Fetched {
     pub http_version: String,
 }
 
+/// What kept an answer from coming. Auto Throttle and the retries go by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailKind {
+    Refused,
+    /// The connection broke, or nothing came in time.
+    Dropped,
+    Dns,
+    Tls,
+    Other,
+}
+
+/// No response, and why (the text is shown as the Status).
+#[derive(Clone, Debug)]
+pub struct Failure {
+    pub kind: FailKind,
+    pub reason: String,
+}
+
+impl From<Failure> for String {
+    fn from(f: Failure) -> String {
+        f.reason
+    }
+}
+
 /// Makes requests, one at a time, and knows what their answers looked like on the wire.
 #[derive(Debug)]
 pub struct Client {
@@ -60,14 +84,14 @@ fn proxy(p: &crawlcraft_core::ProxySettings) -> Option<ureq::Proxy> {
 }
 
 /// GETs `url`. `Err` carries the reason there was no response (shown as the Status).
-pub fn get(client: &Client, url: &str, limit: u64, headers: &[(String, String)]) -> Result<Fetched, String> {
+pub fn get(client: &Client, url: &str, limit: u64, headers: &[(String, String)]) -> Result<Fetched, Failure> {
     let started = Instant::now();
     client.wire.reset();
     let mut req = client.agent.get(url);
     for (k, v) in headers.iter().filter(|(k, _)| !k.trim().is_empty()) {
         req = req.header(k.trim(), v.as_str());
     }
-    let mut resp = req.call().map_err(describe)?;
+    let mut resp = req.call().map_err(|e| Failure { kind: kind(&e, started.elapsed()), reason: describe(e) })?;
     let status = resp.status();
     let reason = status.canonical_reason().unwrap_or("").to_string();
     let mut headers: Vec<(String, String)> = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
@@ -86,6 +110,25 @@ pub fn get(client: &Client, url: &str, limit: u64, headers: &[(String, String)])
     // A chunked body's count includes the few bytes that frame each chunk.
     let transferred = client.wire.body_bytes();
     Ok(Fetched { status: status.as_u16(), reason, headers, body, body_error, transferred, elapsed_ms: started.elapsed().as_millis() as u64, http_version })
+}
+
+fn kind(e: &ureq::Error, after: Duration) -> FailKind {
+    use std::io::ErrorKind as K;
+    match e {
+        ureq::Error::Timeout(_) => FailKind::Dropped,
+        ureq::Error::HostNotFound => FailKind::Dns,
+        ureq::Error::ConnectionFailed if after < crate::throttle::REFUSED_WITHIN => FailKind::Refused,
+        ureq::Error::ConnectionFailed => FailKind::Dropped,
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => FailKind::Tls,
+        ureq::Error::Io(io) => match io.kind() {
+            K::ConnectionRefused => FailKind::Refused,
+            K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe | K::UnexpectedEof | K::TimedOut => FailKind::Dropped,
+            // How rustls reports a certificate it doesn't accept.
+            K::InvalidData => FailKind::Tls,
+            _ => FailKind::Other,
+        },
+        _ => FailKind::Other,
+    }
 }
 
 fn describe(e: ureq::Error) -> String {

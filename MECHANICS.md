@@ -53,7 +53,7 @@ Defaults from `seo.spider.config.SpiderCrawlConfig.<init>()` (pairs of constant 
 | Crawl total limit | 5,000,000 URLs, on by default | `SpiderCrawlConfig.<init> @295–302` (mLimitSearchTotal = true, mSearchTotalLimit = 5000000) |
 | Depth limit | off (0) | `SpiderCrawlConfig.<init> @285–291` |
 | Links outside the start folder | checked (status), not explored | `SpiderCrawlConfig.<init> @310` (mCheckLinksOutsideFolder = true) |
-| Retries after a connection failure | 2; none after a 5xx answer | `SpiderCrawlConfig.<init> @327–333` (mMax5xxRetries = 0, mConnectionFailureRetries = 2) |
+| Retries after a dropped connection | 2; none after a 5xx answer (see "Speed") | `SpiderCrawlConfig.<init> @327–333` (mMax5xxRetries = 0, mConnectionFailureRetries = 2) |
 | Redirects | the target is queued like a link, keeping the redirecting URL's depth; at most 10 in one chain | `SpiderCrawlConfig.<init> @351` (mMaxRedirects = 10); queueing estimated |
 | Longest URL queued | 10,000 UTF-16 units | `SpiderCrawlConfig.<init> @358` (mMaxURLLength = 10000) |
 | Respect noindex / canonical, always follow redirects or canonicals | all off | `SpiderCrawlConfig.<init> @337–347, @542` |
@@ -458,7 +458,7 @@ and writes one CSV per supported tab, then prints the issues.
   - Exclude › Link Paths: see "Exclude Link Paths".
 - **CDNs** (layout estimated): listed hosts (or URL prefixes) count as internal.
 - **Speed:** Max Threads; Limit URL/s with Max URL/s (default 2.0, estimated), spaced across all
-  threads.
+  threads. Auto Throttle: see "Speed".
 - **User-Agent:**
   - Presets, HTTP Request User-Agent and Robots User-Agent.
   - The presets are the original's 43 names, in its order, after our own "CrawlCraft" (the
@@ -784,6 +784,40 @@ count toward Max Links per URL. Source: jar (`SpiderCrawlConfig`, the reader in 
   say (our choice).
 - With JavaScript rendering, Chrome doesn't load images, CSS, scripts or media whose Crawl is off.
   External files are still loaded when External Links is off; the original stops them too.
+
+## Speed
+
+From a static reading of the original's throttle and performance classes; the numbers are its
+defaults, the code and wording ours. `crates/engine/src/throttle.rs`.
+
+Settings: Auto Throttle (on), Rate Limited Retries (3), pause when a host stops responding (on), stop
+when a Retry-After is over two minutes (on).
+
+- A host that answers 429 or 503, or drops a connection, is held; other hosts go on. How long an
+  answer takes is no signal.
+- **Hold:** the Retry-After (seconds or a date, cut to 2 minutes), else 5 s, three times longer each
+  time up to 60 s, varied by 20% either way. A late answer to a request sent before the hold only
+  lengthens it if it carries a longer Retry-After.
+- **After a hold:** one request at a time after a rate limit, two after dropped connections. After a
+  rate limit the rate is half of what was measured (at least 3 requests over 1 s), but no less than a
+  tenth of the highest rate measured or 1 URL/s, whichever is more. A first hold has no rate measured
+  yet, so only the number at once is cut.
+- **Speeding up:** one more request at once and 10% more URL/s (5% from three quarters of the rate
+  that was too much) after 5 good answers and 7.5 s. Full speed is Max Threads at Max URL/s, or at the
+  rate that was too much.
+- **Giving up on a host:** 10 failures in a row with the hold at its longest; a Retry-After over 2
+  minutes; or 4 failures and 30 s without an answer, our own holds not counted. It is tried again
+  every 5 minutes while others are crawled.
+- **The crawl pauses** when every URL left is on a host given up on, and a window names the hosts.
+  Resume starts every host afresh, with the speed settings of that moment. The command line has nobody
+  to resume it, so it stops there, says why and writes what it has (our choice).
+- **Status bar:** "Throttled" while a host is held or speeding up, and 15 s after.
+- **Retries** go back in the queue. Dropped connections and timeouts: Connection Failure Retries. A
+  refused connection (it failed within a second), DNS and other failures: one. TLS: none. 429: Rate
+  Limited Retries. 503: those or the 5xx retries, whichever are more. With Auto Throttle off, a 429
+  isn't retried. Nothing is retried on a host given up on; its last answer is the result.
+- Ours differs in one place: a connection reset counts as dropped, as the original's own help text
+  says, though its classes file it under other failures.
 
 ## Crawl Invalid Links
 

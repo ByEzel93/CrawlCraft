@@ -602,6 +602,8 @@ pub struct TableEvents {
 pub struct TableState {
     pub widths: Vec<f32>,
     pub sort: Option<(usize, bool)>,
+    /// The sort is the one the table opens with, not one that was clicked.
+    pub usual: bool,
     /// The cell the open context menu belongs to (row, column).
     pub menu_cell: Option<(usize, usize)>,
     /// A row to bring into view next frame (after a keyboard move).
@@ -622,6 +624,14 @@ impl TableState {
         self.headings = headings.to_vec();
     }
 
+    /// Sorts by `sort`, the one the table opens with, unless a heading was clicked.
+    pub fn open_sorted(&mut self, sort: Option<(usize, bool)>) {
+        if self.usual || self.sort.is_none() {
+            self.sort = sort;
+            self.usual = sort.is_some();
+        }
+    }
+
     pub fn ensure(&mut self, defaults: &[f32]) {
         if self.widths.len() != defaults.len() {
             self.widths = defaults.to_vec();
@@ -630,7 +640,7 @@ impl TableState {
     }
 }
 
-/// A cell's place in a sorted column: numbers by value, then texts by their letters.
+/// A cell's place in a sorted column: empty ones, numbers by value, then texts by their letters.
 #[derive(Debug, PartialEq)]
 struct SortKey(Option<f64>, String);
 
@@ -660,6 +670,7 @@ impl Ord for SortKey {
             (None, Some(_)) => Ordering::Greater,
             (None, None) => Ordering::Equal,
         };
+        let by_number = other.1.is_empty().cmp(&self.1.is_empty()).then(by_number);
         by_number.then_with(|| self.1.cmp(&other.1))
     }
 }
@@ -1200,6 +1211,7 @@ impl DataTable<'_> {
                 Some((sc, asc)) if sc == c => Some((c, !asc)),
                 _ => Some((c, true)),
             };
+            state.usual = false;
         }
         ev
     }
@@ -1630,6 +1642,20 @@ mod tests {
         assert_eq!(sorted(&["10", "9", "-1", "5a", "nan", "Inf", "info"], true), [2, 1, 0, 3, 5, 6, 4]);
         assert_eq!(sorted(&["12,50%", "3.25%", "100%"], true), [1, 0, 2]);
         assert_eq!(sorted(&["a", "b", "A"], false), [1, 0, 2]);
+        assert_eq!(sorted(&["2", "", "a"], true), [1, 0, 2]);
+        assert_eq!(sorted(&["2", "", "10"], false), [2, 0, 1], "the biggest first, nothing last");
+    }
+
+    #[test]
+    fn a_clicked_heading_outlasts_the_usual_sort() {
+        let mut t = super::TableState::default();
+        t.open_sorted(Some((1, false)));
+        assert_eq!(t.sort, Some((1, false)));
+        t.open_sorted(None);
+        assert_eq!(t.sort, None, "it goes with its filter");
+        t.sort = Some((2, true));
+        t.open_sorted(Some((1, false)));
+        assert_eq!(t.sort, Some((2, true)));
     }
 
     #[test]

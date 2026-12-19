@@ -494,8 +494,8 @@ mod tests {
         };
         assert_eq!(first(None), "bAc");
         assert_eq!(first(Some((0, true))), "Abc");
-        assert_eq!(first(Some((1, true))), "Abc", "numbers by value, then the rest");
-        assert_eq!(first(Some((1, false))), "cbA");
+        assert_eq!(first(Some((1, true))), "cAb", "nothing, then numbers by value");
+        assert_eq!(first(Some((1, false))), "bAc");
         shell.detail_context((DetailTab::Cookies, Vec::new()));
         shell.detail_context((DetailTab::ChromeConsoleLog, Vec::new()));
         assert_eq!(shell.detail_table.sort, None, "another tab starts unsorted");

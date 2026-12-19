@@ -451,6 +451,27 @@ impl TabId {
         self.list(filter) != self.list(FilterId::All)
     }
 
+    /// The sort the table opens with under `filter`, so that duplicates stand together: the
+    /// column, and whether the smallest comes first. The others open in the crawl's order.
+    pub fn usual_sort(self, filter: FilterId) -> Option<(Column, bool)> {
+        use FilterId as F;
+        let column = match (self, filter) {
+            (TabId::PageTitles, F::Duplicate) => nth(Many::Title),
+            (TabId::MetaDescription, F::Duplicate) => nth(Many::Meta),
+            (TabId::MetaKeywords, F::Duplicate) => nth(Many::Keywords),
+            (TabId::H1, F::Duplicate) => nth(Many::H1),
+            (TabId::H2, F::Duplicate) => nth(Many::H2),
+            (TabId::Content, F::ExactDuplicates) => C::Hash,
+            (TabId::Content, F::NearDuplicates) => return Some((C::ClosestSimilarity, false)),
+            (TabId::Social, F::DuplicateOgTitle) => C::SocialTag("og:title"),
+            (TabId::Social, F::DuplicateOgDescription) => C::SocialTag("og:description"),
+            (TabId::Social, F::DuplicateXTitle) => C::SocialTag("twitter:title"),
+            (TabId::Social, F::DuplicateXDescription) => C::SocialTag("twitter:description"),
+            _ => return None,
+        };
+        Some((column, true))
+    }
+
     /// Whether a custom column is this tab's.
     fn owns(self, c: Column) -> bool {
         matches!((self, c), (TabId::CustomSearch, C::SearchHits(_)) | (TabId::CustomExtraction, C::Extracted(..)) | (TabId::CustomJavaScript, C::Snippet(..)))
@@ -1117,6 +1138,22 @@ mod tests {
         two.extract_width = vec![2, 1];
         assert_eq!(headings(TabId::CustomExtraction, FilterId::Extractor(0), &two)[4..], ["Price 1", "Price 2"]);
         assert_eq!(headings(TabId::CustomExtraction, FilterId::All, &two)[4..], ["Price 1", "Price 2", "Colour 1"]);
+    }
+
+    #[test]
+    fn filters_for_duplicates_open_sorted_by_a_column_they_show() {
+        let a = Analysis::default();
+        let mut sorted = 0;
+        for tab in TabId::ALL {
+            for f in tab.filters() {
+                if let Some((column, _)) = tab.usual_sort(f) {
+                    assert!(tab.columns_in(f, &a).contains(&column), "{tab:?} {f:?}");
+                    sorted += 1;
+                }
+            }
+        }
+        assert_eq!(sorted, 11);
+        assert_eq!(TabId::PageTitles.usual_sort(FilterId::All), None);
     }
 
     #[test]

@@ -47,5 +47,5 @@ pub mod urls;
 
 pub use config::{ApiAccess, CookieStorage, CrawlConfig, Limit, ProxySettings, RenderConfig, RenderWait, Rendering, Scope, Secret, SystemSettings, Thresholds};
 pub use crosspage::{PageFlags, SitemapInfo};
-pub use page::{ConsoleEntry, ContentKind, Hreflang, Indexability, JsAudit, LinkKind, LinkRecord, PageAudit, PageRecord, StructuredData};
+pub use page::{ConsoleEntry, ContentKind, Hreflang, Indexability, JsAudit, LinkKind, LinkOrigin, LinkRecord, PageAudit, PageRecord, PathType, StructuredData};
 pub use tabs::{Analysis, AnalysisOptions, Column, Duplicate, FilterId, Resp, Side, TabId};

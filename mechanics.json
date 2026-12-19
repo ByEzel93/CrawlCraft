@@ -189,6 +189,12 @@
       "estimated": false
     },
     {
+      "name": "link groups hidden by Show Links",
+      "group": "links",
+      "value": "Internal, External, Follow, Nofollow, Self Referencing; all shown by default",
+      "estimated": false
+    },
+    {
       "name": "robots rule",
       "group": "crawl",
       "value": "longest match wins; Allow wins a tie; * and $ supported",

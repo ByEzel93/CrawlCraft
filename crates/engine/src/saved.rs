@@ -130,20 +130,16 @@ impl Session {
         // Everything found counts as seen, so crawling URLs again doesn't fetch the rest anew.
         let mut seen: HashSet<String> = saved.records.iter().chain(&saved.left_out).map(|r| r.address.clone()).collect();
         seen.extend(saved.links.iter().map(|l| l.to.clone()));
+        let mut links = saved.links;
+        s.texts = Default::default();
+        links.iter_mut().for_each(|l| s.texts.share(l));
         s.seen = seen;
         s.analysed = saved.analysed;
         let generation = s.data.generation + 1;
         let index: HashMap<String, usize> = saved.records.iter().enumerate().map(|(i, r)| (r.address.clone(), i)).collect();
         let n = saved.records.len();
-        s.data = CrawlData {
-            records: saved.records,
-            index,
-            links: saved.links,
-            left_out: saved.left_out,
-            sitemaps: saved.sitemaps,
-            list_order: saved.list_order,
-            generation,
-        };
+        s.data =
+            CrawlData { records: saved.records, index, links, left_out: saved.left_out, sitemaps: saved.sitemaps, list_order: saved.list_order, generation };
         Ok(n)
     }
 }

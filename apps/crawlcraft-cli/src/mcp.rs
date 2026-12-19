@@ -13,7 +13,7 @@ use crawlcraft_core::spelling::{ErrorKind, LanguageError, rule_of};
 use crawlcraft_core::{CrawlConfig, FilterId, TabId, segments};
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::segments::View;
-use crawlcraft_engine::{Command, LinkTable, Session, SpiderState, export, issues, proofing, spelling};
+use crawlcraft_engine::{Command, LinkTable, LinkView, Session, SpiderState, export, issues, proofing, spelling};
 use serde_json::{Value, json};
 
 /// Longest request line read, in bytes.
@@ -305,7 +305,7 @@ impl Tools for Crawler {
                 "Export links",
                 "Write the inlinks, outlinks, images or resources of every crawled URL (or the given ones) to a CSV file.",
                 object(
-                    json!({"table": {"type": "string", "enum": LinkTable::ALL.iter().map(|t| t.id()).collect::<Vec<_>>(), "description": "Which links."}, "urls": urls_prop("Only these URLs' links (default: every crawled URL)."), "path": path_prop(Access::Write)}),
+                    json!({"table": {"type": "string", "enum": LinkTable::ALL.iter().map(|t| t.id()).collect::<Vec<_>>(), "description": "Which links."}, "by_anchor": {"type": "boolean", "description": "Put the hyperlinks together by anchor text, with counts (inlinks and outlinks only)."}, "urls": urls_prop("Only these URLs' links (default: every crawled URL)."), "path": path_prop(Access::Write)}),
                     &["table", "path"],
                 ),
                 Effect::Files,
@@ -661,7 +661,15 @@ impl Crawler {
                     urls = s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect());
                 }
                 let path = self.path(args, Access::Write)?;
-                command(&mut self.session, Command::ExportLinks { table, urls, path })
+                command(
+                    &mut self.session,
+                    Command::ExportLinks {
+                        table,
+                        urls,
+                        view: LinkView { by_anchor: args["by_anchor"].as_bool().unwrap_or(false), ..LinkView::default() },
+                        path,
+                    },
+                )
             }
             "export_sitemap" => {
                 let path = self.path(args, Access::Write)?;

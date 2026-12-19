@@ -909,6 +909,24 @@ when a Retry-After is over two minutes (on).
   automation can, waits for the next crawl; report settings (thresholds, segments and so on) apply
   to the results at once.
 
+## Link tables
+
+- Read in the original's jar (notes in `rea-notes/bulk-export-and-links.md`). Columns: Type, From, To, Anchor
+  Text, Alt Text, Title, Follow, Target, Rel, Status Code, Status, Link Crawlability, Path Type, Link Path,
+  Link Position, Link Origin, Size, Transferred.
+- **Path Type** is how the address is written: Absolute (`scheme://`), Protocol-Relative (`//`),
+  Root-Relative (`/`), else Path-Relative. N/A for links that aren't read from an element.
+- **Link Crawlability:** Uncrawlable for an address a click leads to that isn't in an `<a href>`.
+- **Link Origin:** HTML, Rendered HTML, both, or HTTP for redirects. In JavaScript mode the served and the
+  rendered links are paired one to one by kind and address. Links only in the served page are listed and
+  crawled too. The original also tells resources the browser loads by itself; we don't yet.
+- **Filters:** a link type, a link origin, and Show Links: Internal, External, Follow, Nofollow, Self
+  Referencing. A link in any unticked group is hidden.
+- **Anchors view** (inlinks and outlinks): hyperlinks by anchor text, or by the image's alt text when there is
+  no anchor text. For each: links with that alt text, all links, % of those shown, different pages at the
+  other end, follow, nofollow, non-descriptive. The most used come first. Its links are listed below.
+- Export writes what the view and filters show. The search field isn't applied to it.
+
 ## Custom Link Positions
 
 - Configuration › Custom › Link Positions names the areas of a page: a name and a regex each,

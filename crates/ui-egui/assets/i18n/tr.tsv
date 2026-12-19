@@ -1944,3 +1944,40 @@ it redirects too often	çok fazla yönlendiriyor
 Max Page Size Exceeded	Maksimum Sayfa Boyutu Aşıldı
 Self Referencing Meta Refresh	Kendine Yönlenen Meta Yenileme
 Unavailable After	Yayın Tarihi Doldu
+Link Crawlability	Bağlantı Taranabilirliği
+Crawlable	Taranabilir
+Uncrawlable	Taranamaz
+Path Type	Yol Türü
+Absolute	Mutlak
+Protocol-Relative	Protokole Göre
+Root-Relative	Köke Göre
+Path-Relative	Yola Göre
+N/A	Yok
+Link Path	Bağlantı Yolu
+Link Origin	Bağlantı Kaynağı
+HTML & Rendered HTML	HTML ve Oluşturulan HTML
+HTTP	HTTP
+Target	Target
+Rel	Rel
+Transferred (Bytes)	Aktarılan (Bayt)
+HTML Rel Next	HTML Rel Next
+HTML Rel Prev	HTML Rel Prev
+HTML Hreflang	HTML Hreflang
+Meta Refresh Redirect	Meta Yenileme Yönlendirmesi
+HTTP Refresh Redirect	HTTP Yenileme Yönlendirmesi
+AMPHTML	AMPHTML
+Iframe	Iframe
+All Links	Tüm Bağlantılar
+Anchors	Bağlantı Metinleri
+All Link Types	Tüm Türler
+All Origins	Tüm Kaynaklar
+Show Links	Göster
+Unique Outlinks	Benzersiz Giden
+Follow Inlinks	Follow Gelen
+Follow Outlinks	Follow Giden
+Nofollow Inlinks	Nofollow Gelen
+Nofollow Outlinks	Nofollow Giden
+Non-Descriptive	Açıklayıcı Değil
+Links without anchor text	Metni olmayan bağlantılar
+Links with this anchor text	Bu metne sahip bağlantılar
+Choose an anchor text to see its links	Bağlantılarını görmek için bir metin seç

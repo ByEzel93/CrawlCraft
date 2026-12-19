@@ -1,0 +1,217 @@
+//! The link tables of the lower window: which links they show, and the view that puts hyperlinks
+//! together by their anchor text, with the links of the chosen text below.
+
+use std::sync::Arc;
+
+use crawlcraft_core::{LinkKind, LinkOrigin};
+use crawlcraft_engine::{LINK_HEADERS, LinkGroup, LinkRow, LinkTable, LinkView, links};
+use egui::{self, Rect, Ui, pos2};
+
+use crate::Shell;
+use crate::details::{Rows, TextRows, containing, table_of};
+use crate::i18n::tr;
+use crate::theme::Theme;
+use crate::widgets::{self, RowSelection, TableState};
+
+/// The most rows the lower table shows; Export writes them all.
+const SHOWN: usize = 5000;
+
+/// What the rows depend on: view generation, table, URLs, search, view and the chosen anchor text.
+type Key = (u64, LinkTable, Vec<String>, String, LinkView, Option<String>);
+
+#[derive(Default)]
+pub struct State {
+    views: [LinkView; LinkTable::ALL.len()],
+    rows: Option<(Key, Arc<Vec<LinkRow>>)>,
+    anchors: Option<(Key, Arc<TextRows>)>,
+    /// The table under the anchor texts.
+    below: (TableState, RowSelection),
+}
+
+impl State {
+    pub fn view(&self, table: LinkTable) -> LinkView {
+        self.views[table as usize]
+    }
+}
+
+pub fn has_anchors(table: LinkTable) -> bool {
+    matches!(table, LinkTable::Inlinks | LinkTable::Outlinks)
+}
+
+/// A cell in the interface language: the page's own texts stay as they are.
+pub fn cell(l: &LinkRow, col: usize) -> String {
+    let text = l.cell(col);
+    match LINK_HEADERS.get(col) {
+        Some(&("Type" | "Follow" | "Status" | "Link Crawlability" | "Path Type" | "Link Origin")) if !text.is_empty() => tr(text),
+        _ => text.to_string(),
+    }
+}
+
+fn combo(ui: &mut Ui, name: &str, shown: &str, width: f32, add: impl FnOnce(&mut Ui)) {
+    let resp = egui::ComboBox::from_id_salt(("links", name)).width(width).selected_text(shown).show_ui(ui, add).response;
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{}: {shown}", tr(name))));
+    ui.add_space(4.0);
+}
+
+/// The choices beside Export: the view, the kind and origin of links, and the groups to show.
+pub fn toolbar(shell: &mut Shell, ui: &mut Ui, table: LinkTable) {
+    let before = shell.links.view(table);
+    let mut v = before;
+    ui.add_space(6.0);
+    if has_anchors(table) {
+        let name = |by_anchor: bool| tr(if by_anchor { "Anchors" } else { "All Links" });
+        combo(ui, "View", &name(v.by_anchor), 84.0, |ui| {
+            for by_anchor in [false, true] {
+                if widgets::dropdown_item(ui, by_anchor == v.by_anchor, &name(by_anchor), None).clicked() {
+                    v.by_anchor = by_anchor;
+                }
+            }
+        });
+    }
+    // Anchor texts are those of hyperlinks, so there the kind has nothing to choose.
+    if !v.by_anchor && table != LinkTable::Images {
+        let name = |k: Option<LinkKind>| k.map_or_else(|| tr("All Link Types"), kind_name);
+        let kinds = if table.kinds().is_empty() { &INLINK_KINDS } else { table.kinds() };
+        combo(ui, "Type", &name(v.kind), 112.0, |ui| {
+            for k in std::iter::once(None).chain(kinds.iter().copied().map(Some)) {
+                if widgets::dropdown_item(ui, k == v.kind, &name(k), None).clicked() {
+                    v.kind = k;
+                }
+            }
+        });
+    }
+    let name = |o: Option<LinkOrigin>| tr(o.map_or("All Origins", LinkOrigin::label));
+    combo(ui, "Link Origin", &name(v.origin), 100.0, |ui| {
+        for o in std::iter::once(None).chain(LinkOrigin::ALL.map(Some)) {
+            if widgets::dropdown_item(ui, o == v.origin, &name(o), None).clicked() {
+                v.origin = o;
+            }
+        }
+    });
+    let shown = v.hidden.iter().filter(|h| !**h).count();
+    let label = format!("{} ({shown}/{})", tr("Show Links"), v.hidden.len());
+    let button = ui.button(label);
+    let items: Vec<(String, bool)> = LinkGroup::ALL.iter().zip(v.hidden).map(|(g, hidden)| (tr(g.label()), !hidden)).collect();
+    if let Some(i) = widgets::check_menu(&button, &items) {
+        v.hidden[i] = !v.hidden[i];
+    }
+    if v != before {
+        shell.links.views[table as usize] = v;
+        shell.detail_selection.clear();
+        shell.links.below.1.clear();
+    }
+}
+
+/// The kinds of link that can lead to a page, with those most asked for first.
+const INLINK_KINDS: [LinkKind; 18] = [
+    LinkKind::Hyperlink,
+    LinkKind::Uncrawlable,
+    LinkKind::Image,
+    LinkKind::JavaScript,
+    LinkKind::Css,
+    LinkKind::Font,
+    LinkKind::Video,
+    LinkKind::Audio,
+    LinkKind::Swf,
+    LinkKind::Iframe,
+    LinkKind::Canonical,
+    LinkKind::RelNext,
+    LinkKind::RelPrev,
+    LinkKind::Hreflang,
+    LinkKind::Redirect,
+    LinkKind::MetaRefresh,
+    LinkKind::HttpRefresh,
+    LinkKind::Amp,
+];
+
+fn kind_name(k: LinkKind) -> String {
+    if k == LinkKind::Uncrawlable { tr("Uncrawlable Link") } else { tr(k.label()) }
+}
+
+/// The rows of `table` for `urls`, worked out again only when something they depend on changes.
+fn rows(shell: &mut Shell, table: LinkTable, urls: &[String], anchor: Option<&str>) -> Arc<Vec<LinkRow>> {
+    let view = shell.links.view(table);
+    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.detail_needle(), view, anchor.map(str::to_string));
+    if let Some((k, rows)) = &shell.links.rows
+        && *k == key
+    {
+        return rows.clone();
+    }
+    let needle = &key.3;
+    let found = shell.session.with_data(|d| {
+        if let Some(text) = anchor {
+            return links::with_anchor(d, table, urls, &view, text, SHOWN);
+        }
+        if needle.is_empty() {
+            return links::rows(d, table, urls, &view, SHOWN);
+        }
+        let mut all = links::rows(d, table, urls, &view, usize::MAX);
+        all.retain(|l| (0..LINK_HEADERS.len()).any(|c| cell(l, c).to_lowercase().contains(needle)));
+        all.truncate(SHOWN);
+        all
+    });
+    let found = Arc::new(found);
+    shell.links.rows = Some((key, found.clone()));
+    found
+}
+
+fn anchors(shell: &mut Shell, table: LinkTable, urls: &[String]) -> Arc<TextRows> {
+    let view = shell.links.view(table);
+    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.detail_needle(), view, None);
+    if let Some((k, rows)) = &shell.links.anchors
+        && *k == key
+    {
+        return rows.clone();
+    }
+    let phrases = shell.session.config().non_descriptive_anchors;
+    let found = shell.session.with_data(|d| links::anchors(d, table, urls, &view, &phrases));
+    let text = |row: &links::AnchorRow| {
+        let mut cells = row.cells();
+        cells[3] = format!("{}%", crate::i18n::decimal(row.share, 2));
+        cells[7] = tr(&cells[7]);
+        cells
+    };
+    let rows = Arc::new(containing(found.iter().map(text).collect(), &key.3));
+    shell.links.anchors = Some((key, rows.clone()));
+    rows
+}
+
+/// Draws the link table of the open tab; returns how many rows it shows.
+pub fn body(shell: &mut Shell, ui: &mut Ui, table: LinkTable) -> usize {
+    let urls = shell.selected_urls();
+    if !(shell.links.view(table).by_anchor && has_anchors(table)) {
+        let rows = Rows::Links(rows(shell, table, &urls, None));
+        return table_of(shell, ui, &rows, true);
+    }
+    let found = anchors(shell, table, &urls);
+    let full = ui.available_rect_before_wrap();
+    let middle = (full.top() + full.height() * 0.55).round();
+    let part = |ui: &mut Ui, r: Rect| ui.new_child(egui::UiBuilder::new().max_rect(r));
+    let mut top = part(ui, Rect::from_min_max(full.min, pos2(full.right(), middle)));
+    let n = table_of(shell, &mut top, &Rows::Anchors(table, found.clone()), true);
+
+    let bar = Rect::from_min_max(pos2(full.left(), middle), pos2(full.right(), middle + 24.0));
+    let chosen = shell.detail_selection.focus.and_then(|i| found.get(i)).map(|r| r[0].clone());
+    let title = match &chosen {
+        Some(text) if text.is_empty() => tr("Links without anchor text"),
+        Some(text) => format!("{}: {text}", tr("Links with this anchor text")),
+        None => tr("Choose an anchor text to see its links"),
+    };
+    ui.painter().rect_filled(bar, 0.0, Theme::c().surface);
+    let shown = widgets::elide(ui.painter(), title, bar.width() - 16.0);
+    ui.painter().text(pos2(bar.left() + 8.0, bar.center().y), egui::Align2::LEFT_CENTER, shown, Theme::bold(Theme::FONT), Theme::c().text);
+    if let Some(text) = chosen {
+        let rows = Rows::Links(rows(shell, table, &urls, Some(&text)));
+        let mut below = part(ui, Rect::from_min_max(pos2(full.left(), bar.bottom()), full.max));
+        // The table draws with the shell's lower state, so this one's takes its place meanwhile.
+        swap(shell);
+        table_of(shell, &mut below, &rows, true);
+        swap(shell);
+    }
+    n
+}
+
+fn swap(shell: &mut Shell) {
+    std::mem::swap(&mut shell.detail_table, &mut shell.links.below.0);
+    std::mem::swap(&mut shell.detail_selection, &mut shell.links.below.1);
+}

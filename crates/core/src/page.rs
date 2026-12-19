@@ -111,8 +111,11 @@ pub enum LinkKind {
     MobileAlternate,
     /// An address a click leads to that isn't in an `<a href>`, so search engines don't follow it.
     Uncrawlable,
-    /// `<link rel="next">` or `<link rel="prev">`.
-    Pagination,
+    /// `<link rel="next">`. Crawls saved before the two were told apart hold `Pagination`.
+    #[serde(alias = "Pagination")]
+    RelNext,
+    /// `<link rel="prev">`.
+    RelPrev,
     /// `<link rel="alternate" hreflang>`.
     Hreflang,
     /// Listed in an XML sitemap (queued only; no link record is kept).
@@ -129,17 +132,19 @@ impl LinkKind {
             LinkKind::Video => "Video",
             LinkKind::Audio => "Audio",
             LinkKind::Swf => "SWF",
-            LinkKind::Iframe => "iframe",
-            LinkKind::MetaRefresh => "Meta Refresh",
-            LinkKind::HttpRefresh => "HTTP Refresh",
-            LinkKind::Amp => "AMP",
+            LinkKind::Iframe => "Iframe",
+            LinkKind::MetaRefresh => "Meta Refresh Redirect",
+            LinkKind::HttpRefresh => "HTTP Refresh Redirect",
+            LinkKind::Amp => "AMPHTML",
             LinkKind::MobileAlternate => "Mobile Alternate",
-            LinkKind::Uncrawlable => "Uncrawlable Link",
+            // Its crawlability tells the two apart.
+            LinkKind::Uncrawlable => "Hyperlink",
             LinkKind::JavaScript => "JavaScript",
-            LinkKind::Canonical => "Canonical",
+            LinkKind::Canonical => "HTML Canonical",
             LinkKind::Redirect => "HTTP Redirect",
-            LinkKind::Pagination => "Pagination",
-            LinkKind::Hreflang => "Hreflang",
+            LinkKind::RelNext => "HTML Rel Next",
+            LinkKind::RelPrev => "HTML Rel Prev",
+            LinkKind::Hreflang => "HTML Hreflang",
             LinkKind::Sitemap => "XML Sitemap",
         }
     }
@@ -150,6 +155,76 @@ impl LinkKind {
     pub fn is_resource(self) -> bool {
         use LinkKind as K;
         matches!(self, K::Image | K::Css | K::Font | K::JavaScript | K::Video | K::Audio | K::Swf | K::Iframe)
+    }
+}
+
+/// How an address is written in the page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PathType {
+    /// Not written in a page, or not known.
+    #[default]
+    None,
+    /// `https://example.com/page`
+    Absolute,
+    /// `//example.com/page`
+    ProtocolRelative,
+    /// `/page`
+    RootRelative,
+    /// `page`, `../page`, `?q=1` or `#part`
+    PathRelative,
+}
+
+impl PathType {
+    pub fn of(href: &str) -> PathType {
+        let href = href.trim();
+        // What follows the scheme, when there is one.
+        let scheme = href
+            .split_once(':')
+            .filter(|(s, _)| s.starts_with(|c: char| c.is_ascii_alphabetic()) && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')));
+        match scheme {
+            Some((_, rest)) if rest.starts_with('/') && !rest.starts_with("//") => PathType::RootRelative,
+            Some(_) => PathType::Absolute,
+            None if href.starts_with("//") => PathType::ProtocolRelative,
+            None if href.starts_with('/') => PathType::RootRelative,
+            None => PathType::PathRelative,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PathType::None => "N/A",
+            PathType::Absolute => "Absolute",
+            PathType::ProtocolRelative => "Protocol-Relative",
+            PathType::RootRelative => "Root-Relative",
+            PathType::PathRelative => "Path-Relative",
+        }
+    }
+}
+
+/// Where a link was found.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum LinkOrigin {
+    /// In the page as the server sent it; in JavaScript mode, only there.
+    #[default]
+    Html,
+    /// Only in the page as the browser rendered it.
+    Rendered,
+    /// In both.
+    Both,
+    /// In the answer's status and headers.
+    Http,
+}
+
+impl LinkOrigin {
+    pub const ALL: [LinkOrigin; 4] = [LinkOrigin::Html, LinkOrigin::Rendered, LinkOrigin::Both, LinkOrigin::Http];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            LinkOrigin::Html => "HTML",
+            LinkOrigin::Rendered => "Rendered HTML",
+            LinkOrigin::Both => "HTML & Rendered HTML",
+            LinkOrigin::Http => "HTTP",
+        }
     }
 }
 
@@ -169,9 +244,31 @@ pub struct LinkRecord {
     /// page's content, as a redirect or canonical.
     #[serde(default)]
     pub position: std::sync::Arc<str>,
+    /// The open elements from `html` down to the link's own.
+    #[serde(default)]
+    pub path: std::sync::Arc<str>,
+    /// The element's `title`, `target` and `rel`; empty without one.
+    #[serde(default)]
+    pub title: std::sync::Arc<str>,
+    #[serde(default)]
+    pub target: std::sync::Arc<str>,
+    #[serde(default)]
+    pub rel: std::sync::Arc<str>,
+    #[serde(default)]
+    pub path_type: PathType,
+    #[serde(default)]
+    pub origin: LinkOrigin,
+    /// Whether it leads to the crawled site; not known in crawls saved before this was kept.
+    #[serde(default)]
+    pub internal: Option<bool>,
 }
 
 impl LinkRecord {
+    /// Whether search engines can follow it at all.
+    pub fn crawlable(&self) -> bool {
+        self.kind != LinkKind::Uncrawlable
+    }
+
     /// A link the page declares rather than shows: a redirect, canonical, pagination or hreflang.
     pub fn declared(from: &str, to: &str, kind: LinkKind) -> LinkRecord {
         LinkRecord {
@@ -184,6 +281,13 @@ impl LinkRecord {
             has_size_attrs: true,
             has_title: false,
             position: Default::default(),
+            path: Default::default(),
+            title: Default::default(),
+            target: Default::default(),
+            rel: Default::default(),
+            path_type: PathType::None,
+            origin: if matches!(kind, LinkKind::Redirect | LinkKind::HttpRefresh) { LinkOrigin::Http } else { LinkOrigin::Html },
+            internal: None,
         }
     }
 }

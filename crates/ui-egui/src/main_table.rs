@@ -409,7 +409,7 @@ fn row_menu(shell: &mut Shell, ui: &mut Ui, cell: &str) {
         for (table, label) in LINK_TABLES {
             if ui.button(tr(label)).clicked() {
                 let path = shell.export_path(table.id(), "csv");
-                shell.run(Command::ExportLinks { table, urls: urls.clone(), path });
+                shell.run(Command::ExportLinks { table, urls: urls.clone(), view: Default::default(), path });
             }
         }
     });

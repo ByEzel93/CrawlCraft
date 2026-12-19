@@ -572,7 +572,7 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
         let urls: Vec<String> = s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect());
         for table in crawlcraft_engine::LinkTable::ALL {
             let path = output.join(format!("all_{}.csv", table.id()));
-            eprintln!("{}", s.dispatch(Command::ExportLinks { table, urls: urls.clone(), path })?);
+            eprintln!("{}", s.dispatch(Command::ExportLinks { table, urls: urls.clone(), view: Default::default(), path })?);
         }
     }
     // `--report all` leaves out what needs an API that wasn't asked; a report asked for by name

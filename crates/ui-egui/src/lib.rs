@@ -153,8 +153,11 @@ impl OverviewTab {
 /// What the visible rows depend on: data generation, tab, filter, search text and sort.
 type RowKey = (u64, TabId, FilterId, String, Option<(usize, bool)>);
 
-/// What the lower window's link rows depend on: view generation, table and URLs.
-type DetailLinksKey = (u64, crawlcraft_engine::LinkTable, Vec<String>);
+/// What a lower tab's lines about a page depend on: tab, view generation, URL and search.
+type PageRowsKey = (DetailTab, u64, String, String);
+
+/// What the lower window's link rows depend on: view generation, table, URLs and search.
+type DetailLinksKey = (u64, crawlcraft_engine::LinkTable, Vec<String>, String);
 
 /// The rows of the current tab and filter, sorted, cached by data generation.
 #[derive(Default)]
@@ -190,12 +193,12 @@ pub struct Shell {
     pub detail_tab: DetailTab,
     /// The selected rows of the lower table, and what the table showed when they were picked.
     pub detail_selection: widgets::RowSelection,
-    detail_context: Option<(DetailTab, Vec<String>)>,
+    detail_context: Option<(DetailTab, Vec<String>, String)>,
     /// The link rows the lower table shows, cached by view generation, table and URLs.
     detail_links: Option<(DetailLinksKey, Arc<Vec<crawlcraft_engine::LinkRow>>)>,
     /// The structured data or PageSpeed lines shown in the lower window, by tab, data generation and
     /// address.
-    page_rows: Option<((DetailTab, u64, String), Arc<details::TextRows>)>,
+    page_rows: Option<(PageRowsKey, Arc<details::TextRows>)>,
     /// A double-clicked cell shown whole: (column, value).
     pub cell_popup: Option<(String, String)>,
     pub detail_table: TableState,
@@ -477,32 +480,47 @@ impl Shell {
     pub fn detail_links(&mut self, table: crawlcraft_engine::LinkTable, urls: Vec<String>) -> Arc<Vec<crawlcraft_engine::LinkRow>> {
         /// The most rows the lower table shows; Export writes them all.
         const SHOWN: usize = 5000;
-        let key = (self.session.view_generation(), table, urls);
+        let key = (self.session.view_generation(), table, urls, self.detail_needle());
         if let Some((k, rows)) = &self.detail_links
             && *k == key
         {
             return rows.clone();
         }
-        let rows = Arc::new(self.session.with_data(|d| crawlcraft_engine::links::rows(d, table, &key.2, SHOWN)));
+        let rows = self.session.with_data(|d| {
+            if key.3.is_empty() {
+                return crawlcraft_engine::links::rows(d, table, &key.2, SHOWN);
+            }
+            let mut all = crawlcraft_engine::links::rows(d, table, &key.2, usize::MAX);
+            all.retain(|l| (0..crawlcraft_engine::LINK_HEADERS.len()).any(|c| details::link_cell(l, c).to_lowercase().contains(&key.3)));
+            all.truncate(SHOWN);
+            all
+        });
+        let rows = Arc::new(rows);
         self.detail_links = Some((key, rows.clone()));
         rows
     }
 
     /// The lower tab's lines about a page, worked out by `make` again only when they change.
     fn page_rows(&mut self, r: &crawlcraft_core::PageRecord, make: fn(&crawlcraft_core::PageRecord) -> details::TextRows) -> Arc<details::TextRows> {
-        let key = (self.detail_tab, self.session.view_generation(), r.address.clone());
+        let key = (self.detail_tab, self.session.view_generation(), r.address.clone(), self.detail_needle());
         if let Some((k, rows)) = &self.page_rows
             && *k == key
         {
             return rows.clone();
         }
-        let rows = Arc::new(make(r));
+        let rows = Arc::new(details::containing(make(r), &key.3));
         self.page_rows = Some((key, rows.clone()));
         rows
     }
 
+    /// What the lower search field asks for, in lower case.
+    pub(crate) fn detail_needle(&self) -> String {
+        self.detail_search.trim().to_lowercase()
+    }
+
     /// Forgets the lower table's selection when it shows something else.
-    pub fn detail_context(&mut self, context: (DetailTab, Vec<String>)) {
+    pub fn detail_context(&mut self, (tab, urls): (DetailTab, Vec<String>)) {
+        let context = (tab, urls, self.detail_needle());
         if self.detail_context.as_ref() != Some(&context) {
             self.detail_selection.clear();
             self.detail_context = Some(context);

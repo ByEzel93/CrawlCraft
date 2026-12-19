@@ -55,7 +55,7 @@ fn has(e: &LanguageError, needle: &str) -> bool {
 /// The errors of the selected URLs, in the chosen part of the page.
 pub fn details(shell: &mut Shell, mut urls: Vec<String>) -> Arc<Vec<OnPage>> {
     urls.truncate(MAX_URLS);
-    let key = (shell.session.view_generation(), urls, shell.proofing.section, shell.detail_search.trim().to_lowercase());
+    let key = (shell.session.view_generation(), urls, shell.proofing.section, shell.detail_needle());
     if let Some((k, rows)) = &shell.proofing.details
         && *k == key
     {

@@ -2265,16 +2265,29 @@ fn js_value(c: Column, r: &PageRecord) -> String {
     }
 }
 
-/// The pages that are near duplicates of others ([`AnalysisOptions::duplicate`]).
+/// The pages that are near duplicates of others: how many, and how alike the closest is.
+fn near_duplicates(records: &[PageRecord], options: &AnalysisOptions) -> HashMap<String, (u32, f32)> {
+    let mut out: HashMap<String, (u32, f32)> = HashMap::new();
+    near_pairs(records, options, |a, b, alike| {
+        for p in [a, b] {
+            let e = out.entry(p.address.clone()).or_insert((0, 0.0));
+            e.0 += 1;
+            e.1 = e.1.max(alike);
+        }
+    });
+    out
+}
+
+/// Calls `found` with each two pages that are near duplicates ([`AnalysisOptions::duplicate`]) and
+/// how alike they are, 0 to 1.
 ///
 /// Only pages that share a band of their MinHash values are compared. The bands are short enough
 /// that two pages alike enough always share one, except that a band shared by 500 pages or more
 /// is passed over.
-fn near_duplicates(records: &[PageRecord], options: &AnalysisOptions) -> HashMap<String, (u32, f32)> {
+pub fn near_pairs<'a>(records: &'a [PageRecord], options: &AnalysisOptions, mut found: impl FnMut(&'a PageRecord, &'a PageRecord, f32)) {
     use crate::html::MINHASH_LEN;
-    let mut out: HashMap<String, (u32, f32)> = HashMap::new();
     if !options.duplicates.near {
-        return out;
+        return;
     }
     let pages: Vec<&PageRecord> = records.iter().filter(|r| options.checks_content(r) && r.audit.minhash.len() == MINHASH_LEN).collect();
     // With more bands than values that may differ, one band at least has no difference.
@@ -2297,16 +2310,11 @@ fn near_duplicates(records: &[PageRecord], options: &AnalysisOptions) -> HashMap
                 }
                 // Exact duplicates are listed under their own filter.
                 if let Some(Duplicate::Near(alike)) = options.duplicate(p, pages[j]) {
-                    for p in [i, j] {
-                        let e = out.entry(pages[p].address.clone()).or_insert((0, 0.0));
-                        e.0 += 1;
-                        e.1 = e.1.max(alike);
-                    }
+                    found(p, pages[j], alike);
                 }
             }
         }
     }
-    out
 }
 
 /// The Flesch band of a reading-ease score.

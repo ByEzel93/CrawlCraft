@@ -528,7 +528,18 @@ impl TabId {
             TabId::External => vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::CrawlDepth, C::Inlinks, C::ResponseTime, C::RedirectUrl],
             TabId::Security => vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::Indexability, C::IndexabilityStatus],
             TabId::ResponseCodes => {
-                vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::Indexability, C::IndexabilityStatus, C::Inlinks, C::ResponseTime, C::RedirectUrl]
+                vec![
+                    C::Address,
+                    C::ContentType,
+                    C::StatusCode,
+                    C::Status,
+                    C::Indexability,
+                    C::IndexabilityStatus,
+                    C::Inlinks,
+                    C::ResponseTime,
+                    C::RedirectUrl,
+                    C::RobotsLine,
+                ]
             }
             TabId::Url => vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::Indexability, C::IndexabilityStatus, C::Hash, C::UrlLength],
             TabId::PageTitles => {
@@ -1833,7 +1844,7 @@ fn response(f: FilterId, r: &PageRecord, a: &Analysis) -> bool {
         return on_side && response_kind(k, r, a);
     }
     match f {
-        F::BlockedByRobots => r.blocked_by_robots,
+        F::BlockedByRobots => r.blocked_by_robots || r.robots_disallowed,
         F::NoResponse => r.status_code == 0 && !r.blocked_by_robots && !r.status.is_empty(),
         F::Success => (200..300).contains(&r.status_code),
         F::Redirection => (300..400).contains(&r.status_code),
@@ -1867,7 +1878,7 @@ fn response_kind(k: Resp, r: &PageRecord, a: &Analysis) -> bool {
     let refresh_url = |v: &str| v.to_ascii_lowercase().contains("url=");
     match k {
         Resp::All => true,
-        Resp::Blocked => r.blocked_by_robots,
+        Resp::Blocked => r.blocked_by_robots || r.robots_disallowed,
         Resp::BlockedResource => r.blocked_by_robots && !r.is_html(),
         Resp::NoResponse => no_response,
         Resp::Success => (200..300).contains(&r.status_code),
@@ -2351,6 +2362,7 @@ pub enum Column {
     Outlinks,
     ExternalOutlinks,
     ResponseTime,
+    RobotsLine,
     RedirectUrl,
     Language,
     HttpVersion,
@@ -2463,6 +2475,7 @@ impl Column {
             C::Outlinks => "Outlinks",
             C::ExternalOutlinks => "External Outlinks",
             C::ResponseTime => "Response Time",
+            C::RobotsLine => "Matched Robots.txt Line",
             C::RedirectUrl => "Redirect URL",
             C::Language => "Language",
             C::HttpVersion => "HTTP Version",
@@ -2663,6 +2676,7 @@ impl Column {
             C::UniqueInlinks => a.inlinks_of(&r.address).1.to_string(),
             C::Outlinks => r.outlinks.to_string(),
             C::ExternalOutlinks => r.external_outlinks.to_string(),
+            C::RobotsLine => r.robots_line.as_ref().map(|(n, line)| format!("{n}: {line}")).unwrap_or_default(),
             C::ResponseTime => {
                 if fetched {
                     format!("{:.3}", r.response_time_ms as f64 / 1000.0)

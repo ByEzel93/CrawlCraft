@@ -31,6 +31,8 @@ pub enum Page {
     Embeddings,
     Markdown,
     Robots,
+    RobotsSettings,
+    CustomRobots,
     UrlRewriting,
     Cdns,
     Include,
@@ -61,7 +63,7 @@ use Page as P;
 pub const TREE: &[(Page, &[Page])] = &[
     (P::Spider, &[P::Crawl, P::Extraction, P::Limits, P::Rendering, P::Advanced, P::Preferences]),
     (P::Content, &[P::ContentArea, P::Duplicates, P::Spelling, P::Embeddings, P::Markdown]),
-    (P::Robots, &[]),
+    (P::Robots, &[P::RobotsSettings, P::CustomRobots]),
     (P::UrlRewriting, &[]),
     (P::Cdns, &[]),
     (P::Include, &[]),
@@ -98,6 +100,8 @@ impl Page {
             P::Embeddings => "Embeddings",
             P::Markdown => "Markdown",
             P::Robots => "robots.txt",
+            P::RobotsSettings => "Settings",
+            P::CustomRobots => "Custom Robots",
             P::UrlRewriting => "URL Rewriting",
             P::Cdns => "CDNs",
             P::Include => "Include",
@@ -139,7 +143,9 @@ impl Page {
             P::Advanced => "Settings that change how pages are fetched, followed and reported.",
             P::Preferences => "The thresholds the filters use, such as the longest page title.",
             P::Content => "Settings for content analysis.",
-            P::Robots => "Choose whether robots.txt is obeyed.",
+            P::Robots => "How robots.txt files are read and obeyed.",
+            P::RobotsSettings => "Choose whether robots.txt is obeyed, and whether the URLs it blocks are shown.",
+            P::CustomRobots => "Crawl a site by a robots.txt of your own. Start from the site's file or an empty one.",
             P::UrlRewriting => "Change discovered URLs before they are crawled: normalise them, drop parameters or rewrite them with regular expressions.",
             P::Cdns => "Hosts listed here are treated as internal, as a site's own content delivery network. One host or URL prefix a line.",
             P::Include => "Only internal URLs that match one of these regular expressions are crawled. One expression a line; it must match the whole URL.",
@@ -280,7 +286,8 @@ impl Page {
                 "html_validation",
             ],
             P::Preferences => &["thresholds", "soft_404_phrases"],
-            P::Robots => &["respect_robots"],
+            P::RobotsSettings => &["respect_robots", "report_robots", "show_blocked_internal", "show_blocked_external"],
+            P::CustomRobots => &["custom_robots"],
             P::UrlRewriting => &["rewrite"],
             P::Cdns => &["cdns"],
             P::Include => &["include"],
@@ -338,6 +345,7 @@ pub struct State {
     /// The Custom JavaScript page: the URL to try a snippet on, and how that went.
     pub snippet_url: String,
     pub snippet_trial: crate::snippets_window::Trying,
+    pub robots: crate::robots_window::Editing,
     pub spelling: crate::spelling_window::State,
 }
 
@@ -348,6 +356,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_ui.row = None;
     shell.config_ui.segment_test = None;
     shell.config_ui.snippet_trial = Default::default();
+    shell.config_ui.robots = Default::default();
     shell.config_ui.spelling = Default::default();
     if let Some(parent) = page.parent() {
         shell.config_ui.collapsed.remove(&parent);
@@ -385,6 +394,10 @@ pub fn errors(c: &CrawlConfig) -> Vec<(Page, String)> {
     if let Some((i, e)) = crawlcraft_core::snippets::problem(&c.snippets) {
         let name = c.snippets.get(i).map(|s| s.name.trim()).unwrap_or_default();
         out.push((P::CustomJavaScript, format!("{name}: {}", tr(e))));
+    }
+    if let Some((i, e)) = crawlcraft_core::config::custom_robots_problem(&c.custom_robots) {
+        let site = c.custom_robots.get(i).map(|s| s.site.trim()).unwrap_or_default();
+        out.push((P::CustomRobots, format!("{site}: {}", tr(e))));
     }
     if c.crawl_sitemaps && c.crawl_these_sitemaps {
         for line in c.sitemap_urls.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {

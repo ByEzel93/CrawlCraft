@@ -1,71 +1,138 @@
-//! robots.txt: the rules for user-agent `*` (and our own name), longest match wins, Allow wins a tie.
+//! robots.txt: fetching it, and which URLs it lets be crawled. The longest matching rule decides, and
+//! an Allow wins over a Disallow of the same length. The rules are those of the first group named
+//! after our user-agent, else of `*`.
+
+use std::sync::mpsc;
+
+use crawlcraft_core::CrawlConfig;
+
+use crate::fetch;
+
+/// Only this much of the file is read.
+const MAX_BYTES: usize = 500 * 1024;
+const MAX_REDIRECTS: usize = 5;
+
+#[derive(Clone, Debug)]
+struct Rule {
+    allow: bool,
+    /// Written one way (RFC 9309), so `%7e` matches `~`.
+    pattern: String,
+    line: u32,
+    text: String,
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Robots {
-    rules: Vec<(bool, String)>,
+    rules: Vec<Rule>,
     /// `Sitemap:` lines, in order.
     pub sitemaps: Vec<String>,
 }
 
+/// Whether a path may be crawled, and the line that says so (none when no rule matches).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Verdict {
+    pub allowed: bool,
+    pub line: Option<(u32, String)>,
+}
+
 impl Robots {
-    /// Parses a robots.txt body for the groups that apply to `agent` (or `*` when none names it).
+    /// Parses a robots.txt body for the group that applies to `agent`.
     pub fn parse(body: &str, agent: &str) -> Robots {
-        let agent = agent.to_ascii_lowercase();
-        let mut star: Vec<(bool, String)> = Vec::new();
-        let mut ours: Vec<(bool, String)> = Vec::new();
-        let mut group_agents: Vec<String> = Vec::new();
+        // Each group's agent (lower case) with its rules; a repeated group adds to the first.
+        let mut groups: Vec<(String, Vec<Rule>)> = Vec::new();
+        let mut current: Vec<usize> = Vec::new();
         let mut in_rules = false;
         let mut sitemaps = Vec::new();
-        for raw in body.lines() {
+        for (i, raw) in body.trim_start_matches('\u{feff}').lines().enumerate() {
             let line = raw.split('#').next().unwrap_or("").trim();
-            let Some((k, v)) = line.split_once(':') else { continue };
-            let (k, v) = (k.trim().to_ascii_lowercase(), v.trim().to_string());
-            match k.as_str() {
+            // A missing colon is forgiven.
+            let Some((k, v)) = line.split_once(':').or_else(|| line.split_once(' ')) else { continue };
+            let (k, v) = (k.trim(), v.trim());
+            match k.to_ascii_lowercase().as_str() {
                 "user-agent" => {
-                    if in_rules {
-                        group_agents.clear();
-                        in_rules = false;
+                    if std::mem::take(&mut in_rules) {
+                        current.clear();
                     }
-                    group_agents.push(v.to_ascii_lowercase());
+                    let name = v.to_ascii_lowercase();
+                    let at = groups.iter().position(|(n, _)| *n == name).unwrap_or_else(|| {
+                        groups.push((name, Vec::new()));
+                        groups.len() - 1
+                    });
+                    current.push(at);
                 }
-                "allow" | "disallow" => {
+                key @ ("allow" | "disallow") => {
                     in_rules = true;
                     if v.is_empty() {
                         continue;
                     }
-                    // Compared with escapes written one way (RFC 9309), so `%7e` matches `~`.
-                    let rule = (k == "allow", crawlcraft_core::rules::normalise_escapes(&v, true));
-                    if group_agents.iter().any(|a| a == "*") {
-                        star.push(rule.clone());
-                    }
-                    if group_agents.iter().any(|a| a != "*" && agent.contains(a.as_str())) {
-                        ours.push(rule);
+                    let rule = Rule {
+                        allow: key == "allow",
+                        pattern: crawlcraft_core::rules::normalise_escapes(v, true),
+                        line: u32::try_from(i + 1).unwrap_or(u32::MAX),
+                        text: format!("{k}: {v}"),
+                    };
+                    for g in &current {
+                        groups[*g].1.push(rule.clone());
                     }
                 }
-                "sitemap" if !v.is_empty() => sitemaps.push(v),
-                _ => {}
+                "sitemap" if !v.is_empty() => sitemaps.push(v.to_string()),
+                _ => in_rules = true,
             }
         }
-        Robots { rules: if ours.is_empty() { star } else { ours }, sitemaps }
+        let agent = agent.trim().to_ascii_lowercase();
+        // Few sites name us, so a crawl under our own name goes by what Googlebot is told.
+        let fallback = (agent == crawlcraft_core::config::ROBOTS_AGENT.to_ascii_lowercase()).then_some("googlebot");
+        let rules = [Some(agent.as_str()), fallback, Some("*")].into_iter().flatten().find_map(|a| groups.iter().find(|(n, _)| n == a));
+        Robots { rules: rules.map(|(_, r)| r.clone()).unwrap_or_default(), sitemaps }
+    }
+
+    /// What the rules say about `path_and_query`.
+    pub fn verdict(&self, path_and_query: &str) -> Verdict {
+        let path = crawlcraft_core::rules::normalise_escapes(path_and_query, true);
+        let best =
+            self.rules.iter().filter_map(|r| Some((match_len(&r.pattern, &path)?, r.allow, r))).reduce(|a, b| if (b.0, b.1) > (a.0, a.1) { b } else { a });
+        match best {
+            Some((_, allowed, r)) => Verdict { allowed, line: Some((r.line, r.text.clone())) },
+            None => Verdict { allowed: true, line: None },
+        }
     }
 
     /// Whether `path_and_query` may be fetched.
     pub fn allowed(&self, path_and_query: &str) -> bool {
-        let path_and_query = crawlcraft_core::rules::normalise_escapes(path_and_query, true);
-        let mut best: Option<(usize, bool)> = None;
-        for (allow, pattern) in &self.rules {
-            if let Some(len) = match_len(pattern, &path_and_query) {
-                let better = match best {
-                    None => true,
-                    Some((l, a)) => len > l || (len == l && *allow && !a),
-                };
-                if better {
-                    best = Some((len, *allow));
-                }
-            }
-        }
-        best.is_none_or(|(_, allow)| allow)
+        self.verdict(path_and_query).allowed
     }
+}
+
+/// Fetches the robots.txt of `origin` (`https://example.com`), following a few redirects. `Err` says
+/// why there is none.
+pub fn download(agent: &fetch::Client, origin: &str, config: &CrawlConfig) -> Result<String, String> {
+    let mut at = url::Url::parse(origin).and_then(|u| u.join("/robots.txt")).map_err(|e| e.to_string())?;
+    for _ in 0..=MAX_REDIRECTS {
+        let f = fetch::get(agent, at.as_str(), config.max_body_bytes, &config.http_headers)?;
+        match f.status {
+            200..=299 => {
+                if let Some(e) = f.body_error {
+                    return Err(e);
+                }
+                return Ok(String::from_utf8_lossy(&f.body[..f.body.len().min(MAX_BYTES)]).into_owned());
+            }
+            300..=399 => {
+                let to = f.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location")).and_then(|(_, v)| at.join(v).ok());
+                at = to.filter(|u| matches!(u.scheme(), "http" | "https")).ok_or("it redirects nowhere")?;
+            }
+            n => return Err(format!("it answered {n}")),
+        }
+    }
+    Err("it redirects too often".into())
+}
+
+/// [`download`] on a thread of its own; the answer arrives on the channel.
+pub fn download_in_background(config: CrawlConfig, origin: String) -> mpsc::Receiver<Result<String, String>> {
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(download(&fetch::agent(&config), &origin, &config));
+    });
+    receive
 }
 
 /// Length of `pattern` when it matches the start of `path` (`*` wildcards, `$` end anchor).
@@ -103,6 +170,26 @@ mod tests {
         assert!(!r.allowed("/private/x"));
         assert!(r.allowed("/private/open/page"));
         assert!(r.allowed("/public"));
+    }
+
+    #[test]
+    fn only_the_group_for_the_agent_counts() {
+        let body = "User-agent: Googlebot\nDisallow: /google\n\nUser-agent: Bing\nUser-agent: Other\nDisallow: /both\n\nUser-agent: *\nDisallow /all\n";
+        let blocked = |agent: &str| {
+            let r = Robots::parse(body, agent);
+            ["/google", "/both", "/all"].into_iter().filter(|p| !r.allowed(p)).collect::<Vec<_>>()
+        };
+        assert_eq!(blocked("other"), ["/both"]);
+        assert_eq!(blocked("OtherBot"), ["/all"], "part of a name isn't the name, and a missing colon is forgiven");
+        assert_eq!(blocked(crawlcraft_core::config::ROBOTS_AGENT), ["/google"]);
+    }
+
+    #[test]
+    fn the_verdict_names_the_line() {
+        let r = Robots::parse("# ours\nUser-agent: *\nDisallow: /a # why\nAllow: /a\nDisallow: /b\n", "x");
+        assert_eq!(r.verdict("/b/c"), Verdict { allowed: false, line: Some((5, "Disallow: /b".into())) });
+        assert_eq!(r.verdict("/a"), Verdict { allowed: true, line: Some((4, "Allow: /a".into())) }, "Allow wins a tie");
+        assert_eq!(r.verdict("/c").line, None);
     }
 
     #[test]

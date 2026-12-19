@@ -25,6 +25,7 @@ pub mod pages_dialog;
 pub mod pagespeed;
 pub mod proofing_panes;
 pub mod recent;
+pub mod robots_window;
 pub mod segments_pane;
 pub mod segments_window;
 pub mod settings_window;

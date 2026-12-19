@@ -25,7 +25,7 @@ use url::Url;
 use crate::fetch::{self, Failure, Fetched};
 use crate::frontier::{Frontier, host_of};
 use crate::overview::FilterCounts;
-use crate::robots::Robots;
+use crate::robots::{Robots, Verdict};
 use crate::spelling::Checker;
 use crate::throttle::{Answer, GaveUp, Throttle, Throttling};
 
@@ -772,6 +772,7 @@ fn compile_rules(config: &CrawlConfig) -> Result<UrlRules, String> {
 fn adopt_settings(s: &mut Shared, rules: UrlRules) {
     s.run = Arc::new(s.config.clone());
     s.per_path.clear();
+    s.robots.clear();
     for r in s.data.records.iter().chain(&s.data.left_out).filter(|r| r.internal) {
         for (i, _) in rules.path_limits_for(&r.address) {
             *s.per_path.entry(i).or_default() += 1;
@@ -934,11 +935,8 @@ fn robots_for(shared: &Mutex<Shared>, agent: &fetch::Client, url: &Url, config: 
     if let Some(r) = lock(shared).robots.get(&origin) {
         return r.clone();
     }
-    let body = fetch::get(agent, &format!("{origin}/robots.txt"), 512 * 1024, &config.http_headers)
-        .ok()
-        .filter(|f| f.status == 200)
-        .map(|f| String::from_utf8_lossy(&f.body).into_owned())
-        .unwrap_or_default();
+    let own = config.custom_robots.iter().find(|c| c.on && c.origin().as_deref() == Some(origin.as_str()));
+    let body = own.map(|c| c.text.clone()).unwrap_or_else(|| crate::robots::download(agent, &origin, config).unwrap_or_default());
     let robots = Arc::new(Robots::parse(&body, &config.robots_user_agent));
     lock(shared).robots.insert(origin, robots.clone());
     robots
@@ -1002,7 +1000,9 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
     // reported as blocked rather than fetched. When it's ignored but reported, a disallowed URL
     // is marked and crawled all the same. The rules are checked against the address requested.
     let check_robots = (config.respect_robots || config.report_robots) && job.role != Role::Sitemap;
-    if check_robots && !robots_allow(shared, agent, snapshot.as_ref().unwrap_or(&url), config) {
+    let verdict = check_robots.then(|| robots_verdict(shared, agent, snapshot.as_ref().unwrap_or(&url), config));
+    if let Some(Verdict { allowed: false, line }) = verdict {
+        r.robots_line = line;
         if !config.respect_robots {
             r.robots_disallowed = true;
         } else {
@@ -1035,7 +1035,8 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         let mut hashbang = url.clone();
         hashbang.set_fragment(Some("!"));
         if let Some(u) = urls::escaped_fragment(&hashbang) {
-            let allowed = !check_robots || robots_allow(shared, agent, &u, config);
+            let verdict = check_robots.then(|| robots_verdict(shared, agent, &u, config));
+            let allowed = verdict.as_ref().is_none_or(|v| v.allowed);
             let snapshot = (allowed || !config.respect_robots).then(|| request(agent, u.as_str(), config, cookie_header(shared, config, &page_cookies, &u)));
             if snapshot.as_ref().is_some_and(|g| again(shared, job, g, config)) {
                 return None;
@@ -1043,7 +1044,10 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
             if let Some(Ok(g)) = snapshot {
                 learn(shared, config, &mut page_cookies, &u, &g);
                 if (200..300).contains(&g.status) {
-                    r.robots_disallowed |= !allowed;
+                    if let Some(Verdict { allowed: false, line }) = verdict {
+                        r.robots_disallowed = true;
+                        r.robots_line = line;
+                    }
                     fetched = Ok(g);
                 }
             }
@@ -1566,7 +1570,8 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         s.data.index.insert(r.address.clone(), s.data.records.len());
         s.data.records.push(r);
     }
-    let left_out = respected_away(&record, config);
+    let shown = if record.internal { config.show_blocked_internal } else { config.show_blocked_external };
+    let left_out = respected_away(&record, config) || ((record.blocked_by_robots || record.robots_disallowed) && !shown);
     // What isn't stored was only read to be crawled; the page's indexability is already settled.
     if !config.store_canonicals {
         record.canonicals.clear();
@@ -1579,7 +1584,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         record.hreflang.clear();
     }
     if left_out {
-        // Crawled and followed, but the Respect switches leave it out of the results.
+        // Crawled and followed (or blocked), but the settings leave it out of the results.
         s.data.left_out.push(record);
         s.data.generation += 1;
         s.finished.push_back(Instant::now());
@@ -1614,9 +1619,9 @@ fn host_of_text(address: &str) -> Option<&str> {
     })
 }
 
-/// Whether robots.txt lets `u` be requested.
-fn robots_allow(shared: &Mutex<Shared>, agent: &fetch::Client, u: &Url, config: &CrawlConfig) -> bool {
-    robots_for(shared, agent, u, config).allowed(&u[url::Position::BeforePath..])
+/// Whether robots.txt lets `u` be requested, and the line that decides.
+fn robots_verdict(shared: &Mutex<Shared>, agent: &fetch::Client, u: &Url, config: &CrawlConfig) -> Verdict {
+    robots_for(shared, agent, u, config).verdict(&u[url::Position::BeforePath..])
 }
 
 /// The Cookie header for a request to `u`: from the crawl's jar, from the `page`'s own, or none,

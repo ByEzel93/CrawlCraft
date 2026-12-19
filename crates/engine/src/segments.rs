@@ -1,7 +1,7 @@
 //! What each segment holds: the Segments side tab's tables and the Segments Overview report.
 
 use crawlcraft_core::tabs::NON_INDEXABLE_REASONS;
-use crawlcraft_core::{Analysis, Indexability, PageRecord, Thresholds, tabs::holds};
+use crawlcraft_core::{Analysis, CrawlConfig, Indexability, PageRecord, tabs::holds};
 
 use crawlcraft_core::segments::Pick;
 
@@ -172,11 +172,12 @@ fn slots(kind: IssueKind, priority: Priority) -> [usize; 2] {
 
 /// A row for all internal URLs, one for those in no segment, then one for each segment; nothing
 /// when no segments are set up.
-pub fn rows(records: &[PageRecord], a: &Analysis, th: &Thresholds) -> Vec<Row> {
+pub fn rows(records: &[PageRecord], a: &Analysis, config: &CrawlConfig) -> Vec<Row> {
     if a.segments.is_empty() {
         return Vec::new();
     }
-    let rules: Vec<_> = issues::rules().collect();
+    let th = &config.thresholds;
+    let rules = issues::rules(&config.issue_changes);
     let kinds: Vec<(IssueKind, Priority)> = rules.iter().map(|r| (r.2, r.3)).collect();
     let named = |name: &str| Row { name: name.into(), ..Row::default() };
     let mut rows = vec![named(Pick::ALL_NAME), named(Pick::NONE_NAME)];
@@ -206,10 +207,10 @@ pub fn rows(records: &[PageRecord], a: &Analysis, th: &Thresholds) -> Vec<Row> {
 }
 
 /// The table `view` shows, as the report writes it.
-pub fn table(records: &[PageRecord], a: &Analysis, th: &Thresholds, view: View) -> crate::reports::Table {
+pub fn table(records: &[PageRecord], a: &Analysis, config: &CrawlConfig, view: View) -> crate::reports::Table {
     crate::reports::Table {
         headers: ["Segment", "URLs"].into_iter().chain(view.columns()).map(str::to_string).collect(),
-        rows: rows(records, a, th).iter().map(|r| r.cells(view)).collect(),
+        rows: rows(records, a, config).iter().map(|r| r.cells(view)).collect(),
     }
 }
 
@@ -230,14 +231,14 @@ mod tests {
         };
         let records = [page("blog/a", ""), page("blog/b", ""), page("about", "A fine title for this page")];
         let blog = Segment { groups: vec![vec![Rule { value: "/blog/".into(), ..Rule::default() }]], ..Segment::new("Blog".into(), 0) };
-        let a = Analysis::default().with_segments(&records, &[blog], &Thresholds::default());
-        let rows = rows(&records, &a, &Thresholds::default());
+        let a = Analysis::default().with_segments(&records, &[blog], &CrawlConfig::default().thresholds);
+        let rows = rows(&records, &a, &CrawlConfig::default());
         let urls: Vec<usize> = rows.iter().map(|r| r.urls).collect();
         assert_eq!(urls, [3, 1, 2], "all, unsegmented, the blog");
         assert_eq!(rows[2].affected[0], 2, "both blog pages miss a title");
         assert!(rows[2].kinds[0] >= 1 && rows[2].kinds[0] > rows[1].kinds[0]);
         for view in View::ALL {
-            let t = table(&records, &a, &Thresholds::default(), view);
+            let t = table(&records, &a, &CrawlConfig::default(), view);
             assert!(t.rows.iter().all(|r| r.len() == t.headers.len()), "{view:?}");
         }
     }

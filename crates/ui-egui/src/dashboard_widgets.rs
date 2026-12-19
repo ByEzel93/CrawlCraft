@@ -125,7 +125,7 @@ fn progress_value(shell: &Shell, p: ProgressItem) -> String {
 
 fn issue_count(shell: &mut Shell, c: IssueCount) -> usize {
     let counts = shell.counts();
-    let list = issues::list(&counts, &shell.session.config().thresholds);
+    let list = issues::list(&counts, &shell.session.config());
     let n = |k: IssueKind| list.iter().filter(|i| i.kind == k).count();
     match c {
         IssueCount::Issues => n(IssueKind::Issue),
@@ -312,10 +312,10 @@ fn kind_mark(p: &egui::Painter, c: egui::Pos2, k: IssueKind) {
 
 fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], priorities: [bool; 3], top: usize) {
     let counts = shell.counts();
-    let th = shell.session.config().thresholds;
+    let config = shell.session.config();
     let kind_on = |k: IssueKind| kinds[k as usize];
     let prio_on = |p: Priority| priorities[p as usize];
-    let list: Vec<_> = issues::list(&counts, &th).into_iter().filter(|i| kind_on(i.kind) && prio_on(i.priority)).take(top).collect();
+    let list: Vec<_> = issues::list(&counts, &config).into_iter().filter(|i| kind_on(i.kind) && prio_on(i.priority)).take(top).collect();
     if list.is_empty() {
         note(ui, body, &tr("No issues found"));
         return;
@@ -350,7 +350,7 @@ fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], prio
             if resp.hovered() {
                 p.rect_filled(r, 0.0, Theme::accent_alpha());
             }
-            let name = format!("{}: {}", tr(i.tab.title()), tr(&i.filter.label(i.tab, &th)));
+            let name = format!("{}: {}", tr(i.tab.title()), tr(&i.filter.label(i.tab, &config.thresholds)));
             kind_mark(p, pos2(r.left() + 10.0, r.center().y), i.kind);
             p.text(
                 pos2(r.left() + 22.0, r.center().y),

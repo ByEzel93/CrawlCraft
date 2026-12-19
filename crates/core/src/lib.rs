@@ -31,6 +31,7 @@ pub mod dom;
 pub mod extraction;
 pub mod flatten;
 pub mod html;
+pub mod issue;
 pub mod link_score;
 pub mod markdown;
 pub mod page;

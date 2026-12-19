@@ -9,7 +9,7 @@ use crawlcraft_core::crosspage::{HreflangCheck, hreflang_checks};
 use crawlcraft_core::pagespeed::{Audit, PageSpeed, Row, Saved};
 use crawlcraft_core::structured::{Finding, Problem, Severity};
 use crawlcraft_core::tabs::Column;
-use crawlcraft_core::{Analysis, FilterId, Indexability, LinkKind, PageRecord, TabId, Thresholds};
+use crawlcraft_core::{Analysis, CrawlConfig, FilterId, Indexability, LinkKind, PageRecord, TabId, Thresholds};
 
 use crate::export::{field, shown};
 use crate::overview::FilterCounts;
@@ -240,8 +240,9 @@ impl Table {
 }
 
 /// Builds `report` from the crawl.
-pub fn build(report: Report, d: &CrawlData, a: &Analysis, th: &Thresholds, counts: &FilterCounts) -> Table {
+pub fn build(report: Report, d: &CrawlData, a: &Analysis, config: &CrawlConfig, counts: &FilterCounts) -> Table {
     use Report as R;
+    let th = &config.thresholds;
     match report {
         R::AllRedirects => chains(d, Follow::Redirects, |c| !c.hops.is_empty()),
         R::RedirectChains => chains(d, Follow::Redirects, |c| c.hops.len() >= 2 || c.looped),
@@ -269,7 +270,7 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, th: &Thresholds, count
         R::InsecureContent => insecure(d),
         R::SerpSummary => serp(d, a),
         R::OrphanPages => orphans(d, a, th),
-        R::AllIssues => all_issues(d, a, th, counts),
+        R::AllIssues => all_issues(d, a, config, counts),
         R::ConsoleLogSummary => console(d),
         R::PageSpeedOpportunities => opportunities(d),
         R::CssCoverage => coverage(d, Audit::UnusedCss),
@@ -282,7 +283,7 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, th: &Thresholds, count
         R::CookieSummary => cookies(d),
         R::LanguageErrors => crate::proofing::errors_table(&d.records),
         R::LanguageErrorsSummary => crate::proofing::summary_table(&d.records),
-        R::Segments => crate::segments::table(&d.records, a, th, crate::segments::View::Overview),
+        R::Segments => crate::segments::table(&d.records, a, config, crate::segments::View::Overview),
     }
 }
 
@@ -686,10 +687,10 @@ fn orphans(d: &CrawlData, a: &Analysis, th: &Thresholds) -> Table {
 }
 
 /// Every URL of every issue found, one line per issue and URL.
-fn all_issues(d: &CrawlData, a: &Analysis, th: &Thresholds, counts: &FilterCounts) -> Table {
+fn all_issues(d: &CrawlData, a: &Analysis, config: &CrawlConfig, counts: &FilterCounts) -> Table {
     let mut t = Table::new(&["Issue Name", "Issue Type", "Issue Priority", "Address"]);
-    for i in crate::issues::list(counts, th) {
-        for r in shown(d, a, th, i.tab, i.filter) {
+    for i in crate::issues::list(counts, config) {
+        for r in shown(d, a, &config.thresholds, i.tab, i.filter) {
             t.rows.push(vec![i.name.clone(), i.kind.label().into(), i.priority.label().into(), r.address.clone()]);
         }
     }
@@ -935,7 +936,7 @@ mod tests {
     }
 
     fn table(report: Report, d: &CrawlData) -> Table {
-        build(report, d, &Analysis::default(), &Thresholds::default(), &FilterCounts::default())
+        build(report, d, &Analysis::default(), &CrawlConfig::default(), &FilterCounts::default())
     }
 
     #[test]

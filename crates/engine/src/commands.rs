@@ -339,12 +339,12 @@ impl Session {
                 Ok(if pick == crawlcraft_core::segments::Pick::All { "Showing the whole crawl" } else { "Showing one segment" }.into())
             }
             Command::ExportSegments(view, path) => {
-                let th = self.config().thresholds;
+                let config = self.config();
                 let a = self.analysis();
                 if a.segments.is_empty() {
                     return Err(NO_SEGMENTS.into());
                 }
-                let table = self.with_data(|d| crate::segments::table(&d.records, &a, &th, view));
+                let table = self.with_data(|d| crate::segments::table(&d.records, &a, &config, view));
                 write_table(&table, &path)
             }
             Command::ExportStructure(sheet, path) => {
@@ -373,8 +373,7 @@ impl Session {
 
     /// Writes the Issues list; returns how many issues.
     pub(crate) fn write_issues_overview(&mut self, path: &Path) -> Result<usize, String> {
-        let th = self.config().thresholds;
-        let list = crate::issues::list(&self.filter_counts(), &th);
+        let list = crate::issues::list(&self.filter_counts(), &self.config());
         export::issues_csv(&list, path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
     }
 
@@ -402,7 +401,7 @@ impl Session {
 
     /// Writes a report; returns how many rows.
     pub(crate) fn write_report(&mut self, report: crate::reports::Report, path: &Path) -> Result<usize, String> {
-        let th = self.config().thresholds;
+        let config = self.config();
         // A report is about the whole crawl: a chain or a missing link back can cross segments.
         let (a, counts) = self.whole();
         if report == crate::reports::Report::OrphanPages && a.waits_for(TabId::Sitemaps, FilterId::OrphanUrls).is_some() {
@@ -418,7 +417,7 @@ impl Session {
         if of_language && self.with_data(|d| crate::proofing::checked(&d.records)) == 0 {
             return Err("This report needs the spelling or grammar check: switch it on in Configuration › Content › Spelling & Grammar".into());
         }
-        let table = self.with_data(|d| crate::reports::build(report, d, &a, &th, &counts));
+        let table = self.with_data(|d| crate::reports::build(report, d, &a, &config, &counts));
         crate::reports::csv(&table, path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
     }
 

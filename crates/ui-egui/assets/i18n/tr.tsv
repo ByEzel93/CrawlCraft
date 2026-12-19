@@ -1352,8 +1352,7 @@ Enable Issue	Sorunu Etkinleştir
 Disable Issue	Sorunu Devre Dışı Bırak
 No matching issues	Eşleşen sorun yok
 Export the issues found to a CSV file in Downloads	Bulunan sorunları İndirilenler'de bir CSV dosyasına aktar
-Copy the selected issue's line	Seçili sorunun satırını kopyala
-Reset the search, the type shown and the disabled issues	Aramayı, gösterilen türü ve devre dışı sorunları sıfırla
+Reset all issues to their defaults	Tüm sorunları varsayılana döndür
 Also read the images an image or picture source lists in srcset, not only its src.	Bir görselin ya da picture kaynağının yalnızca src'sini değil, srcset'te listelediği görselleri de oku.
 Keep the part after # in links, so page#a and page#b are crawled as URLs of their own.	Bağlantılarda # sonrasını koru; böylece sayfa#a ve sayfa#b ayrı URL'ler olarak taranır.
 Check each page's HTML structure for the Validation tab: head and body, elements outside them, sizes.	Doğrulama sekmesi için her sayfanın HTML yapısını denetle: head ve body, bunların dışındaki öğeler, boyutlar.
@@ -2209,3 +2208,11 @@ Show in the Internal Tab's Tree View	Dahili Sekmesinin Ağaç Görünümünde G�
 Depth (Clicks from Start URL)	Derinlik (Başlangıç URL'sinden Tıklama)
 Response Time (Seconds)	Yanıt Süresi (Saniye)
 Average response time: {0} seconds	Ortalama yanıt süresi: {0} saniye
+Copy the selected issues	Seçilen sorunları kopyala
+Disable {0} Issues	{0} Sorunu Devre Dışı Bırak
+Enable {0} Issues	{0} Sorunu Etkinleştir
+Set Type	Türü Ayarla
+Set Priority	Önceliği Ayarla
+Default ({0})	Varsayılan ({0})
+Reset Issues	Sorunları Sıfırla
+Every issue goes back to its own type and priority, and disabled issues are enabled again.	Her sorun kendi türüne ve önceliğine döner, devre dışı bırakılanlar yeniden etkinleşir.

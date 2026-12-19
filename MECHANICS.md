@@ -1423,10 +1423,14 @@ From the original's panel classes and texts.
 - The table's Issue Type and Issue Priority cells carry a mark with their name: a red circle
   with "!" for an issue, an amber triangle for a warning, a blue circle with "i" for an
   opportunity; a ring with an arrow up (high), a bar (medium) or an arrow down (low). Headers
-  sort. The row menu disables an issue (it moves to Disabled) or enables it again; Copy puts the
-  selected issue's line on the clipboard.
-- Our choices: the reset button clears the search, the type shown and the disabled issues;
-  disabled issues are kept for the session only.
+  sort. Copy puts the selected issues' lines on the clipboard.
+- The row menu works on every selected issue: disable or enable it, set its type or priority, or go
+  back to the defaults. The red button undoes every change, after a question (jar).
+- The changes are part of the configuration, so a profile and a saved crawl keep them, and opening a
+  crawl brings its own (jar, `seo.spider.config.IssueOverridesConfig`). They need no new crawl.
+- A disabled issue is left out of the Issues tab, the counts, the Dashboard, the segments' counts and
+  every export of issues. Its URLs stay in their tab's filter (jar). The Disabled list shows it whether
+  it was found or not (ours).
 
 ## Advanced switches: srcset, fragments, HTML validation, assume HTML
 

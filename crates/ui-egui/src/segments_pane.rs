@@ -12,6 +12,7 @@ use crate::theme::Theme;
 use crate::widgets::{DataTable, Glyph, TableState, light_button};
 use crawlcraft_core::Analysis;
 use crawlcraft_core::segments::Pick;
+use crawlcraft_engine::issues::IssueChanges;
 use crawlcraft_engine::segments::{self, Row, View};
 
 /// The tab's choices and its last counts, kept between frames.
@@ -19,22 +20,24 @@ use crawlcraft_engine::segments::{self, Row, View};
 pub struct SegmentsView {
     pub view: View,
     tables: std::collections::HashMap<View, TableState>,
-    /// The counts, and the data generation they were worked out from.
-    rows: Option<(u64, Arc<Vec<Row>>)>,
+    /// The counts, and the data generation and issue changes they were worked out from.
+    rows: Option<(u64, IssueChanges, Arc<Vec<Row>>)>,
 }
 
-/// The segments' counts, worked out again when the results or the segments change.
+/// The segments' counts, worked out again when the results, the segments or the issues'
+/// settings change.
 pub fn rows(shell: &mut Shell) -> Arc<Vec<Row>> {
     let g = shell.session.view_generation();
-    if let Some((at, rows)) = &shell.segments_view.rows
+    let config = shell.session.config();
+    if let Some((at, changes, rows)) = &shell.segments_view.rows
         && *at == g
+        && *changes == config.issue_changes
     {
         return rows.clone();
     }
     let a = shell.analysis();
-    let th = shell.session.config().thresholds;
-    let rows = Arc::new(shell.session.with_data(|d| segments::rows(&d.records, &a, &th)));
-    shell.segments_view.rows = Some((g, rows.clone()));
+    let rows = Arc::new(shell.session.with_data(|d| segments::rows(&d.records, &a, &config)));
+    shell.segments_view.rows = Some((g, config.issue_changes, rows.clone()));
     rows
 }
 

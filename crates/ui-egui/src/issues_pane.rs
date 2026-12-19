@@ -1,19 +1,20 @@
 //! The right-hand panel's Issues tab: a bar with Export, the found or all issues, a search and a
 //! reset; a row of type buttons with their counts (Issues, Warnings, Opportunities, Total,
 //! Disabled); and the table of issues with their type, priority, URLs and share. A click on an
-//! issue opens its tab and filter; the row menu disables an issue or enables it again.
+//! issue opens its tab and filter; the row menu disables the selected issues, or gives them another
+//! type or priority.
 
 use std::collections::HashSet;
 
 use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::Shell;
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
 use crate::theme::Theme;
-use crate::widgets::{CellMark, DataTable, Glyph, glyph, light_button, rows_text, search_field, toggle_button};
+use crate::widgets::{CellMark, DataTable, Glyph, RowSelection, glyph, light_button, rows_text, search_field, toggle_button};
 use crawlcraft_core::{FilterId, TabId};
 use crawlcraft_engine::Command;
-use crawlcraft_engine::issues::{self, Issue, IssueKind, Priority};
+use crawlcraft_engine::issues::{self, Issue, IssueChange, IssueChanges, IssueKind, Priority};
 
 /// Which issues the table lists.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,7 +32,11 @@ pub struct IssuesView {
     pub every: bool,
     pub shown: Shown,
     pub search: String,
-    pub disabled: HashSet<(TabId, FilterId)>,
+    /// The selected issues; the focused one is the tab and filter shown.
+    selection: HashSet<(TabId, FilterId)>,
+    anchor: Option<(TabId, FilterId)>,
+    /// The question before every change is undone is open.
+    ask_reset: bool,
 }
 
 fn kind_mark(k: IssueKind) -> CellMark {
@@ -57,20 +62,21 @@ fn name(i: &Issue, th: &crawlcraft_core::Thresholds) -> String {
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let counts = shell.counts();
-    let th = shell.session.config().thresholds;
+    let config = shell.session.config();
+    let th = &config.thresholds;
     let view = &shell.issues_view;
-    let pool = if view.every { issues::all(&counts, &th) } else { issues::list(&counts, &th) };
+    // An issue switched off stays in the Disabled list whether it was found or not.
+    let pool = issues::all(&counts, &config).into_iter().filter(|i| view.every || i.urls > 0 || i.disabled);
     let query = view.search.trim().to_lowercase();
     let matching: Vec<(Issue, String)> =
-        pool.into_iter().map(|i| (name(&i, &th), i)).map(|(n, i)| (i, n)).filter(|(_, n)| query.is_empty() || n.to_lowercase().contains(&query)).collect();
-    let off = |i: &Issue| view.disabled.contains(&(i.tab, i.filter));
+        pool.map(|i| (name(&i, th), i)).map(|(n, i)| (i, n)).filter(|(_, n)| query.is_empty() || n.to_lowercase().contains(&query)).collect();
     let count = |s: Shown| {
         matching
             .iter()
             .filter(|(i, _)| match s {
-                Shown::Kind(k) => !off(i) && i.kind == k,
-                Shown::Total => !off(i),
-                Shown::Disabled => off(i),
+                Shown::Kind(k) => !i.disabled && i.kind == k,
+                Shown::Total => !i.disabled,
+                Shown::Disabled => i.disabled,
             })
             .count()
     };
@@ -86,9 +92,9 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let mut list: Vec<(Issue, String)> = matching
         .into_iter()
         .filter(|(i, _)| match shown {
-            Shown::Kind(k) => !off(i) && i.kind == k,
-            Shown::Total => !off(i),
-            Shown::Disabled => off(i),
+            Shown::Kind(k) => !i.disabled && i.kind == k,
+            Shown::Total => !i.disabled,
+            Shown::Disabled => i.disabled,
         })
         .collect();
 
@@ -112,15 +118,21 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let search_w = (child.available_width() - 36.0).max(80.0);
     search_field(&mut child, &mut shell.issues_view.search, search_w, "issues_search", &tr("Search issues"), false);
     child.add_space(6.0);
-    let (r, reset) = child.allocate_exact_size(vec2(30.0, Theme::CONTROL_HEIGHT), Sense::click());
-    let fill = if reset.hovered() { Theme::c().danger.gamma_multiply(0.85) } else { Theme::c().danger };
+    let changed = !config.issue_changes.is_empty();
+    let (r, reset) = child.allocate_exact_size(vec2(30.0, Theme::CONTROL_HEIGHT), if changed { Sense::click() } else { Sense::hover() });
+    let fill = match (changed, reset.hovered()) {
+        (false, _) => Theme::c().control_disabled,
+        (true, true) => Theme::c().danger.gamma_multiply(0.85),
+        (true, false) => Theme::c().danger,
+    };
     child.painter().rect_filled(r, Theme::radius(), fill);
-    glyph(child.painter(), Glyph::Reset, r.center(), egui::Color32::WHITE);
-    let reset_label = tr("Reset the search, the type shown and the disabled issues");
-    reset.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &reset_label));
+    glyph(child.painter(), Glyph::Reset, r.center(), if changed { egui::Color32::WHITE } else { Theme::c().text_disabled });
+    let reset_label = tr("Reset all issues to their defaults");
+    reset.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, changed, &reset_label));
     if reset.on_hover_text(&reset_label).clicked() {
-        shell.issues_view = IssuesView::default();
+        shell.issues_view.ask_reset = true;
     }
+    confirm_reset(shell, ui.ctx());
 
     // The type buttons, at the right.
     let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), Theme::CONTROL_HEIGHT + 8.0), Sense::hover());
@@ -153,6 +165,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         });
     }
     let selected = list.iter().position(|(i, _)| Some((i.tab, i.filter)) == shell.overview_selected);
+    let marked: std::collections::BTreeSet<usize> =
+        (0..list.len()).filter(|&r| shell.issues_view.selection.contains(&(list[r].0.tab, list[r].0.filter))).collect();
     let empty = tr(if shell.issues_view.every || !query.is_empty() || shown != Shown::Total { "No matching issues" } else { "No issues found" });
     let cell = |r: usize, c: usize| -> String {
         let Some((i, n)) = list.get(r) else { return String::new() };
@@ -179,7 +193,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         numeric: &numeric,
         rows: list.len(),
         selected,
-        marked: None,
+        marked: Some(&|r| marked.contains(&r)),
         row_numbers: false,
         chooser: false,
         empty: Some(&empty),
@@ -187,38 +201,35 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         marks: Some(&marks),
     }
     .show(&mut child, &mut state, cell);
-    let menu_row = state.menu_cell.map(|(r, _)| r);
     shell.issue_table = state;
     ui.painter().rect_stroke(table_rect, 0.0, Stroke::new(1.0, Theme::c().border_faint), egui::StrokeKind::Outside);
-    let pick = ev.clicked_row.or(ev.moved_to).and_then(|r| list.get(r));
-    if let Some((i, _)) = pick {
-        shell.overview_selected = Some((i.tab, i.filter));
-        shell.select(i.tab, i.filter);
+    let key = |r: usize| list.get(r).map(|(i, _)| (i.tab, i.filter));
+    let mut rows = RowSelection { anchor: shell.issues_view.anchor.and_then(|a| (0..list.len()).find(|&r| key(r) == Some(a))), focus: selected, rows: marked };
+    // An issue opened from elsewhere is selected, though not by a click here.
+    if rows.rows.is_empty() {
+        rows.rows.extend(selected);
     }
+    if rows.apply(&ev, list.len()) {
+        shell.issues_view.selection = rows.rows.iter().filter_map(|&r| key(r)).collect();
+        shell.issues_view.anchor = rows.anchor.and_then(key);
+        if let Some((tab, filter)) = rows.focus.and_then(key) {
+            shell.overview_selected = Some((tab, filter));
+            shell.select(tab, filter);
+        }
+    }
+    let picked: Vec<&Issue> = rows.rows.iter().filter_map(|&r| list.get(r)).map(|(i, _)| i).collect();
+    let text = || rows_text(rows.rows.iter().copied(), headers.len(), cell);
     if let Some(resp) = &ev.response
-        && let Some((i, _)) = menu_row.and_then(|r| list.get(r))
+        && !picked.is_empty()
     {
-        let key = (i.tab, i.filter);
-        resp.context_menu(|ui| {
-            let disabled = shell.issues_view.disabled.contains(&key);
-            if ui.button(tr(if disabled { "Enable Issue" } else { "Disable Issue" })).clicked() {
-                if !shell.issues_view.disabled.remove(&key) {
-                    shell.issues_view.disabled.insert(key);
-                }
-                ui.close();
-            }
-            if ui.button(tr("Copy")).clicked() {
-                ui.ctx().copy_text(rows_text(menu_row, headers.len(), cell));
-                ui.close();
-            }
-        });
+        resp.context_menu(|ui| row_menu(shell, ui, &picked, &text));
     }
 
-    // The footer: Copy puts the selected issue's line on the clipboard.
+    // The footer: Copy puts the selected issues' lines on the clipboard.
     let foot = Rect::from_min_max(pos2(area.left() + 6.5, area.bottom() - footer_h + 5.0), pos2(area.right() - 6.5, area.bottom() - 5.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(foot).layout(egui::Layout::left_to_right(egui::Align::Center)));
-    if light_button(&mut child, &tr("Copy"), 90.0, Glyph::List, selected.is_some()).on_hover_text(tr("Copy the selected issue's line")).clicked() {
-        child.ctx().copy_text(rows_text(selected, headers.len(), cell));
+    if light_button(&mut child, &tr("Copy"), 90.0, Glyph::List, !picked.is_empty()).on_hover_text(tr("Copy the selected issues")).clicked() {
+        child.ctx().copy_text(text());
     }
     let shown_n = list.len();
     child.painter().text(
@@ -229,4 +240,116 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         Theme::c().text_muted,
     );
     ui.allocate_rect(area, Sense::hover());
+}
+
+/// Changes how some issues count. The open Configuration window gets the change too.
+fn change(shell: &mut Shell, picked: &[&Issue], f: impl Fn(&mut IssueChange)) {
+    let mut config = shell.session.config();
+    for i in picked {
+        config.issue_changes.change(&i.key(), &f);
+    }
+    keep(shell, config);
+}
+
+fn keep(shell: &mut Shell, config: crawlcraft_core::CrawlConfig) {
+    shell.config_draft.issue_changes = config.issue_changes.clone();
+    shell.session.set_config(config);
+}
+
+/// The row menu: switch the selected issues off or on, set their type or priority, or go back to
+/// the defaults.
+fn row_menu(shell: &mut Shell, ui: &mut Ui, picked: &[&Issue], text: &dyn Fn() -> String) {
+    let changes = shell.session.config().issue_changes;
+    let of = |i: &&Issue| changes.get(&i.key());
+    let n = picked.len();
+    let label = |one: &str, many: &str, n: usize| if picked.len() == 1 { tr(one) } else { tr_args(many, &[&n.to_string()]) };
+    let off = picked.iter().filter(|i| i.disabled).count();
+    if off < n && ui.button(label("Disable Issue", "Disable {0} Issues", n - off)).clicked() {
+        change(shell, picked, |c| c.disabled = true);
+        ui.close();
+    }
+    if off > 0 && ui.button(label("Enable Issue", "Enable {0} Issues", off)).clicked() {
+        change(shell, picked, |c| c.disabled = false);
+        ui.close();
+    }
+    ui.separator();
+    ui.menu_button(tr("Set Type"), |ui| {
+        let set = common(picked.iter().map(|i| of(i).kind));
+        let default = common(picked.iter().map(|i| i.default.0)).map(IssueKind::label);
+        if let Some(kind) = choices(ui, &IssueKind::ALL, IssueKind::label, set, default) {
+            change(shell, picked, |c| c.kind = kind);
+        }
+    });
+    ui.menu_button(tr("Set Priority"), |ui| {
+        let set = common(picked.iter().map(|i| of(i).priority));
+        let default = common(picked.iter().map(|i| i.default.1)).map(Priority::label);
+        if let Some(priority) = choices(ui, &Priority::ALL, Priority::label, set, default) {
+            change(shell, picked, |c| c.priority = priority);
+        }
+    });
+    let differs = picked.iter().any(|i| of(i) != IssueChange::default());
+    if ui.add_enabled(differs, egui::Button::new(tr("Reset to Default"))).clicked() {
+        change(shell, picked, |c| *c = IssueChange::default());
+        ui.close();
+    }
+    ui.separator();
+    if ui.button(tr("Copy")).clicked() {
+        ui.ctx().copy_text(text());
+        ui.close();
+    }
+}
+
+/// What all of `values` are, if they're the same.
+fn common<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
+    let first = values.next()?;
+    values.all(|v| v == first).then_some(first)
+}
+
+/// A choice among `all`, or back to the default; `set` is the one in force, where the selected
+/// issues agree. Returns a new choice.
+fn choices<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    all: &[T],
+    label: fn(T) -> &'static str,
+    set: Option<Option<T>>,
+    default: Option<&'static str>,
+) -> Option<Option<T>> {
+    let mut out = None;
+    for &v in all {
+        if ui.radio(set == Some(Some(v)), tr(label(v))).clicked() {
+            out = Some(Some(v));
+        }
+    }
+    ui.separator();
+    let name = default.map_or_else(|| tr("Default"), |d| tr_args("Default ({0})", &[&tr(d)]));
+    if ui.radio(set == Some(None), name).clicked() {
+        out = Some(None);
+    }
+    if out.is_some() {
+        ui.close();
+    }
+    out
+}
+
+/// Asks before every change to the issues is undone.
+fn confirm_reset(shell: &mut Shell, ctx: &egui::Context) {
+    if !shell.issues_view.ask_reset {
+        return;
+    }
+    let mut answer = None;
+    egui::Modal::new(egui::Id::unique("issues_reset")).show(ctx, |ui| {
+        ui.set_max_width(380.0);
+        ui.label(egui::RichText::new(tr("Reset Issues")).strong());
+        ui.label(tr("Every issue goes back to its own type and priority, and disabled issues are enabled again."));
+        ui.add_space(10.0);
+        answer = crate::widgets::ok_cancel(ui, true);
+    });
+    if answer == Some(true) {
+        let mut config = shell.session.config();
+        config.issue_changes = IssueChanges::default();
+        keep(shell, config);
+    }
+    if answer.is_some() {
+        shell.issues_view.ask_reset = false;
+    }
 }

@@ -2007,3 +2007,37 @@ Text to Speech Audio	Metinden Sese
 URL Inspection	URL Denetimi
 Web	Web
 Headers with a key, password or cookie aren't saved with a profile or a crawl.	Anahtar, parola veya çerez içeren başlıklar profile ya da taramaya kaydedilmez.
++ Save as a Preset	+ Ön Ayar Olarak Kaydet
+A new folder each time	Her seferinde yeni klasör
+Choose a folder for the exports.	Dışa aktarılanlar için bir klasör seçin.
+Choose something to export.	Dışa aktarılacak bir şey seçin.
+Clear the Current Choices	Geçerli Seçimleri Temizle
+Files of the same name are replaced.	Aynı adlı dosyaların yerine yenileri yazılır.
+Keep what is chosen in this window under a name, to use it again.	Bu pencerede seçtiklerinizi, yeniden kullanmak için bir adla saklayın.
+Made in this folder and named after the date and time.	Bu klasörün içinde açılır, adı tarih ve saattir.
+Multi-Export	Çoklu Dışa Aktarma
+New Preset	Yeni Ön Ayar
+No file is made for an export without a row.	Hiç satırı olmayanlar için dosya oluşturulmaz.
+No presets yet.	Henüz ön ayar yok.
+Open from a File...	Dosyadan Aç...
+Other Files	Diğer Dosyalar
+Output Settings	Çıktı Ayarları
+Replace with the Current Choices	Geçerli Seçimlerle Değiştir
+Save Crawl	Taramayı Kaydet
+Save to a File...	Dosyaya Kaydet...
+Saved to {0}	{0} konumuna kaydedildi
+Skip Empty Exports	Boş Olanları Atla
+The exports of the Reports menu.	Raporlar menüsündeki dışa aktarmalar.
+The file name must hold {report}, or every export would be written to the same file.	Dosya adında {report} bulunmalı, yoksa hepsi aynı dosyaya yazılır.
+The links behind a filter, and what the crawl keeps of every page.	Bir filtrenin arkasındaki bağlantılar ve taramanın her sayfadan sakladıkları.
+The presets can't be read, so they are left as they are: {0}	Ön ayarlar okunamadı, bu yüzden oldukları gibi bırakıldı: {0}
+The rows of a tab's filter, with its columns.	Bir sekme filtresinin satırları, sütunlarıyla birlikte.
+The sitemaps and the crawl itself.	Site haritaları ve taramanın kendisi.
+The whole crawl, to open in CrawlCraft again.	CrawlCraft'ta yeniden açmak için taramanın tamamı.
+This folder	Bu klasör
+Use This Preset	Bu Ön Ayarı Kullan
+Where the exports go and what their files are called.	Dışa aktarılanların nereye yazılacağı ve dosya adları.
+With the choices of Sitemaps › Images Sitemap.	Site Haritaları › Görsel Site Haritası'ndaki seçimlerle.
+With the choices of Sitemaps › XML Sitemap.	Site Haritaları › XML Site Haritası'ndaki seçimlerle.
+{0} chosen	{0} seçili
+{0} of {1} exports	{0} / {1} dışa aktarma

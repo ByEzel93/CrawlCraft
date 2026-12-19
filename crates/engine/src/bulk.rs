@@ -71,6 +71,8 @@ pub struct Crawl<'a> {
     pub config: &'a CrawlConfig,
     /// The URLs not crawled yet: depth and address.
     pub queued: &'a [(u32, String)],
+    /// Whether a folder that holds files may be written to.
+    pub replace: bool,
 }
 
 const LINKS: &[&str] = &[
@@ -580,11 +582,11 @@ fn violations(c: &Crawl<'_>, filter: FilterId) -> Table {
     t
 }
 
-/// Only a new folder, or an empty one: nothing is overwritten.
-fn new_folder(path: &Path) -> Result<(), String> {
+/// Makes the folder. Unless `replace`, only a new one or an empty one will do: nothing is overwritten.
+fn new_folder(path: &Path, replace: bool) -> Result<(), String> {
     let failed = |e: std::io::Error| format!("Couldn't write {}: {e}", path.display());
     std::fs::create_dir_all(path).map_err(failed)?;
-    if std::fs::read_dir(path).map_err(failed)?.next().is_some() {
+    if !replace && std::fs::read_dir(path).map_err(failed)?.next().is_some() {
         return Err(format!("{} isn't empty: choose a new folder", path.display()));
     }
     Ok(())
@@ -593,7 +595,7 @@ fn new_folder(path: &Path) -> Result<(), String> {
 /// Writes a file for each page that has `what`: as served under `original`, as rendered under
 /// `rendered`, laid out by host and path.
 fn pages(c: &Crawl<'_>, what: PageFile, folder: &Path) -> Result<usize, String> {
-    new_folder(folder)?;
+    new_folder(folder, c.replace)?;
     let area = c.config.content_area.cleaned();
     // The options of the Markdown page say what to keep, whether or not it saves pages too.
     let options = &c.config.markdown;
@@ -642,7 +644,7 @@ fn page_file(what: PageFile, source: &str, r: &PageRecord, area: &ContentArea, o
 
 /// Writes the pages of every issue found, a file for each, and a list of the issues.
 fn issue_files(c: &Crawl<'_>, kind: Option<IssueKind>, folder: &Path) -> Result<usize, String> {
-    new_folder(folder)?;
+    new_folder(folder, c.replace)?;
     let th = &c.config.thresholds;
     let mut found = issues::list(c.counts, th);
     found.retain(|i| kind.is_none_or(|k| k == i.kind));
@@ -657,7 +659,7 @@ fn issue_files(c: &Crawl<'_>, kind: Option<IssueKind>, folder: &Path) -> Result<
 }
 
 /// `name` in lower case with `_` between its words.
-fn slug(name: &str) -> String {
+pub(crate) fn slug(name: &str) -> String {
     name.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_ascii_lowercase).collect::<Vec<_>>().join("_")
 }
 

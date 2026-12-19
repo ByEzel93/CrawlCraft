@@ -951,6 +951,21 @@ when a Retry-After is over two minutes (on).
   - Every row of a tab can be exported too (Bulk Export › Tabs).
 - Not yet: the archived website, PDFs, request headers, semantically similar pages, URL Inspection and AI.
 
+## Multi-Export
+
+- Read in the original's jar (its window, preset and export classes; notes in `rea-notes/bulk-export-and-links.md`).
+- Several tabs' filters, bulk exports and reports, the two sitemaps and the crawl are written in one go: sitemaps
+  first, then tabs, bulk exports, reports and the crawl. One that fails doesn't hold up the others.
+- By default they go to a new folder named after the date and time; or over the files of the folder itself.
+- File names follow a pattern, as every export's do: the tokens date, datetime, domain, crawlname and report, in any
+  letter case. An unknown token stays as written; one with nothing to say takes a `-`, `_` or `.` beside it along.
+  Here the pattern must hold the report's name.
+- "All" issues includes the files of each kind, so those aren't written twice.
+- Our choices: presets are kept in `export_presets.json` in the settings folder, and one saved to a file is what
+  the command line's `--multi` takes. The tabs' rows are those of the segment shown; the rest is the whole crawl.
+- Not yet: spreadsheet formats, one workbook for all, Google Sheets, a custom crawl overview and a file for each
+  segment.
+
 ## Custom Link Positions
 
 - Configuration › Custom › Link Positions names the areas of a page: a name and a regex each,

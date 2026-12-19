@@ -14,6 +14,7 @@ use crate::settings_window::SettingsPage;
 use crate::theme::Theme;
 use crawlcraft_core::{FilterId, TabId};
 use crawlcraft_engine::bulk::{self, Bulk};
+use crawlcraft_engine::multi;
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{Command, CrawlMode, SpiderState};
 
@@ -45,6 +46,8 @@ pub enum MenuAction {
     ExportTab(TabId),
     /// Any other item of the Bulk Export menu.
     BulkExport(Bulk),
+    /// Opens the Multi-Export window.
+    MultiExport,
     CrawlOverview,
     IssuesOverview,
     /// A report of the Reports menu, written to a CSV file.
@@ -130,6 +133,7 @@ impl MenuAction {
             A::ProfileSaveAs,
             A::ProfileSetDefault,
             A::ProfileClearDefault,
+            A::MultiExport,
             A::CrawlOverview,
             A::IssuesOverview,
             A::XmlSitemap,
@@ -178,6 +182,7 @@ impl MenuAction {
             A::ProfileClearDefault => "config.profiles.clear_default".into(),
             A::ExportTab(t) => format!("export.tab.{}", t.id()),
             A::BulkExport(b) => format!("{BULK}{}", b.id()),
+            A::MultiExport => "export.multi".into(),
             A::CrawlOverview => "reports.crawl_overview".into(),
             A::IssuesOverview => "reports.issues_overview".into(),
             A::Report(r) => format!("reports.{}", r.id()),
@@ -448,7 +453,58 @@ fn export_menu(shell: &Shell) -> Vec<Entry> {
     let mut menu = vec![sub("Tabs", tabs)];
     menu.extend(bulk::menu(names[0].len(), names[1].len()).into_iter().map(|n| export_entry(n, &names)));
     menu.extend([sub_off("URL Inspection", &["Rich Results", "Referring Pages", "Sitemaps"]), sub_off("AI", &["Images", "Text to Speech Audio"])]);
+    menu.extend([Entry::Separator, act("Multi-Export", MenuAction::MultiExport)]);
     menu
+}
+
+/// An export to pick in the Multi-Export window: its label and id, or a group of them.
+pub(crate) enum Pick {
+    One(String, String),
+    Group(String, Vec<Pick>),
+}
+
+impl Pick {
+    /// The ids in it, in order.
+    pub(crate) fn ids(&self, out: &mut Vec<String>) {
+        match self {
+            Pick::One(_, id) => out.push(id.clone()),
+            Pick::Group(_, picks) => picks.iter().for_each(|p| p.ids(out)),
+        }
+    }
+
+    /// Whether its label, or one in it, has `needle` (lower case).
+    pub(crate) fn holds(&self, needle: &str) -> bool {
+        let (label, inside): (_, &[Pick]) = match self {
+            Pick::One(label, _) => (label, &[]),
+            Pick::Group(label, picks) => (label, picks),
+        };
+        label.to_lowercase().contains(needle) || inside.iter().any(|p| p.holds(needle))
+    }
+}
+
+/// A menu's entries that are exports: those `id` names.
+fn picks(entries: Vec<Entry>, id: fn(MenuAction) -> Option<String>) -> Vec<Pick> {
+    let pick = |e: Entry| match e {
+        Entry::Action(label, a, _) => id(a).map(|id| Pick::One(label, id)),
+        Entry::Sub(label, entries) => Some(picks(entries, id)).filter(|p| !p.is_empty()).map(|p| Pick::Group(label, p)),
+        _ => None,
+    };
+    entries.into_iter().filter_map(pick).collect()
+}
+
+/// The Bulk Export menu's exports, without the tabs.
+pub(crate) fn bulk_picks(shell: &Shell) -> Vec<Pick> {
+    picks(export_menu(shell), |a| if let MenuAction::BulkExport(b) = a { Some(b.id()) } else { None })
+}
+
+/// The Reports menu's exports.
+pub(crate) fn report_picks() -> Vec<Pick> {
+    picks(reports_menu(), |a| match a {
+        MenuAction::Report(r) => Some(r.id().into()),
+        MenuAction::CrawlOverview => Some(multi::CRAWL_OVERVIEW.into()),
+        MenuAction::IssuesOverview => Some(multi::ISSUES_OVERVIEW.into()),
+        _ => None,
+    })
 }
 
 fn export_entry(node: bulk::Node, names: &[Vec<String>; 2]) -> Entry {
@@ -530,7 +586,9 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
         // A crawl is replaced only when none is running, and saved when there is one to save.
         MenuAction::Import | MenuAction::Recent(List::SavedCrawls | List::StartUrls, _) => shell.state() == SpiderState::Idle,
         MenuAction::RequestApiData => shell.session.with_data(|d| !d.records.is_empty()),
-        MenuAction::Export | MenuAction::Analyse => shell.state() != SpiderState::Active && shell.session.with_data(|d| !d.records.is_empty()),
+        MenuAction::Export | MenuAction::Analyse | MenuAction::MultiExport => {
+            shell.state() != SpiderState::Active && shell.session.with_data(|d| !d.records.is_empty())
+        }
         MenuAction::LibraryRecent(_) => shell.state() == SpiderState::Idle,
         MenuAction::Close => shell.state() != SpiderState::Active && shell.session.with_data(|d| !d.records.is_empty()),
         MenuAction::Rename => crate::crawls::in_library(shell),
@@ -593,7 +651,11 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
             }
         }
         A::Export => {
-            let name = format!("{}.{}", crate::crawl_name(&shell.session.start_url().unwrap_or_default()), crawlcraft_engine::saved::EXTENSION);
+            let name = format!(
+                "{}.{}",
+                crawlcraft_engine::export_name::crawl_name(&shell.session.start_url().unwrap_or_default()),
+                crawlcraft_engine::saved::EXTENSION
+            );
             if let Some(path) = rfd::FileDialog::new().add_filter("CrawlCraft", &[crawlcraft_engine::saved::EXTENSION]).set_file_name(name).save_file() {
                 shell.run(Command::SaveCrawl(path));
             }
@@ -642,6 +704,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
             shell.run(Command::ExportBulk(b, path));
         }
         A::ExportTab(tab) => shell.run(Command::ExportCsv { tab, filter: FilterId::All, path: shell.export_path(&format!("{}_all", tab.id()), "csv") }),
+        A::MultiExport => crate::multi_window::open(shell),
         A::CrawlOverview => shell.run(Command::ExportOverview(shell.export_path("crawl_overview", "csv"))),
         A::IssuesOverview => shell.run(Command::ExportIssues(shell.export_path("issues_overview", "csv"))),
         A::Report(r) => shell.run(Command::ExportReport(r, shell.export_path(r.id(), "csv"))),

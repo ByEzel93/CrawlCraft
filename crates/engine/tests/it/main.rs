@@ -1344,3 +1344,43 @@ fn a_bulk_export_lists_only_the_links_its_filter_is_about() {
     assert!(s.dispatch(Command::ExportBulk(text, folder)).is_err(), "a folder that holds files isn't written over");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_multi_export_writes_everything_chosen_to_one_folder() {
+    use crawlcraft_core::{FilterId, TabId};
+    use crawlcraft_engine::multi::{MultiExport, tab_id};
+    let base = serve_with(|path| if path == "/" { "<title>Home</title><a href=\"/a\">A</a>".into() } else { "<title>A</title>".into() });
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let dir = std::env::temp_dir().join(format!("crawlcraft-multi-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut m = MultiExport { folder: dir.display().to_string(), ..Default::default() };
+    assert!(s.multi_export(&m).is_err(), "nothing is chosen");
+    m.tabs = vec![tab_id(TabId::Internal, FilterId::All), "page_titles:missing".into(), "internal:Gone".into()];
+    m.bulk = vec!["links.all_outlinks".into(), "web.page_text".into()];
+    m.reports = vec!["all_redirects".into()];
+    (m.sitemap, m.save_crawl, m.skip_empty) = (true, true, true);
+    m.pattern = "x".into();
+    assert!(s.multi_export(&m).is_err(), "every export would share a file");
+    assert!(!dir.exists(), "a refused export makes no folder");
+
+    m.pattern = "{domain}_{report}".into();
+    let said = s.multi_export(&m).expect("export");
+    assert!(said.contains("empty ones left out: 2") && said.contains("internal:Gone"), "{said}");
+    let stamped = std::fs::read_dir(&dir).expect("dir").next().expect("a folder named after the time").expect("entry").path();
+    let names = |dir: &std::path::Path| {
+        let mut names: Vec<String> = std::fs::read_dir(dir).expect("dir").map(|e| e.expect("entry").file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    };
+    let expected = ["crawl.crawlcraft", "internal_all.csv", "links_all_outlinks.csv", "sitemap.xml", "web_page_text"].map(|n| format!("127_0_0_1_{n}"));
+    assert_eq!(names(&stamped), expected);
+
+    // Written over in place, folders of files too.
+    m.folder = stamped.display().to_string();
+    m.overwrite = true;
+    s.multi_export(&m).expect("export again");
+    assert_eq!(names(&stamped), expected);
+    let _ = std::fs::remove_dir_all(&dir);
+}

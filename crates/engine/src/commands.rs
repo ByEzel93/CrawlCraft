@@ -1,7 +1,7 @@
 //! The command registry. Every action the window offers is a command here, so the CLI and any
 //! automation can do what a panel does.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crawlcraft_core::{FilterId, Scope, TabId};
 
@@ -45,6 +45,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "export.csv", description: "Export a tab and filter to a CSV file" },
     CommandInfo { id: "export.rows", description: "Export the given URLs' rows of a tab to a CSV file" },
     CommandInfo { id: "export.bulk", description: "Export the links behind a filter, or what is kept of every page, to a CSV file or a folder" },
+    CommandInfo { id: "export.multi", description: "Write several tabs, bulk exports and reports, the sitemaps and the crawl to one folder" },
     CommandInfo { id: "export.links", description: "Export the inlinks, outlinks, images or resources of the given URLs to a CSV file" },
     CommandInfo { id: "export.language_errors", description: "Export the spelling and grammar errors of the given URLs to a CSV file" },
     CommandInfo { id: "export.sitemap", description: "Write an XML sitemap of the internal pages, as the sitemap export settings say" },
@@ -128,6 +129,8 @@ pub enum Command {
     ExportReport(crate::reports::Report, PathBuf),
     /// Writes an export of the Bulk Export menu: a CSV file, or a new folder.
     ExportBulk(crate::bulk::Bulk, PathBuf),
+    /// Writes several exports to one folder.
+    ExportMulti(Box<crate::multi::MultiExport>),
     /// Shows only one segment's URLs, or the whole crawl (`Pick::All`).
     ShowSegment(crawlcraft_core::segments::Pick),
     /// Writes one view of the Segments tab.
@@ -199,6 +202,7 @@ impl Command {
             Command::ExportOverview(_) => "export.overview",
             Command::ExportReport(..) => "export.report",
             Command::ExportBulk(..) => "export.bulk",
+            Command::ExportMulti(_) => "export.multi",
             Command::ExportSegments(..) => "export.segments",
             Command::ShowSegment(_) => "segments.show",
             Command::LibrarySave { .. } => "library.save",
@@ -279,12 +283,7 @@ impl Session {
                 std::fs::write(&path, self.config().to_json()).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Saved the configuration to {}", path.display()))
             }
-            Command::ExportCsv { tab, filter, path } => {
-                let a = self.analysis();
-                let th = self.config().thresholds;
-                let n = self.with_data(|d| export::csv(d, &a, &th, tab, filter, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
-                Ok(format!("Exported {n} rows to {}", path.display()))
-            }
+            Command::ExportCsv { tab, filter, path } => self.write_tab(tab, filter, &path).map(|n| format!("Exported {n} rows to {}", path.display())),
             Command::ExportRows { tab, urls, path } => {
                 let a = self.analysis();
                 let n = self.with_data(|d| export::rows_csv(d, &a, tab, &urls, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
@@ -311,13 +310,7 @@ impl Session {
                 let n = self.with_data(|d| export::list_csv(d, &a, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
-            Command::ExportIssues(path) => {
-                let th = self.config().thresholds;
-                let counts = self.filter_counts();
-                let list = crate::issues::list(&counts, &th);
-                let n = export::issues_csv(&list, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
-                Ok(format!("Exported {n} issues to {}", path.display()))
-            }
+            Command::ExportIssues(path) => self.write_issues_overview(&path).map(|n| format!("Exported {n} issues to {}", path.display())),
             Command::LibrarySave { dir, id } => self.save_to_library(&dir, &id).map(|n| format!("Saved {n} URLs to the crawl library")),
             Command::LibraryOpen { dir, id } => {
                 let name = crate::library::list(&dir)
@@ -333,12 +326,7 @@ impl Session {
             Command::LibraryDelete { dir, id } => crate::library::delete(&dir, &id).map(|()| "Deleted the crawl".into()),
             Command::LibraryPurge { dir, days, except } => crate::library::purge(&dir, days, except.as_deref(), chrono::Local::now().naive_local())
                 .map(|n| format!("Deleted {n} crawls older than {days} days")),
-            Command::ExportOverview(path) => {
-                let th = self.config().thresholds;
-                let counts = self.filter_counts();
-                let n = export::overview_csv(&counts, &self.analysis(), &th, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
-                Ok(format!("Exported {n} rows to {}", path.display()))
-            }
+            Command::ExportOverview(path) => self.write_crawl_overview(&path).map(|n| format!("Exported {n} rows to {}", path.display())),
             Command::ShowSegment(pick) => {
                 self.show_segment(pick);
                 Ok(if pick == crawlcraft_core::segments::Pick::All { "Showing the whole crawl" } else { "Showing one segment" }.into())
@@ -354,52 +342,91 @@ impl Session {
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
             Command::ExportBulk(bulk, path) => {
-                let config = self.config();
-                // As with a report, an inlink can come from another segment.
-                let (analysis, counts) = self.whole();
-                if bulk.filter().is_some_and(|(tab, filter)| analysis.waits_for(tab, filter).is_some()) {
-                    return Err("This export needs Crawl Analysis: run it first".into());
-                }
-                let queued = self.queued();
-                let n = self.with_data(|data| {
-                    let crawl = crate::bulk::Crawl { data, analysis: &analysis, counts: &counts, config: &config, queued: &queued };
-                    bulk.write(&crawl, &path)
-                })?;
+                let n = self.write_bulk(bulk, &path, false)?;
                 let what = if bulk.is_folder() { "files" } else { "rows" };
-                Ok(format!("{}: exported {n} {what} to {}", bulk.label(&config.thresholds).0, path.display()))
+                Ok(format!("{}: exported {n} {what} to {}", bulk.label(&self.config().thresholds).0, path.display()))
             }
+            Command::ExportMulti(m) => self.multi_export(&m),
             Command::ExportReport(report, path) => {
-                let th = self.config().thresholds;
-                // A report is about the whole crawl: a chain or a missing link back can cross segments.
-                let (a, counts) = self.whole();
-                if report == crate::reports::Report::OrphanPages && a.waits_for(TabId::Sitemaps, FilterId::OrphanUrls).is_some() {
-                    return Err("This report needs Crawl Analysis: run it first".into());
-                }
-                if report == crate::reports::Report::Segments && a.segments.is_empty() {
-                    return Err(NO_SEGMENTS.into());
-                }
-                if report.needs_pagespeed() && !self.with_data(|d| d.records.iter().any(|r| r.pagespeed.is_some())) {
-                    return Err("This report needs PageSpeed data: set it up in Configuration › API Access › PageSpeed".into());
-                }
-                let of_language = matches!(report, crate::reports::Report::LanguageErrors | crate::reports::Report::LanguageErrorsSummary);
-                if of_language && self.with_data(|d| crate::proofing::checked(&d.records)) == 0 {
-                    return Err("This report needs the spelling or grammar check: switch it on in Configuration › Content › Spelling & Grammar".into());
-                }
-                let table = self.with_data(|d| crate::reports::build(report, d, &a, &th, &counts));
-                let n = crate::reports::csv(&table, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
-                Ok(format!("{}: exported {n} rows to {}", report.title(), path.display()))
+                self.write_report(report, &path).map(|n| format!("{}: exported {n} rows to {}", report.title(), path.display()))
             }
         }
     }
 
+    /// Writes every tab's filters with their counts; returns how many rows.
+    pub(crate) fn write_crawl_overview(&mut self, path: &Path) -> Result<usize, String> {
+        let th = self.config().thresholds;
+        let counts = self.filter_counts();
+        export::overview_csv(&counts, &self.analysis(), &th, path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
+    }
+
+    /// Writes the Issues list; returns how many issues.
+    pub(crate) fn write_issues_overview(&mut self, path: &Path) -> Result<usize, String> {
+        let th = self.config().thresholds;
+        let list = crate::issues::list(&self.filter_counts(), &th);
+        export::issues_csv(&list, path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
+    }
+
+    /// Writes the rows of a tab's filter; returns how many.
+    pub(crate) fn write_tab(&mut self, tab: TabId, filter: FilterId, path: &Path) -> Result<usize, String> {
+        let a = self.analysis();
+        let th = self.config().thresholds;
+        self.with_data(|d| export::csv(d, &a, &th, tab, filter, path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
+    }
+
+    /// Writes a bulk export; returns how many rows or files. `replace` lets it write into a folder that holds files.
+    pub(crate) fn write_bulk(&mut self, bulk: crate::bulk::Bulk, path: &Path, replace: bool) -> Result<usize, String> {
+        let config = self.config();
+        // As with a report, an inlink can come from another segment.
+        let (analysis, counts) = self.whole();
+        if bulk.filter().is_some_and(|(tab, filter)| analysis.waits_for(tab, filter).is_some()) {
+            return Err("This export needs Crawl Analysis: run it first".into());
+        }
+        let queued = self.queued();
+        self.with_data(|data| {
+            let crawl = crate::bulk::Crawl { data, analysis: &analysis, counts: &counts, config: &config, queued: &queued, replace };
+            bulk.write(&crawl, path)
+        })
+    }
+
+    /// Writes a report; returns how many rows.
+    pub(crate) fn write_report(&mut self, report: crate::reports::Report, path: &Path) -> Result<usize, String> {
+        let th = self.config().thresholds;
+        // A report is about the whole crawl: a chain or a missing link back can cross segments.
+        let (a, counts) = self.whole();
+        if report == crate::reports::Report::OrphanPages && a.waits_for(TabId::Sitemaps, FilterId::OrphanUrls).is_some() {
+            return Err("This report needs Crawl Analysis: run it first".into());
+        }
+        if report == crate::reports::Report::Segments && a.segments.is_empty() {
+            return Err(NO_SEGMENTS.into());
+        }
+        if report.needs_pagespeed() && !self.with_data(|d| d.records.iter().any(|r| r.pagespeed.is_some())) {
+            return Err("This report needs PageSpeed data: set it up in Configuration › API Access › PageSpeed".into());
+        }
+        let of_language = matches!(report, crate::reports::Report::LanguageErrors | crate::reports::Report::LanguageErrorsSummary);
+        if of_language && self.with_data(|d| crate::proofing::checked(&d.records)) == 0 {
+            return Err("This report needs the spelling or grammar check: switch it on in Configuration › Content › Spelling & Grammar".into());
+        }
+        let table = self.with_data(|d| crate::reports::build(report, d, &a, &th, &counts));
+        crate::reports::csv(&table, path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
+    }
+
     /// Writes the pages sitemap, or the images one, as its export settings say.
-    fn export_sitemap(&mut self, images: bool, path: &std::path::Path) -> Result<String, String> {
+    pub(crate) fn write_sitemap(&mut self, images: bool, path: &Path) -> Result<crate::sitemap_export::Written, String> {
         let config = self.config();
         let o = if images { &config.images_sitemap_export } else { &config.sitemap_export };
         let a = self.analysis();
-        let w = self.with_data(|d| crate::sitemap_export::write(d, &a, o, images, path))?;
+        self.with_data(|d| crate::sitemap_export::write(d, &a, o, images, path))
+    }
+
+    /// Writes a sitemap and says what it holds.
+    fn export_sitemap(&mut self, images: bool, path: &std::path::Path) -> Result<String, String> {
+        let config = self.config();
+        let o = if images { &config.images_sitemap_export } else { &config.sitemap_export };
+        let segments = o.by_segment && !self.analysis().segments.is_empty();
+        let w = self.write_sitemap(images, path)?;
         let (pages, files, at) = (w.pages, w.files, path.display());
-        let index = files > 1 || (o.by_segment && !a.segments.is_empty());
+        let index = files > 1 || segments;
         Ok(match (images, index) {
             (false, false) => format!("Wrote an XML sitemap of {pages} URLs to {at}"),
             (true, false) => format!("Wrote an images sitemap of {pages} pages to {at}"),

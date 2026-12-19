@@ -1235,7 +1235,9 @@ pub fn search_field(ui: &mut Ui, text: &mut String, width: f32, id: &str, hint: 
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
         .align(Align2::LEFT_CENTER);
-    ui.put(Rect::from_min_max(pos2(left, rect.top() + 1.0), pos2(right, rect.bottom() - 1.0)), edit)
+    // In a child, so what follows goes by the whole field and not by the text in it.
+    let inner = Rect::from_min_max(pos2(left, rect.top() + 1.0), pos2(right, rect.bottom() - 1.0));
+    ui.new_child(egui::UiBuilder::new().max_rect(inner)).put(inner, edit)
 }
 
 /// A vertical separator between control groups.

@@ -2705,3 +2705,21 @@ An extra line under the description. It takes no room from it.	Açıklamanın al
 Take back the changes to this title and description. After another URL is selected, they stay.	Bu başlık ve açıklamadaki değişiklikleri geri alır. Başka bir URL seçilince değişiklikler kalıcı olur.
 Titles and descriptions aren't kept with this configuration	Bu yapılandırmada başlıklar ve açıklamalar saklanmıyor
 Multiple URLs selected	Birden fazla URL seçildi
+# --- View Source tab ---
+Visible Content	Görünen İçerik
+Show Differences	Farkları Göster
+Original	Orijinal
+Rendered	İşlenmiş
+Preview	Önizleme
+Next	Sonraki
+Previous	Önceki
+Save this text to a file in Downloads	Bu metni İndirilenler klasörüne dosya olarak kaydet
+What rendering changed on the page. It needs both the original and the rendered HTML.	İşlemenin sayfada değiştirdikleri. Hem orijinal hem işlenmiş HTML gerekir.
+Rendering changed nothing here	İşleme burada hiçbir şeyi değiştirmemiş
+{0} unchanged lines	{0} değişmeyen satır
+Only internal pages are kept	Yalnızca dahili sayfalar saklanır
+The original HTML isn't kept with this configuration	Bu yapılandırmada orijinal HTML saklanmıyor
+The rendered HTML isn't kept with this configuration	Bu yapılandırmada işlenmiş HTML saklanmıyor
+The page has no visible content	Sayfada görünen içerik yok
+The page has no such text	Sayfada böyle bir metin yok
+Saved the page to	Sayfa şuraya kaydedildi:

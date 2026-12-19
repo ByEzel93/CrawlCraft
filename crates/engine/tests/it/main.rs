@@ -1633,3 +1633,48 @@ fn a_login_in_a_browser_window_opens_pages_rendered_with_javascript() {
     assert_eq!(title_of(&s, "/members"), "members me");
     assert_eq!(title_of(&s, "/staff/a"), "staff", "the browser answers for the password too");
 }
+
+#[test]
+#[ignore = "needs Chrome or Chromium"]
+fn pages_rendered_with_javascript_come_through_the_proxy() {
+    // A proxy that wants a login and answers every address itself, so nothing can come from elsewhere.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(&stream);
+                let mut known = false;
+                let mut s = &stream;
+                // Our own requests open a tunnel first; the browser names the whole address.
+                loop {
+                    let lines: Vec<String> = (&mut reader).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
+                    let Some(first) = lines.first() else { return };
+                    known |= lines.iter().any(|l| l.eq_ignore_ascii_case("proxy-authorization: Basic dTpw"));
+                    if !known {
+                        let ask = "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"p\"";
+                        let _ = write!(s, "{ask}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        return;
+                    }
+                    if first.starts_with("CONNECT ") {
+                        let _ = write!(s, "HTTP/1.1 200 OK\r\n\r\n");
+                        continue;
+                    }
+                    let page = first.starts_with("GET / ") || first.starts_with("GET http://only-by-proxy.test/ ");
+                    let body = if page { "<title>plain</title><script>document.title = 'rendered'</script>" } else { "" };
+                    let status = if page { "200 OK" } else { "404 Not Found" };
+                    let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    return;
+                }
+            });
+        }
+    });
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.render.mode = crawlcraft_core::Rendering::JavaScript;
+    c.system.proxy = Some(crawlcraft_core::ProxySettings { host: "127.0.0.1".into(), port, credentials: Some(("u".into(), "p".into())) });
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start("http://only-by-proxy.test/".into())).expect("start");
+    s.wait(|_| {});
+    assert_eq!(title_of(&s, "only-by-proxy.test/"), "rendered");
+}

@@ -546,7 +546,7 @@ and writes one CSV per supported tab, then prints the issues.
       window in its colours; accent colour from eight ready-made colours or a hue slider, with
       Reset to default; Focus mode, see below), Language (System follows the
       computer's language, or a fixed one), Network (an HTTP proxy with address, port and optional
-      user name and password; Use IPv4 only, on by default), Export Filename (a pattern with the
+      user name and password, for the crawl and the browser alike; Use IPv4 only, on by default), Export Filename (a pattern with the
       tokens Date, Date and Time, Domain, Crawl Name and Report Name, an example line and Reset),
       Storage Mode (memory only; database storage is disabled) and Embedded Browser (find Chrome or
       Chromium, or use a chosen file; used for JavaScript rendering) and Trusted Certificates

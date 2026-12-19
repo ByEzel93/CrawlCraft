@@ -12,6 +12,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crawlcraft_core::ProxySettings;
 use crawlcraft_core::config::Credential;
 use serde_json::{Value, json};
 use tungstenite::protocol::WebSocketConfig;
@@ -65,6 +66,12 @@ fn candidates() -> Vec<PathBuf> {
     std::env::split_paths(&path).flat_map(|dir| names.iter().map(move |n| dir.join(n))).collect()
 }
 
+/// What sends the browser's requests through the proxy, those for this computer too, as our own go.
+fn through(proxy: Option<&ProxySettings>) -> Vec<String> {
+    let args = |p: &ProxySettings| vec![format!("--proxy-server={}:{}", p.host.trim(), p.port), "--proxy-bypass-list=<-loopback>".to_string()];
+    proxy.map(args).unwrap_or_default()
+}
+
 /// A running browser, ended (and its temporary profile removed) when dropped.
 pub struct Browser {
     child: Mutex<Child>,
@@ -81,23 +88,24 @@ impl std::fmt::Debug for Browser {
 
 impl Browser {
     /// Starts `exe` without a window, with a fresh profile.
-    pub fn launch(exe: &Path, width: u32, height: u32) -> Result<Browser, String> {
+    pub fn launch(exe: &Path, width: u32, height: u32, proxy: Option<&ProxySettings>) -> Result<Browser, String> {
         let size = format!("--window-size={width},{height}");
-        Self::start(exe, &["--headless=new", "--disable-background-networking", "--mute-audio", "--hide-scrollbars", &size])
+        Self::start(exe, &["--headless=new", "--disable-background-networking", "--mute-audio", "--hide-scrollbars", &size], proxy)
     }
 
     /// Opens a window of `exe` for the person to use, with a fresh profile.
-    pub fn open_window(exe: &Path, user_agent: &str) -> Result<Browser, String> {
-        Self::start(exe, &["--window-size=1100,800", &format!("--user-agent={user_agent}")])
+    pub fn open_window(exe: &Path, user_agent: &str, proxy: Option<&ProxySettings>) -> Result<Browser, String> {
+        Self::start(exe, &["--window-size=1100,800", &format!("--user-agent={user_agent}")], proxy)
     }
 
     /// Starts `exe` and waits until it listens.
-    fn start(exe: &Path, how: &[&str]) -> Result<Browser, String> {
+    fn start(exe: &Path, how: &[&str], proxy: Option<&ProxySettings>) -> Result<Browser, String> {
         // The debugging port is read from it, so nobody else may write there.
         let profile = crate::private_temp::folder("chrome").map_err(|e| format!("Chrome couldn't be started: {e}"))?;
         let mut command = Command::new(exe);
         command
             .args(how)
+            .args(through(proxy))
             .arg("--remote-debugging-port=0")
             .arg(format!("--user-data-dir={}", profile.display()))
             .args([
@@ -191,6 +199,7 @@ impl Browser {
                 close: close.map(|c| (self.http.clone(), c)),
                 blocked: Vec::new(),
                 credentials: Vec::new(),
+                proxy_login: None,
                 answered: HashSet::new(),
             }),
             Err(e) => {
@@ -224,6 +233,8 @@ pub struct Page {
     blocked: Vec<String>,
     /// What sites that ask for a password get, and the requests that got it already.
     credentials: Vec<Credential>,
+    /// The user name and password of the proxy.
+    proxy_login: Option<(String, String)>,
     answered: HashSet<String>,
 }
 
@@ -270,9 +281,11 @@ impl Page {
         Ok(false)
     }
 
-    /// Stops the page from loading resources of these types, and answers sites that ask for a password.
-    pub fn intercept(&mut self, blocked: &[&str], credentials: &[Credential]) -> Result<(), String> {
-        let asked = !credentials.is_empty();
+    /// Stops the page from loading resources of these types, and answers sites and the proxy when
+    /// they ask for a password.
+    pub fn intercept(&mut self, blocked: &[&str], credentials: &[Credential], proxy: Option<&ProxySettings>) -> Result<(), String> {
+        self.proxy_login = proxy.and_then(|p| p.credentials.clone());
+        let asked = !credentials.is_empty() || self.proxy_login.is_some();
         if blocked.is_empty() && !asked {
             return Ok(());
         }
@@ -294,12 +307,17 @@ impl Page {
             }
             "Fetch.requestPaused" => Some(("Fetch.continueRequest", json!({ "requestId": id }))),
             "Fetch.authRequired" => {
-                let of_site = p["authChallenge"]["source"] != "Proxy";
-                let known = crate::auth::credential_for(&self.credentials, p["request"]["url"].as_str().unwrap_or_default()).filter(|_| of_site);
+                let by_proxy = p["authChallenge"]["source"] == "Proxy";
+                let known = if by_proxy {
+                    self.proxy_login.clone()
+                } else {
+                    let url = p["request"]["url"].as_str().unwrap_or_default();
+                    crate::auth::credential_for(&self.credentials, url).map(|c| (c.username.clone(), c.password.clone()))
+                };
                 // Asked for the same request again, it was the wrong one.
                 let answer = match known {
-                    Some(c) if self.answered.insert(id.to_string()) => {
-                        json!({ "response": "ProvideCredentials", "username": c.username, "password": c.password })
+                    Some((user, password)) if self.answered.insert(format!("{id} {by_proxy}")) => {
+                        json!({ "response": "ProvideCredentials", "username": user, "password": password })
                     }
                     _ => json!({ "response": "CancelAuth" }),
                 };

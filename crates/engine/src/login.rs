@@ -22,7 +22,7 @@ impl LoginWindow {
     /// Opens `address` in a new browser, logged in already where `config` says.
     pub fn open(address: &str, config: &CrawlConfig) -> Result<LoginWindow, String> {
         let url = crawlcraft_core::urls::parse_start(address).ok_or("That isn't a web address.")?;
-        let browser = Browser::open_window(&crate::render::browser_for(config)?, &config.user_agent)?;
+        let browser = Browser::open_window(&crate::render::browser_for(config)?, &config.user_agent, config.system.proxy.as_ref())?;
         let mut page = browser.current_page(TIMEOUT)?;
         give_cookies(&mut page, &config.auth)?;
         page.call("Page.navigate", json!({ "url": url.as_str() }))?;

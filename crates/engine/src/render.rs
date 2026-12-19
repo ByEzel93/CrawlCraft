@@ -71,7 +71,7 @@ impl Renderer {
     /// Starts the browser, logged in where the person is, or says why it can't.
     pub fn launch(config: &CrawlConfig) -> Result<Renderer, String> {
         let (width, height) = config.render.window();
-        let browser = Browser::launch(&browser_for(config)?, width, height)?;
+        let browser = Browser::launch(&browser_for(config)?, width, height, config.system.proxy.as_ref())?;
         if !config.auth.logins.is_empty() {
             crate::login::give_cookies(&mut browser.new_page(Duration::from_secs(10))?, &config.auth)?;
         }
@@ -114,7 +114,7 @@ impl Renderer {
             .filter_map(|(on, kind)| (!on).then_some(*kind))
             .collect();
             let passwords = if config.auth.allow { config.auth.credentials.as_slice() } else { &[] };
-            tab.intercept(&blocked, passwords)?;
+            tab.intercept(&blocked, passwords, config.system.proxy.as_ref())?;
             let (width, height) = r.window();
             metrics(&mut tab, r, width, height)?;
             if r.touch {

@@ -22,10 +22,13 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
     if page == Page::Spelling {
         return crate::spelling_window::page(shell, ui);
     }
+    if page == Page::CustomRobots {
+        return crate::robots_window::custom(shell, ui);
+    }
     let c = &mut shell.config_draft;
     let st = &mut shell.config_ui;
     match page {
-        Page::Robots => robots(ui, c),
+        Page::RobotsSettings => crate::robots_window::settings(ui, c),
         Page::UrlRewriting => rewriting(ui, c, &mut st.test_rewrite, &mut st.row),
         Page::Cdns => {
             section(ui, "Hosts", None, |ui| {
@@ -52,34 +55,6 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         Page::Profiles => profiles(shell, ui),
         _ => {}
     }
-}
-
-/// robots.txt (layout estimated): obey it or not.
-fn robots(ui: &mut Ui, c: &mut CrawlConfig) {
-    section(ui, "", None, |ui| robots_choice(ui, c));
-}
-
-fn robots_choice(ui: &mut Ui, c: &mut CrawlConfig) {
-    field(ui, &tr("robots.txt Settings"), &tr("Whether the crawl keeps out of what a site's robots.txt disallows."), |ui| {
-        // (respect, report) for each choice; reporting only matters while robots.txt is ignored.
-        let choices = [("Respect robots.txt", true, false), ("Ignore robots.txt", false, false), ("Ignore robots.txt but report status", false, true)];
-        let label = choices[if c.respect_robots {
-            0
-        } else if c.report_robots {
-            2
-        } else {
-            1
-        }]
-        .0;
-        egui::ComboBox::from_id_salt("cfg_robots").selected_text(tr(label)).width(260.0).show_ui(ui, |ui| {
-            for (l, respect, report) in choices {
-                if crate::widgets::dropdown_item(ui, l == label, &tr(l), None).clicked() {
-                    c.respect_robots = respect;
-                    c.report_robots = report;
-                }
-            }
-        });
-    });
 }
 
 fn normalise(ui: &mut Ui, id: &str, label: &str, v: &mut Normalise) {

@@ -1913,3 +1913,31 @@ Crawl Paused	Tarama Duraklatıldı
 No host with URLs left can be crawled for now: each one limits requests or doesn't answer. URLs on other hosts are done.	URL'si kalan hiçbir sunucu şu an taranamıyor: her biri istekleri sınırlıyor ya da yanıt vermiyor. Diğer sunuculardaki URL'ler tamamlandı.
 Resume when they are available again, or change Auto Throttle in the speed settings first.	Yeniden erişilebilir olduklarında devam edin ya da önce hız ayarlarından Otomatik Yavaşlatma'yı değiştirin.
 Speed Settings…	Hız Ayarları…
+Matched Robots.txt Line	Eşleşen Robots.txt Satırı
+How robots.txt files are read and obeyed.	robots.txt dosyalarının nasıl okunup uygulandığı.
+Choose whether robots.txt is obeyed, and whether the URLs it blocks are shown.	robots.txt'ye uyulup uyulmayacağını ve engellediği URL'lerin gösterilip gösterilmeyeceğini seçin.
+Crawl a site by a robots.txt of your own. Start from the site's file or an empty one.	Bir siteyi kendi robots.txt dosyanızla tarayın. Sitenin dosyasından ya da boş bir dosyadan başlayın.
+Custom Robots	Özel Robots
+Show Internal URLs Blocked by robots.txt	robots.txt'nin Engellediği Dahili URL'leri Göster
+Show External URLs Blocked by robots.txt	robots.txt'nin Engellediği Harici URL'leri Göster
+Off: they are left out of every tab, filter and export.	Kapalıyken: hiçbir sekmede, filtrede ve dışa aktarmada yer almazlar.
+robots.txt is ignored, so these files aren't read.	robots.txt yok sayılıyor, bu yüzden bu dosyalar okunmaz.
+Sites	Siteler
+No sites yet. Each site without a file here is crawled by its own robots.txt.	Henüz site yok. Burada dosyası olmayan her site kendi robots.txt dosyasıyla taranır.
+On	Açık
+Off	Kapalı
+Website URL	Site URL'si
+Use This File	Bu Dosyayı Kullan
+Read in place of the site's own robots.txt. An empty file blocks nothing.	Sitenin kendi robots.txt dosyası yerine okunur. Boş dosya hiçbir şeyi engellemez.
+Download robots.txt	robots.txt'yi İndir
+Downloading...	İndiriliyor...
+Couldn't download robots.txt: {0}	robots.txt indirilemedi: {0}
+A path of the site, or a whole URL.	Sitedeki bir yol ya da tam bir URL.
+Allowed	İzin Veriliyor
+Blocked	Engelleniyor
+{0} by line {1}: {2}	{0}, satır {1}: {2}
+Enter the site's address	Sitenin adresini girin
+This site is in the list already	Bu site zaten listede
+it answered 404	404 yanıtı verdi
+it redirects nowhere	yönlendirmesi bir yere gitmiyor
+it redirects too often	çok fazla yönlendiriyor

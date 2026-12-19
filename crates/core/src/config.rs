@@ -363,6 +363,9 @@ pub struct ProxySettings {
     pub credentials: Option<(String, String)>,
 }
 
+/// The name our own robots.txt group goes by.
+pub const ROBOTS_AGENT: &str = "CrawlCraft";
+
 /// A user-agent preset: name, the user-agent string sent, and the token robots.txt is read for.
 pub struct AgentPreset {
     pub name: &'static str,
@@ -473,6 +476,43 @@ pub const AGENT_PRESETS: [AgentPreset; 44] = [
     agent("Safari macOS", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.7 Safari/605.1.15", ""),
 ];
 
+/// A robots.txt of one's own for a site.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CustomRobots {
+    /// The site's address; only its scheme, host and port count.
+    pub site: String,
+    pub text: String,
+    /// Off: the site's own file is read after all.
+    pub on: bool,
+}
+
+impl Default for CustomRobots {
+    fn default() -> CustomRobots {
+        CustomRobots { site: String::new(), text: String::new(), on: true }
+    }
+}
+
+impl CustomRobots {
+    /// `https://example.com`, with a port if it isn't the usual one. https when no scheme is given.
+    pub fn origin(&self) -> Option<String> {
+        let site = self.site.trim();
+        let full = if site.contains("://") { site.to_string() } else { format!("https://{site}") };
+        let u = url::Url::parse(&full).ok()?;
+        (matches!(u.scheme(), "http" | "https") && u.has_host()).then(|| u.origin().ascii_serialization())
+    }
+}
+
+/// The first entry that can't be used, and why.
+pub fn custom_robots_problem(list: &[CustomRobots]) -> Option<(usize, &'static str)> {
+    let mut seen = std::collections::HashSet::new();
+    list.iter().enumerate().find_map(|(i, c)| match c.origin() {
+        None => Some((i, "Enter the site's address")),
+        Some(o) if !seen.insert(o.clone()) => Some((i, "This site is in the list already")),
+        Some(_) => None,
+    })
+}
+
 /// Settings for one crawl.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -527,6 +567,11 @@ pub struct CrawlConfig {
     pub respect_robots: bool,
     /// With robots.txt ignored, still read it and mark the URLs it disallows (they are crawled).
     pub report_robots: bool,
+    /// Keep the URLs robots.txt blocks in the results.
+    pub show_blocked_internal: bool,
+    pub show_blocked_external: bool,
+    /// Read in place of a site's own robots.txt.
+    pub custom_robots: Vec<CustomRobots>,
     /// Read the images an `<img>` or `<source>` lists in `srcset` too.
     pub extract_srcset: bool,
     /// Keep a link's `#fragment`, so `page#a` and `page#b` are crawled as their own URLs.
@@ -855,6 +900,9 @@ impl Default for CrawlConfig {
             response_timeout_secs: 20,
             respect_robots: true,
             report_robots: false,
+            show_blocked_internal: true,
+            show_blocked_external: true,
+            custom_robots: Vec::new(),
             extract_srcset: false,
             crawl_fragments: false,
             crawl_invalid_links: false,
@@ -908,7 +956,7 @@ impl Default for CrawlConfig {
             always_follow_redirects: false,
             always_follow_canonicals: false,
             user_agent: default_agent(),
-            robots_user_agent: "CrawlCraft".into(),
+            robots_user_agent: ROBOTS_AGENT.into(),
             http_headers: Vec::new(),
             include: Vec::new(),
             path_limits: Vec::new(),

@@ -223,7 +223,12 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             source(ui, r);
             return 0;
         }
-        (DetailTab::UrlDetails, Some(r)) => TabId::Internal.columns().iter().map(|c| vec![tr(c.header()), crate::i18n::cell(*c, c.value(r, &a))]).collect(),
+        (DetailTab::UrlDetails, Some(r)) => TabId::Internal
+            .columns()
+            .iter()
+            .chain(r.robots_line.is_some().then_some(&crawlcraft_core::tabs::Column::RobotsLine))
+            .map(|c| vec![tr(c.header()), crate::i18n::cell(*c, c.value(r, &a))])
+            .collect(),
         (DetailTab::HttpHeaders, Some(r)) => r.headers.iter().map(|(k, v)| vec![k.clone(), v.clone()]).collect(),
         _ => Vec::new(),
     };

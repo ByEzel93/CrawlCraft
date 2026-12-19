@@ -228,7 +228,7 @@ fn a_crawl_whose_host_wants_a_long_wait_pauses_and_goes_on_when_resumed() {
     assert!(s.unavailable().is_empty());
 }
 
-/// Serves a robots.txt disallowing `/private`, and a home page linking there.
+/// Serves a robots.txt, behind a redirect, disallowing `/private`, and a home page linking there.
 fn serve_robots() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
@@ -243,12 +243,13 @@ fn serve_robots() -> String {
             }
             let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
             let (kind, body) = match path.as_str() {
-                "/robots.txt" => ("text/plain", "User-agent: *\nDisallow: /private\n"),
+                "/rules.txt" => ("text/plain", "User-agent: *\nDisallow: /private\n"),
                 "/" => ("text/html", r#"<html><body><a href="/private">p</a></body></html>"#),
                 _ => ("text/html", "<html><body>private</body></html>"),
             };
+            let status = if path == "/robots.txt" { "302 Found\r\nLocation: /rules.txt" } else { "200 OK" };
             let mut s = &stream;
-            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         }
     });
     format!("http://{addr}")
@@ -274,6 +275,27 @@ fn ignoring_robots_but_reporting_crawls_a_disallowed_url_and_marks_it() {
     assert!(!skipped && code == 200 && why == blocked, "reported: fetched as usual, and its indexability says blocked");
     let (code, skipped, why) = private(false, false).expect("listed when ignored");
     assert!(!skipped && code == 200 && why != blocked, "ignored: fetched and not marked");
+}
+
+#[test]
+fn a_custom_robots_file_replaces_the_sites_and_blocked_urls_can_be_hidden() {
+    let base = serve_robots();
+    let private = |text: Option<&str>, show: bool| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.show_blocked_internal = show;
+        c.custom_robots.extend(text.map(|t| crawlcraft_core::config::CustomRobots { site: format!("{base}/some/page"), text: t.into(), on: true }));
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.with_data(|d| d.records.iter().find(|r| r.address.ends_with("/private")).map(|r| (r.status_code, r.robots_line.clone())))
+    };
+    let (code, line) = private(None, true).expect("listed");
+    assert_eq!((code, line), (0, Some((2, "Disallow: /private".into()))), "by the site's own file");
+    assert_eq!(private(None, false), None, "left out of the results");
+    assert_eq!(private(Some(""), true), Some((200, None)), "an empty file blocks nothing");
+    let other = private(Some("User-agent: *\nAllow: /\nDisallow: /priv"), true).expect("listed");
+    assert_eq!(other, (0, Some((3, "Disallow: /priv".into()))));
 }
 
 /// Serves a home page with two links that aren't valid URLs and one that is.

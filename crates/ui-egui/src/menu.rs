@@ -311,7 +311,7 @@ fn config_menu() -> Vec<Entry> {
         Entry::Separator,
         page_sub(P::Spider),
         page_sub(P::Content),
-        page(P::Robots),
+        page_sub(P::Robots),
         page(P::UrlRewriting),
         page(P::Cdns),
         page(P::Include),

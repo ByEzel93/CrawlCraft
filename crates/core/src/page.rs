@@ -277,6 +277,8 @@ pub struct PageRecord {
     /// robots.txt disallows the URL, but it was fetched all the same (Ignore robots.txt but report
     /// status): its response is reported as usual and its indexability says it's blocked.
     pub robots_disallowed: bool,
+    /// The robots.txt line that disallows it, with its number.
+    pub robots_line: Option<(u32, String)>,
     pub mixed_content: bool,
     pub insecure_form: bool,
     pub crawl_timestamp: String,
@@ -465,6 +467,7 @@ impl PageRecord {
             last_modified: None,
             blocked_by_robots: false,
             robots_disallowed: false,
+            robots_line: None,
             mixed_content: false,
             insecure_form: false,
             crawl_timestamp: String::new(),

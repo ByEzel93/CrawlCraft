@@ -67,7 +67,7 @@ Defaults from `seo.spider.config.SpiderCrawlConfig.<init>()` (pairs of constant 
 | CDNs | A host, with a folder if given; counts as internal and is crawled, over http or https, with or without `www.`. The original asks for a slash at the end; we add it. | jar `spider.id1386136336` |
 | Depth limit | A page at the deepest level hands on none of its links, images and external links included. Only Always Follow Redirects and Canonicals get past it. | jar `spider.id1152672036` |
 | Redirects | Followed from URLs in scope; from others only with Always Follow Redirects. | jar `spider.id1152672036` |
-| robots.txt | Respected by default. The longest matching rule wins; on a tie Allow wins; `*` and `$` work. | estimated |
+| robots.txt | Respected by default. The longest matching rule wins; on a tie Allow wins; `*` and `$` work. | static reading; see "robots.txt" |
 | HTML kept for View Source | Up to 512 KB per page | estimated |
 | User agent | `Mozilla/5.0 (compatible; CrawlCraft/<version>)` | our own |
 
@@ -439,7 +439,7 @@ and writes one CSV per supported tab, then prints the issues.
     to Default puts it back. A page answering 200 is a soft 404 when a title, a heading (h1 to h6)
     or, under 500 words, its content text holds one of them, upper or lower case, or when its
     address ends in /404 (jar).
-- **robots.txt** (layout estimated): Respect or Ignore. "Ignore but report status" is disabled.
+- **robots.txt:** Settings and Custom Robots; see "robots.txt".
 - **URL Rewriting:**
   - Discovered links are rewritten before they are queued and recorded. The start URL is rewritten
     too.
@@ -710,16 +710,27 @@ and writes one CSV per supported tab, then prints the issues.
   window it's set before a crawl (the configuration is locked while results are loaded); through
   automation (`config_set`) a change re-runs the analysis of the loaded results at once.
 
-## robots.txt: ignore but report
+## robots.txt
 
-- Spider › robots.txt offers Respect, Ignore, and Ignore robots.txt but report status. The third
-  still reads each host's robots.txt but crawls what it disallows, and its links are followed as
-  usual. Such a URL's response is reported as usual (its HTTP status class, or No Response when
-  the request fails), so the Response Codes classes stay one partition; the robots verdict shows
-  as Non-Indexable with Indexability Status "Blocked by robots.txt", and in the overview's
-  "Blocked by robots.txt" totals. Response Codes › Blocked by Robots.txt keeps to URLs that weren't
-  fetched (Respect mode). Stored as `report_robots`, which only counts while `respect_robots` is
-  off; the record field is `robots_disallowed`.
+From a static reading of the original's robots.txt classes and settings. `crates/engine/src/robots.rs`.
+
+- **Which group counts:** the first one named exactly like the Robots User-Agent (case ignored), else
+  `*`. Under our own name (the default) Googlebot's group is tried between the two, as the original
+  does under its own.
+- **Which rule counts:** the longest that matches; Allow wins a tie. `*` and a final `$` work, escapes
+  are compared written one way, and a missing colon after Allow or Disallow is forgiven.
+- **The file:** up to five redirects are followed and the first 500 KB are read. Anything but a 2xx
+  answer means no rules. Each scheme, host and port has its own.
+- **Settings page:** Respect, Ignore, or Ignore but report status; Show Internal and Show External URLs
+  Blocked by robots.txt (both on). Hidden URLs are in no tab, filter or export.
+- **Ignore but report** (`report_robots`, read only while `respect_robots` is off) crawls what is
+  disallowed. Such a URL keeps its response, is also listed under Blocked by Robots.txt, and is
+  Non-Indexable for that reason (`robots_disallowed`).
+- **Custom Robots page:** a file for each site, read in place of the live one while its switch is on;
+  an empty one blocks nothing. It isn't read when robots.txt is ignored. It can start from the site's
+  file, and a path is tested as it is typed, with the deciding line.
+- **Matched Robots.txt Line:** the line that blocks a URL, with its number, in Response Codes and URL
+  Details. The original shows the column only in its Blocked filter.
 
 ## Percent Encoding Mode
 

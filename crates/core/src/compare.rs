@@ -58,7 +58,7 @@ pub fn rows(old: &[&str], new: &[&str], around: Option<usize>) -> Vec<Row> {
 /// The parts of two lines that differ, by word; white space makes no difference.
 pub fn words(old: &str, new: &str) -> [Vec<Range<usize>>; 2] {
     if old.len().max(new.len()) > LONGEST {
-        return [vec![0..old.len()], vec![0..new.len()]];
+        return [old, new].map(|line| std::iter::once(0..line.len()).collect());
     }
     let at = [old, new].map(|line| line.split_whitespace().map(|w| w.as_ptr() as usize - line.as_ptr() as usize).collect::<Vec<_>>());
     let list = [old, new].map(|line| line.split_whitespace().collect::<Vec<_>>());
@@ -120,7 +120,7 @@ mod tests {
         let [old, new] = words(a, b);
         assert_eq!(old.iter().map(|r| &a[r.clone()]).collect::<Vec<_>>(), ["Kırmızı"]);
         assert_eq!(new.iter().map(|r| &b[r.clone()]).collect::<Vec<_>>(), ["Mavi", "şimdi indirimde"]);
-        assert_eq!(words("a  b", "a b"), [vec![], vec![]]);
+        assert!(words("a  b", "a b").iter().all(Vec::is_empty));
     }
 
     #[test]

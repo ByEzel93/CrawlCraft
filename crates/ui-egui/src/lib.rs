@@ -38,6 +38,7 @@ pub mod segments_window;
 pub mod settings_window;
 pub mod site_pane;
 pub mod sitemap_window;
+pub mod snippet_pane;
 pub mod snippets_window;
 pub mod spelling_window;
 pub mod status_bar;
@@ -247,6 +248,8 @@ pub struct Shell {
     pub issues_view: issues_pane::IssuesView,
     pub message: Option<(String, bool)>,
     pub show_config: bool,
+    /// The SERP Snippet tab's choices and edits.
+    pub snippet: snippet_pane::State,
     /// The rendered-page screenshot on screen: (address, texture).
     pub screenshot: Option<(String, egui::TextureHandle)>,
     pub config_draft: CrawlConfig,
@@ -331,6 +334,7 @@ impl Default for Shell {
             issues_view: issues_pane::IssuesView::default(),
             message: None,
             show_config: false,
+            snippet: Default::default(),
             screenshot: None,
             config_draft,
             config_ui: config_window::State::default(),

@@ -78,6 +78,12 @@ pub enum Command {
     Clear,
     Respider(Vec<String>),
     Remove(Vec<String>),
+    /// Puts another title and description on a crawled page, as the SERP Snippet tab does.
+    SetSnippet {
+        url: String,
+        title: String,
+        description: String,
+    },
     /// Asks the PageSpeed API about these crawled pages; none means every one without an answer.
     RequestPageSpeed(Vec<String>),
     /// Runs the AI prompts on these crawled pages; none means every one without an answer.
@@ -184,6 +190,7 @@ impl Command {
             Command::Clear => "crawl.clear",
             Command::Respider(_) => "crawl.respider",
             Command::Remove(_) => "crawl.remove",
+            Command::SetSnippet { .. } => "crawl.snippet",
             Command::RequestPageSpeed(_) => "pagespeed.request",
             Command::RequestAi(_) => "ai.request",
             Command::CheckLanguage(_) => "spelling.check",
@@ -263,6 +270,10 @@ impl Session {
             }
             Command::Respider(urls) => self.respider(&urls).map(|n| format!("Crawling again: {n}")),
             Command::Remove(urls) => self.remove(&urls).map(|n| format!("Removed: {n}")),
+            Command::SetSnippet { url, title, description } => {
+                self.set_snippet(&url, &title, &description);
+                Ok("Title and description changed".into())
+            }
             Command::RequestAi(urls) => self.request_ai(&urls).map(|n| format!("AI requests to send: {n}")),
             Command::RequestPageSpeed(urls) => self.request_pagespeed(&urls).map(|n| format!("Asking the PageSpeed API: {n}")),
             Command::CheckLanguage(urls) => self.check_language(&urls).map(|n| format!("Checking pages again: {n}")),

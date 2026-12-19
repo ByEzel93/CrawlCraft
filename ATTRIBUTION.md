@@ -13,6 +13,7 @@ Every asset in this repository, where it came from and its licence.
 | List of downloadable languages | `crates/engine/data/language-packs.json` | `index.json` of release [`language-packs-2`](https://github.com/storytold/craft-i18n/releases/tag/language-packs-2) of craft-i18n, unchanged (SHA-256 `b35c7aef…a74b`). The dictionaries it lists aren't part of CrawlCraft: each is downloaded by the person who wants it, with its licence texts | MIT OR Apache-2.0, as craft-i18n |
 | English word list | built into the `craft-proof` dependency (`crates/proof/data/` in [craft-libs](https://github.com/storytold/craft-libs)) | Moby Hyphenator II by Grady Ward, with craft-libs' own supplement | Public domain; the supplement MIT OR Apache-2.0 |
 | Public suffix list | built into the `psl` dependency | Mozilla's [Public Suffix List](https://publicsuffix.org), as compiled by [psl](https://github.com/addr-rs/psl) | The list MPL-2.0 ([source](https://publicsuffix.org/list/public_suffix_list.dat)); `psl` MIT OR Apache-2.0 |
+| Stop words of 58 languages | built into the `stop-words` dependency | [Stopwords ISO](https://github.com/stopwords-iso/stopwords-iso), as compiled by [stop-words](https://github.com/cmccomb/rust-stop-words) | The lists MIT; `stop-words` MIT OR Apache-2.0 |
 | README banner | `docs/images/banner.png` | Our own work: drawn by `docs/images/source/make-banner.sh` from the app icon and Roboto | MIT OR Apache-2.0, as CrawlCraft |
 | README icons | `docs/images/icons/` | Our own work, drawn by hand as SVG | MIT OR Apache-2.0, as CrawlCraft |
 

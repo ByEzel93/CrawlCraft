@@ -19,3 +19,4 @@ serde_json = { workspace = true }
 serde = { workspace = true }
 regex = { workspace = true }
 html-escape = "0.3"
+stop-words = "0.10.1"

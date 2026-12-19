@@ -138,6 +138,11 @@ pub enum Command {
         urls: Vec<String>,
         path: PathBuf,
     },
+    /// Writes a table worked out for the window.
+    ExportTable {
+        table: crate::reports::Table,
+        path: PathBuf,
+    },
     /// Writes a page's HTML, visible content or Markdown, as the View Source tab shows it, or its
     /// screenshot.
     ExportSource {
@@ -225,6 +230,7 @@ impl Command {
             Command::ExportLinks { .. } => "export.links",
             Command::ExportLanguageErrors { .. } => "export.language_errors",
             Command::ExportDetails { .. } => "export.details",
+            Command::ExportTable { .. } => "export.table",
             Command::ExportSource { .. } => "export.source",
             Command::ExportSitemap(_) => "export.sitemap",
             Command::ExportImagesSitemap(_) => "export.images_sitemap",
@@ -339,6 +345,7 @@ impl Session {
                 let analysis = self.analysis();
                 write_table(&self.with_data(|d| table.build(d, &analysis.options, &urls)), &path)
             }
+            Command::ExportTable { table, path } => write_table(&table, &path),
             Command::ExportSource { url, rendered, what, path } => {
                 let config = self.config();
                 let file = self.with_data(|d| d.get(&url).and_then(|r| crate::bulk::page_bytes(what, rendered, r, &config)));

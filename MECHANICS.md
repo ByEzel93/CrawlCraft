@@ -1475,6 +1475,25 @@ From the original's panel classes and texts.
 - Messages about files the crawl refused to load are left out (jar).
 - A Chrome issue shows its kind and the reasons among its details (ours).
 
+## N-grams tab
+
+- Counts runs of 1 to 6 words over the selected URLs: N-gram, Total, Density and one column for each
+  source (jar). Sorted by Body Text, most first. A filter shows one source's n-grams.
+- Sources: the content area's text; that text without its links; H1 and H2; titles; anchor and alt texts of
+  followed inlinks (jar). Total adds body, titles, anchors and alts: the others are body text already (jar).
+- Density is the body text's count over all n-grams of that length in the body text (jar).
+- A sentence ends at a line end, or at `.`, `?` or `!` with a space after it; no n-gram goes over it (jar).
+  Brackets, quotes and commas are left out; words are lower case and cut after 50 characters (jar).
+- Single words have only letters, and stop words of the page's language (English when it has none) are left
+  out; longer runs keep every word (jar). Our stop words are the Stopwords ISO lists. Turkish and
+  Azerbaijani are written in lower case with their own rules for I and İ (ours).
+- Unlinked: each link takes one use of each n-gram in its text. We compare whole words (ours; the original
+  also finds parts of words).
+- Beside it: the pages that use the picked n-grams, with their inlinks, depth and link score, or a word
+  cloud of the 100 most used, 8 to 80 points on a linear scale (jar). In a small window the largest is smaller,
+  so that all of them fit (ours).
+- Needs the kept HTML (jar).
+
 ## Accessibility Details tab
 
 - A tree of Fail, Incomplete, Not Applicable and Pass for the selected URLs, each with its rules: Issue,

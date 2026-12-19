@@ -38,10 +38,11 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.painter().rect_filled(status, 0.0, Theme::c().surface);
     ui.painter().line_segment([pos2(status.left(), status.top() + 0.5), pos2(status.right(), status.top() + 0.5)], Stroke::new(1.0, Theme::c().border));
     if table {
+        let selected = if shell.detail_tab == DetailTab::Ngrams { shell.ngrams.picked() } else { shell.detail_selection.rows.len() };
         ui.painter().text(
             pos2(status.right() - 8.0, status.center().y),
             Align2::RIGHT_CENTER,
-            format!("{} {}  {} {shown}", tr("Selected Cells:"), shell.detail_selection.rows.len(), tr("Total:")),
+            format!("{} {selected}  {} {shown}", tr("Selected Cells:"), tr("Total:")),
             Theme::font(Theme::FONT),
             Theme::c().text,
         );
@@ -73,6 +74,10 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     let language = shell.detail_tab == DetailTab::SpellingDetails;
     if shell.detail_tab == DetailTab::RenderedPage {
         crate::rendered_pane::toolbar(shell, ui, &urls);
+        return search(shell, ui);
+    }
+    if shell.detail_tab == DetailTab::Ngrams {
+        crate::ngram_pane::toolbar(shell, ui, &urls);
         return search(shell, ui);
     }
     let exportable = !urls.is_empty() && (table.is_some() || language || details.is_some() || shell.detail_tab == DetailTab::UrlDetails);
@@ -205,6 +210,10 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         shell.detail_context((tab, urls.clone()));
         return crate::accessibility_pane::show(shell, ui, &urls);
     }
+    if tab == DetailTab::Ngrams && record.is_some() {
+        let urls = shell.selected_urls();
+        return crate::ngram_pane::show(shell, ui, &urls);
+    }
     if matches!(tab, DetailTab::Cookies | DetailTab::ChromeConsoleLog) && record.is_some() {
         let urls = shell.selected_urls();
         shell.detail_context((tab, urls.clone()));
@@ -228,7 +237,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             return 0;
         }
         (DetailTab::RenderedPage, Some(r)) => return crate::rendered_pane::show(shell, ui, r),
-        (DetailTab::RenderedPage | DetailTab::SerpSnippet | DetailTab::StructuredDataDetails | DetailTab::HttpHeaders, None) => {
+        (DetailTab::RenderedPage | DetailTab::SerpSnippet | DetailTab::StructuredDataDetails | DetailTab::HttpHeaders | DetailTab::Ngrams, None) => {
             placeholder(ui, &tr("No URL selected"));
             return 0;
         }

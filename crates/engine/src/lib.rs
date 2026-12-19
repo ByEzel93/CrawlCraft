@@ -20,6 +20,7 @@ pub mod links;
 pub mod locate;
 pub mod login;
 pub mod multi;
+pub mod ngrams;
 pub mod overview;
 pub mod pagespeed;
 pub mod private_temp;

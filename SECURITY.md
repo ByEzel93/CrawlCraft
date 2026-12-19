@@ -14,11 +14,19 @@ within a week, agree a date for the fix and its disclosure with you, and credit 
 - **Pages, headers, robots.txt files and sitemaps are hostile input.** The crawler only reads them;
   nothing in a crawled page runs, except in the optional JavaScript rendering, which runs in an
   installed Chrome or Chromium with its own sandbox.
-- **Passwords** for HTTP authentication are held in memory only and never written to profiles,
-  settings or logs.
+- **Passwords** for HTTP authentication, and request headers that hold a key or password, are held in
+  memory only and never written to profiles, saved crawls, settings or logs. A password is sent only to
+  the server it was entered for.
+- **Exports:** text from a crawled site can't run as a formula in a spreadsheet.
 - **Updates:** an update is downloaded only from this repository's own release, checked against
   the release's `SHA256SUMS.txt` and, on macOS, against the app's bundle id and version, before
   it replaces the installed copy.
+
+## What it doesn't
+
+- **Your own network:** a crawled page can link to an address only your computer reaches, such as
+  `localhost` or a router, and the crawler asks it like any other link, so that internal sites can be
+  crawled. To crawl a site you don't trust, switch off checking external links.
 
 ## Supported versions
 

@@ -524,7 +524,11 @@ impl Crawler {
                 }
                 let c = CrawlConfig::from_json(&current.to_string()).map_err(|e| format!("Those settings don't fit: {e}"))?;
                 // Passwords and the app's own settings never come through here.
-                let c = c.with_private_of(&s.config());
+                let mut c = c.with_private_of(&s.config());
+                // `config_get` leaves out the headers that hold a key; they go only when the headers are set anew.
+                if !changes.contains_key("http_headers") {
+                    c.http_headers = s.config().http_headers;
+                }
                 if let Some((i, e)) = segments::problem(&c.segments, &segments::basis(&c)) {
                     return Err(format!("Segment {} can't be used: {e}. `segment_fields` lists what rules can be about.", i + 1));
                 }

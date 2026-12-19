@@ -374,7 +374,7 @@ impl Session {
     /// Writes the Issues list; returns how many issues.
     pub(crate) fn write_issues_overview(&mut self, path: &Path) -> Result<usize, String> {
         let list = crate::issues::list(&self.filter_counts(), &self.config());
-        export::issues_csv(&list, path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
+        crate::reports::csv(&crate::issues::table(&list), path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
     }
 
     /// Writes the rows of a tab's filter; returns how many.

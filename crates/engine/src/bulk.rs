@@ -650,7 +650,7 @@ fn issue_files(c: &Crawl<'_>, kind: Option<IssueKind>, folder: &Path) -> Result<
     found.retain(|i| kind.is_none_or(|k| k == i.kind));
     let failed = |path: &Path, e: std::io::Error| format!("Couldn't write {}: {e}", path.display());
     let list = folder.join("issues_overview.csv");
-    export::issues_csv(&found, &list).map_err(|e| failed(&list, e))?;
+    reports::csv(&issues::table(&found), &list).map_err(|e| failed(&list, e))?;
     for i in &found {
         let path = folder.join(format!("{}_{}.csv", i.tab.id(), slug(&i.filter.label(i.tab, th))));
         export::csv(c.data, c.analysis, th, i.tab, i.filter, &path).map_err(|e| failed(&path, e))?;

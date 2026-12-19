@@ -1423,7 +1423,13 @@ From the original's panel classes and texts.
 - The table's Issue Type and Issue Priority cells carry a mark with their name: a red circle
   with "!" for an issue, an amber triangle for a warning, a blue circle with "i" for an
   opportunity; a ring with an arrow up (high), a bar (medium) or an arrow down (low). Headers
-  sort. Copy puts the selected issues' lines on the clipboard.
+  sort. Copy in the row menu puts the selected issues' lines on the clipboard.
+- Below the table, behind an edge that can be dragged: Copy, the selected issue's name and a choice
+  between Details (what it means, how to fix it, a link to read more) and Graph (the graph of the
+  issue's tab, as in the Overview). It explains one issue; with none or several selected it says so
+  (jar). The texts are our own, in `crates/engine/data/issue-help.tsv`.
+- Reports › Issues Overview: both exports have the columns Issue Name, Issue Type, Issue Priority,
+  URLs, % of Total, Description, How To Fix and Help URL. All Issues lists those not found too (jar).
 - The row menu works on every selected issue: disable or enable it, set its type or priority, or go
   back to the defaults. The red button undoes every change, after a question (jar).
 - The changes are part of the configuration, so a profile and a saved crawl keep them, and opening a

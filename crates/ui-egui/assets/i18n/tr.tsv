@@ -1347,7 +1347,6 @@ Issues:	Sorunlar:
 Warnings:	Uyarılar:
 Opportunities:	Fırsatlar:
 Disabled:	Devre Dışı:
-Shown:	Gösterilen:
 Enable Issue	Sorunu Etkinleştir
 Disable Issue	Sorunu Devre Dışı Bırak
 No matching issues	Eşleşen sorun yok
@@ -2208,7 +2207,6 @@ Show in the Internal Tab's Tree View	Dahili Sekmesinin Ağaç Görünümünde G�
 Depth (Clicks from Start URL)	Derinlik (Başlangıç URL'sinden Tıklama)
 Response Time (Seconds)	Yanıt Süresi (Saniye)
 Average response time: {0} seconds	Ortalama yanıt süresi: {0} saniye
-Copy the selected issues	Seçilen sorunları kopyala
 Disable {0} Issues	{0} Sorunu Devre Dışı Bırak
 Enable {0} Issues	{0} Sorunu Etkinleştir
 Set Type	Türü Ayarla
@@ -2216,3 +2214,463 @@ Set Priority	Önceliği Ayarla
 Default ({0})	Varsayılan ({0})
 Reset Issues	Sorunları Sıfırla
 Every issue goes back to its own type and priority, and disabled issues are enabled again.	Her sorun kendi türüne ve önceliğine döner, devre dışı bırakılanlar yeniden etkinleşir.
+Issue Details	Sorun Ayrıntıları
+View:	Görünüm:
+How To Fix	Nasıl Düzeltilir
+Further Reading	Daha Fazla Bilgi
+No issue selected	Sorun seçilmedi
+{0} issues selected	{0} sorun seçildi
+Graph	Grafik
+Copy the issue's text	Sorunun metnini kopyala
+# --- What each issue means and how to fix it ---
+These URLs gave no answer: the connection failed, timed out or was refused, or the host name couldn't be found.	Bu URL'lerden yanıt gelmedi: bağlantı kurulamadı, zaman aşımına uğradı, reddedildi ya da alan adı bulunamadı.
+Open a few of them in a browser. If they work there, crawl more slowly or allow the crawler in the firewall; if not, repair the server or DNS, or remove the links.	Birkaçını tarayıcıda açın. Orada çalışıyorlarsa daha yavaş tarayın veya tarayıcıya güvenlik duvarında izin verin; çalışmıyorlarsa sunucuyu ya da DNS'i düzeltin veya bağlantıları kaldırın.
+These URLs answered with a 4xx error, most often 404 (not found). Visitors reach a dead end, and links to them are wasted.	Bu URL'ler 4xx hatası verdi; en sık görüleni 404'tür (bulunamadı). Ziyaretçi çıkmaza girer, verilen bağlantılar boşa gider.
+Point the links at the right page. Redirect a moved page to its new address with a 301, and remove links to pages that are gone for good.	Bağlantıları doğru sayfaya yöneltin. Taşınan sayfayı 301 ile yeni adresine yönlendirin, tamamen kalkan sayfalara verilen bağlantıları silin.
+The server failed to answer these requests (5xx). Search engines slow down and drop pages that keep failing.	Sunucu bu istekleri yanıtlayamadı (5xx). Arama motorları sürekli hata veren sayfaları daha seyrek tarar ve dizinden çıkarır.
+Look in the server's error log for the cause. If the errors come only while crawling, the server may be overloaded: crawl it more slowly.	Nedeni sunucunun hata kayıtlarında arayın. Hatalar yalnızca tarama sırasında çıkıyorsa sunucu aşırı yükleniyor olabilir: daha yavaş tarayın.
+robots.txt doesn't let crawlers fetch these URLs. Their content can't be read, though the address can still appear in search results.	robots.txt bu URL'lerin alınmasına izin vermiyor. İçerikleri okunamaz ama adresleri arama sonuçlarında yine de çıkabilir.
+Check that each block is meant. Remove the rule for pages that should be found; to keep a page out of search, allow crawling and use noindex.	Her engelin bilerek konduğunu doğrulayın. Bulunması gereken sayfalar için kuralı kaldırın; bir sayfayı aramadan uzak tutmak için taramaya izin verip noindex kullanın.
+These URLs send visitors on to another address. One redirect does little harm, but links through them cost an extra request.	Bu URL'ler ziyaretçiyi başka bir adrese gönderiyor. Tek yönlendirme pek zarar vermez ama bu bağlantılar fazladan bir istek demektir.
+Change internal links to the final address. Use a permanent redirect (301 or 308) where the move is permanent.	Site içi bağlantıları son adrese çevirin. Taşınma kalıcıysa kalıcı yönlendirme (301 veya 308) kullanın.
+These redirects lead back to a URL already passed, so nobody ever reaches a page.	Bu yönlendirmeler daha önce geçilen bir URL'ye dönüyor; kimse bir sayfaya ulaşamıyor.
+Follow the chain in the Redirect Chains report and change the rule that points back, so that it ends at a working page.	Yönlendirme Zincirleri raporunda zinciri izleyin ve geri döndüren kuralı, çalışan bir sayfada bitecek şekilde değiştirin.
+These redirects lead to another redirect. Each step adds waiting time, and crawlers give up after too many.	Bu yönlendirmeler başka bir yönlendirmeye gidiyor. Her adım bekleme süresini uzatır, çok uzarsa tarayıcılar vazgeçer.
+Redirect the first URL straight to the last one, and update internal links to it.	İlk URL'yi doğrudan sonuncusuna yönlendirin, site içi bağlantıları da ona çevirin.
+robots.txt blocks these files, such as scripts, styles or images. Without them a search engine may see a broken page.	robots.txt bu dosyaları (betik, stil, görsel gibi) engelliyor. Onlar olmadan arama motoru sayfayı bozuk görebilir.
+Allow the files a page needs to show its content. Keep blocks only for files that don't change what is seen.	Sayfanın içeriğini göstermesi için gereken dosyalara izin verin. Engeli yalnızca görünümü değiştirmeyen dosyalarda bırakın.
+A meta refresh tag in these pages sends visitors to another URL. It is slower and less clear than a redirect by the server.	Bu sayfalardaki meta refresh etiketi ziyaretçiyi başka bir URL'ye gönderiyor. Sunucu yönlendirmesinden daha yavaş ve daha belirsizdir.
+Replace the tag with a 301 redirect on the server.	Etiketin yerine sunucuda 301 yönlendirmesi kullanın.
+A Refresh header on these pages sends visitors to another URL. Not every crawler follows it.	Bu sayfalardaki Refresh başlığı ziyaretçiyi başka bir URL'ye gönderiyor. Her tarayıcı bunu izlemez.
+Replace the header with a 301 redirect.	Başlığın yerine 301 yönlendirmesi kullanın.
+These URLs aren't encrypted. Browsers mark such pages as not secure, and others on the network can read or change them.	Bu URL'ler şifreli değil. Tarayıcılar bu sayfaları güvenli değil diye işaretler, ağdaki başkaları içeriği okuyup değiştirebilir.
+Install a certificate, redirect every HTTP URL to HTTPS, and link to the HTTPS address.	Sertifika kurun, tüm HTTP URL'lerini HTTPS'e yönlendirin ve bağlantıları HTTPS adresine verin.
+These HTTPS pages load files over HTTP. Browsers block many of them, so parts of the page may be missing.	Bu HTTPS sayfaları bazı dosyaları HTTP ile yüklüyor. Tarayıcılar çoğunu engeller, sayfanın bir kısmı eksik kalabilir.
+Change the addresses of those images, scripts and styles to HTTPS.	Bu görsel, betik ve stil adreslerini HTTPS'e çevirin.
+A form on these pages sends what people type to an HTTP address, where others can read it.	Bu sayfalardaki bir form, yazılanları HTTP adresine gönderiyor; başkaları okuyabilir.
+Change the form's action to an HTTPS URL.	Formun action adresini HTTPS yapın.
+These pages hold a form and are served over HTTP. The page can be changed on its way, so what is typed isn't safe.	Bu sayfalarda form var ve HTTP ile sunuluyorlar. Sayfa yolda değiştirilebilir, yazılanlar güvende değildir.
+Serve the page over HTTPS and redirect the HTTP address to it.	Sayfayı HTTPS ile sunun, HTTP adresini ona yönlendirin.
+These pages don't send Strict-Transport-Security, the header that tells browsers to use only HTTPS for the site.	Bu sayfalar, tarayıcıya site için yalnızca HTTPS kullanmasını söyleyen Strict-Transport-Security başlığını göndermiyor.
+Once the whole site works over HTTPS, send the header with a max-age. Start with a short time and raise it.	Sitenin tamamı HTTPS ile çalışınca başlığı bir max-age değeriyle gönderin. Kısa süreyle başlayıp artırın.
+These pages don't send a Content-Security-Policy. The header limits what a page may load, which helps against injected scripts.	Bu sayfalar Content-Security-Policy göndermiyor. Bu başlık sayfanın neleri yükleyebileceğini sınırlar, araya sokulan betiklere karşı korur.
+Write a policy that names the sources you use. Try it first with Content-Security-Policy-Report-Only.	Kullandığınız kaynakları sayan bir ilke yazın. Önce Content-Security-Policy-Report-Only ile deneyin.
+These pages don't send X-Content-Type-Options. Without it a browser may guess a file's type and run something it shouldn't.	Bu sayfalar X-Content-Type-Options göndermiyor. Bu olmadan tarayıcı dosya türünü tahmin edip çalıştırmaması gereken bir şeyi çalıştırabilir.
+Send X-Content-Type-Options: nosniff with every answer, and check that each file has the right Content-Type.	Her yanıtla X-Content-Type-Options: nosniff gönderin ve her dosyanın Content-Type değerinin doğru olduğunu kontrol edin.
+These pages don't send X-Frame-Options, so another site can show them in a frame and trick people into clicking.	Bu sayfalar X-Frame-Options göndermiyor; başka bir site onları çerçeve içinde gösterip insanları kandırarak tıklatabilir.
+Send X-Frame-Options: SAMEORIGIN or DENY. The frame-ancestors rule of Content-Security-Policy does the same job.	X-Frame-Options: SAMEORIGIN veya DENY gönderin. Content-Security-Policy'nin frame-ancestors kuralı da aynı işi görür.
+These pages send no Referrer-Policy that keeps full addresses from leaking to other sites.	Bu sayfalar, tam adreslerin başka sitelere sızmasını önleyen bir Referrer-Policy göndermiyor.
+Send a policy such as strict-origin-when-cross-origin.	strict-origin-when-cross-origin gibi bir ilke gönderin.
+Links on these pages open another site in a new tab without rel="noopener". In old browsers the opened page can control this one.	Bu sayfalardaki bazı bağlantılar başka bir siteyi rel="noopener" olmadan yeni sekmede açıyor. Eski tarayıcılarda açılan sayfa bunu yönlendirebilir.
+Add rel="noopener" to links with target="_blank" that lead to other sites.	Başka sitelere giden target="_blank" bağlantılarına rel="noopener" ekleyin.
+These pages load files from addresses that start with //, so the files come over HTTP whenever the page does.	Bu sayfalar // ile başlayan adreslerden dosya yüklüyor; sayfa HTTP ile açılırsa dosyalar da HTTP ile gelir.
+Write the full https:// address.	Adresi https:// ile tam yazın.
+The server sends these files without a Content-Type, or with one that doesn't fit the file's extension. Browsers may refuse to use them.	Sunucu bu dosyaları Content-Type olmadan ya da uzantısına uymayan bir türle gönderiyor. Tarayıcılar kullanmayı reddedebilir.
+Set the right type on the server, such as text/css for a style sheet.	Sunucuda doğru türü ayarlayın; örneğin stil dosyası için text/css.
+The path of these URLs holds two slashes in a row. Often it is the same page as the one with a single slash, so there are two addresses for one page.	Bu URL'lerin yolunda art arda iki eğik çizgi var. Çoğu zaman tek çizgili adresle aynı sayfadır; yani bir sayfanın iki adresi olur.
+Find the link or template that adds the extra slash, correct it, and redirect to the clean address.	Fazla çizgiyi ekleyen bağlantıyı veya şablonu bulup düzeltin, temiz adrese yönlendirin.
+These URLs hold characters outside plain ASCII. They work, but turn into long codes when shared.	Bu URL'lerde ASCII dışı karakterler var. Çalışırlar ama paylaşıldığında uzun kodlara dönüşürler.
+Use plain letters in new URLs where you can. If you change an existing one, redirect the old address.	Yeni URL'lerde mümkünse düz harfler kullanın. Var olanı değiştirirseniz eski adresi yönlendirin.
+These URLs hold capital letters. Most servers treat /Page and /page as two addresses, which can make duplicates.	Bu URL'lerde büyük harf var. Çoğu sunucu /Sayfa ile /sayfa adreslerini ayrı sayar, bu da yinelenen sayfalar doğurabilir.
+Use lower case in URLs and redirect the other spellings.	URL'lerde küçük harf kullanın, diğer yazımları yönlendirin.
+These URLs have parameters after a question mark. Sorting and filtering can make endless addresses for the same content.	Bu URL'lerde soru işaretinden sonra parametreler var. Sıralama ve filtreler aynı içerik için sonsuz adres üretebilir.
+Leave out parameters that don't change the content, and give the variants a canonical to the main page.	İçeriği değiştirmeyen parametreleri kaldırın, kalan çeşitlere ana sayfayı gösteren canonical verin.
+Words in these URLs are joined by underscores. Search engines read hyphens as a gap between words, but not underscores.	Bu URL'lerde kelimeler alt çizgiyle birleşmiş. Arama motorları tireyi kelime arası sayar, alt çizgiyi saymaz.
+Use hyphens in new URLs. Existing ones that do well are seldom worth changing.	Yeni URL'lerde tire kullanın. İyi giden eski adresleri değiştirmeye genellikle değmez.
+These URLs are longer than the limit in the configuration. Long addresses are hard to read and share.	Bu URL'ler ayarlardaki sınırdan uzun. Uzun adresleri okumak ve paylaşmak zordur.
+Keep new URLs short and descriptive. Change an old one only with good reason, and redirect it.	Yeni URL'leri kısa ve açıklayıcı tutun. Eskisini ancak iyi bir nedenle değiştirin ve yönlendirin.
+A folder name appears more than once in these paths. It often comes from a wrong relative link, which can make endless URLs.	Bu yollarda bir klasör adı birden çok geçiyor. Genellikle yanlış bir göreli bağlantıdan doğar ve sonsuz URL üretebilir.
+Look at the pages that link here. If the link is relative, write it from the root or in full.	Buraya bağlantı veren sayfalara bakın. Bağlantı göreliyse kökten başlayarak ya da tam yazın.
+These URLs hold a space. Links to them break easily when copied.	Bu URL'lerde boşluk var. Kopyalanınca bağlantılar kolayca bozulur.
+Use hyphens instead of spaces and redirect the old address.	Boşluk yerine tire kullanın, eski adresi yönlendirin.
+These look like results pages of the site's own search. They can be endless and seldom help people who come from a search engine.	Bunlar sitenin kendi arama sonuç sayfalarına benziyor. Sonsuz sayıda olabilir ve arama motorundan gelenlere pek yaramaz.
+Don't link to search results, and keep crawlers away from them with robots.txt.	Arama sonuçlarına bağlantı vermeyin, tarayıcıları robots.txt ile uzak tutun.
+These URLs carry Google Analytics campaign parameters. Inside a site they make duplicates and overwrite where a visit came from.	Bu URL'lerde Google Analytics kampanya parametreleri var. Site içinde yinelenen adresler yaratır ve ziyaretin kaynağını bozar.
+Remove the parameters from internal links. Use them only in campaigns that bring people to the site.	Site içi bağlantılardan bu parametreleri kaldırın. Yalnızca siteye insan getiren kampanyalarda kullanın.
+These pages link to a place within a page (#name) that doesn't exist, so the browser doesn't jump anywhere.	Bu sayfalar, bir sayfanın içinde olmayan bir yere (#ad) bağlantı veriyor; tarayıcı hiçbir yere atlamaz.
+Correct the name after the #, or give the target element that id.	# işaretinden sonraki adı düzeltin ya da hedef öğeye o id'yi verin.
+These pages have no title, or an empty one. The title is usually the link people see in search results, so a search engine has to make one up.	Bu sayfaların başlığı yok ya da boş. Başlık genellikle arama sonuçlarında görünen bağlantıdır; yoksa arama motoru kendisi uydurur.
+Write a short, unique title that says what the page is about.	Sayfanın ne hakkında olduğunu söyleyen kısa ve benzersiz bir başlık yazın.
+These pages have more than one title tag. Which one a search engine uses is out of your hands.	Bu sayfalarda birden çok title etiketi var. Arama motorunun hangisini kullanacağı size bağlı olmaz.
+Keep one title. Two often means that a theme and a plugin each add their own.	Tek başlık bırakın. İki başlık çoğu zaman temanın ve bir eklentinin ayrı ayrı eklemesinden olur.
+These pages share their title with another page, so people and search engines can't tell them apart.	Bu sayfaların başlığı başka bir sayfayla aynı; insanlar ve arama motorları onları ayırt edemez.
+Give each page its own title. If the pages are the same, keep one and redirect or canonicalise the rest.	Her sayfaya kendi başlığını verin. Sayfalar aynıysa birini bırakıp diğerlerini yönlendirin ya da canonical verin.
+These titles have more characters than the limit in the configuration. Their end may be cut off in search results.	Bu başlıklar ayarlardaki karakter sınırından uzun. Arama sonuçlarında sonları kesilebilir.
+Shorten the title, or put the important words first.	Başlığı kısaltın ya da önemli kelimeleri başa alın.
+These titles are shorter than the limit in the configuration. There is room to say more about the page.	Bu başlıklar ayarlardaki alt sınırdan kısa. Sayfayı daha iyi anlatmaya yer var.
+Add words that describe the page, where it helps. A short title that says it all can stay.	İşe yarıyorsa sayfayı anlatan kelimeler ekleyin. Her şeyi anlatan kısa bir başlık kalabilir.
+These titles are wider than the space search results usually give, so their end may be cut off.	Bu başlıklar arama sonuçlarında genellikle ayrılan alandan geniş; sonları kesilebilir.
+These titles fill only a small part of the space search results give them.	Bu başlıklar arama sonuçlarında ayrılan alanın küçük bir kısmını dolduruyor.
+Use the room to describe the page better, where it helps.	İşe yarıyorsa kalan yeri sayfayı daha iyi anlatmak için kullanın.
+The title of these pages is the same as their main heading. That is fine for people, but misses a chance to use other words.	Bu sayfaların başlığı ana başlıkla (H1) aynı. İnsanlar için sorun değil ama başka kelimeler kullanma fırsatı kaçar.
+Where it makes sense, use words in the title that people search for and the heading doesn't have.	Uygunsa title içinde, H1'de geçmeyen ama insanların aradığı kelimeleri kullanın.
+The title of these pages isn't inside the head, so search engines may ignore it.	Bu sayfaların title etiketi head içinde değil; arama motorları dikkate almayabilir.
+Move the title into the head. If it looks right in the source, an element before it may have closed the head early.	title etiketini head içine taşıyın. Kaynakta doğru görünüyorsa ondan önceki bir öğe head'i erken kapatmış olabilir.
+These pages have more than one meta description. Which one a search engine uses is out of your hands.	Bu sayfalarda birden çok meta açıklama var. Arama motorunun hangisini kullanacağı size bağlı olmaz.
+Keep one description. Check whether a theme and a plugin each add their own.	Tek açıklama bırakın. Temanın ve bir eklentinin ayrı ayrı ekleyip eklemediğine bakın.
+These pages have no meta description. Search engines then pick text from the page for the result, which may not be what you'd choose.	Bu sayfalarda meta açıklama yok. Arama motorları sonuçta göstermek için sayfadan metin seçer; bu sizin seçeceğiniz metin olmayabilir.
+Write a sentence or two for the important pages that says what a visitor will find.	Önemli sayfalara, ziyaretçinin ne bulacağını söyleyen bir iki cümle yazın.
+These pages share their meta description with another page, so the results look alike.	Bu sayfaların meta açıklaması başka bir sayfayla aynı; arama sonuçları birbirine benzer.
+Write a description of its own for each page, or leave it out where you can't.	Her sayfaya kendi açıklamasını yazın, yazamıyorsanız boş bırakın.
+These descriptions have more characters than the limit in the configuration. Their end may be cut off in search results.	Bu açıklamalar ayarlardaki karakter sınırından uzun. Arama sonuçlarında sonları kesilebilir.
+Say the important part first, or shorten the text.	Önemli kısmı başta söyleyin ya da metni kısaltın.
+These descriptions are shorter than the limit in the configuration. There is room to tell people more.	Bu açıklamalar ayarlardaki alt sınırdan kısa. İnsanlara daha fazlasını anlatmaya yer var.
+Add what makes the page worth a visit.	Sayfayı ziyaret etmeye değer kılan şeyi ekleyin.
+These descriptions are wider than the space search results usually give, so their end may be cut off.	Bu açıklamalar arama sonuçlarında genellikle ayrılan alandan geniş; sonları kesilebilir.
+These descriptions fill only a small part of the space search results give them.	Bu açıklamalar arama sonuçlarında ayrılan alanın küçük bir kısmını dolduruyor.
+Use the room to say what a visitor will find.	Kalan yeri ziyaretçinin ne bulacağını anlatmak için kullanın.
+The meta description of these pages isn't inside the head, so search engines may ignore it.	Bu sayfaların meta açıklaması head içinde değil; arama motorları dikkate almayabilir.
+Move it into the head. If it looks right in the source, an element before it may have closed the head early.	head içine taşıyın. Kaynakta doğru görünüyorsa ondan önceki bir öğe head'i erken kapatmış olabilir.
+These pages have no main heading (H1), or an empty one. It tells people and search engines what the page is about.	Bu sayfalarda ana başlık (H1) yok ya da boş. Bu başlık insanlara ve arama motorlarına sayfanın konusunu söyler.
+Mark the page's visible title as an H1. If it is an image, give the image alt text.	Sayfada görünen başlığı H1 yapın. Başlık bir görselse ona alt metni verin.
+These pages have more than one H1. HTML allows it, but the main subject becomes less clear.	Bu sayfalarda birden çok H1 var. HTML buna izin verir ama ana konu belirsizleşir.
+Keep one H1 for the page's subject and use H2 to H6 for its sections.	Sayfanın konusu için tek H1 bırakın, bölümler için H2-H6 kullanın.
+These pages share their H1 with another page. They may be about the same thing, or not say what sets them apart.	Bu sayfaların H1 başlığı başka bir sayfayla aynı. Aynı konuda olabilirler ya da farklarını söylemiyor olabilirler.
+Give each page a heading of its own.	Her sayfaya kendi başlığını verin.
+These main headings are longer than the limit in the configuration. Long headings are hard to take in at a glance.	Bu ana başlıklar ayarlardaki sınırdan uzun. Uzun başlığı bir bakışta kavramak zordur.
+Shorten the heading and move the detail into the text.	Başlığı kısaltın, ayrıntıyı metne taşıyın.
+The H1 of these pages is an image, and its alt text stands in for the heading. Often it is the logo.	Bu sayfaların H1'i bir görsel; başlık yerine onun alt metni geçiyor. Çoğu zaman bu logodur.
+Use text for the main heading. If it is a logo, take it out of the H1 and mark the page's real title instead.	Ana başlıkta metin kullanın. Görsel logoysa H1'den çıkarıp sayfanın gerçek başlığını H1 yapın.
+The H1 isn't the first heading on these pages. People who move through a page by its headings meet the sections before the subject.	Bu sayfalarda H1 ilk başlık değil. Sayfada başlıklarla gezinenler konudan önce bölümlerle karşılaşır.
+Put the H1 before the other headings, and don't use headings only for their looks.	H1'i diğer başlıklardan önceye alın, başlıkları sırf görünüşü için kullanmayın.
+These pages have no H2. Subheadings help people find their way through longer text.	Bu sayfalarda H2 yok. Alt başlıklar uzun metinde yol bulmayı kolaylaştırır.
+Split longer pages into sections with an H2 each. A short page may not need one.	Uzun sayfaları her biri H2 taşıyan bölümlere ayırın. Kısa sayfada gerekmeyebilir.
+These pages have more than one H2. That is normal; the list helps you check that each one is used as a heading.	Bu sayfalarda birden çok H2 var. Bu normaldir; liste her birinin başlık olarak kullanıldığını denetlemenize yarar.
+Nothing to do if the H2s name sections. Use other tags for text that is only styled as a heading.	H2'ler bölümleri adlandırıyorsa bir şey yapmayın. Yalnızca başlık gibi görünen metinde başka etiket kullanın.
+The first H2 of these pages is also used on another page. It often comes from the template.	Bu sayfaların ilk H2'si başka bir sayfada da var. Çoğu zaman şablondan gelir.
+Use headings that describe the page's own sections. Menus and sidebars need no H2.	Sayfanın kendi bölümlerini anlatan başlıklar kullanın. Menü ve kenar çubuklarında H2 gerekmez.
+These subheadings are longer than the limit in the configuration.	Bu alt başlıklar ayarlardaki sınırdan uzun.
+Shorten them and move the detail into the text below.	Kısaltın, ayrıntıyı altındaki metne taşıyın.
+An H2 comes before any H1 on these pages, so the outline starts in the middle.	Bu sayfalarda H1'den önce bir H2 geliyor; sayfanın düzeni ortadan başlıyor.
+Start the page with its H1 and put the H2s under it.	Sayfaya H1 ile başlayın, H2'leri onun altına koyun.
+These pages are exact copies of another page. Search engines show only one of them, and links are split between the copies.	Bu sayfalar başka bir sayfanın birebir kopyası. Arama motorları yalnızca birini gösterir, bağlantılar kopyalar arasında bölünür.
+Keep one address and redirect the others to it, or name it in a canonical tag on each copy.	Tek adres bırakıp diğerlerini ona yönlendirin ya da her kopyada canonical etiketiyle onu gösterin.
+These pages are much like another page, with only small differences in the text.	Bu sayfalar, metinde küçük farklarla başka bir sayfaya çok benziyor.
+Merge pages that serve the same purpose. Give the others more content of their own.	Aynı amaca hizmet eden sayfaları birleştirin. Diğerlerine kendilerine ait daha çok içerik ekleyin.
+These pages have fewer words than the limit in the configuration. They may not answer what a visitor came for.	Bu sayfalarda ayarlardaki sınırdan az kelime var. Ziyaretçinin aradığını karşılamıyor olabilirler.
+Check that the page does its job. Add what is missing, or merge it with a related page. Contact pages and the like can be short.	Sayfanın işini gördüğünü kontrol edin. Eksiği tamamlayın ya da ilgili bir sayfayla birleştirin. İletişim gibi sayfalar kısa olabilir.
+The text of these pages is hard to read by the Flesch score, about the level of a college student.	Bu sayfaların metni Flesch puanına göre zor okunuyor; yaklaşık üniversite öğrencisi düzeyinde.
+Use shorter sentences and everyday words, if the readers aren't specialists.	Okurlar uzman değilse daha kısa cümleler ve gündelik kelimeler kullanın.
+The text of these pages is very hard to read by the Flesch score, about the level of a scientific paper.	Bu sayfaların metni Flesch puanına göre çok zor okunuyor; yaklaşık bilimsel makale düzeyinde.
+Split long sentences and replace difficult words, unless the text is meant for specialists.	Metin uzmanlara yönelik değilse uzun cümleleri bölün, zor kelimeleri değiştirin.
+These pages still hold placeholder text (lorem ipsum). Visitors see an unfinished page.	Bu sayfalarda hâlâ yer tutucu metin (lorem ipsum) var. Ziyaretçiler bitmemiş bir sayfa görür.
+Replace it with real text, or take the page offline until it is ready.	Gerçek metinle değiştirin ya da hazır olana kadar sayfayı yayından kaldırın.
+These pages say that something wasn't found but answer 200 (OK). Search engines keep crawling pages that hold nothing.	Bu sayfalar bir şeyin bulunamadığını yazıyor ama 200 (OK) yanıtı veriyor. Arama motorları boş sayfaları taramayı sürdürür.
+Answer 404 or 410 for pages that don't exist, or redirect to a page that replaces them.	Olmayan sayfalar için 404 veya 410 yanıtı verin ya da yerine geçen sayfaya yönlendirin.
+The spelling check found words on these pages that aren't in the dictionary. Mistakes make a page look careless.	Yazım denetimi bu sayfalarda sözlükte olmayan kelimeler buldu. Hatalar sayfayı özensiz gösterir.
+Correct the mistakes. Add names and terms that are right to your dictionary in the configuration.	Hataları düzeltin. Doğru olan ad ve terimleri ayarlardan sözlüğünüze ekleyin.
+The grammar check found possible mistakes in the text of these pages.	Dil bilgisi denetimi bu sayfaların metninde olası hatalar buldu.
+Read each one in its sentence and correct what is wrong. Rules that don't suit your text can be switched off in the configuration.	Her birini cümlesinde okuyup yanlış olanı düzeltin. Metninize uymayan kuralları ayarlardan kapatabilirsiniz.
+These images have an empty alt attribute somewhere they are used. That is right for decoration, but an image that tells something needs a text.	Bu görsellerin kullanıldığı yerlerden birinde alt özniteliği boş. Süs için bu doğrudur ama bir şey anlatan görselin metne ihtiyacı vardır.
+Describe what the image shows in a few words. Leave the alt empty only for decoration.	Görselin ne gösterdiğini birkaç kelimeyle yazın. alt değerini yalnızca süs görsellerinde boş bırakın.
+These images have no alt attribute at all. Screen readers may then read out the file name.	Bu görsellerde alt özniteliği hiç yok. Ekran okuyucular bunun yerine dosya adını okuyabilir.
+Add an alt attribute: a short description, or an empty one for decoration.	alt özniteliği ekleyin: kısa bir açıklama, süs görsellerinde ise boş değer.
+These image files are larger than the limit in the configuration. They slow the page down, most of all on phones.	Bu görsel dosyaları ayarlardaki sınırdan büyük. Sayfayı, en çok da telefonda, yavaşlatır.
+Save them at the size they are shown, compress them, and use a modern format such as WebP or AVIF.	Gösterildikleri boyutta kaydedin, sıkıştırın ve WebP ya da AVIF gibi yeni bir biçim kullanın.
+The alt text of these images is longer than the limit in the configuration. Screen readers read it in one go.	Bu görsellerin alt metni ayarlardaki sınırdan uzun. Ekran okuyucular bunu tek seferde okur.
+Shorten it to what matters. Put longer explanations in the text of the page.	Önemli olana indirin. Uzun açıklamayı sayfanın metnine koyun.
+These images have no width and height. The browser can't keep room for them, so the page jumps while it loads.	Bu görsellerde genişlik ve yükseklik yok. Tarayıcı yer ayıramaz, sayfa yüklenirken zıplar.
+Add width and height to the img tag, and use CSS to scale it.	img etiketine width ve height ekleyin, ölçeklemeyi CSS ile yapın.
+These images have no title attribute, the text shown when the pointer rests on them. It is optional and matters far less than alt text.	Bu görsellerde, üzerine gelince görünen title özniteliği yok. İsteğe bağlıdır ve alt metninden çok daha az önemlidir.
+Add a title only where it tells more than the alt text does.	Yalnızca alt metninden fazlasını söylediği yerde title ekleyin.
+The canonical of these pages names another URL, so search engines are asked to index that one instead.	Bu sayfaların canonical etiketi başka bir URL'yi gösteriyor; arama motorlarından onu dizine eklemeleri isteniyor.
+Check that each canonical is meant and leads to the same content. Link to the canonical address within the site.	Her canonical'ın bilerek konduğunu ve aynı içeriğe gittiğini doğrulayın. Site içinde canonical adrese bağlantı verin.
+These pages have no canonical. If the same content has several addresses, search engines choose one by themselves.	Bu sayfalarda canonical yok. Aynı içeriğin birkaç adresi varsa arama motorları birini kendisi seçer.
+Add a canonical to every page that can be indexed, most often to its own address.	Dizine eklenebilen her sayfaya canonical ekleyin; çoğunlukla kendi adresini gösterir.
+These pages have more than one canonical, for example one in the HTML and one in the HTTP header.	Bu sayfalarda birden çok canonical var; örneğin biri HTML'de, biri HTTP başlığında.
+Keep one, in one place.	Tek bir yerde tek canonical bırakın.
+The canonical of these pages leads to a URL that can't be indexed: it redirects, fails, is blocked or is set to noindex.	Bu sayfaların canonical'ı dizine eklenemeyen bir URL'ye gidiyor: yönlendiriyor, hata veriyor, engelli ya da noindex.
+Point the canonical at a working page that may be indexed.	Canonical'ı çalışan ve dizine eklenebilen bir sayfaya yöneltin.
+These pages name different canonical URLs at the same time. Search engines are likely to ignore them all.	Bu sayfalar aynı anda farklı canonical URL'ler gösteriyor. Arama motorları büyük olasılıkla hepsini yok sayar.
+Decide which address is the main one and remove the others. Look in both the HTML and the HTTP header.	Hangi adresin ana adres olduğuna karar verip diğerlerini kaldırın. Hem HTML'e hem HTTP başlığına bakın.
+The canonical of these pages is a relative address. It is allowed, but a copy on a test domain would then name itself.	Bu sayfaların canonical'ı göreli bir adres. Buna izin vardır ama deneme alan adındaki bir kopya o zaman kendini gösterir.
+Write the full address with https:// and the host name.	Adresi https:// ve alan adıyla tam yazın.
+The canonical of these pages names a URL that no page of the site links to. Only the canonical leads there.	Bu sayfaların canonical'ı, sitede hiçbir sayfanın bağlantı vermediği bir URL'yi gösteriyor. Oraya yalnızca canonical gidiyor.
+Link to the canonical address from menus and text instead of the variant.	Menülerde ve metinde çeşit yerine canonical adrese bağlantı verin.
+The canonical tag of these pages also has hreflang, lang or media. Search engines ignore a canonical written like that.	Bu sayfaların canonical etiketinde hreflang, lang ya da media da var. Arama motorları böyle yazılan canonical'ı yok sayar.
+Keep only rel="canonical" and href, and write hreflang or media in link tags of their own.	Yalnızca rel="canonical" ve href bırakın; hreflang ya da media'yı ayrı link etiketlerine yazın.
+The canonical of these pages holds a # part. Search engines don't index fragments as pages of their own.	Bu sayfaların canonical adresinde # bölümü var. Arama motorları bu parçaları ayrı sayfa olarak dizine eklemez.
+Remove everything from the # on.	# işaretinden sonrasını kaldırın.
+The canonical of these pages isn't inside the head. Search engines ignore it there.	Bu sayfaların canonical'ı head içinde değil. Arama motorları onu orada dikkate almaz.
+These pages ask search engines not to index them, so they won't appear in results.	Bu sayfalar arama motorlarından dizine eklememelerini istiyor; sonuçlarda görünmezler.
+Check that each one is meant to stay out of search. Remove noindex from pages that should be found.	Her birinin bilerek arama dışında tutulduğunu doğrulayın. Bulunması gereken sayfalardan noindex'i kaldırın.
+These pages ask search engines not to follow any of their links. Pages linked only from here may never be found.	Bu sayfalar arama motorlarından hiçbir bağlantılarını izlememelerini istiyor. Yalnızca buradan bağlanan sayfalar hiç bulunmayabilir.
+Remove nofollow unless you have a reason. To qualify a single link, use rel on that link.	Bir nedeniniz yoksa nofollow'u kaldırın. Tek bir bağlantı için o bağlantıda rel kullanın.
+These pages use the directive none, which means noindex and nofollow together: they stay out of search, and their links aren't followed.	Bu sayfalar none yönergesini kullanıyor; bu, noindex ve nofollow demektir: aramada çıkmazlar, bağlantıları izlenmez.
+Remove it from pages that should be found.	Bulunması gereken sayfalardan kaldırın.
+These pages don't let search engines show a text or video preview. A result without a preview gets fewer clicks.	Bu sayfalar arama motorlarının metin ya da video önizlemesi göstermesine izin vermiyor. Önizlemesiz sonuç daha az tıklanır.
+Remove nosnippet unless the text must not be shown. max-snippet can limit its length instead.	Metnin gösterilmemesi gerekmiyorsa nosnippet'i kaldırın. Uzunluğu sınırlamak için max-snippet kullanılabilir.
+The rel="next" or rel="prev" URL of these pages isn't also a normal link on the page. Google doesn't use rel next and prev, so it may not find the other pages.	Bu sayfaların rel="next" veya rel="prev" adresi sayfada normal bir bağlantı olarak yok. Google rel next ve prev kullanmaz, diğer sayfaları bulamayabilir.
+Add links with an href to the next and previous pages.	Sonraki ve önceki sayfalara href taşıyan bağlantılar ekleyin.
+A rel="next" or rel="prev" URL of these pages doesn't answer 200, so the series is broken there.	Bu sayfaların rel="next" veya rel="prev" adreslerinden biri 200 yanıtı vermiyor; seri orada kopuyor.
+Correct the address, or leave the tag out on the first and last pages.	Adresi düzeltin ya da ilk ve son sayfada etiketi kaldırın.
+A rel="next" or rel="prev" URL of these pages isn't linked from any page of the site.	Bu sayfaların rel="next" veya rel="prev" adreslerinden birine sitede hiçbir sayfa bağlantı vermiyor.
+Link the pages of the series with normal links.	Serinin sayfalarını normal bağlantılarla birbirine bağlayın.
+These pages are part of a series but can't be indexed. In time their links may no longer be followed, and what is listed there gets harder to find.	Bu sayfalar bir serinin parçası ama dizine eklenemiyor. Zamanla bağlantıları izlenmeyebilir, orada listelenenler zor bulunur.
+Let each page of the series be indexed, with a canonical to itself and not to the first page.	Serideki her sayfanın dizine eklenmesine izin verin; canonical ilk sayfayı değil kendisini göstersin.
+These pages name more than one next or previous page, so the order of the series isn't clear.	Bu sayfalar birden çok sonraki ya da önceki sayfa gösteriyor; serinin sırası belirsiz.
+Keep one rel="next" and one rel="prev".	Tek rel="next" ve tek rel="prev" bırakın.
+The next or previous URL of these pages leads back to the page itself or to one already passed.	Bu sayfaların sonraki ya da önceki adresi sayfanın kendisine veya geçilmiş bir sayfaya dönüyor.
+Correct the template so that each page names its own neighbours.	Şablonu, her sayfa kendi komşularını gösterecek şekilde düzeltin.
+The pages of the series don't agree: the next page doesn't name this one as its previous page, or the other way round.	Serinin sayfaları birbirini tutmuyor: sonraki sayfa bunu önceki sayfası olarak göstermiyor ya da tersi.
+Make sure that page 2 names pages 1 and 3, and that both name page 2.	2. sayfanın 1 ve 3'ü, onların da 2'yi gösterdiğinden emin olun.
+An hreflang URL of these pages doesn't answer 200: it redirects, fails or is blocked. Search engines ignore it.	Bu sayfaların hreflang adreslerinden biri 200 yanıtı vermiyor: yönlendiriyor, hata veriyor ya da engelli. Arama motorları onu yok sayar.
+Name the final, working address of each language version.	Her dil sürümü için son ve çalışan adresi yazın.
+An hreflang URL of these pages isn't linked from any page of the site. Crawlers find it only through hreflang.	Bu sayfaların hreflang adreslerinden birine sitede hiçbir sayfa bağlantı vermiyor. Tarayıcılar onu yalnızca hreflang ile bulur.
+Link to the language versions, for example with a language menu.	Dil sürümlerine örneğin bir dil menüsüyle bağlantı verin.
+A language version these pages name doesn't name them back. Search engines ignore hreflang that isn't confirmed from both sides.	Bu sayfaların gösterdiği bir dil sürümü onları geri göstermiyor. Arama motorları iki taraftan doğrulanmayan hreflang'ı yok sayar.
+Put the same full set of hreflang tags on every version.	Her sürüme aynı tam hreflang kümesini koyun.
+Another version names these pages with a different language or region code than they use for themselves.	Başka bir sürüm bu sayfaları, kendilerinin kullandığından farklı bir dil ya da bölge koduyla gösteriyor.
+Use the same code for a page everywhere.	Bir sayfa için her yerde aynı kodu kullanın.
+A language version these pages name has a canonical to another URL, so the hreflang and the canonical disagree.	Bu sayfaların gösterdiği bir dil sürümünün canonical'ı başka bir URL'ye gidiyor; hreflang ile canonical çelişiyor.
+Name the canonical address of each version in hreflang, and let each version's canonical name itself.	hreflang'da her sürümün canonical adresini yazın; her sürümün canonical'ı kendisini göstersin.
+A language version these pages name is set to noindex, so it can't be shown to people of that language.	Bu sayfaların gösterdiği bir dil sürümü noindex; o dili konuşanlara gösterilemez.
+Remove the noindex, or take that version out of the hreflang set.	noindex'i kaldırın ya da o sürümü hreflang kümesinden çıkarın.
+These pages use an hreflang code that isn't valid. Common mistakes are en-UK for en-GB, or a region without a language.	Bu sayfalar geçerli olmayan bir hreflang kodu kullanıyor. Sık yapılan hatalar: en-GB yerine en-UK ya da dilsiz bölge.
+Write a two-letter ISO 639-1 language, then a two-letter ISO 3166-1 region if needed, as in en-GB.	İki harfli ISO 639-1 dil kodu, gerekiyorsa ardından iki harfli ISO 3166-1 bölge kodu yazın; örneğin en-GB.
+These pages name more than one URL for the same language and region, so it isn't clear which one to show.	Bu sayfalar aynı dil ve bölge için birden çok URL gösteriyor; hangisinin gösterileceği belirsiz.
+Keep one URL for each code.	Her kod için tek URL bırakın.
+These pages name their other language versions but not themselves.	Bu sayfalar diğer dil sürümlerini gösteriyor ama kendilerini göstermiyor.
+Add an hreflang tag with the page's own code and address.	Sayfanın kendi kodu ve adresiyle bir hreflang etiketi ekleyin.
+The only hreflang on these pages names the page itself, which tells search engines nothing.	Bu sayfalardaki tek hreflang sayfanın kendisini gösteriyor; bu arama motorlarına bir şey söylemez.
+Add the other language versions, or remove the tag if there are none.	Diğer dil sürümlerini ekleyin, yoksa etiketi kaldırın.
+The language in the html tag of these pages isn't the one hreflang gives them. Browsers and screen readers go by the html tag.	Bu sayfaların html etiketindeki dil, hreflang'daki dille aynı değil. Tarayıcılar ve ekran okuyucular html etiketine bakar.
+Set both to the language the page is written in.	İkisini de sayfanın yazıldığı dile ayarlayın.
+The canonical URL of these pages isn't among their hreflang URLs, so the two give different answers.	Bu sayfaların canonical adresi hreflang adresleri arasında yok; ikisi farklı şey söylüyor.
+Use the canonical address in hreflang.	hreflang'da canonical adresi kullanın.
+These pages have no x-default, the version shown to people whose language you don't offer. It is optional.	Bu sayfalarda, dilini sunmadığınız kişilere gösterilecek x-default sürümü yok. İsteğe bağlıdır.
+Add x-default with your general version or your language choice page.	Genel sürümünüz ya da dil seçim sayfanızla x-default ekleyin.
+The hreflang tags of these pages aren't inside the head. Search engines ignore them there.	Bu sayfaların hreflang etiketleri head içinde değil. Arama motorları onları orada dikkate almaz.
+Move them into the head. If they look right in the source, an element before them may have closed the head early.	head içine taşıyın. Kaynakta doğru görünüyorlarsa onlardan önceki bir öğe head'i erken kapatmış olabilir.
+These pages have no structured data. With it a search engine can show extras such as prices, ratings or dates.	Bu sayfalarda yapılandırılmış veri yok. Olursa arama motoru fiyat, puan, tarih gibi ekler gösterebilir.
+Add markup for what the page is about, if there is a feature for it. JSON-LD is the easiest to keep.	Sayfanın konusu için bir özellik varsa işaretleme ekleyin. Bakımı en kolay olan JSON-LD'dir.
+The structured data of these pages uses types, properties or values that Schema.org doesn't define.	Bu sayfaların yapılandırılmış verisi Schema.org'da tanımlı olmayan tür, özellik ya da değer kullanıyor.
+Correct the names the details below list. Spelling and capital letters matter.	Aşağıdaki ayrıntılarda listelenen adları düzeltin. Yazım ve büyük harf önemlidir.
+The structured data of these pages works but uses something Schema.org advises against, or has replaced.	Bu sayfaların yapılandırılmış verisi çalışıyor ama Schema.org'un önermediği ya da yenisiyle değiştirdiği bir şey kullanıyor.
+Change it to what Schema.org recommends now.	Schema.org'un bugün önerdiğine çevirin.
+A property that a rich result needs is missing or wrong on these pages, so Google won't show that result.	Bu sayfalarda zengin sonucun gerektirdiği bir özellik eksik ya da yanlış; Google o sonucu göstermez.
+Add the required properties the details below name.	Aşağıdaki ayrıntılarda adı geçen zorunlu özellikleri ekleyin.
+A property that Google recommends for a rich result is missing on these pages. The result can still appear, with less in it.	Bu sayfalarda Google'ın zengin sonuç için önerdiği bir özellik eksik. Sonuç yine çıkabilir ama daha az bilgiyle.
+Add the recommended properties you have the facts for.	Bilgisi elinizde olan önerilen özellikleri ekleyin.
+The structured data of these pages can't be read, often for a missing comma or quote in the JSON. Search engines ignore all of it.	Bu sayfaların yapılandırılmış verisi okunamıyor; çoğu zaman JSON'da bir virgül ya da tırnak eksiktir. Arama motorları tamamını yok sayar.
+Correct the syntax. Let your system write the JSON instead of putting it together by hand.	Söz dizimini düzeltin. JSON'u elle birleştirmek yerine sisteminize yazdırın.
+These pages can be indexed but no XML sitemap lists them, so search engines may find them later.	Bu sayfalar dizine eklenebilir ama hiçbir XML site haritasında yok; arama motorları onları daha geç bulabilir.
+Add them to the sitemap, or set them to noindex if they shouldn't be found.	Site haritasına ekleyin ya da bulunmamaları gerekiyorsa noindex yapın.
+These pages are in a sitemap but no page of the site links to them. Visitors can't reach them, and they look unimportant.	Bu sayfalar site haritasında var ama sitede hiçbir sayfa onlara bağlantı vermiyor. Ziyaretçiler ulaşamaz, önemsiz görünürler.
+Link to them from related pages, or take them out of the sitemap if they aren't needed.	İlgili sayfalardan bağlantı verin ya da gerekmiyorlarsa site haritasından çıkarın.
+The sitemap lists these URLs though they can't be indexed: they redirect, fail, are set to noindex or name another canonical.	Site haritası, dizine eklenemeyen bu URL'leri listeliyor: yönlendiriyor, hata veriyor, noindex ya da canonical'ı başka adres.
+List only working, canonical pages that may be indexed.	Yalnızca çalışan, canonical ve dizine eklenebilen sayfaları listeleyin.
+More than one sitemap lists these URLs. It does no harm, but makes the reports per sitemap less clear.	Bu URL'ler birden çok site haritasında var. Zararı yoktur ama site haritası bazındaki raporları bulandırır.
+List each URL in one sitemap.	Her URL'yi tek site haritasında listeleyin.
+These sitemaps list more than 50,000 URLs, the most allowed in one file. Search engines may refuse them.	Bu site haritaları, bir dosyada izin verilen en fazla sayı olan 50.000'den çok URL listeliyor. Arama motorları reddedebilir.
+Split the file and name the parts in a sitemap index.	Dosyayı bölün, parçaları bir site haritası dizininde listeleyin.
+These sitemaps are larger than 50 MB unpacked, the most allowed for one file. Search engines may refuse them.	Bu site haritaları açılmış hâliyle, bir dosya için izin verilen 50 MB'tan büyük. Arama motorları reddedebilir.
+These pages are more clicks from the start page than the limit in the configuration. Pages far down are visited less, by people and crawlers.	Bu sayfalar başlangıç sayfasından ayarlardaki sınırdan daha çok tıklama uzakta. Derindeki sayfaları insanlar da tarayıcılar da daha az ziyaret eder.
+Link to the important ones from higher up: categories, related pages or the home page.	Önemli olanlara daha yukarıdan bağlantı verin: kategoriler, ilgili sayfalar ya da ana sayfa.
+These pages have no links to other pages of the site. If there should be some, scripts may add them, or they may not be real links.	Bu sayfalarda sitenin diğer sayfalarına bağlantı yok. Olması gerekiyorsa betikle ekleniyor ya da gerçek bağlantı değil olabilir.
+Open the page. If its links appear only with JavaScript, crawl with rendering; if there are none, add links to related pages.	Sayfayı açın. Bağlantılar yalnızca JavaScript ile çıkıyorsa işleyerek tarayın; hiç yoksa ilgili sayfalara bağlantı ekleyin.
+These pages link to other pages of the site with nofollow, which tells search engines not to trust the link.	Bu sayfalar sitenin diğer sayfalarına nofollow ile bağlantı veriyor; bu, arama motoruna bağlantıya güvenmemesini söyler.
+Remove nofollow from links within the site. Use robots.txt or noindex for pages that shouldn't be found.	Site içi bağlantılardan nofollow'u kaldırın. Bulunmaması gereken sayfalar için robots.txt ya da noindex kullanın.
+Links on these pages have no text, or hold an image without alt text. Nobody can tell where they lead.	Bu sayfalardaki bazı bağlantılarda metin yok ya da içindeki görselin alt metni yok. Nereye gittikleri anlaşılmaz.
+Add text to the link, or alt text to the image in it.	Bağlantıya metin ya da içindeki görsele alt metni ekleyin.
+Links on these pages say only something like "click here" or "read more", which tells nothing about the page they lead to.	Bu sayfalardaki bazı bağlantılar yalnızca "buraya tıklayın" ya da "devamı" gibi bir şey yazıyor; gidilen sayfa hakkında bir şey söylemiyor.
+Use a few words that name the page linked to. The phrases looked for can be changed in the configuration.	Gidilen sayfayı anlatan birkaç kelime kullanın. Aranan ifadeler ayarlardan değiştirilebilir.
+These pages have links with an empty href. A click only loads the same page again.	Bu sayfalarda href değeri boş bağlantılar var. Tıklamak yalnızca aynı sayfayı yeniden yükler.
+Add the address, or use a button if the element runs a script.	Adresi ekleyin ya da öğe bir betik çalıştırıyorsa button kullanın.
+These pages link to other sites more often than the limit in the configuration. It is no fault by itself, but worth a look.	Bu sayfalar başka sitelere ayarlardaki sınırdan çok bağlantı veriyor. Tek başına kusur değildir ama bakmaya değer.
+Check that the links are useful and yours. Mark paid ones sponsored and those written by visitors ugc.	Bağlantıların yararlı ve size ait olduğunu kontrol edin. Ücretli olanları sponsored, ziyaretçilerin yazdıklarını ugc olarak işaretleyin.
+These pages have more links to the site's own pages than the limit in the configuration. People lose their way among so many.	Bu sayfalarda sitenin kendi sayfalarına ayarlardaki sınırdan çok bağlantı var. İnsanlar bu kadar bağlantı arasında yolunu kaybeder.
+Shorten huge menus and lists, or split them over several pages.	Çok büyük menü ve listeleri kısaltın ya da birkaç sayfaya bölün.
+Some internal links to these pages are nofollow and others aren't, so the site gives mixed signals about them.	Bu sayfalara verilen site içi bağlantıların bir kısmı nofollow, bir kısmı değil; site karışık sinyal veriyor.
+Decide whether the page should be found, and make the links agree. Most often nofollow can go.	Sayfanın bulunup bulunmayacağına karar verip bağlantıları eşitleyin. Çoğu zaman nofollow kaldırılabilir.
+Every internal link to these pages is nofollow. Search engines may not find them or may see them as unimportant.	Bu sayfalara verilen site içi bağlantıların tamamı nofollow. Arama motorları onları bulamayabilir ya da önemsiz sayabilir.
+Add at least one normal link to pages that should be found.	Bulunması gereken sayfalara en az bir normal bağlantı verin.
+These pages link to localhost or 127.0.0.1, an address that exists only on the developer's own computer.	Bu sayfalar localhost ya da 127.0.0.1 adresine bağlantı veriyor; bu adres yalnızca geliştiricinin kendi bilgisayarında vardır.
+Replace the address with the live one. Look for it in templates and settings.	Adresi yayındaki adresle değiştirin. Şablonlarda ve ayarlarda arayın.
+Only pages that can't be indexed link to these pages. Search engines visit such pages less, so these may be found late or not at all.	Bu sayfalara yalnızca dizine eklenemeyen sayfalar bağlantı veriyor. Arama motorları öyle sayfalara az uğrar; bunlar geç bulunabilir ya da hiç bulunmayabilir.
+Link to them from pages that can be indexed.	Dizine eklenebilen sayfalardan bağlantı verin.
+Links on these pages run a script (javascript:) instead of naming an address. Crawlers can't follow them.	Bu sayfalardaki bazı bağlantılar adres vermek yerine betik (javascript:) çalıştırıyor. Tarayıcılar bunları izleyemez.
+Put the real address in href, and let the script work on top of it.	href içine gerçek adresi yazın, betik bunun üstünde çalışsın.
+The style sheets of these pages hold spaces and comments that browsers don't need, which makes them larger.	Bu sayfaların stil dosyalarında tarayıcının ihtiyaç duymadığı boşluklar ve yorumlar var; dosyalar büyüyor.
+Minify the CSS when the site is built, or with the cache plugin.	CSS'i site derlenirken ya da önbellek eklentisiyle küçültün.
+The scripts of these pages aren't minified, so they are larger and take longer to read.	Bu sayfaların betikleri küçültülmemiş; daha büyük ve okunması daha uzun sürüyor.
+Minify the JavaScript when the site is built, or with the cache plugin.	JavaScript'i site derlenirken ya da önbellek eklentisiyle küçültün.
+Much of the CSS these pages load isn't used on them.	Bu sayfaların yüklediği CSS'in büyük kısmı sayfada kullanılmıyor.
+Load only the styles a page needs, and remove style sheets of plugins that aren't used there.	Yalnızca sayfanın gerektirdiği stilleri yükleyin, orada kullanılmayan eklentilerin stillerini kaldırın.
+Much of the JavaScript these pages load doesn't run there.	Bu sayfaların yüklediği JavaScript'in büyük kısmı orada çalışmıyor.
+Split large files, load parts when they are needed, and remove scripts and tags nobody uses.	Büyük dosyaları bölün, parçaları gerektiğinde yükleyin, kimsenin kullanmadığı betik ve etiketleri kaldırın.
+Scripts keep the browser busy for a long time on these pages, so taps and clicks wait.	Bu sayfalarda betikler tarayıcıyı uzun süre meşgul ediyor; dokunma ve tıklamalar bekliyor.
+Send less JavaScript, put off what isn't needed at once, and check the cost of third-party scripts.	Daha az JavaScript gönderin, hemen gerekmeyeni erteleyin, üçüncü taraf betiklerin yükünü denetleyin.
+The browser's main thread has a lot to do on these pages: running scripts, working out styles and laying out the page.	Bu sayfalarda tarayıcının ana iş parçacığı çok yüklü: betik çalıştırma, stil hesaplama ve sayfa düzeni.
+Cut the largest kinds of work that PageSpeed lists, most often JavaScript first.	PageSpeed'in listelediği en büyük işleri azaltın; çoğu zaman önce JavaScript.
+These pages download a lot of data. It costs time and, on a phone, money.	Bu sayfalar çok veri indiriyor. Bu zaman, telefonda da para demektir.
+Start with the largest files PageSpeed lists: compress images, drop unused scripts and load videos only on request.	PageSpeed'in listelediği en büyük dosyalarla başlayın: görselleri sıkıştırın, kullanılmayan betikleri atın, videoları istenince yükleyin.
+Parts of these pages move while they load, so people lose their place or tap the wrong thing.	Bu sayfalarda yüklenirken bazı bölümler yer değiştiriyor; insanlar yerini kaybediyor ya da yanlış yere dokunuyor.
+Give images, ads and embeds a fixed size, and don't insert content above what is already shown.	Görsel, reklam ve gömülü içeriğe sabit boyut verin, görünen içeriğin üstüne sonradan bir şey eklemeyin.
+The HTML of these pages arrives late: the server is slow, a redirect comes first or the text isn't compressed.	Bu sayfaların HTML'i geç geliyor: sunucu yavaş, önce bir yönlendirme var ya da metin sıkıştırılmamış.
+Cache pages on the server, link to the final address, and switch on compression.	Sayfaları sunucuda önbelleğe alın, son adrese bağlantı verin, sıkıştırmayı açın.
+These pages load images that could be much smaller with the right size, format or compression.	Bu sayfalar doğru boyut, biçim ya da sıkıştırmayla çok daha küçük olabilecek görseller yüklüyor.
+Save images at the size they are shown, in WebP or AVIF, and offer several sizes with srcset.	Görselleri gösterildikleri boyutta, WebP ya da AVIF olarak kaydedin, srcset ile birkaç boyut sunun.
+These pages send code that only old browsers need, so everyone downloads more than necessary.	Bu sayfalar yalnızca eski tarayıcıların ihtiyaç duyduğu kodu gönderiyor; herkes gereğinden fazla indiriyor.
+Build for modern browsers and drop polyfills they don't need.	Güncel tarayıcılar için derleyin, onların gerektirmediği polyfill'leri kaldırın.
+Important files of these pages wait for one another: each is found only after the one before it has loaded.	Bu sayfaların önemli dosyaları birbirini bekliyor: her biri ancak öncekinin yüklenmesinden sonra bulunuyor.
+Name important files in the HTML itself, preload them, and avoid @import in CSS.	Önemli dosyaları doğrudan HTML'de yazın, önceden yükleyin (preload), CSS'te @import kullanmayın.
+Style sheets or scripts hold these pages back: nothing is shown until they have loaded.	Stil dosyaları ya da betikler bu sayfaları bekletiyor: yüklenene kadar hiçbir şey görünmüyor.
+Add defer or async to scripts, put the few styles needed first in the page, and load the rest later.	Betiklere defer ya da async ekleyin, ilk gereken az sayıda stili sayfaya yazın, kalanını sonra yükleyin.
+Files of these pages may be kept in the browser only for a short time, so returning visitors download them again.	Bu sayfaların dosyaları tarayıcıda yalnızca kısa süre tutulabiliyor; geri gelen ziyaretçiler yeniden indiriyor.
+Send Cache-Control with a long max-age for files whose name changes with their content.	Adı içeriğiyle birlikte değişen dosyalar için uzun max-age değeriyle Cache-Control gönderin.
+The largest image of these pages is found late, so the main content appears late.	Bu sayfaların en büyük görseli geç bulunuyor; ana içerik geç görünüyor.
+Put the image in the HTML as an img with fetchpriority="high", and don't load it lazily.	Görseli HTML'e fetchpriority="high" taşıyan bir img olarak koyun, tembel yükleme kullanmayın.
+Scripts on these pages change the layout and then read it at once, so the browser has to lay out the page again and again.	Bu sayfalardaki betikler düzeni değiştirip hemen okuyor; tarayıcı sayfayı tekrar tekrar yerleştirmek zorunda kalıyor.
+In the script, read sizes first and make the changes afterwards.	Betikte önce ölçüleri okuyun, değişiklikleri sonra yapın.
+These pages load the same JavaScript library more than once, in different files.	Bu sayfalar aynı JavaScript kitaplığını farklı dosyalarda birden çok kez yüklüyor.
+Share one copy between your bundles and bring its users to the same version.	Paketleriniz arasında tek kopya paylaşın, kullananları aynı sürüme getirin.
+These pages have a very large number of elements. Every change then costs the browser more time and memory.	Bu sayfalarda çok fazla öğe var. Her değişiklik tarayıcıya daha çok zaman ve belleğe mal oluyor.
+Remove needless wrappers, shorten long lists and load parts only when they come into view.	Gereksiz sarmalayıcıları kaldırın, uzun listeleri kısaltın, bölümleri görünür olduklarında yükleyin.
+The text of these pages stays invisible until its font has loaded.	Bu sayfaların metni, yazı tipi yüklenene kadar görünmüyor.
+Add font-display: swap or optional to the @font-face rules.	@font-face kurallarına font-display: swap ya da optional ekleyin.
+These pages have no Open Graph tags. When someone shares them, the network has to guess the title, text and picture.	Bu sayfalarda Open Graph etiketi yok. Paylaşıldıklarında ağ başlığı, metni ve görseli tahmin etmek zorunda kalır.
+Add og:title, og:type, og:url and og:image, and a description if you like.	og:title, og:type, og:url ve og:image ekleyin, isterseniz açıklama da.
+These pages have some Open Graph tags but not all that are needed for a full preview.	Bu sayfalarda bazı Open Graph etiketleri var ama tam önizleme için gerekenlerin hepsi yok.
+Add the missing ones of og:title, og:type, og:url and og:image.	og:title, og:type, og:url ve og:image etiketlerinden eksik olanları ekleyin.
+These pages share their og:title with another page, so shared links look the same.	Bu sayfaların og:title değeri başka bir sayfayla aynı; paylaşılan bağlantılar birbirine benzer.
+Give each page its own title for sharing.	Her sayfaya paylaşım için kendi başlığını verin.
+These pages share their og:description with another page.	Bu sayfaların og:description değeri başka bir sayfayla aynı.
+Describe each page in its own words, or leave the tag out.	Her sayfayı kendi cümleleriyle anlatın ya da etiketi kaldırın.
+An Open Graph tag that should be there once appears more than once on these pages. Networks may take either.	Bu sayfalarda bir kez olması gereken bir Open Graph etiketi birden çok geçiyor. Ağlar herhangi birini alabilir.
+Keep one of each. Check whether a theme and a plugin both add them.	Her birinden tek tane bırakın. Temanın ve bir eklentinin birlikte ekleyip eklemediğine bakın.
+The og:url of these pages isn't their canonical address, so likes and shares are counted for another URL.	Bu sayfaların og:url değeri canonical adresleri değil; beğeni ve paylaşımlar başka bir URL'ye sayılıyor.
+Use the canonical address in og:url.	og:url içinde canonical adresi kullanın.
+The og:image of these pages doesn't answer 200, so shared links have no picture.	Bu sayfaların og:image adresi 200 yanıtı vermiyor; paylaşılan bağlantılarda görsel çıkmaz.
+Correct the image address, or put the file back.	Görselin adresini düzeltin ya da dosyayı yerine koyun.
+The og:image of these pages is a relative address. Many networks can't load it.	Bu sayfaların og:image değeri göreli bir adres. Birçok ağ bunu yükleyemez.
+Write the full address with https://.	Adresi https:// ile tam yazın.
+The og:image of these pages is larger than 5 MB. Networks may leave such a picture out.	Bu sayfaların og:image dosyası 5 MB'tan büyük. Ağlar böyle bir görseli göstermeyebilir.
+Compress the picture. 1200 by 630 pixels is enough for most networks.	Görseli sıkıştırın. Çoğu ağ için 1200 x 630 piksel yeterlidir.
+The Open Graph tags of these pages aren't inside the head, so networks may not read them.	Bu sayfaların Open Graph etiketleri head içinde değil; ağlar okumayabilir.
+Move them into the head. An element before them may have closed the head early.	head içine taşıyın. Onlardan önceki bir öğe head'i erken kapatmış olabilir.
+These pages have no X card tags. X then uses the Open Graph tags, if there are any.	Bu sayfalarda X kartı etiketi yok. X, varsa Open Graph etiketlerini kullanır.
+Add twitter:card to choose the kind of preview. Title, text and picture can come from Open Graph.	Önizleme türünü seçmek için twitter:card ekleyin. Başlık, metin ve görsel Open Graph'tan gelebilir.
+These pages have some X card tags but not all that the card needs.	Bu sayfalarda bazı X kartı etiketleri var ama kartın gerektirdiklerinin hepsi yok.
+Add the missing ones of twitter:card, twitter:title, twitter:description and twitter:image.	twitter:card, twitter:title, twitter:description ve twitter:image etiketlerinden eksik olanları ekleyin.
+These pages share their X card title with another page.	Bu sayfaların X kartı başlığı başka bir sayfayla aynı.
+Give each page its own title, or leave the tag out so that X takes the Open Graph title.	Her sayfaya kendi başlığını verin ya da X'in Open Graph başlığını alması için etiketi kaldırın.
+These pages share their X card description with another page.	Bu sayfaların X kartı açıklaması başka bir sayfayla aynı.
+An X card tag appears more than once on these pages, so it isn't clear which one counts.	Bu sayfalarda bir X kartı etiketi birden çok geçiyor; hangisinin geçerli olduğu belirsiz.
+Keep one of each.	Her birinden tek tane bırakın.
+The X card tags of these pages are written with property= and not name=. X reads them today, but its format asks for name.	Bu sayfaların X kartı etiketleri name= yerine property= ile yazılmış. X bugün okuyor ama biçimi name ister.
+Write them as meta name="twitter:…".	meta name="twitter:…" biçiminde yazın.
+The X card image of these pages doesn't answer 200, so the card has no picture.	Bu sayfaların X kartı görseli 200 yanıtı vermiyor; kartta görsel çıkmaz.
+The X card image of these pages is a relative address, which X can't load.	Bu sayfaların X kartı görseli göreli bir adres; X bunu yükleyemez.
+The X card image of these pages is larger than 5 MB, the most X accepts.	Bu sayfaların X kartı görseli, X'in kabul ettiği en fazla boyut olan 5 MB'tan büyük.
+Compress the picture or save it smaller.	Görseli sıkıştırın ya da daha küçük kaydedin.
+The X card tags of these pages aren't inside the head, so X may not read them.	Bu sayfaların X kartı etiketleri head içinde değil; X okumayabilir.
+These AMP URLs don't answer 200, so the AMP version can't be shown.	Bu AMP URL'leri 200 yanıtı vermiyor; AMP sürümü gösterilemez.
+Repair the AMP page, or remove the amphtml link from the normal page.	AMP sayfasını onarın ya da normal sayfadaki amphtml bağlantısını kaldırın.
+The normal page that these AMP pages name as canonical has no amphtml link back, so search engines don't see them as a pair.	Bu AMP sayfalarının canonical olarak gösterdiği normal sayfada geri dönen amphtml bağlantısı yok; arama motorları ikisini eş saymaz.
+Add link rel="amphtml" with the AMP address to the normal page.	Normal sayfaya AMP adresini gösteren link rel="amphtml" ekleyin.
+A normal page names these AMP pages, but their canonical doesn't name that page.	Normal bir sayfa bu AMP sayfalarını gösteriyor ama onların canonical'ı o sayfayı göstermiyor.
+Set the canonical of the AMP page to the normal page.	AMP sayfasının canonical'ını normal sayfaya ayarlayın.
+The canonical of these AMP pages leads to a page that can't be indexed, so neither may appear in search.	Bu AMP sayfalarının canonical'ı dizine eklenemeyen bir sayfaya gidiyor; ikisi de aramada çıkmayabilir.
+Let the normal page be indexed, or correct the canonical.	Normal sayfanın dizine eklenmesine izin verin ya da canonical'ı düzeltin.
+These pages are linked as AMP, but their html tag isn't marked amp (or ⚡), so they aren't valid AMP.	Bu sayfalara AMP olarak bağlantı verilmiş ama html etiketlerinde amp (ya da ⚡) yok; geçerli AMP sayılmazlar.
+Write html amp at the top of the page.	Sayfanın başına html amp yazın.
+These AMP pages don't start with a valid doctype, which AMP requires.	Bu AMP sayfaları, AMP'nin zorunlu tuttuğu geçerli bir doctype ile başlamıyor.
+Make <!doctype html> the first line.	İlk satır <!doctype html> olsun.
+These AMP pages don't write out the head tag. Normal HTML allows that, AMP doesn't.	Bu AMP sayfalarında head etiketi yazılmamış. Normal HTML buna izin verir, AMP vermez.
+Write the head tag and close it.	head etiketini yazın ve kapatın.
+These AMP pages don't write out the body tag. Normal HTML allows that, AMP doesn't.	Bu AMP sayfalarında body etiketi yazılmamış. Normal HTML buna izin verir, AMP vermez.
+Write the body tag and close it.	body etiketini yazın ve kapatın.
+These AMP pages have no canonical, which AMP requires.	Bu AMP sayfalarında, AMP'nin zorunlu tuttuğu canonical yok.
+Add a canonical to the normal page, or to the page itself if there is only an AMP version.	Normal sayfayı, yalnızca AMP sürümü varsa sayfanın kendisini gösteren canonical ekleyin.
+These AMP pages have no meta charset="utf-8", or a wrong one.	Bu AMP sayfalarında meta charset="utf-8" yok ya da yanlış.
+Make it the first tag in the head.	Onu head içindeki ilk etiket yapın.
+These AMP pages have no viewport tag with width=device-width.	Bu AMP sayfalarında width=device-width taşıyan viewport etiketi yok.
+Add meta name="viewport" content="width=device-width".	meta name="viewport" content="width=device-width" ekleyin.
+These AMP pages don't load the AMP script the required way, so AMP can't run.	Bu AMP sayfaları AMP betiğini gereken biçimde yüklemiyor; AMP çalışamaz.
+Load https://cdn.ampproject.org/v0.js with async in the head.	head içinde https://cdn.ampproject.org/v0.js dosyasını async ile yükleyin.
+The fixed AMP styles (amp-boilerplate) are missing or changed on these pages.	Bu sayfalarda AMP'nin sabit stilleri (amp-boilerplate) eksik ya da değiştirilmiş.
+Copy the boilerplate from the AMP documentation without changing it.	Kodu AMP belgelerinden değiştirmeden kopyalayın.
+These AMP pages use tags that AMP doesn't allow, such as img, iframe, video or your own scripts.	Bu AMP sayfaları img, iframe, video ya da kendi betikleriniz gibi AMP'nin izin vermediği etiketler kullanıyor.
+Use the AMP versions, such as amp-img and amp-iframe, and remove scripts that aren't AMP's.	amp-img ve amp-iframe gibi AMP karşılıklarını kullanın, AMP'ye ait olmayan betikleri kaldırın.
+An element that doesn't belong in the head, such as an img or div, is inside it. Browsers and search engines end the head there, and ignore the tags after it.	head içinde img ya da div gibi oraya ait olmayan bir öğe var. Tarayıcılar ve arama motorları head'i orada bitirir, sonraki etiketleri yok sayar.
+Move the element into the body. Trackers that add an img in the head are a common cause.	Öğeyi body içine taşıyın. head içine img ekleyen izleme kodları sık görülen bir nedendir.
+Another element comes before the head on these pages, so the head may not be read as one.	Bu sayfalarda head'den önce başka bir öğe geliyor; head, head olarak okunmayabilir.
+Make the head the first element inside html.	head'i html içindeki ilk öğe yapın.
+These pages have no head tag. Browsers make one up, but may put things in the wrong place.	Bu sayfalarda head etiketi yok. Tarayıcılar bir tane oluşturur ama öğeleri yanlış yere koyabilir.
+Write a head with the title and the meta tags in it.	İçinde title ve meta etiketleri olan bir head yazın.
+These pages have more than one head. Only the first is read as such, so tags in the others may be ignored.	Bu sayfalarda birden çok head var. Yalnızca ilki head olarak okunur, diğerlerindeki etiketler yok sayılabilir.
+Merge them into one. A template placed inside another is a common cause.	Tek head'de birleştirin. Bir şablonun diğerinin içine konması sık görülen bir nedendir.
+These pages have no body tag. Browsers make one up where they think the content starts.	Bu sayfalarda body etiketi yok. Tarayıcılar içeriğin başladığını düşündükleri yerde oluşturur.
+Write a body around the content.	İçeriği bir body içine alın.
+These pages have more than one body. Browsers merge them, so the result may not be what was meant.	Bu sayfalarda birden çok body var. Tarayıcılar bunları birleştirir, sonuç istenenden farklı olabilir.
+Keep one body. A template placed inside another is a common cause.	Tek body bırakın. Bir şablonun diğerinin içine konması sık görülen bir nedendir.
+The HTML of these pages is larger than the limit in the configuration. Google reads only the first part of a file, so what comes later may not be indexed.	Bu sayfaların HTML'i ayarlardaki sınırdan büyük. Google dosyanın yalnızca ilk bölümünü okur, sonrası dizine eklenmeyebilir.
+Move images, styles and data written into the HTML to files of their own, and split very long pages.	HTML içine yazılmış görsel, stil ve verileri ayrı dosyalara taşıyın, çok uzun sayfaları bölün.
+These scripts, styles or other files are larger than the limit in the configuration. Google reads only the first part, so the page may not be shown properly.	Bu betik, stil ya da diğer dosyalar ayarlardaki sınırdan büyük. Google yalnızca ilk bölümü okur, sayfa düzgün görüntülenmeyebilir.
+Split or minify the file, and remove code that isn't used.	Dosyayı bölün ya da küçültün, kullanılmayan kodu kaldırın.
+The body comes before the html tag on these pages, so browsers have to repair the structure.	Bu sayfalarda body, html etiketinden önce geliyor; tarayıcılar yapıyı onarmak zorunda kalıyor.
+Put html first, then head, then body.	Önce html, sonra head, sonra body gelsin.
+These pages have the lowest carbon rating (F): they move more data on a visit than most pages of the web.	Bu sayfaların karbon notu en düşük (F): bir ziyarette web'deki çoğu sayfadan fazla veri taşıyorlar.
+Send less: compress images, drop unused scripts and don't start videos by themselves.	Daha az veri gönderin: görselleri sıkıştırın, kullanılmayan betikleri atın, videoları kendiliğinden başlatmayın.
+These pages have no viewport tag. Phones then show them as on a wide screen, with tiny text.	Bu sayfalarda viewport etiketi yok. Telefonlar onları geniş ekrandaki gibi, minik yazıyla gösterir.
+Add meta name="viewport" content="width=device-width, initial-scale=1", and make sure that the layout adapts.	meta name="viewport" content="width=device-width, initial-scale=1" ekleyin ve düzenin uyum sağladığından emin olun.
+These pages use content that needs a plugin, such as Flash. Browsers no longer run it.	Bu sayfalar Flash gibi eklenti gerektiren içerik kullanıyor. Tarayıcılar bunu artık çalıştırmıyor.
+Replace it with HTML, for example the video element.	HTML ile değiştirin; örneğin video öğesiyle.
+These pages name a separate address for phones. Two sites have to be kept the same, and Google goes by the mobile one.	Bu sayfalar telefonlar için ayrı bir adres gösteriyor. İki siteyi aynı tutmak gerekir ve Google mobil olanı esas alır.
+Use one address with a layout that adapts. Until then, check that both versions have the same content and tags.	Uyarlanan bir düzenle tek adres kullanın. O zamana kadar iki sürümün içerik ve etiketlerinin aynı olduğunu denetleyin.
+Links or buttons on these pages are smaller than 24 pixels, so people easily tap the wrong one.	Bu sayfalarda 24 pikselden küçük bağlantı ya da düğmeler var; insanlar kolayca yanlış olana dokunur.
+Make them larger with padding, and leave room between them.	Dolgu (padding) ile büyütün, aralarında boşluk bırakın.
+The content of these pages is wider than a phone's screen, so people have to scroll sideways.	Bu sayfaların içeriği telefon ekranından geniş; insanlar yana kaydırmak zorunda kalıyor.
+Use relative widths, and give images and tables max-width: 100% or their own scroll area.	Göreli genişlikler kullanın; görsel ve tablolara max-width: 100% ya da kendi kaydırma alanını verin.
+More than 40% of the text on these pages is smaller than 12 pixels, which is hard to read on a phone.	Bu sayfalardaki metnin %40'tan fazlası 12 pikselden küçük; telefonda okumak zordur.
+Use at least 16 pixels for the main text and 12 for the smallest.	Ana metinde en az 16, en küçük metinde 12 piksel kullanın.
+These URLs use #! or _escaped_fragment_, an old way to make script pages crawlable. Google stopped using it.	Bu URL'ler, betikli sayfaları taranabilir kılmanın eski yolu olan #! ya da _escaped_fragment_ kullanıyor. Google bunu bıraktı.
+Use normal addresses with the History API, and send the content from the server or let it be rendered.	History API ile normal adresler kullanın; içeriği sunucudan gönderin ya da işlenmesine izin verin.
+These pages have the meta fragment tag of an old way to make script pages crawlable. Google stopped using it.	Bu sayfalarda, betikli sayfaları taranabilir kılmanın eski yoluna ait meta fragment etiketi var. Google bunu bıraktı.
+Remove the tag, and check that the content appears when the page is rendered.	Etiketi kaldırın ve sayfa işlendiğinde içeriğin göründüğünü denetleyin.
+The title of these pages exists only after scripts have run. Crawlers that don't render pages never see it.	Bu sayfaların başlığı ancak betikler çalıştıktan sonra oluşuyor. Sayfayı işlemeyen tarayıcılar hiç görmez.
+Send the title in the HTML from the server.	Başlığı sunucudan gelen HTML içinde gönderin.
+Scripts change the title of these pages, so crawlers may see one title or the other.	Betikler bu sayfaların başlığını değiştiriyor; tarayıcılar birini ya da diğerini görebilir.
+Send the final title in the HTML from the server.	Son başlığı sunucudan gelen HTML içinde gönderin.
+The H1 of these pages exists only after scripts have run.	Bu sayfaların H1 başlığı ancak betikler çalıştıktan sonra oluşuyor.
+Send the main heading in the HTML from the server.	Ana başlığı sunucudan gelen HTML içinde gönderin.
+Scripts change the H1 of these pages.	Betikler bu sayfaların H1 başlığını değiştiriyor.
+Send the final heading in the HTML from the server.	Son başlığı sunucudan gelen HTML içinde gönderin.
+The meta description of these pages exists only after scripts have run.	Bu sayfaların meta açıklaması ancak betikler çalıştıktan sonra oluşuyor.
+Send it in the HTML from the server.	Onu sunucudan gelen HTML içinde gönderin.
+Scripts change the meta description of these pages.	Betikler bu sayfaların meta açıklamasını değiştiriyor.
+Send the final description in the HTML from the server.	Son açıklamayı sunucudan gelen HTML içinde gönderin.
+The canonical of these pages exists only after scripts have run. Until the page is rendered, search engines don't know it.	Bu sayfaların canonical'ı ancak betikler çalıştıktan sonra oluşuyor. Sayfa işlenene kadar arama motorları onu bilmez.
+Send the canonical in the HTML from the server.	Canonical'ı sunucudan gelen HTML içinde gönderin.
+The canonical in the original HTML of these pages isn't the one after scripts have run. Search engines get two answers.	Bu sayfaların ilk HTML'indeki canonical, betikler çalıştıktan sonrakiyle aynı değil. Arama motorları iki farklı yanıt alır.
+Make both the same. It is best not to touch the canonical with JavaScript.	İkisini aynı yapın. En iyisi canonical'a JavaScript ile dokunmamaktır.
+The original HTML of these pages says noindex, and scripts remove it. Google may stop at the noindex and never run the scripts.	Bu sayfaların ilk HTML'i noindex diyor, betikler kaldırıyor. Google noindex'i görünce durabilir ve betikleri hiç çalıştırmayabilir.
+Remove the noindex from the HTML the server sends, if the pages should be found.	Sayfalar bulunmalıysa noindex'i sunucunun gönderdiği HTML'den kaldırın.
+The original HTML of these pages says nofollow, and scripts remove it. Links found before rendering may not be followed.	Bu sayfaların ilk HTML'i nofollow diyor, betikler kaldırıyor. İşlemeden önce bulunan bağlantılar izlenmeyebilir.
+Remove the nofollow from the HTML the server sends.	nofollow'u sunucunun gönderdiği HTML'den kaldırın.
+Some links on these pages exist only after scripts have run. Crawlers that don't render pages miss them.	Bu sayfalardaki bazı bağlantılar ancak betikler çalıştıktan sonra oluşuyor. Sayfayı işlemeyen tarayıcılar kaçırır.
+Send important links, such as the menu and the next pages, in the HTML.	Menü ve sonraki sayfalar gibi önemli bağlantıları HTML içinde gönderin.
+Some text on these pages exists only after scripts have run. It may be indexed later, or not at all.	Bu sayfalardaki metnin bir kısmı ancak betikler çalıştıktan sonra oluşuyor. Daha geç dizine eklenebilir ya da hiç eklenmeyebilir.
+Send the important text in the HTML from the server.	Önemli metni sunucudan gelen HTML içinde gönderin.
+robots.txt blocks files these pages load while they are rendered. Search engines may see a page with parts missing.	robots.txt, bu sayfaların işlenirken yüklediği dosyaları engelliyor. Arama motorları eksik bir sayfa görebilir.
+Allow the scripts, styles and data the page needs to show its content.	Sayfanın içeriğini göstermek için gereken betik, stil ve verilere izin verin.
+Scripts on these pages reported errors while the page was rendered. Parts of the page may not work or may be missing.	Bu sayfalardaki betikler sayfa işlenirken hata bildirdi. Sayfanın bir kısmı çalışmayabilir ya da eksik olabilir.
+Read the errors in the Chrome Console Log tab below, and open the page in a browser to see what they break.	Hataları aşağıdaki Chrome Konsol Günlüğü sekmesinde okuyun ve neyi bozduklarını görmek için sayfayı tarayıcıda açın.
+Scripts on these pages wrote warnings to the browser's console. They work for now, but something may stop working later.	Bu sayfalardaki betikler tarayıcı konsoluna uyarı yazdı. Şimdilik çalışıyorlar ama ileride bir şey çalışmayabilir.
+Read the warnings in the Chrome Console Log tab below and replace outdated code.	Uyarıları aşağıdaki Chrome Konsol Günlüğü sekmesinde okuyun, eskimiş kodu değiştirin.
+Chrome reported problems with these pages, for example with cookies, security headers or blocked requests.	Chrome bu sayfalarda sorun bildirdi; örneğin çerezler, güvenlik başlıkları ya da engellenen isteklerle ilgili.
+Read them in the Chrome Console Log tab below and correct what each one names.	Aşağıdaki Chrome Konsol Günlüğü sekmesinde okuyun ve her birinin belirttiğini düzeltin.
+These pages break a rule of WCAG 2.0 level A, the least a page needs to be usable by people with disabilities.	Bu sayfalar, engelli kişilerin bir sayfayı kullanabilmesi için gereken en temel düzey olan WCAG 2.0 A'nın bir kuralını bozuyor.
+Start here: these problems shut people out. The details below show each rule and the elements that break it.	Buradan başlayın: bu sorunlar insanları dışarıda bırakır. Aşağıdaki ayrıntılar her kuralı ve onu bozan öğeleri gösterir.
+These pages break a rule of WCAG 2.0 level AA, the level most laws ask for.	Bu sayfalar, çoğu yasanın istediği düzey olan WCAG 2.0 AA'nın bir kuralını bozuyor.
+Correct them after level A. The details below show each rule and the elements that break it.	A düzeyinden sonra bunları düzeltin. Aşağıdaki ayrıntılar her kuralı ve onu bozan öğeleri gösterir.
+These pages break a rule of WCAG 2.0 level AAA, the strictest level. Not every page can meet it.	Bu sayfalar, en sıkı düzey olan WCAG 2.0 AAA'nın bir kuralını bozuyor. Her sayfa bu düzeye ulaşamaz.
+Correct what you can once levels A and AA are met.	A ve AA düzeyleri tamamlanınca yapabildiklerinizi düzeltin.
+These pages break a level A rule that WCAG 2.1 added, mostly about phones and low vision.	Bu sayfalar WCAG 2.1'in eklediği, çoğu telefon ve az görme ile ilgili A düzeyi bir kuralı bozuyor.
+The details below show each rule and the elements that break it. Correct these among the first.	Aşağıdaki ayrıntılar her kuralı ve onu bozan öğeleri gösterir. Bunları ilk düzeltilecekler arasına alın.
+These pages break a level AA rule that WCAG 2.1 added, mostly about phones and low vision.	Bu sayfalar WCAG 2.1'in eklediği, çoğu telefon ve az görme ile ilgili AA düzeyi bir kuralı bozuyor.
+The details below show each rule and the elements that break it.	Aşağıdaki ayrıntılar her kuralı ve onu bozan öğeleri gösterir.
+These pages break a level AA rule that WCAG 2.2 added.	Bu sayfalar WCAG 2.2'nin eklediği AA düzeyi bir kuralı bozuyor.
+These pages don't follow a good practice that makes a page easier to use. WCAG doesn't require it.	Bu sayfalar, kullanımı kolaylaştıran bir iyi uygulamaya uymuyor. WCAG bunu zorunlu tutmaz.
+The details below show each rule. Headings and page regions in order are the usual ones.	Aşağıdaki ayrıntılar her kuralı gösterir. En sık görülenler düzgün sıralanmış başlıklar ve sayfa bölgeleridir.

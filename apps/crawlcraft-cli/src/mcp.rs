@@ -261,7 +261,13 @@ impl Tools for Crawler {
                 "issues",
                 "Issues",
                 "The problems the crawl found, each with its type, priority and how many URLs have it. To disable one or give it another type or priority, set `issue_changes` with `config_set`: an object from an issue's `key` to {disabled, kind: \"Issue\" | \"Warning\" | \"Opportunity\", priority: \"High\" | \"Medium\" | \"Low\"}. It replaces the earlier changes.",
-                object(json!({"all": {"type": "boolean", "description": "Every issue checked for, also those not found or disabled (default false)."}}), &[]),
+                object(
+                    json!({
+                        "all": {"type": "boolean", "description": "Every issue checked for, also those not found or disabled (default false)."},
+                        "help": {"type": "boolean", "description": "Also say what each issue means and how to fix it (default false)."},
+                    }),
+                    &[],
+                ),
                 Effect::ReadOnly,
             ),
             tool(
@@ -640,7 +646,16 @@ impl Crawler {
                 let every = args.get("all").and_then(Value::as_bool).unwrap_or(false);
                 let counts = s.filter_counts();
                 let found = if every { issues::all(&counts, &s.config()) } else { issues::list(&counts, &s.config()) };
-                let line = |i: issues::Issue| json!({"issue": i.name, "key": i.key(), "type": i.kind.label(), "priority": i.priority.label(), "disabled": i.disabled, "urls": i.urls, "percent": i.percent, "tab": i.tab.id()});
+                let explain = args.get("help").and_then(Value::as_bool).unwrap_or(false);
+                let line = |i: issues::Issue| {
+                    let mut v = json!({"issue": i.name, "key": i.key(), "type": i.kind.label(), "priority": i.priority.label(), "disabled": i.disabled, "urls": i.urls, "percent": i.percent, "tab": i.tab.id()});
+                    if let Some(h) = issues::help(&i.key()).filter(|_| explain) {
+                        v["about"] = h.about.into();
+                        v["fix"] = h.fix.into();
+                        v["link"] = h.link.into();
+                    }
+                    v
+                };
                 let list: Vec<Value> = found.into_iter().map(line).collect();
                 Ok(Value::Array(list))
             }

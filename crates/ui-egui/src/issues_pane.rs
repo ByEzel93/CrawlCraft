@@ -2,11 +2,11 @@
 //! reset; a row of type buttons with their counts (Issues, Warnings, Opportunities, Total,
 //! Disabled); and the table of issues with their type, priority, URLs and share. A click on an
 //! issue opens its tab and filter; the row menu disables the selected issues, or gives them another
-//! type or priority.
+//! type or priority. Below the list, [`crate::issue_details`] explains the selected one.
 
 use std::collections::HashSet;
 
-use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::Shell;
 use crate::i18n::{tr, tr_args};
@@ -35,6 +35,8 @@ pub struct IssuesView {
     /// The selected issues; the focused one is the tab and filter shown.
     selection: HashSet<(TabId, FilterId)>,
     anchor: Option<(TabId, FilterId)>,
+    /// The pane below the list.
+    pub details: crate::issue_details::Details,
     /// The question before every change is undone is open.
     ask_reset: bool,
 }
@@ -56,7 +58,7 @@ fn priority_mark(p: Priority) -> CellMark {
 }
 
 /// An issue's name as listed: its tab and filter.
-fn name(i: &Issue, th: &crawlcraft_core::Thresholds) -> String {
+pub fn name(i: &Issue, th: &crawlcraft_core::Thresholds) -> String {
     format!("{}: {}", tr(i.tab.title()), tr(&i.filter.label(i.tab, th)))
 }
 
@@ -145,9 +147,9 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     }
 
     // The table, sorted by the header clicked.
-    let footer_h = Theme::CONTROL_HEIGHT + 10.0;
     let area = ui.available_rect_before_wrap();
-    let table_rect = Rect::from_min_max(pos2(area.left() + 6.5, area.top()), pos2(area.right() - 6.5, area.bottom() - footer_h));
+    let (upper, lower) = crate::issue_details::split(shell, ui, area);
+    let table_rect = Rect::from_min_max(pos2(upper.left() + 6.5, upper.top()), pos2(upper.right() - 6.5, upper.bottom()));
     let headers: Vec<String> = ["Issue Name", "Issue Type", "Issue Priority", "URLs", "% of Total"].iter().map(|h| tr(h)).collect();
     let numeric = [false, false, false, true, true];
     let mut state = std::mem::take(&mut shell.issue_table);
@@ -225,20 +227,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         resp.context_menu(|ui| row_menu(shell, ui, &picked, &text));
     }
 
-    // The footer: Copy puts the selected issues' lines on the clipboard.
-    let foot = Rect::from_min_max(pos2(area.left() + 6.5, area.bottom() - footer_h + 5.0), pos2(area.right() - 6.5, area.bottom() - 5.0));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(foot).layout(egui::Layout::left_to_right(egui::Align::Center)));
-    if light_button(&mut child, &tr("Copy"), 90.0, Glyph::List, !picked.is_empty()).on_hover_text(tr("Copy the selected issues")).clicked() {
-        child.ctx().copy_text(text());
-    }
-    let shown_n = list.len();
-    child.painter().text(
-        pos2(foot.right(), foot.center().y),
-        Align2::RIGHT_CENTER,
-        format!("{} {shown_n}", tr("Shown:")),
-        Theme::font(Theme::FONT),
-        Theme::c().text_muted,
-    );
+    crate::issue_details::show(shell, ui, lower, &picked);
     ui.allocate_rect(area, Sense::hover());
 }
 

@@ -270,7 +270,7 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, config: &CrawlConfig, 
         R::InsecureContent => insecure(d),
         R::SerpSummary => serp(d, a),
         R::OrphanPages => orphans(d, a, th),
-        R::AllIssues => all_issues(d, a, config, counts),
+        R::AllIssues => all_issues(config, counts),
         R::ConsoleLogSummary => console(d),
         R::PageSpeedOpportunities => opportunities(d),
         R::CssCoverage => coverage(d, Audit::UnusedCss),
@@ -686,15 +686,11 @@ fn orphans(d: &CrawlData, a: &Analysis, th: &Thresholds) -> Table {
     columns(&cols, shown(d, a, th, TabId::Sitemaps, FilterId::OrphanUrls), a)
 }
 
-/// Every URL of every issue found, one line per issue and URL.
-fn all_issues(d: &CrawlData, a: &Analysis, config: &CrawlConfig, counts: &FilterCounts) -> Table {
-    let mut t = Table::new(&["Issue Name", "Issue Type", "Issue Priority", "Address"]);
-    for i in crate::issues::list(counts, config) {
-        for r in shown(d, a, &config.thresholds, i.tab, i.filter) {
-            t.rows.push(vec![i.name.clone(), i.kind.label().into(), i.priority.label().into(), r.address.clone()]);
-        }
-    }
-    t
+/// Every issue CrawlCraft checks for, also those not found.
+fn all_issues(config: &CrawlConfig, counts: &FilterCounts) -> Table {
+    let mut all = crate::issues::all(counts, config);
+    all.retain(|i| !i.disabled);
+    crate::issues::table(&all)
 }
 
 fn target_size(d: &CrawlData) -> Table {

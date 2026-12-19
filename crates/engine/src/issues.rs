@@ -1,5 +1,8 @@
 //! The Issues list: filters that point at something to fix, with a kind and a priority.
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
 use crawlcraft_core::a11y::Level;
 use crawlcraft_core::pagespeed::Audit;
 use crawlcraft_core::spelling::ErrorKind;
@@ -8,6 +11,7 @@ use crawlcraft_core::{CrawlConfig, FilterId, TabId};
 
 use crate::multi::tab_id;
 use crate::overview::FilterCounts;
+use crate::reports::Table;
 
 pub use crawlcraft_core::issue::{IssueChange, IssueChanges, IssueKind, Priority};
 
@@ -275,6 +279,37 @@ const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
     ]
 };
 
+/// What an issue means and what to do about it, in English (for `tr`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Help {
+    pub about: &'static str,
+    pub fix: &'static str,
+    /// A page that tells more; may be empty.
+    pub link: &'static str,
+}
+
+/// The help for an issue, by [`Issue::key`].
+pub fn help(key: &str) -> Option<Help> {
+    static HELP: OnceLock<HashMap<&'static str, Help>> = OnceLock::new();
+    let read = |line: &'static str| {
+        let mut cells = line.split('\t');
+        let (key, link) = (cells.next()?, cells.next()?);
+        Some((key, Help { about: cells.next()?, fix: cells.next()?, link }))
+    };
+    HELP.get_or_init(|| include_str!("../data/issue-help.tsv").lines().filter(|l| !l.starts_with('#')).filter_map(read).collect()).get(key).copied()
+}
+
+/// The issues as the Issues Overview exports write them.
+pub fn table(issues: &[Issue]) -> Table {
+    let mut t = Table::new(&["Issue Name", "Issue Type", "Issue Priority", "URLs", "% of Total", "Description", "How To Fix", "Help URL"]);
+    for i in issues {
+        let (about, fix, link) = help(&i.key()).map_or(("", "", ""), |h| (h.about, h.fix, h.link));
+        let cells = [&i.name, i.kind.label(), i.priority.label(), &i.urls.to_string(), &format!("{:.2}", i.percent), about, fix, link];
+        t.rows.push(cells.map(str::to_string).to_vec());
+    }
+    t
+}
+
 /// Every check that counts as an issue: its tab, filter, kind and priority as the person set them,
 /// without those switched off.
 pub(crate) fn rules(changes: &IssueChanges) -> Vec<(TabId, FilterId, IssueKind, Priority)> {
@@ -354,5 +389,17 @@ mod tests {
         assert_eq!(unknown(&changes), None);
         changes.change("page_titles:Nonsense", |c| c.disabled = true);
         assert_eq!(unknown(&changes), Some("page_titles:Nonsense"));
+    }
+
+    #[test]
+    fn every_issue_says_what_it_means_and_how_to_fix_it() {
+        for r in RULES {
+            let key = tab_id(r.0, r.1);
+            let h = help(&key).unwrap_or_else(|| panic!("{key} has no help"));
+            assert!(h.about.ends_with('.') && h.fix.ends_with('.'), "{key}");
+            assert!(h.link.is_empty() || h.link.starts_with("https://"), "{key}");
+        }
+        let lines = include_str!("../data/issue-help.tsv").lines().filter(|l| !l.starts_with('#')).count();
+        assert_eq!(lines, RULES.len(), "help for something that is no issue");
     }
 }

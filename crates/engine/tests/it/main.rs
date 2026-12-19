@@ -1494,3 +1494,100 @@ fn a_multi_export_writes_everything_chosen_to_one_folder() {
     assert_eq!(names(&stamped), expected);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A site with a login page that sets a cookie and stores a value, a page for members only, and a
+/// folder behind HTTP authentication (`u` and `p`).
+fn serve_members() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut lines = BufReader::new(&stream).lines().map_while(Result::ok).take_while(|l| !l.is_empty());
+            let path = lines.next().and_then(|l| l.split_whitespace().nth(1).map(str::to_string)).unwrap_or_default();
+            let sent: Vec<String> = lines.collect();
+            let member = sent.iter().any(|l| l.to_ascii_lowercase().starts_with("cookie:") && l.contains("sid=ok"));
+            let known = sent.iter().any(|l| l.eq_ignore_ascii_case("authorization: Basic dTpw"));
+            let (status, extra, body) = match path.as_str() {
+                "/" => ("200 OK", "", r#"<title>home</title><a href="/members">m</a><a href="/staff/a">a</a>"#),
+                "/login" => ("200 OK", "Set-Cookie: sid=ok; Path=/; HttpOnly\r\n", "<title>in</title><script>localStorage.setItem('who', 'me')</script>"),
+                "/members" if member => ("200 OK", "", "<title>members</title><script>document.title += ' ' + localStorage.getItem('who')</script>"),
+                "/members" => ("403 Forbidden", "", "<title>no</title>"),
+                "/staff/a" if known => ("200 OK", "", "<title>staff</title>"),
+                "/staff/a" => ("401 Unauthorized", "WWW-Authenticate: Basic realm=\"staff\"\r\n", "<title>who?</title>"),
+                _ => ("404 Not Found", "", ""),
+            };
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+fn title_of(s: &Session, path: &str) -> String {
+    s.with_data(|d| d.records.iter().find(|r| r.address.ends_with(path)).and_then(|r| r.titles.first().cloned()).unwrap_or_default())
+}
+
+#[test]
+fn a_site_logged_in_to_is_crawled_whatever_is_done_with_its_cookies() {
+    let base = serve_members();
+    for storage in [crawlcraft_core::CookieStorage::DoNotStore, crawlcraft_core::CookieStorage::SessionOnly, crawlcraft_core::CookieStorage::Persistent] {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.cookie_storage = storage;
+        let cookie = crawlcraft_core::cookies::Kept {
+            name: "sid".into(),
+            value: "ok".into(),
+            domain: "127.0.0.1".into(),
+            host_only: true,
+            path: "/".into(),
+            ..Default::default()
+        };
+        c.auth.logins.push(crawlcraft_core::config::SiteLogin { site: base.clone(), cookies: vec![cookie], ..Default::default() });
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        assert!(title_of(&s, "/members").starts_with("members"), "{storage:?}");
+    }
+}
+
+#[test]
+fn a_crawl_asks_once_for_a_password_and_goes_on_with_it() {
+    let base = serve_members();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    assert!(s.with_data(|d| d.records.iter().any(|r| r.address.ends_with("/staff/a") && r.status_code == 401)));
+    assert_eq!(s.password_wanted().as_deref(), Some(base.as_str()));
+    assert!(s.password_wanted().is_none(), "asked once");
+    let login = |password: &str| crawlcraft_core::config::Credential { target: base.clone(), username: "u".into(), password: password.into() };
+    assert_eq!(s.give_password(login("wrong")), Ok(1));
+    s.wait(|_| {});
+    assert_eq!(s.password_wanted().as_deref(), Some(base.as_str()), "a wrong one is asked for again");
+    assert_eq!(s.give_password(login("p")), Ok(1));
+    s.wait(|_| {});
+    assert_eq!(title_of(&s, "/staff/a"), "staff");
+    assert!(s.password_wanted().is_none());
+    assert_eq!(s.config().auth.credentials.len(), 1, "the wrong one is gone");
+}
+
+#[test]
+#[ignore = "opens a Chrome window"]
+fn a_login_in_a_browser_window_opens_pages_rendered_with_javascript() {
+    let base = serve_members();
+    let mut s = Session::default();
+    let mut c = s.config();
+    let window = crawlcraft_engine::login::LoginWindow::open(&format!("{base}/login"), &c).expect("window");
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert!(window.is_open());
+    let login = window.finish().expect("read").expect("logged in");
+    assert_eq!((login.site.as_str(), login.cookies.len()), (base.as_str(), 1));
+    assert_eq!(login.local_storage, [("who".to_string(), "me".to_string())]);
+    c.auth.logins.push(login);
+    c.auth.credentials.push(crawlcraft_core::config::Credential { target: base.clone(), username: "u".into(), password: "p".into() });
+    c.render.mode = crawlcraft_core::Rendering::JavaScript;
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    assert_eq!(title_of(&s, "/members"), "members me");
+    assert_eq!(title_of(&s, "/staff/a"), "staff", "the browser answers for the password too");
+}

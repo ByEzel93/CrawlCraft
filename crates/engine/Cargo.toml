@@ -21,6 +21,8 @@ chrono = { version = "0.4.45", default-features = false, features = ["std", "clo
 # The browser for JavaScript rendering is driven over its debugging WebSocket (cdp.rs).
 tungstenite = { workspace = true }
 base64 = { workspace = true }
+md-5 = { workspace = true }
+sha2 = { workspace = true }
 serde_json = { workspace = true }
 serde = { workspace = true }
 # Pages in legacy charsets (Windows-1252, Shift_JIS, and others) are decoded by their WHATWG labels (MIT OR Apache-2.0); already in the tree through craft-font-catalog.

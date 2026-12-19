@@ -50,7 +50,7 @@ pub(crate) fn act(tab: &mut Page, content_type: &str, config: &CrawlConfig) -> V
         wait = wait.max(Some(s.wait_secs.min(MAX_WAIT_SECS)));
     }
     if let Some(secs) = wait {
-        std::thread::sleep(Duration::from_secs(u64::from(secs)));
+        tab.idle(Duration::from_secs(u64::from(secs)));
     }
     failed
 }

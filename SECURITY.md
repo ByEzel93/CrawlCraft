@@ -14,8 +14,8 @@ within a week, agree a date for the fix and its disclosure with you, and credit 
 - **Pages, headers, robots.txt files and sitemaps are hostile input.** The crawler only reads them;
   nothing in a crawled page runs, except in the optional JavaScript rendering, which runs in an
   installed Chrome or Chromium with its own sandbox.
-- **Passwords** for HTTP authentication, and request headers that hold a key or password, are held in
-  memory only and never written to profiles, saved crawls, settings or logs. A password is sent only to
+- **Passwords** for HTTP authentication, the cookies of sites logged in to, and request headers that
+  hold a key or password, are held in memory only and never written to profiles, saved crawls, settings or logs. A password is sent only to
   the server it was entered for.
 - **Exports:** text from a crawled site can't run as a formula in a spreadsheet.
 - **Updates:** an update is downloaded only from this repository's own release, checked against

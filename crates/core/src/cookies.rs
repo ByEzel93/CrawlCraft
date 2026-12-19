@@ -51,16 +51,25 @@ pub struct Jar {
     kept: Vec<Kept>,
 }
 
-#[derive(Clone, Debug)]
-struct Kept {
-    name: String,
-    value: String,
+/// A cookie as a browser keeps it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    pub name: String,
+    pub value: String,
     /// Lower case, without a leading dot.
-    domain: String,
+    pub domain: String,
     /// Sent only to this very host (no `Domain` attribute).
-    host_only: bool,
-    path: String,
-    secure: bool,
+    pub host_only: bool,
+    pub path: String,
+    pub secure: bool,
+    pub http_only: bool,
+    pub same_site: String,
+}
+
+impl Kept {
+    fn same_place(&self, other: &Kept) -> bool {
+        self.name == other.name && self.domain == other.domain && self.path == other.path
+    }
 }
 
 /// The most cookies kept for a domain, and in all; the oldest go first.
@@ -71,6 +80,26 @@ const MAX_COOKIES: usize = 3000;
 const MAX_BYTES: usize = 4096;
 
 impl Jar {
+    /// A jar that starts with `cookies`.
+    pub fn of<'a>(cookies: impl IntoIterator<Item = &'a Kept>) -> Jar {
+        let mut jar = Jar::default();
+        jar.add(cookies);
+        jar
+    }
+
+    /// Puts in cookies that a browser kept, in place of the same ones here.
+    pub fn add<'a>(&mut self, cookies: impl IntoIterator<Item = &'a Kept>) {
+        for c in cookies {
+            self.put(c.clone());
+        }
+    }
+
+    fn put(&mut self, c: Kept) {
+        self.kept.retain(|k| !k.same_place(&c));
+        self.kept.push(c);
+        self.make_room();
+    }
+
     /// Keeps what the response to `url` sets. A cookie for a domain `url` isn't on is refused.
     pub fn store(&mut self, url: &url::Url, headers: &[(String, String)], now: chrono::DateTime<chrono::Utc>) {
         let Some(host) = url.host_str().map(str::to_ascii_lowercase) else { return };
@@ -84,13 +113,15 @@ impl Jar {
                 continue;
             }
             let path = if c.path.starts_with('/') { c.path.clone() } else { default_path(url.path()) };
-            if !https && self.kept.iter().any(|k| k.secure && k.name == c.name && k.domain == domain && k.path == path) {
+            let over = expired(&c.expiry, now);
+            let c = Kept { name: c.name, value: c.value, domain, host_only, path, secure: c.secure, http_only: c.http_only, same_site: c.same_site };
+            if !https && self.kept.iter().any(|k| k.secure && k.same_place(&c)) {
                 continue;
             }
-            self.kept.retain(|k| !(k.name == c.name && k.domain == domain && k.path == path));
-            if !expired(&c.expiry, now) {
-                self.kept.push(Kept { name: c.name, value: c.value, domain, host_only, path, secure: c.secure });
-                self.make_room();
+            if over {
+                self.kept.retain(|k| !k.same_place(&c));
+            } else {
+                self.put(c);
             }
         }
     }

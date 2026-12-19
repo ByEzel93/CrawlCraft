@@ -8,7 +8,7 @@ use crate::i18n::{settings_file, tr};
 use crate::pages_dialog::{field, number, spin, switch};
 use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
-use crawlcraft_core::config::{AGENT_PRESETS, Credential, Normalise, default_agent};
+use crawlcraft_core::config::{AGENT_PRESETS, Normalise, default_agent};
 use crawlcraft_core::rules::UrlRules;
 use egui::Ui;
 
@@ -51,7 +51,8 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         Page::CustomSearch => crate::custom_window::searches(ui, &mut c.custom_searches),
         Page::CustomExtraction => crate::custom_window::extractors(ui, &mut c.extractors),
         Page::PageSpeedApi => crate::pagespeed::page(ui, c),
-        Page::StandardsAuth => standards_auth(shell, ui),
+        Page::StandardsAuth => crate::login_panes::standards(shell, ui),
+        Page::FormsAuth => crate::login_panes::forms(shell, ui),
         Page::Profiles => profiles(shell, ui),
         _ => {}
     }
@@ -494,81 +495,6 @@ fn headers_card(ui: &mut Ui, c: &mut CrawlConfig, selected: &mut Option<usize>) 
     ui.add_space(6.0);
     ui.label(egui::RichText::new(tr("The user-agent is set on the User-Agent page.")).color(Theme::c().text_muted));
     ui.label(egui::RichText::new(tr("Headers with a key, password or cookie aren't saved with a profile or a crawl.")).color(Theme::c().text_muted));
-}
-
-fn standards_auth(shell: &mut Shell, ui: &mut Ui) {
-    let auth = &mut shell.config_draft.auth;
-    section(ui, "", None, |ui| {
-        switch(ui, &mut auth.allow, &tr("Allow standards based authentication"), &tr("Answer Basic and Digest login requests with the data below."));
-    });
-    section(ui, "Authentication Data", None, |ui| {
-        if auth.credentials.is_empty() {
-            ui.label(egui::RichText::new(tr("No authentication data")).color(Theme::c().text_muted));
-        }
-        egui::Grid::new("cfg_auth").num_columns(4).striped(true).spacing([16.0, 4.0]).show(ui, |ui| {
-            let mut remove = None;
-            for (i, cr) in auth.credentials.iter().enumerate() {
-                ui.label(&cr.target);
-                ui.label(&cr.username);
-                ui.label("••••••");
-                if ui.small_button(tr("Remove")).clicked() {
-                    remove = Some(i);
-                }
-                ui.end_row();
-            }
-            if let Some(i) = remove {
-                auth.credentials.remove(i);
-            }
-        });
-        ui.horizontal(|ui| {
-            if ui.button(tr("Add")).clicked() {
-                shell.config_ui.credential = Some(Default::default());
-            }
-            if ui.button(tr("Delete All")).clicked() {
-                auth.credentials.clear();
-            }
-        });
-    });
-    add_credential(shell, ui.ctx());
-}
-
-/// The Add Authentication form: URL or host, username, password.
-fn add_credential(shell: &mut Shell, ctx: &egui::Context) {
-    let Some((target, user, pass, error)) = shell.config_ui.credential.as_mut() else { return };
-    let mut done = None;
-    egui::Modal::new(egui::Id::unique("cfg_add_credential")).show(ctx, |ui| {
-        ui.label(egui::RichText::new(tr("Add Authentication")).strong());
-        egui::Grid::new("cfg_cred").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-            ui.label(tr("URL/Host:"));
-            ui.add(egui::TextEdit::singleline(target).desired_width(280.0));
-            ui.end_row();
-            ui.label(tr("Username:"));
-            ui.add(egui::TextEdit::singleline(user).desired_width(280.0));
-            ui.end_row();
-            ui.label(tr("Password:"));
-            ui.add(egui::TextEdit::singleline(pass).password(true).desired_width(280.0));
-            ui.end_row();
-        });
-        if !error.is_empty() {
-            ui.colored_label(Theme::c().danger, error.as_str());
-        }
-        done = crate::widgets::ok_cancel(ui, true);
-    });
-    match done {
-        Some(true) => {
-            let t = target.trim().to_string();
-            if t.is_empty() {
-                *error = tr("Enter URL or host");
-            } else if shell.config_draft.auth.credentials.iter().any(|c| c.target.eq_ignore_ascii_case(&t)) {
-                *error = tr("Duplicate URL or host specified");
-            } else {
-                shell.config_draft.auth.credentials.push(Credential { target: t, username: user.clone(), password: pass.clone() });
-                shell.config_ui.credential = None;
-            }
-        }
-        Some(false) => shell.config_ui.credential = None,
-        None => {}
-    }
 }
 
 /// The default profile, loaded when the app starts.

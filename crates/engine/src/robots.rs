@@ -109,7 +109,8 @@ impl Robots {
 pub fn download(agent: &fetch::Client, origin: &str, config: &CrawlConfig) -> Result<String, String> {
     let mut at = url::Url::parse(origin).and_then(|u| u.join("/robots.txt")).map_err(|e| e.to_string())?;
     for _ in 0..=MAX_REDIRECTS {
-        let f = fetch::get(agent, at.as_str(), config.max_body_bytes, &config.http_headers)?;
+        let cookie = crawlcraft_core::cookies::Jar::of(config.auth.cookies()).header(&at);
+        let f = crate::session::request(agent, &at, config, cookie)?;
         match f.status {
             200..=299 => {
                 if let Some(e) = f.body_error {

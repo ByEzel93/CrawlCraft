@@ -9,6 +9,7 @@ use crawlcraft_core::pagespeed::Strategy;
 use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
 use crawlcraft_core::spelling::{is_tag, normal_tag};
 use crawlcraft_core::{FilterId, Scope, TabId};
+use crawlcraft_engine::bulk::Bulk;
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{COMMANDS, Command, Session, issues, spelling};
 
@@ -175,6 +176,11 @@ struct CrawlArgs {
     /// summary, orphan pages, all issues and the summaries. `--report list` prints the ids.
     #[arg(long = "report", value_name = "ID")]
     reports: Vec<String>,
+    /// Also write these exports of the Bulk Export menu (repeatable), each to `<id>.csv` or to the
+    /// folder `<id>`, which must be new: the links behind a filter, page source, text, headers and
+    /// more. `--bulk list` prints the ids.
+    #[arg(long = "bulk", value_name = "ID")]
+    bulk: Vec<String>,
     /// Also save the whole crawl to this file (.crawlcraft), to open later in the window
     /// (File › Import...) or through `crawlcraft-cli mcp`.
     #[arg(long, value_name = "FILE")]
@@ -231,10 +237,19 @@ fn main() -> ExitCode {
                 pagespeed,
                 links,
                 reports,
+                bulk,
                 save,
             } = *args;
             let reports = match report_list(&reports) {
                 Ok(Some(r)) => r,
+                Ok(None) => return ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("{e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let bulk = match bulk_list(&bulk) {
+                Ok(Some(b)) => b,
                 Ok(None) => return ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("{e}");
@@ -305,6 +320,7 @@ fn main() -> ExitCode {
                 pagespeed,
                 links,
                 reports,
+                bulk,
                 save,
             };
             match crawl(source, &output, o) {
@@ -399,6 +415,7 @@ struct Options {
     pagespeed: Option<String>,
     links: bool,
     reports: Vec<Report>,
+    bulk: Vec<Bulk>,
     save: Option<PathBuf>,
 }
 
@@ -414,6 +431,18 @@ fn report_list(ids: &[String]) -> Result<Option<Vec<Report>>, String> {
         return Ok(Some(Report::ALL.to_vec()));
     }
     ids.iter().map(|i| Report::from_id(i).ok_or_else(|| format!("There is no report `{i}` (see --report list)"))).collect::<Result<_, _>>().map(Some)
+}
+
+/// The exports `--bulk` asks for; `None` when it asked for the list of ids (printed here).
+fn bulk_list(ids: &[String]) -> Result<Option<Vec<Bulk>>, String> {
+    if ids.iter().any(|i| i == "list") {
+        for b in Bulk::all() {
+            println!("{:<52} {}", b.id(), b.label(&Default::default()).0);
+        }
+        println!("{:<52} Links to the pages a custom search or extractor finds something on", "custom_search.1, custom_extraction.1, ...");
+        return Ok(None);
+    }
+    ids.iter().map(|i| Bulk::from_id(i).ok_or_else(|| format!("There is no bulk export `{i}` (see --bulk list)"))).collect::<Result<_, _>>().map(Some)
 }
 
 fn parse_search(arg: &str) -> Result<CustomSearch, String> {
@@ -485,6 +514,7 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     let mut s = Session::default();
     let o_links = o.links;
     let o_reports = o.reports.clone();
+    let o_bulk = o.bulk.clone();
     let o_save = o.save.clone();
     let mut c = o.base;
     if let Some(n) = o.max_urls {
@@ -583,6 +613,10 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     }
     for report in o_reports.into_iter().filter(|r| !(left_out && r.needs_pagespeed())) {
         eprintln!("{}", s.dispatch(Command::ExportReport(report, output.join(format!("{}.csv", report.id()))))?);
+    }
+    for bulk in o_bulk {
+        let name = if bulk.is_folder() { bulk.id() } else { format!("{}.csv", bulk.id()) };
+        eprintln!("{}", s.dispatch(Command::ExportBulk(bulk, output.join(name)))?);
     }
     if s.mode() == crawlcraft_engine::CrawlMode::List {
         eprintln!("{}", s.dispatch(Command::ExportList(output.join("list_export.csv")))?);

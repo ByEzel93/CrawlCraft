@@ -136,7 +136,7 @@ enum Role {
 pub(crate) struct Job {
     pub(crate) url: String,
     role: Role,
-    depth: u32,
+    pub(crate) depth: u32,
     internal: bool,
     /// Follow its links (internal HTML in scope).
     explore: bool,
@@ -444,6 +444,19 @@ impl Session {
         let all = (self.analysis(), self.filter_counts());
         self.show_segment(pick);
         all
+    }
+
+    /// The names of the custom searches and of the extractors, as configured.
+    pub fn custom_names(&self) -> [Vec<String>; 2] {
+        let s = self.lock();
+        [s.config.custom_searches.iter().map(|c| c.name.clone()).collect(), s.config.extractors.iter().map(|e| e.name.clone()).collect()]
+    }
+
+    /// The URLs found and not crawled yet, nearest the start first: depth and address.
+    pub fn queued(&self) -> Vec<(u32, String)> {
+        let mut urls: Vec<_> = self.lock().queue.jobs().map(|j| (j.depth, j.url.clone())).collect();
+        urls.sort_by_key(|(depth, _)| *depth);
+        urls
     }
 
     /// How many records each tab's filters hold, recomputed with the analysis.
@@ -1290,6 +1303,7 @@ fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &mut Scanned,
         js_outlinks,
         console: rd.console,
         failed_resources: p.failed_resources,
+        failed_urls: p.failed_urls,
         small_targets: p.small_targets,
         small_text_share: p.small_text_share,
         content_wider: p.content_wider,
@@ -1751,9 +1765,19 @@ fn respected_away(r: &PageRecord, config: &CrawlConfig) -> bool {
         || (config.respect_next_prev && !r.rel_prev.is_empty())
 }
 
+/// Notes that the sitemap `file` lists `url`.
+fn note_listed(sitemaps: &mut SitemapInfo, url: String, file: &Arc<str>) {
+    let files = sitemaps.found_in.entry(url.clone()).or_default();
+    if !files.contains(file) {
+        files.push(file.clone());
+    }
+    *sitemaps.listed.entry(url).or_default() += 1;
+}
+
 /// Notes what a sitemap lists and queues it: child sitemaps of an index, or the internal URLs of a
 /// `<urlset>` (at depth 1, as if the start page linked to them).
 fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, config: &CrawlConfig, start: &Url) {
+    let file: Arc<str> = record.address.as_str().into();
     s.data.sitemaps.read = true;
     s.data.sitemaps.files.insert(record.address.clone(), SitemapFile { entries: sm.locs.len(), bytes: record.size_bytes });
     if s.mode == CrawlMode::List {
@@ -1766,7 +1790,7 @@ fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, confi
                     s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0, tries: 0 });
                 }
             } else if config.max_urls == 0 || s.seen.len() < config.max_urls {
-                *s.data.sitemaps.listed.entry(urls::key(&u)).or_default() += 1;
+                note_listed(&mut s.data.sitemaps, urls::key(&u), &file);
                 queue_listed(s, &u);
             }
         }
@@ -1785,7 +1809,7 @@ fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, confi
             }
         } else {
             // Listed under the URL as it is crawled, after URL Rewriting.
-            *s.data.sitemaps.listed.entry(urls::key(&rules.rewrite(&u))).or_default() += 1;
+            note_listed(&mut s.data.sitemaps, urls::key(&rules.rewrite(&u)), &file);
             enqueue(s, Found { url: &u, kind: LinkKind::Sitemap, follow: true, depth: 1, hops: 0 }, config, start);
         }
     }

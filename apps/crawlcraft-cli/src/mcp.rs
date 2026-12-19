@@ -11,6 +11,7 @@ use crawlcraft_core::query::{Field, Op};
 use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
 use crawlcraft_core::spelling::{ErrorKind, LanguageError, rule_of};
 use crawlcraft_core::{CrawlConfig, FilterId, TabId, segments};
+use crawlcraft_engine::bulk::Bulk;
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::segments::View;
 use crawlcraft_engine::{Command, LinkTable, LinkView, Session, SpiderState, export, issues, proofing, spelling};
@@ -308,6 +309,20 @@ impl Tools for Crawler {
                     json!({"table": {"type": "string", "enum": LinkTable::ALL.iter().map(|t| t.id()).collect::<Vec<_>>(), "description": "Which links."}, "by_anchor": {"type": "boolean", "description": "Put the hyperlinks together by anchor text, with counts (inlinks and outlinks only)."}, "urls": urls_prop("Only these URLs' links (default: every crawled URL)."), "path": path_prop(Access::Write)}),
                     &["table", "path"],
                 ),
+                Effect::Files,
+            ),
+            tool(
+                "bulk_exports",
+                "List the bulk exports",
+                "The ids `bulk_export` takes, with each one's name and whether it writes a folder of files.",
+                object(json!({}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "bulk_export",
+                "Bulk export",
+                "Write the links behind a filter (broken links, missing alt text, nofollow links...), or the source, text, Markdown, headers or cookies of every page. `bulk_exports` lists the ids; `custom_search.1` and `custom_extraction.1` are those of the first custom search and extractor. One that writes a folder needs a new or empty one.",
+                object(json!({"export": string("The export's id."), "path": path_prop(Access::Write)}), &["export", "path"]),
                 Effect::Files,
             ),
             tool(
@@ -670,6 +685,20 @@ impl Crawler {
                         path,
                     },
                 )
+            }
+            "bulk_exports" => {
+                let th = s.config().thresholds;
+                let line = |b: Bulk| {
+                    let (label, side) = b.label(&th);
+                    json!({"id": b.id(), "name": side.map_or(label.clone(), |s| format!("{label} {s}")), "folder": b.is_folder()})
+                };
+                Ok(json!({ "exports": Bulk::all().into_iter().map(line).collect::<Vec<_>>() }))
+            }
+            "bulk_export" => {
+                let id = str_arg(args, "export").unwrap_or_default();
+                let bulk = Bulk::from_id(id).ok_or_else(|| format!("There is no bulk export `{id}` (see `bulk_exports`)"))?;
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportBulk(bulk, path))
             }
             "export_sitemap" => {
                 let path = self.path(args, Access::Write)?;

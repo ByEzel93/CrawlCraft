@@ -1981,3 +1981,28 @@ Non-Descriptive	Açıklayıcı Değil
 Links without anchor text	Metni olmayan bağlantılar
 Links with this anchor text	Bu metne sahip bağlantılar
 Choose an anchor text to see its links	Bağlantılarını görmek için bir metin seç
+{0} Inlinks	{0}: Gelen Bağlantılar
+{0} Outlinks	{0}: Giden Bağlantılar
+All Anchor Text	Tüm Bağlantı Metinleri
+All Cookies	Tüm Çerezler
+All HTTP Request Headers	Tüm HTTP İstek Başlıkları
+All HTTP Response Headers	Tüm HTTP Yanıt Başlıkları
+All Image Inlinks	Tüm Görsellerin Gelen Bağlantıları
+All Inlinks	Tüm Gelen Bağlantılar
+All Outlinks	Tüm Giden Bağlantılar
+All Page Markdown	Tüm Sayfaların Markdown Hali
+All Page Source	Tüm Sayfaların Kaynağı
+All Page Text	Tüm Sayfaların Metni
+All PDF Content	Tüm PDF İçerikleri
+All PDF Documents	Tüm PDF Belgeleri
+Archived Website	Arşivlenmiş Site
+Missing Alt Attribute or Text	Alt Niteliği veya Metni Eksik
+Pages with JavaScript Issues	JavaScript Sorunu Olan Sayfalar
+Queued URLs	Sıradaki URL'ler
+Referring Pages	Yönlendiren Sayfalar
+Rich Results	Zengin Sonuçlar
+Screenshots	Ekran Görüntüleri
+Semantically Similar	Anlamca Benzer
+Text to Speech Audio	Metinden Sese
+URL Inspection	URL Denetimi
+Web	Web

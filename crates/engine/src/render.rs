@@ -38,6 +38,7 @@ pub struct Probe {
     pub content_wider: bool,
     pub contrast_fails: u32,
     pub failed_resources: u32,
+    pub failed_urls: Vec<String>,
 }
 
 /// A browser shared by the crawl's workers; each page gets its own tab.
@@ -290,6 +291,7 @@ fn parse_probe(json: &str) -> Probe {
         content_wider: v.get("wide").and_then(serde_json::Value::as_bool).unwrap_or(false),
         contrast_fails: n("contrast"),
         failed_resources: n("failed"),
+        failed_urls: v.get("failedUrls").and_then(serde_json::Value::as_array).into_iter().flatten().filter_map(|u| u.as_str().map(str::to_string)).collect(),
     }
 }
 
@@ -337,7 +339,8 @@ const PROBE: &str = r#"(() => {
     }
   }
   out.contrast = failing.size;
-  out.failed = performance.getEntriesByType('resource').filter((e) => typeof e.responseStatus === 'number' && (e.responseStatus >= 400)).length;
+  out.failedUrls = performance.getEntriesByType('resource').filter((e) => typeof e.responseStatus === 'number' && (e.responseStatus >= 400)).map((e) => e.name);
+  out.failed = out.failedUrls.length;
   return JSON.stringify(out);
 })()"#;
 

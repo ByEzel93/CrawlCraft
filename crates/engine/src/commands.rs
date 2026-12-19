@@ -44,6 +44,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "config.save", description: "Save the configuration as a profile (JSON, without passwords) to a file" },
     CommandInfo { id: "export.csv", description: "Export a tab and filter to a CSV file" },
     CommandInfo { id: "export.rows", description: "Export the given URLs' rows of a tab to a CSV file" },
+    CommandInfo { id: "export.bulk", description: "Export the links behind a filter, or what is kept of every page, to a CSV file or a folder" },
     CommandInfo { id: "export.links", description: "Export the inlinks, outlinks, images or resources of the given URLs to a CSV file" },
     CommandInfo { id: "export.language_errors", description: "Export the spelling and grammar errors of the given URLs to a CSV file" },
     CommandInfo { id: "export.sitemap", description: "Write an XML sitemap of the internal pages, as the sitemap export settings say" },
@@ -125,6 +126,8 @@ pub enum Command {
     ExportIssues(PathBuf),
     ExportOverview(PathBuf),
     ExportReport(crate::reports::Report, PathBuf),
+    /// Writes an export of the Bulk Export menu: a CSV file, or a new folder.
+    ExportBulk(crate::bulk::Bulk, PathBuf),
     /// Shows only one segment's URLs, or the whole crawl (`Pick::All`).
     ShowSegment(crawlcraft_core::segments::Pick),
     /// Writes one view of the Segments tab.
@@ -195,6 +198,7 @@ impl Command {
             Command::ExportIssues(_) => "export.issues",
             Command::ExportOverview(_) => "export.overview",
             Command::ExportReport(..) => "export.report",
+            Command::ExportBulk(..) => "export.bulk",
             Command::ExportSegments(..) => "export.segments",
             Command::ShowSegment(_) => "segments.show",
             Command::LibrarySave { .. } => "library.save",
@@ -348,6 +352,21 @@ impl Session {
                 let table = self.with_data(|d| crate::segments::table(&d.records, &a, &th, view));
                 let n = crate::reports::csv(&table, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
+            }
+            Command::ExportBulk(bulk, path) => {
+                let config = self.config();
+                // As with a report, an inlink can come from another segment.
+                let (analysis, counts) = self.whole();
+                if bulk.filter().is_some_and(|(tab, filter)| analysis.waits_for(tab, filter).is_some()) {
+                    return Err("This export needs Crawl Analysis: run it first".into());
+                }
+                let queued = self.queued();
+                let n = self.with_data(|data| {
+                    let crawl = crate::bulk::Crawl { data, analysis: &analysis, counts: &counts, config: &config, queued: &queued };
+                    bulk.write(&crawl, &path)
+                })?;
+                let what = if bulk.is_folder() { "files" } else { "rows" };
+                Ok(format!("{}: exported {n} {what} to {}", bulk.label(&config.thresholds).0, path.display()))
             }
             Command::ExportReport(report, path) => {
                 let th = self.config().thresholds;

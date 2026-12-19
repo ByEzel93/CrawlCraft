@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use crawlcraft_core::crosspage::{anchor_phrases, is_non_descriptive};
+use crawlcraft_core::crosspage::{anchor_phrases, is_non_descriptive, link_text};
 use crawlcraft_core::html::ScannedLink;
 use crawlcraft_core::{LinkKind, LinkOrigin, LinkRecord, urls};
 
@@ -94,15 +94,19 @@ impl LinkGroup {
     }
 
     fn holds(self, d: &CrawlData, l: &LinkRecord) -> bool {
-        let internal = || l.internal.unwrap_or_else(|| d.get(&l.to).is_some_and(|r| r.internal));
         match self {
-            LinkGroup::Internal => internal(),
-            LinkGroup::External => !internal(),
+            LinkGroup::Internal => is_internal(d, l),
+            LinkGroup::External => !is_internal(d, l),
             LinkGroup::Follow => l.follow,
             LinkGroup::Nofollow => !l.follow,
             LinkGroup::SelfReferencing => l.from == l.to,
         }
     }
+}
+
+/// Whether a link leads to the crawled site.
+pub(crate) fn is_internal(d: &CrawlData, l: &LinkRecord) -> bool {
+    l.internal.unwrap_or_else(|| d.get(&l.to).is_some_and(|r| r.internal))
 }
 
 /// Which links of a table are shown, and how. The default is every link, one by one.
@@ -158,7 +162,7 @@ pub const LINK_HEADERS: [&str; 18] = [
 ];
 
 impl LinkRow {
-    fn new(d: &CrawlData, l: &LinkRecord) -> LinkRow {
+    pub(crate) fn new(d: &CrawlData, l: &LinkRecord) -> LinkRow {
         let target = d.get(&l.to);
         LinkRow {
             link: l.clone(),
@@ -171,8 +175,13 @@ impl LinkRow {
 
     /// The text in column `col` of [`LINK_HEADERS`], in English.
     pub fn cell(&self, col: usize) -> &str {
+        self.named(LINK_HEADERS.get(col).copied().unwrap_or_default())
+    }
+
+    /// The text in the column of [`LINK_HEADERS`] called `name`.
+    pub(crate) fn named(&self, name: &str) -> &str {
         let l = &self.link;
-        match LINK_HEADERS.get(col).copied().unwrap_or_default() {
+        match name {
             "Type" => l.kind.label(),
             "From" => &l.from,
             "To" => &l.to,
@@ -218,9 +227,9 @@ pub fn rows(d: &CrawlData, table: LinkTable, urls: &[String], view: &LinkView, l
     chosen(d, table, urls, view).into_iter().take(limit).map(|l| LinkRow::new(d, l)).collect()
 }
 
-/// The hyperlinks of `table` whose [`anchor_of`] is `text`, at most `limit`.
+/// The hyperlinks of `table` whose [`link_text`] is `text`, at most `limit`.
 pub fn with_anchor(d: &CrawlData, table: LinkTable, urls: &[String], view: &LinkView, text: &str, limit: usize) -> Vec<LinkRow> {
-    chosen(d, table, urls, view).into_iter().filter(|l| is_hyperlink(l) && anchor_of(l) == text).take(limit).map(|l| LinkRow::new(d, l)).collect()
+    chosen(d, table, urls, view).into_iter().filter(|l| is_hyperlink(l) && link_text(l) == text).take(limit).map(|l| LinkRow::new(d, l)).collect()
 }
 
 /// The hyperlinks with one anchor text.
@@ -239,11 +248,6 @@ pub struct AnchorRow {
     pub non_descriptive: bool,
 }
 
-/// What a link says: its anchor text, or the alt text of its image.
-pub fn anchor_of(l: &LinkRecord) -> &str {
-    if l.anchor.is_empty() { l.alt.as_deref().unwrap_or_default() } else { &l.anchor }
-}
-
 fn is_hyperlink(l: &LinkRecord) -> bool {
     matches!(l.kind, LinkKind::Hyperlink | LinkKind::Uncrawlable)
 }
@@ -255,7 +259,7 @@ pub fn anchors(d: &CrawlData, table: LinkTable, urls: &[String], view: &LinkView
     links.retain(|l| is_hyperlink(l));
     let mut groups: HashMap<&str, Vec<&LinkRecord>> = HashMap::new();
     for l in &links {
-        groups.entry(anchor_of(l)).or_default().push(l);
+        groups.entry(link_text(l)).or_default().push(l);
     }
     let mut out: Vec<AnchorRow> = groups
         .into_iter()

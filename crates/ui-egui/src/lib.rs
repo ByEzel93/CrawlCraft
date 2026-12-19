@@ -37,6 +37,7 @@ pub mod toolbar;
 pub mod update_window;
 pub mod updates;
 pub mod url_tree;
+pub mod usage;
 pub mod widgets;
 
 use std::collections::{HashMap, HashSet};
@@ -246,6 +247,7 @@ pub struct Shell {
     pub dashboard: dashboard::Board,
     pub show_about: bool,
     pub debug: debug_window::DebugWindow,
+    pub usage: usage::Usage,
     /// Spider (follow links from a URL) or list (crawl an uploaded list).
     pub mode: CrawlMode,
     /// The last list uploaded in list mode, crawled again by Start.
@@ -320,6 +322,7 @@ impl Default for Shell {
             dashboard: dashboard::Board::load(),
             show_about: false,
             debug: debug_window::DebugWindow::default(),
+            usage: usage::Usage::default(),
             library: crawls::Library::default(),
             mode: CrawlMode::Spider,
             list_source: None,
@@ -351,8 +354,12 @@ impl Shell {
             Command::LoadConfig(p) | Command::SaveConfig(p) => Some((recent::List::Profiles, p.display().to_string())),
             _ => None,
         };
+        let event = usage::Event::of(&cmd);
         match self.session.dispatch(cmd) {
             Ok(m) => {
+                if let Some(e) = event {
+                    usage::after_command(self, e);
+                }
                 self.message = Some((m, false));
                 if let Some((list, item)) = remember {
                     // A start URL is remembered as crawled (`kozba.org` as `https://kozba.org/`),
@@ -623,6 +630,10 @@ impl Shell {
             let (title, body) = notify::crawl_ended_text(&site, p.completed, p.remaining() == 0);
             notify::send(title, body, |_| {});
         }
+        if ended {
+            usage::crawl_ended(self);
+        }
+        usage::tab_shown(self);
         self.last_state = state;
         let title = window_title(self.session.start_url().as_deref());
         if title != self.title {
@@ -668,6 +679,7 @@ impl Shell {
         update_window::show(self, ui.ctx());
         menu::about(self, ui.ctx());
         debug_window::show(self, ui.ctx());
+        usage::show(self, ui.ctx());
         crawls::tick(self, ui.ctx());
         list_mode::dialog(self, ui.ctx());
         cell_popup(self, ui.ctx());

@@ -1138,6 +1138,11 @@ From the original's settings classes, its texts and its checker's bytecode; the 
   folders, the last crash) to copy; the home folder is written as ~. The original's window also
   switches log groups and saves logs (jar); we keep no log, only a note of the last crash
   (`last-crash.txt` in the settings folder), and send nothing.
+- Usage Stats (jar): crawls started, URLs crawled, time, the largest crawl, averages and how often each
+  tab, export and issue came up, for this month, this year, last year or all time, with a chart that
+  can add up. Counts are kept per day in `usage.json` in the settings folder and never sent; Delete
+  All empties them (ours). Only crawls in the window count, when they end; an issue counts once per
+  crawl. The original's yearly share card is left out.
 
 ## Focus mode
 

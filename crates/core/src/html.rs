@@ -277,6 +277,7 @@ pub struct Scanned {
 
 /// The markup checks for an AMP page.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct AmpMarkup {
     /// `<html amp>` or `<html ⚡>`.
     pub html_amp: bool,

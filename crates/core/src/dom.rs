@@ -32,6 +32,7 @@ pub struct Node {
 
 /// Facts about the document's structure the tree builder sees on the way.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Structure {
     pub html_tags: u32,
     pub head_tags: u32,

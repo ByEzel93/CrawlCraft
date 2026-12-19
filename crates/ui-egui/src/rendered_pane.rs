@@ -52,12 +52,12 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     }
 }
 
-fn every(r: &PageRecord) -> TextRows {
-    page_resources(r, true).rows
-}
-
-fn blocked(r: &PageRecord) -> TextRows {
-    page_resources(r, false).rows
+fn files(r: &PageRecord, all: bool) -> TextRows {
+    let mut rows = page_resources(r, all).rows;
+    for row in &mut rows {
+        row[2] = tr(&row[2]);
+    }
+    rows
 }
 
 /// Draws the table and the picture; returns how many files are listed.
@@ -77,7 +77,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) -> usize {
     }
     let area = ui.available_rect_before_wrap();
     let (left, right) = widgets::split(ui, "rendered_edge", area, &mut shell.rendered.share, true);
-    let rows = Rows::Shared(shell.page_rows(r, if shell.rendered.all { every } else { blocked }));
+    let rows = Rows::Shared(shell.page_rows(r, if shell.rendered.all { |r| files(r, true) } else { |r| files(r, false) }));
     let shown = table_of(shell, &mut ui.new_child(egui::UiBuilder::new().max_rect(left)), &rows, true);
     ui.painter().vline(right.left(), right.y_range(), Stroke::new(1.0, Theme::c().border));
     picture(shell, &mut ui.new_child(egui::UiBuilder::new().max_rect(right)), r);

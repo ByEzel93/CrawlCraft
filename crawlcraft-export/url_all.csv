@@ -1,0 +1,3 @@
+Address,Content Type,Status Code,Status,Indexability,Indexability Status,Hash,Length
+http://127.0.0.1:8954/,text/html,200,OK,Indexable,,cbf29ce484222325,22
+http://127.0.0.1:8954/iletisim,text/html,200,OK,Indexable,,cbf29ce484222325,30

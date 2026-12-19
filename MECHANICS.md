@@ -450,7 +450,8 @@ and writes one CSV per supported tab, then prints the issues.
     an option. A Test box shows the result.
   - The order is estimated: HTTPS, www, trailing slash, parameters, lowercase, then regex.
 - **Include / Exclude:**
-  - One regex a line. A pattern must match the whole URL (anchored); a partial match is not enough.
+  - One regex a line, searched for anywhere in the URL: `/blog/` is enough; `^` and `$` tie a pattern to the
+    ends (jar). Up to 0.1.8 a pattern had to match the whole URL; patterns written so still work.
   - Exclude applies to every URL. Include applies to internal URLs. The start URL is always crawled.
     Both scopes are estimated.
   - The tester shows "Included ({pattern})", "Not Included", "No Includes configured", or
@@ -708,8 +709,8 @@ and writes one CSV per supported tab, then prints the issues.
 
 ## Limit by URL Path
 
-- Limits › Limit by URL Path: rows of a regular expression (matched against the whole URL, as
-  Include and Exclude are) and the most URLs it may match; Add appends a row (limit 100), × removes
+- Limits › Limit by URL Path: rows of a regular expression (searched for in the URL, as Include
+  and Exclude are) and the most URLs it may match; Add appends a row (limit 100), × removes
   one, Delete All clears them. Internal URLs are counted when queued; once a rule's count is
   reached, further URLs it matches aren't crawled (a URL matching several rules counts toward
   each). The start URL isn't counted. An invalid pattern is named under its row, and the crawl
@@ -906,7 +907,7 @@ when a Retry-After is over two minutes (on).
 
 ## Exclude Link Paths
 
-- Configuration › Exclude › Link Paths: one regex a line, matched against the whole link path,
+- Configuration › Exclude › Link Paths: one regex a line, searched for in the link path,
   with a box to test a path. A link found in a page whose path matches is dropped as if it weren't
   there: it isn't followed, stored as a link, counted in the page's outlinks, or read by the page's
   own checks (mixed content, broken bookmarks…). This works for hyperlinks, images, scripts and
@@ -981,7 +982,7 @@ when a Retry-After is over two minutes (on).
 ## Custom Link Positions
 
 - Configuration › Custom › Link Positions names the areas of a page: a name and a regex each,
-  matched against the whole link path (see "Exclude Link Paths" for what a path is). The first
+  searched for in the link path (see "Exclude Link Paths" for what a path is). The first
   that matches names the link's position; a link none matches has none. The page can add, remove
   and move rows, restore the defaults and test a path.
 - Our defaults, in order: Head (in the `head`), Navigation (in a `nav`), Footer (in a

@@ -195,9 +195,9 @@ fn rewrite_test(ui: &mut Ui, c: &CrawlConfig, test: &mut String) {
 fn matcher(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, include: bool) {
     let list = if include { &mut c.include } else { &mut c.exclude };
     section(ui, "Patterns", None, |ui| {
-        ui.label(egui::RichText::new(tr("One regular expression a line; it must match the whole URL.")).color(Theme::c().text_muted));
+        ui.label(egui::RichText::new(tr("One regular expression a line; it is searched for anywhere in the URL.")).color(Theme::c().text_muted));
         ui.add_space(6.0);
-        lines(ui, list, 10, f32::INFINITY, if include { "https://www.example.com/blog/.*" } else { ".*\\?price.*" });
+        lines(ui, list, 10, f32::INFINITY, if include { "/blog/" } else { "\\?price=" });
     });
     let list = if include { &c.include } else { &c.exclude };
     section(ui, "Test", None, |ui| matcher_test(ui, list, test, include));
@@ -207,11 +207,11 @@ fn matcher(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, include: bool) {
 fn link_paths(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
     section(ui, "Patterns", None, |ui| {
         let help = tr(
-            "One regular expression a line; it must match the whole path. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.",
+            "One regular expression a line; it is searched for anywhere in the path. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.",
         );
         ui.label(egui::RichText::new(help).color(Theme::c().text_muted));
         ui.add_space(6.0);
-        lines(ui, &mut c.exclude_link_paths, 10, f32::INFINITY, ".*/footer.*");
+        lines(ui, &mut c.exclude_link_paths, 10, f32::INFINITY, "/footer");
     });
     link_path_test(ui, test, |path| {
         let probe = CrawlConfig { exclude_link_paths: c.exclude_link_paths.clone(), ..CrawlConfig::default() };
@@ -341,7 +341,7 @@ fn link_positions(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
             ui.end_row();
             for (i, (name, pattern)) in list.iter_mut().enumerate() {
                 named(&ui.add_sized([130.0, 22.0], egui::TextEdit::singleline(name).hint_text(tr("Enter name"))), &tr("Name"));
-                named(&ui.add_sized([300.0, 22.0], egui::TextEdit::singleline(pattern).hint_text(".*/footer.*")), &tr("Regular Expression"));
+                named(&ui.add_sized([300.0, 22.0], egui::TextEdit::singleline(pattern).hint_text("/footer")), &tr("Regular Expression"));
                 if ui.add_enabled(i > 0, egui::Button::new(tr("Move Up"))).clicked() {
                     up = Some(i);
                 }

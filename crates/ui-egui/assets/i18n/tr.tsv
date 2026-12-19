@@ -911,8 +911,8 @@ Their address and alt text; the image files aren't saved.	Adresleri ve alternati
 Without them, their cells are written as plain text.	Kapalıyken hücreleri düz metin olarak yazılır.
 Link Paths	Bağlantı Yolları
 Test Link Path	Test Bağlantı Yolu
-Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it must match the whole path.	Sayfadaki yeri bu düzenli ifadelerden biriyle eşleşen bağlantılar (ör. menüdeki ya da alt bilgideki bağlantılar) ne izlenir ne de sayılır. Her satıra bir ifade; yolun tamamıyla eşleşmelidir.
-One regular expression a line; it must match the whole path. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.	Her satıra bir düzenli ifade; yolun tamamıyla eşleşmelidir. Bir bağlantının yolu, içinde bulunduğu öğeleri id ve class değerleriyle sıralar: /html/body/footer[@class='site']/a gibi.
+Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it is searched for anywhere in the path.	Sayfadaki yeri bu düzenli ifadelerden biriyle eşleşen bağlantılar (ör. menüdeki ya da alt bilgideki bağlantılar) ne izlenir ne de sayılır. Her satıra bir ifade; yolun herhangi bir yerinde aranır.
+One regular expression a line; it is searched for anywhere in the path. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.	Her satıra bir düzenli ifade; yolun herhangi bir yerinde aranır. Bir bağlantının yolu, içinde bulunduğu öğeleri id ve class değerleriyle sıralar: /html/body/footer[@class='site']/a gibi.
 Custom Link Positions	Özel Bağlantı Konumları
 Positions	Konumlar
 No position	Konum yok
@@ -1102,9 +1102,9 @@ Settings for content analysis.	İçerik analizi ayarları.
 Choose whether robots.txt is obeyed.	robots.txt kurallarına uyulup uyulmayacağını seçin.
 Change discovered URLs before they are crawled: normalise them, drop parameters or rewrite them with regular expressions.	Bulunan URL'leri taranmadan önce değiştirin: normalleştirin, parametreleri kaldırın ya da düzenli ifadelerle yeniden yazın.
 Hosts listed here are treated as internal, as a site's own content delivery network. One host or URL prefix a line.	Buradaki ana bilgisayarlar sitenin kendi içerik dağıtım ağı gibi dahili sayılır. Her satıra bir ana bilgisayar veya URL öneki.
-Only internal URLs that match one of these regular expressions are crawled. One expression a line; it must match the whole URL.	Yalnızca bu düzenli ifadelerden biriyle eşleşen dahili URL'ler taranır. Her satıra bir ifade; URL'nin tamamıyla eşleşmelidir.
+Only internal URLs that match one of these regular expressions are crawled. One expression a line; it is searched for anywhere in the URL.	Yalnızca bu düzenli ifadelerden biriyle eşleşen dahili URL'ler taranır. Her satıra bir ifade; URL'nin herhangi bir yerinde aranır.
 Keep URLs out of the crawl.	URL'leri taramanın dışında tutun.
-URLs that match one of these regular expressions are not crawled. One expression a line; it must match the whole URL.	Bu düzenli ifadelerden biriyle eşleşen URL'ler taranmaz. Her satıra bir ifade; URL'nin tamamıyla eşleşmelidir.
+URLs that match one of these regular expressions are not crawled. One expression a line; it is searched for anywhere in the URL.	Bu düzenli ifadelerden biriyle eşleşen URL'ler taranmaz. Her satıra bir ifade; URL'nin herhangi bir yerinde aranır.
 How many requests run at once, and how many a second at most.	Aynı anda kaç istek çalışacağı ve saniyede en fazla kaç istek yapılacağı.
 The user-agent sent with each request, and the one robots.txt is read for.	Her istekle gönderilen kullanıcı aracısı ve robots.txt'nin okunacağı kullanıcı aracısı.
 Extra headers sent with each request.	Her istekle gönderilen ek başlıklar.
@@ -1308,7 +1308,7 @@ Hosts	Sunucular
 One host or URL prefix a line; links to them count as internal.	Her satıra bir sunucu ya da URL öneki; bunlara giden bağlantılar dahili sayılır.
 Whether the crawl keeps out of what a site's robots.txt disallows.	Taramanın, sitenin robots.txt dosyasının yasakladığı yerlerden uzak durup durmayacağı.
 Patterns	Desenler
-One regular expression a line; it must match the whole URL.	Her satıra bir düzenli ifade; URL'nin tamamıyla eşleşmelidir.
+One regular expression a line; it is searched for anywhere in the URL.	Her satıra bir düzenli ifade; URL'nin herhangi bir yerinde aranır.
 Keep the crawl from asking a site for too much at once.	Taramanın bir siteden aynı anda çok fazla istekte bulunmasını önler.
 The name robots.txt rules are matched against.	robots.txt kurallarının eşleştirildiği ad.
 Load a configuration saved as JSON.	JSON olarak kaydedilmiş bir yapılandırmayı yükler.

@@ -160,7 +160,7 @@ impl SitemapExport {
 
     /// [`SitemapExport::external_images`], compiled, or which one isn't a valid regex.
     pub fn external_patterns(&self) -> Result<Vec<Regex>, String> {
-        crate::rules::lines(&self.external_images).map(|p| crate::rules::whole(p, false)).collect()
+        crate::rules::lines(&self.external_images).map(crate::rules::whole).collect()
     }
 
     /// Whether the sitemap lists `r`. `images`: the images sitemap, which has no PDFs and (the

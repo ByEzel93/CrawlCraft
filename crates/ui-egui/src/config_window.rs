@@ -150,9 +150,13 @@ impl Page {
             P::CustomRobots => "Crawl a site by a robots.txt of your own. Start from the site's file or an empty one.",
             P::UrlRewriting => "Change discovered URLs before they are crawled: normalise them, drop parameters or rewrite them with regular expressions.",
             P::Cdns => "Hosts listed here are treated as internal, as a site's own content delivery network. One host or URL prefix a line.",
-            P::Include => "Only internal URLs that match one of these regular expressions are crawled. One expression a line; it must match the whole URL.",
+            P::Include => {
+                "Only internal URLs that match one of these regular expressions are crawled. One expression a line; it is searched for anywhere in the URL."
+            }
             P::Exclude => "Keep URLs out of the crawl.",
-            P::ExcludeUrls => "URLs that match one of these regular expressions are not crawled. One expression a line; it must match the whole URL.",
+            P::ExcludeUrls => {
+                "URLs that match one of these regular expressions are not crawled. One expression a line; it is searched for anywhere in the URL."
+            }
             P::ContentArea => "Choose which parts of a page count as its content. The word count, readability and near duplicates read only those.",
             P::Spelling => "Check the content area, title and meta description of each page. The Content tab shows what's found.",
             P::Duplicates => "Choose what the Content tab reports as duplicate content. A change applies to the results at once, without a new crawl.",
@@ -166,7 +170,7 @@ impl Page {
                 "Save each page's content as a Markdown file as it's crawled, for notes, search or AI tools. The Content Area settings decide what counts as content."
             }
             P::ExcludeLinkPaths => {
-                "Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it must match the whole path."
+                "Links whose place in the page matches one of these regular expressions, such as those in a menu or footer, are neither followed nor counted. One expression a line; it is searched for anywhere in the path."
             }
             P::ApiAccess => "Add what other services know about the crawled pages.",
             P::Ai => "Have a language model read the crawled pages and answer your own prompts about them. Answers show in the AI tab.",

@@ -1,0 +1,3 @@
+Address,Content Type,Status Code,Status,Size (bytes),CO2 (mg),Carbon Rating,Indexability,Indexability Status
+http://127.0.0.1:8954/,text/html,200,OK,441,0.065,,Indexable,
+http://127.0.0.1:8954/iletisim,text/html,200,OK,171,0.025,,Indexable,

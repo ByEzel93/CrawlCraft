@@ -710,16 +710,16 @@ pub struct CrawlConfig {
     /// Extra request headers. Those that hold a key or password are never written down.
     #[serde(serialize_with = "without_secrets")]
     pub http_headers: Vec<(String, String)>,
-    /// Regexes a whole internal URL must match to be crawled (empty = everything).
+    /// Regexes; only internal URLs one is found in are crawled (empty = everything).
     pub include: Vec<String>,
-    /// Limit by URL Path: at most `.1` internal URLs matching the whole-URL regex `.0`.
+    /// Limit by URL Path: at most `.1` internal URLs with a match of the regex `.0`.
     pub path_limits: Vec<(String, u32)>,
-    /// Regexes; a URL that matches one whole is not crawled.
+    /// Regexes; a URL one is found in is not crawled.
     pub exclude: Vec<String>,
-    /// Regexes; a link whose path in the page (see `html::ScannedLink::path`) matches one whole is
+    /// Regexes; a link whose path in the page (see `html::ScannedLink::path`) has a match is
     /// neither followed nor counted, as for links in a menu or footer.
     pub exclude_link_paths: Vec<String>,
-    /// Custom Link Positions: (name, regex for the whole link path). The first that matches names
+    /// Custom Link Positions: (name, regex found in the link path). The first that matches names
     /// the page area a link is in.
     pub link_positions: Vec<(String, String)>,
     pub content_area: ContentArea,

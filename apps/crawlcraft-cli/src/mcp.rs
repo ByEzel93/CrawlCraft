@@ -179,6 +179,13 @@ impl Tools for Crawler {
                 Effect::ReadOnly,
             ),
             tool(
+                "pagespeed_details",
+                "One URL's PageSpeed test",
+                "What Google's PageSpeed Insights API measured for a page it was asked about, and, for each audit the page fails, what it found: files, elements or steps with their size, what fixing them would save and how long they took (`depth` is how far a line belongs under the one above).",
+                object(json!({"url": string("The crawled URL.")}), &["url"]),
+                Effect::ReadOnly,
+            ),
+            tool(
                 "segments",
                 "Counts for each segment",
                 "How many URLs and issues each segment of the site holds, under one view. Set segments up with `config_set`: a list of {name, colour: [r, g, b], groups}, where a URL belongs to a segment when all rules of one group hold, and a rule is {field, op, not, value, case_sensitive}.",
@@ -548,6 +555,15 @@ impl Crawler {
                         .map(|l| json!({"level": l.depth, "format": l.format.label(), "property": l.property, "value": l.value, "id": l.id, "problems": l.problems.iter().map(|p| format!("{} ({}): {}", p.severity().label(), p.check(), p.text())).collect::<Vec<_>>()}))
                         .collect();
                     Ok(json!({"url": url, "items": lines, "rich_result_features": r.structured.features, "parse_errors": r.structured.errors}))
+                })
+            }
+            "pagespeed_details" => {
+                let url = str_arg(args, "url").unwrap_or_default();
+                s.with_data(|d| {
+                    let r = d.get(url).ok_or_else(|| format!("{url} isn't in the crawl"))?;
+                    let p = r.pagespeed.as_deref().ok_or_else(|| format!("The PageSpeed API wasn't asked about {url}; `pagespeed_request` asks it"))?;
+                    let failed: Vec<Value> = p.failed.iter().map(|a| json!({"audit": a.label(), "found": p.rows.get(a)})).collect();
+                    Ok(json!({"url": url, "status": p.status(), "device": p.strategy.id(), "measurements": p.values, "failed_audits": failed}))
                 })
             }
             "export_csv" => {

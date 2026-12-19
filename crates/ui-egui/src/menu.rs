@@ -375,7 +375,13 @@ fn reports_menu() -> Vec<Entry> {
             ],
         ),
         group("Javascript", &[R::ConsoleLogSummary]),
-        sub_off("PageSpeed", &["PageSpeed Opportunities Summary", "CSS Coverage Summary", "JavaScript Coverage Summary"]),
+        sub("PageSpeed", {
+            let mut v: Vec<Entry> = [R::PageSpeedOpportunities, R::CssCoverage, R::JavaScriptCoverage].map(report).into();
+            v.push(Entry::Separator);
+            v.extend(crawlcraft_core::pagespeed::Audit::ALL.map(|a| report(R::PageSpeed(a))));
+            v.extend([Entry::Separator, report(R::PageSpeedErrors)]);
+            v
+        }),
         group("Mobile", &[R::TargetSize]),
         group("Accessibility", &[R::AccessibilitySummary]),
         group("HTTP Headers", &[R::HttpHeaderSummary]),

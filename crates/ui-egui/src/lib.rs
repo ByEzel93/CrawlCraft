@@ -61,11 +61,12 @@ pub enum DetailTab {
     Cookies,
     DuplicateDetails,
     StructuredDataDetails,
+    PageSpeedDetails,
     AccessibilityDetails,
 }
 
 impl DetailTab {
-    pub const ALL: [DetailTab; 14] = [
+    pub const ALL: [DetailTab; 15] = [
         DetailTab::UrlDetails,
         DetailTab::Inlinks,
         DetailTab::Outlinks,
@@ -79,6 +80,7 @@ impl DetailTab {
         DetailTab::Cookies,
         DetailTab::DuplicateDetails,
         DetailTab::StructuredDataDetails,
+        DetailTab::PageSpeedDetails,
         DetailTab::AccessibilityDetails,
     ];
 
@@ -97,6 +99,7 @@ impl DetailTab {
             DetailTab::Cookies => "Cookies",
             DetailTab::DuplicateDetails => "Duplicate Details",
             DetailTab::StructuredDataDetails => "Structured Data Details",
+            DetailTab::PageSpeedDetails => "PageSpeed Details",
             DetailTab::AccessibilityDetails => "Accessibility Details",
         }
     }
@@ -184,8 +187,9 @@ pub struct Shell {
     detail_context: Option<(DetailTab, Vec<String>)>,
     /// The link rows the lower table shows, cached by view generation, table and URLs.
     detail_links: Option<(DetailLinksKey, Arc<Vec<crawlcraft_engine::LinkRow>>)>,
-    /// The structured data shown in the lower window, by data generation and address.
-    structured_rows: Option<((u64, String), Arc<details::TextRows>)>,
+    /// The structured data or PageSpeed lines shown in the lower window, by tab, data generation and
+    /// address.
+    page_rows: Option<((DetailTab, u64, String), Arc<details::TextRows>)>,
     /// A double-clicked cell shown whole: (column, value).
     pub cell_popup: Option<(String, String)>,
     pub detail_table: TableState,
@@ -259,7 +263,7 @@ impl Default for Shell {
             detail_selection: widgets::RowSelection::default(),
             detail_context: None,
             detail_links: None,
-            structured_rows: None,
+            page_rows: None,
             cell_popup: None,
             detail_tab: DetailTab::UrlDetails,
             detail_table: TableState::default(),
@@ -476,16 +480,16 @@ impl Shell {
         rows
     }
 
-    /// The lines of a page's structured data, read from its source again only when they change.
-    fn structured_rows(&mut self, r: &crawlcraft_core::PageRecord) -> Arc<details::TextRows> {
-        let key = (self.session.view_generation(), r.address.clone());
-        if let Some((k, rows)) = &self.structured_rows
+    /// The lower tab's lines about a page, worked out by `make` again only when they change.
+    fn page_rows(&mut self, r: &crawlcraft_core::PageRecord, make: fn(&crawlcraft_core::PageRecord) -> details::TextRows) -> Arc<details::TextRows> {
+        let key = (self.detail_tab, self.session.view_generation(), r.address.clone());
+        if let Some((k, rows)) = &self.page_rows
             && *k == key
         {
             return rows.clone();
         }
-        let rows = Arc::new(details::structured(r));
-        self.structured_rows = Some((key, rows.clone()));
+        let rows = Arc::new(make(r));
+        self.page_rows = Some((key, rows.clone()));
         rows
     }
 

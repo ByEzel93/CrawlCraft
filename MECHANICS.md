@@ -334,7 +334,7 @@ and writes one CSV per supported tab, then prints the issues.
   - Rendered Page (screenshot) and Chrome Console Log.
   - Cookies (Set-Cookie headers).
   - Duplicate Details (exact hash or ≥ the near-duplicate threshold).
-  - Structured Data Details and Accessibility Details.
+  - Structured Data Details, PageSpeed Details and Accessibility Details.
   - View Source shows the original and rendered HTML side by side.
 - The Spider pages now live in the configuration dialog (next section).
 
@@ -663,7 +663,6 @@ and writes one CSV per supported tab, then prints the issues.
 - Our choice: summaries (console, accessibility, headers, cookies) count a URL once per message,
   rule or header; a cookie is told apart by its name, domain (the page's host when it sets none)
   and path, and counts every Set-Cookie of it.
-- PageSpeed reports stay disabled until that feature exists.
 
 ## Crawl library (File › Crawls, Storage Mode, Crawl Retention)
 
@@ -1067,7 +1066,19 @@ API (version 5) and from the sample report in the Lighthouse repository.
 
 Ours: the API key is sent in a header, never in the address, is kept in memory only and can come
 from the environment variable `CRAWLCRAFT_PAGESPEED_KEY`. Not there yet: running Lighthouse on this
-computer, the reports and the details of each audit.
+computer.
+
+PageSpeed Details (lower tab) and the reports (Reports › PageSpeed):
+
+- Each failed audit's table, checklist or tree of requests is read into lines with the same columns:
+  item, size, savings in bytes and ms, time, and the rest of the report's own columns as text. At
+  most 100 lines an audit and 10 parts a line are kept (ours).
+- Opportunities Summary: one line per failed audit with its pages, the size of the files it names
+  and the savings, in total and per page (columns from the jar).
+- CSS and JavaScript Coverage Summary: one line per file with its size, the average unused part,
+  the pages it is on and the pages that use none of it (columns from the jar; a page counts as using
+  none of a file when 99.95% or more goes unused, ours). Lighthouse names only files with some waste.
+- One report per audit, and Request Errors for pages without numbers.
 
 ## Tree view
 

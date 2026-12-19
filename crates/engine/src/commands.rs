@@ -316,6 +316,9 @@ impl Session {
                 if report == crate::reports::Report::Segments && a.segments.is_empty() {
                     return Err(NO_SEGMENTS.into());
                 }
+                if report.needs_pagespeed() && !self.with_data(|d| d.records.iter().any(|r| r.pagespeed.is_some())) {
+                    return Err("This report needs PageSpeed data: set it up in Configuration › API Access › PageSpeed".into());
+                }
                 let table = self.with_data(|d| crate::reports::build(report, d, &a, &th, &counts));
                 let n = crate::reports::csv(&table, &path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("{}: exported {n} rows to {}", report.title(), path.display()))

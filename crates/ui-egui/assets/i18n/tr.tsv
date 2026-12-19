@@ -1715,3 +1715,12 @@ Needs Improvement	İyileştirilmeli
 Poor	Zayıf
 Pass	Geçti
 Fail	Kaldı
+PageSpeed Details	PageSpeed Ayrıntıları
+Request Errors	İstek Hataları
+Audit	Denetim
+Item	Öğe
+Size (Bytes)	Boyut (Bayt)
+Savings (Bytes)	Tasarruf (Bayt)
+Savings (ms)	Tasarruf (ms)
+Time (ms)	Süre (ms)
+This report needs PageSpeed data: set it up in Configuration › API Access › PageSpeed	Bu rapor PageSpeed verisi istiyor: Yapılandırma › API Erişimi › PageSpeed sayfasından ayarlayın

@@ -24,6 +24,7 @@ use url::Url;
 use crate::fetch::{self, Fetched};
 use crate::overview::FilterCounts;
 use crate::robots::Robots;
+use crate::spelling::Checker;
 
 /// How URLs get into the crawl: by following links from a start URL, or from an uploaded list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -171,6 +172,8 @@ pub(crate) struct Shared {
     finished: VecDeque<Instant>,
     /// URL Rewriting, Include, Exclude, CDNs and subdomains, compiled when the crawl starts.
     pub(crate) rules: Arc<UrlRules>,
+    /// Spelling & Grammar, with the settings and the dictionary of when the crawl started.
+    checker: Arc<Checker>,
     /// URLs queued at each crawl depth and on each host (for the Limits page).
     per_depth: HashMap<u32, u32>,
     per_host: HashMap<String, u32>,
@@ -209,6 +212,7 @@ impl Shared {
             paused_at: None,
             finished: VecDeque::new(),
             rules: Arc::new(UrlRules::default()),
+            checker: Arc::default(),
             per_depth: HashMap::new(),
             per_host: HashMap::new(),
             per_path: HashMap::new(),
@@ -724,6 +728,7 @@ fn adopt_settings(s: &mut Shared, rules: UrlRules) {
         }
     }
     s.rules = Arc::new(rules);
+    s.checker = Arc::new(Checker::new(&s.run));
 }
 
 /// Drops the records of `gone` and the links found on them; returns how many records went.
@@ -742,6 +747,7 @@ fn take_out(d: &mut CrawlData, gone: &HashSet<&str>) -> usize {
 fn begin(s: &mut Shared, mode: CrawlMode, start: &Url) -> Result<(), String> {
     s.rules = Arc::new(compile_rules(&s.config)?);
     s.run = Arc::new(s.config.clone());
+    s.checker = Arc::new(Checker::new(&s.run));
     s.start = Some(start.clone());
     s.mode = mode;
     s.stop = false;
@@ -1110,6 +1116,8 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         if r.internal {
             tree_checks(&mut r, &text, &base, config);
             save_markdown(shared, config, rules.content_area(), url, &text, &base, &r);
+            let checker = lock(shared).checker.clone();
+            r.audit.language = checker.check(&r, &text).map(Box::new);
         }
         if let Some((raw, rd)) = original {
             js_audit(&mut r, &raw, rd, &s, &base, &rules);

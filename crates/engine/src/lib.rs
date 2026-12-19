@@ -19,6 +19,7 @@ pub mod segments;
 pub mod session;
 pub mod sitemap_export;
 pub mod snippets;
+pub mod spelling;
 
 pub use commands::{COMMANDS, Command, CommandInfo};
 pub use issues::{Issue, IssueKind, Priority};

@@ -7,9 +7,10 @@ use clap::{Parser, Subcommand};
 use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, SearchMode, search_pattern};
 use crawlcraft_core::pagespeed::Strategy;
 use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
+use crawlcraft_core::spelling::{is_tag, normal_tag};
 use crawlcraft_core::{FilterId, Scope, TabId};
 use crawlcraft_engine::reports::Report;
-use crawlcraft_engine::{COMMANDS, Command, Session, issues};
+use crawlcraft_engine::{COMMANDS, Command, Session, issues, spelling};
 
 mod mcp;
 
@@ -26,6 +27,8 @@ enum Cmd {
     Crawl(Box<CrawlArgs>),
     /// List the command ids the app registers.
     Commands,
+    /// List the languages spelling can be checked in, or download one's dictionary.
+    Languages(LanguageArgs),
     /// Serve the crawler to an AI agent over MCP (stdio). Files are read only inside the read
     /// roots and written only inside the write roots; both are required.
     Mcp(McpArgs),
@@ -42,6 +45,16 @@ struct McpArgs {
     /// Longest tool reply, in bytes; a longer one is refused with a hint to ask for less.
     #[arg(long, default_value_t = 100_000)]
     max_response_bytes: usize,
+}
+
+#[derive(clap::Args)]
+struct LanguageArgs {
+    /// Download this language's dictionary from GitHub, under its own licence (repeatable).
+    #[arg(long, value_name = "TAG")]
+    install: Vec<String>,
+    /// Delete a downloaded dictionary (repeatable).
+    #[arg(long, value_name = "TAG", conflicts_with = "install")]
+    remove: Vec<String>,
 }
 
 #[derive(clap::Args)]
@@ -119,6 +132,15 @@ struct CrawlArgs {
     /// Folder for the files snippets save.
     #[arg(long, value_name = "FOLDER", requires = "snippets")]
     snippet_folder: Option<PathBuf>,
+    /// Check the spelling of each page's content, title and meta description (fills the Content tab).
+    #[arg(long)]
+    check_spelling: bool,
+    /// Check each page for simple grammar mistakes.
+    #[arg(long)]
+    check_grammar: bool,
+    /// Check every page in this language (`en-gb`, `tr`) instead of the one its `lang` names.
+    #[arg(long, value_name = "TAG")]
+    language: Option<String>,
     /// Render pages with JavaScript in an installed Chrome or Chromium (fills the JavaScript tab).
     #[arg(long)]
     javascript: bool,
@@ -156,6 +178,13 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Cmd::Languages(a) => match languages(&a) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        },
         Cmd::Crawl(args) => {
             let CrawlArgs {
                 url,
@@ -180,6 +209,9 @@ fn main() -> ExitCode {
                 extractors,
                 snippets,
                 snippet_folder,
+                check_spelling,
+                check_grammar,
+                language,
                 javascript,
                 pagespeed,
                 links,
@@ -250,6 +282,9 @@ fn main() -> ExitCode {
                 extractors: custom.1,
                 snippets,
                 snippet_folder,
+                check_spelling,
+                check_grammar,
+                language,
                 javascript,
                 pagespeed,
                 links,
@@ -265,6 +300,29 @@ fn main() -> ExitCode {
             }
         }
     }
+}
+
+fn languages(a: &LanguageArgs) -> Result<(), String> {
+    for tag in &a.remove {
+        spelling::uninstall(tag).map_err(|e| format!("Couldn't remove {tag}: {e}"))?;
+    }
+    for tag in &a.install {
+        spelling::install(tag).map_err(|e| format!("Couldn't download {tag}: {e}"))?;
+        eprintln!("Downloaded {tag}");
+    }
+    if a.install.is_empty() && a.remove.is_empty() {
+        for l in spelling::languages() {
+            let state = if l.bytes == 0 {
+                "built in"
+            } else if l.installed {
+                "downloaded"
+            } else {
+                ""
+            };
+            println!("{:<12} {:<11} {:<36} {}", l.tag, state, l.name, l.licence);
+        }
+    }
+    Ok(())
 }
 
 enum Source {
@@ -292,6 +350,9 @@ struct Options {
     extractors: Vec<Extractor>,
     snippets: Vec<String>,
     snippet_folder: Option<PathBuf>,
+    check_spelling: bool,
+    check_grammar: bool,
+    language: Option<String>,
     javascript: bool,
     pagespeed: Option<String>,
     links: bool,
@@ -401,6 +462,15 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     if let Some(folder) = &o.snippet_folder {
         c.snippet_folder = folder.display().to_string();
     }
+    c.spelling.spelling |= o.check_spelling;
+    c.spelling.grammar |= o.check_grammar;
+    if let Some(tag) = &o.language {
+        let tag = normal_tag(tag);
+        if !is_tag(&tag) {
+            return Err(format!("--language needs a language tag such as en-gb or tr, not \"{tag}\""));
+        }
+        (c.spelling.language, c.spelling.auto) = (tag, false);
+    }
     if let Some((i, e)) = snippets::problem(&c.snippets) {
         return Err(format!("Snippet {}: {e}", i + 1));
     }
@@ -436,6 +506,10 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     eprintln!();
     if let Some(why) = s.pagespeed_progress().halted {
         eprintln!("PageSpeed requests stopped: {why}");
+    }
+    for (tag, pages, download) in s.with_data(|d| spelling::missing(&d.records)) {
+        let how = download.map(|d| format!("; download it with `crawlcraft-cli languages --install {d}`")).unwrap_or_default();
+        eprintln!("The spelling of {pages} page(s) wasn't checked: there's no dictionary for \"{tag}\"{how}");
     }
     std::fs::create_dir_all(output).map_err(|e| format!("Couldn't create {}: {e}", output.display()))?;
     for tab in TabId::ALL.into_iter().filter(|t| t.supported()) {

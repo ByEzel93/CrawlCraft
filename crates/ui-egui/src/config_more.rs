@@ -19,6 +19,9 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
     if page == Page::CustomJavaScript {
         return crate::snippets_window::page(shell, ui);
     }
+    if page == Page::Spelling {
+        return crate::spelling_window::page(shell, ui);
+    }
     let c = &mut shell.config_draft;
     let st = &mut shell.config_ui;
     match page {

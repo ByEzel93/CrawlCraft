@@ -203,6 +203,10 @@ pub fn cell(col: crawlcraft_core::Column, value: String) -> String {
     match col {
         C::Indexability | C::IndexabilityStatus | C::Status | C::Readability if !value.is_empty() => tr(&value),
         C::PageSpeedStatus => message(&value),
+        C::CheckedLanguage => match value.strip_suffix(" (no dictionary)") {
+            Some(tag) => tr_args("{0} (no dictionary)", &[tag]),
+            None => value,
+        },
         C::PageSpeed(m) if !m.numeric() => tr(&value),
         _ => value,
     }

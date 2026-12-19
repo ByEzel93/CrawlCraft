@@ -146,6 +146,7 @@ impl Page {
             P::Exclude => "Keep URLs out of the crawl.",
             P::ExcludeUrls => "URLs that match one of these regular expressions are not crawled. One expression a line; it must match the whole URL.",
             P::ContentArea => "Choose which parts of a page count as its content. The word count, readability and near duplicates read only those.",
+            P::Spelling => "Check the content area, title and meta description of each page. The Content tab shows what's found.",
             P::Duplicates => "Choose what the Content tab reports as duplicate content. A change applies to the results at once, without a new crawl.",
             P::Segments => {
                 "Group the site's URLs by section, template or anything else the tables show, to see each group's issues on its own. A change applies to the results at once, without a new crawl."
@@ -180,7 +181,7 @@ impl Page {
 
     /// Whether this version has the page.
     pub fn available(self) -> bool {
-        !matches!(self, P::Spelling | P::Embeddings | P::FormsAuth)
+        !matches!(self, P::Embeddings | P::FormsAuth)
     }
 
     /// What of the page can be changed while a crawl is running or loaded: how fast it goes on, and
@@ -249,6 +250,7 @@ impl Page {
             P::PageSpeedApi => &["pagespeed"],
             P::Segments => &["segments"],
             P::Markdown => &["markdown"],
+            P::Spelling => &["spelling"],
             P::ExcludeLinkPaths => &["exclude_link_paths"],
             P::LinkPositions => &["link_positions"],
             P::Speed => &["max_threads", "limit_rate", "max_urls_per_sec"],
@@ -293,6 +295,7 @@ pub struct State {
     /// The Custom JavaScript page: the URL to try a snippet on, and how that went.
     pub snippet_url: String,
     pub snippet_trial: crate::snippets_window::Trying,
+    pub spelling: crate::spelling_window::State,
 }
 
 /// Opens the dialog at `page`, editing a copy of the current configuration.
@@ -302,6 +305,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_ui.row = None;
     shell.config_ui.segment_test = None;
     shell.config_ui.snippet_trial = Default::default();
+    shell.config_ui.spelling = Default::default();
     if let Some(parent) = page.parent() {
         shell.config_ui.collapsed.remove(&parent);
     }
@@ -385,8 +389,12 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
         });
     clear_prompt(shell, ctx);
     if apply && errs.is_empty() {
-        let c = shell.config_draft.clone();
+        let mut c = shell.config_draft.clone();
+        crate::spelling_window::tidy(&mut c.spelling.ignored);
         shell.run(Command::SetConfig(Box::new(c)));
+        if let Err(e) = shell.config_ui.spelling.save() {
+            shell.message = Some((format!("{} {e}", tr("Your dictionary couldn't be saved:")), true));
+        }
     }
     if (apply && errs.is_empty()) || cancel || !open {
         shell.show_config = false;

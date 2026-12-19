@@ -8,6 +8,7 @@ use crate::crosspage::{self, PageFlags, SitemapInfo};
 use crate::page::{ContentKind, Indexability, LinkKind, LinkRecord, PageRecord};
 use crate::pagespeed::{Audit, Metric};
 use crate::snippets::SnippetKind;
+use crate::spelling::ErrorKind;
 use crate::structured::Severity;
 use crate::{codes, pixels, urls};
 
@@ -260,6 +261,8 @@ impl TabId {
                     F::ReadabilityVeryDifficult,
                     F::LoremIpsum,
                     F::Soft404,
+                    F::LanguageErrors(ErrorKind::Spelling),
+                    F::LanguageErrors(ErrorKind::Grammar),
                 ]
             }
             TabId::Images => {
@@ -582,6 +585,10 @@ impl TabId {
                 C::NearDuplicateCount,
                 C::ReadingEase,
                 C::Readability,
+                C::AllLanguageErrors,
+                C::LanguageErrors(ErrorKind::Spelling),
+                C::LanguageErrors(ErrorKind::Grammar),
+                C::CheckedLanguage,
                 C::Hash,
                 C::Size,
                 C::Indexability,
@@ -841,6 +848,8 @@ pub enum FilterId {
     NoTranslate,
     UnavailableAfter,
     LoremIpsum,
+    /// Pages with spelling or with grammar errors.
+    LanguageErrors(ErrorKind),
     ReadabilityDifficult,
     ReadabilityVeryDifficult,
     Soft404,
@@ -1164,6 +1173,7 @@ impl FilterId {
             F::NoTranslate => "NoTranslate".into(),
             F::UnavailableAfter => "Unavailable_After".into(),
             F::LoremIpsum => "Lorem Ipsum Placeholder".into(),
+            F::LanguageErrors(k) => k.errors().into(),
             F::ReadabilityDifficult => "Readability Difficult".into(),
             F::ReadabilityVeryDifficult => "Readability Very Difficult".into(),
             F::Soft404 => "Soft 404 Pages".into(),
@@ -1609,6 +1619,7 @@ pub fn holds(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thr
             FilterId::ReadabilityDifficult => r.audit.reading_ease.is_some_and(|s| (30.0..50.0).contains(&s)),
             FilterId::ReadabilityVeryDifficult => r.audit.reading_ease.is_some_and(|s| s < 30.0),
             FilterId::LoremIpsum => r.audit.lorem_ipsum,
+            FilterId::LanguageErrors(k) => r.audit.language.as_ref().is_some_and(|l| l.count(k) > 0),
             FilterId::Soft404 => r.status_code == 200 && r.audit.soft_404,
             _ => false,
         },
@@ -2345,6 +2356,10 @@ pub enum Column {
     Extracted(u8, u8),
     /// The n-th value of a Custom JavaScript extraction: (extraction, value).
     Snippet(u8, u8),
+    /// Spelling & Grammar: every error, those of a kind, and the language it was checked in.
+    AllLanguageErrors,
+    LanguageErrors(ErrorKind),
+    CheckedLanguage,
 }
 
 impl Column {
@@ -2418,6 +2433,9 @@ impl Column {
             C::SocialTag(name) => name,
             C::ReadingEase => "Flesch Reading Ease Score",
             C::Readability => "Readability",
+            C::AllLanguageErrors => "Total Language Errors",
+            C::LanguageErrors(k) => k.errors(),
+            C::CheckedLanguage => "Checked As",
             C::Co2 => "CO2 (mg)",
             C::CarbonRating => "Carbon Rating",
             C::Viewport => "Viewport",
@@ -2510,6 +2528,8 @@ impl Column {
                 | C::Rdfa
                 | C::ParseErrors
                 | C::ReadingEase
+                | C::AllLanguageErrors
+                | C::LanguageErrors(_)
                 | C::NearDuplicateCount
                 | C::Co2
                 | C::A11yAll
@@ -2528,6 +2548,7 @@ impl Column {
     /// The cell text for record `r`.
     pub fn value(self, r: &PageRecord, a: &Analysis) -> String {
         use Column as C;
+        let language = |of: &dyn Fn(&crate::spelling::PageErrors) -> String| r.audit.language.as_deref().map(of).unwrap_or_default();
         let nth = |v: &Vec<String>, i: usize| v.get(i).cloned().unwrap_or_default();
         let len = |v: &Vec<String>, i: usize| v.get(i).map(|s| s.chars().count().to_string()).unwrap_or_else(|| "0".into());
         let fetched = r.status_code > 0;
@@ -2678,6 +2699,10 @@ impl Column {
             C::NearDuplicateCount if a.waits_for(TabId::Content, FilterId::NearDuplicates).is_some() => String::new(),
             C::NearDuplicateCount => a.near.get(&r.address).map(|n| n.0).unwrap_or(0).to_string(),
             C::Readability => r.audit.reading_ease.map(|s| readability_band(s).to_string()).unwrap_or_default(),
+            C::AllLanguageErrors => language(&|l| l.errors.len().to_string()),
+            C::LanguageErrors(ErrorKind::Spelling) if r.audit.language.as_ref().is_some_and(|l| l.no_dictionary) => String::new(),
+            C::LanguageErrors(k) => language(&|l| l.count(k).to_string()),
+            C::CheckedLanguage => language(&|l| if l.no_dictionary { format!("{} (no dictionary)", l.language) } else { l.language.clone() }),
         }
     }
 }

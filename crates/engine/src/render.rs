@@ -177,7 +177,7 @@ impl Renderer {
         })()
         .map_err(fail)?;
         if r.console_log {
-            out.console = tab.take_events(Duration::from_millis(50)).iter().filter_map(console_entry).collect();
+            out.console = crate::console::entries(&tab.take_events(Duration::from_millis(50)));
         }
         Ok(out)
     }
@@ -278,48 +278,6 @@ fn wait(tab: &mut Page, how: RenderWait, timeout_secs: f32) {
             }
         }
     }
-}
-
-/// A console message, script error, log entry or reported issue, from the browser's event.
-fn console_entry(e: &Value) -> Option<ConsoleEntry> {
-    let p = &e["params"];
-    let (level, text) = match e["method"].as_str()? {
-        "Runtime.consoleAPICalled" => {
-            let level = match p["type"].as_str().unwrap_or_default() {
-                "error" | "assert" => "error",
-                "warning" => "warning",
-                "debug" => "debug",
-                _ => "info",
-            };
-            let args = p["args"].as_array().map(Vec::as_slice).unwrap_or_default();
-            let text = args
-                .iter()
-                .map(|a| match &a["value"] {
-                    Value::Null => a["description"].as_str().unwrap_or_default().to_string(),
-                    Value::String(s) => s.clone(),
-                    v => v.to_string(),
-                })
-                .collect::<Vec<_>>()
-                .join(" ");
-            (level, text)
-        }
-        "Runtime.exceptionThrown" => {
-            let d = &p["exceptionDetails"];
-            ("error", d["exception"]["description"].as_str().or_else(|| d["text"].as_str()).unwrap_or_default().to_string())
-        }
-        "Log.entryAdded" => {
-            let level = match p["entry"]["level"].as_str().unwrap_or_default() {
-                "error" => "error",
-                "warning" => "warning",
-                "verbose" => "debug",
-                _ => "info",
-            };
-            (level, p["entry"]["text"].as_str().unwrap_or_default().to_string())
-        }
-        "Audits.issueAdded" => ("issue", p["issue"]["code"].as_str().unwrap_or_default().to_string()),
-        _ => return None,
-    };
-    Some(ConsoleEntry { level: level.into(), text })
 }
 
 fn parse_probe(json: &str) -> Probe {
@@ -458,20 +416,5 @@ mod tests {
             ]
         );
         assert_eq!((found[0].size, found[0].transferred, found[0].content_type.as_str()), (1800, 900, "text/css"));
-    }
-
-    #[test]
-    fn browser_events_become_console_entries_and_other_events_dont() {
-        let call = console_entry(&ev("Runtime.consoleAPICalled", json!({ "type": "warning", "args": [{ "value": "low" }, { "value": 3 }] }))).unwrap();
-        assert_eq!((call.level.as_str(), call.text.as_str()), ("warning", "low 3"));
-        let thrown = console_entry(&ev(
-            "Runtime.exceptionThrown",
-            json!({ "exceptionDetails": { "text": "Uncaught", "exception": { "description": "TypeError: x" } } }),
-        ))
-        .unwrap();
-        assert!(thrown.level == "error" && thrown.text.contains("TypeError"));
-        let issue = console_entry(&ev("Audits.issueAdded", json!({ "issue": { "code": "MixedContentIssue" } }))).unwrap();
-        assert!(issue.level == "issue" && !issue.text.is_empty());
-        assert!(console_entry(&ev("Page.loadEventFired", json!({}))).is_none());
     }
 }

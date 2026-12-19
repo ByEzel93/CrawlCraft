@@ -1464,6 +1464,17 @@ From the original's panel classes and texts.
 - Both tabs say when the configuration doesn't keep what they show. Inlinks and Outlinks, when empty, list
   what the reason may be (jar).
 
+## Chrome Console Log tab
+
+- Level, Description, Occurrences, Stack Trace, Issue URL and Address, for every selected URL (jar).
+- Equal entries of a page are one row that counts them; the JavaScript tab's numbers count each occurrence.
+  Order: errors, warnings, info, debug, Chrome issues, then by text (jar).
+- The places in a message (`%s`, `%d`, `%i`, `%f`, `%o`, `%O`) are filled in and `%c` styles dropped (jar).
+- Stack Trace is the first place in the script: function, line, column; Issue URL the file it is in (jar).
+  We count lines and columns from 1, as the browser shows them (ours).
+- Messages about files the crawl refused to load are left out (jar).
+- A Chrome issue shows its kind and the reasons among its details (ours).
+
 ## Structured Data Details tab
 
 - A tree of the page's items and their properties, beside the issues of the picked row: validation type,

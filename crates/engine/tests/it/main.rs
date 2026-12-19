@@ -799,6 +799,30 @@ fn a_rendered_page_does_not_load_the_kinds_of_files_that_are_not_crawled() {
 
 #[test]
 #[ignore = "needs Chrome or Chromium"]
+fn the_console_of_a_rendered_page_is_kept_with_counts_and_places() {
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><title>p</title><script src="/s.js"></script></head><body></body></html>"#.into(),
+        _ => "for (let i = 0; i < 3; i++) console.warn('%cslow %s', 'color:red', 'font');\nfunction go() { throw new Error('broken'); }\ngo();".into(),
+    });
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.render.mode = crawlcraft_core::Rendering::JavaScript;
+    (c.render.screenshots, c.render.console_log) = (false, true);
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let rows = s.with_data(|d| crawlcraft_engine::reports::console_of(d.get(&format!("{base}/")), true)).rows;
+    let of = |level: &str| rows.iter().find(|r| r[0] == level && !r[1].contains("favicon")).unwrap_or_else(|| panic!("{level}: {rows:?}"));
+    let file = format!("{base}/s.js");
+    let warning = of("JavaScript Warning");
+    assert_eq!((warning[1].as_str(), warning[2].as_str(), warning[4].as_str()), ("slow font", "3", file.as_str()));
+    let error = rows.iter().find(|r| r[1].contains("broken")).expect("the exception");
+    assert_eq!((error[0].as_str(), error[2].as_str(), error[4].as_str()), ("JavaScript Error", "1", file.as_str()));
+    assert!(error[3].starts_with("go, line 2, column "), "{error:?}");
+}
+
+#[test]
+#[ignore = "needs Chrome or Chromium"]
 fn a_page_is_rendered_without_the_files_robots_txt_and_exclude_keep_out() {
     let base = serve_with(|path| {
         match path {

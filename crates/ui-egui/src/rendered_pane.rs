@@ -61,16 +61,23 @@ fn files(r: &PageRecord, all: bool) -> TextRows {
     rows
 }
 
+/// Why a page wasn't rendered.
+pub fn not_rendered(shell: &Shell) -> &'static str {
+    if shell.session.config().render.mode == crawlcraft_core::Rendering::JavaScript {
+        "Only internal HTML pages that answered with a 2xx status are rendered"
+    } else {
+        "Only available when JavaScript Rendering is enabled"
+    }
+}
+
 /// Draws the table and the picture; returns how many files are listed.
 pub fn show(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) -> usize {
     let why = if shell.selected_urls().len() > 1 {
         Some("Multiple URLs selected")
     } else if r.js.is_some() {
         None
-    } else if shell.session.config().render.mode != crawlcraft_core::Rendering::JavaScript {
-        Some("Only available when JavaScript Rendering is enabled")
     } else {
-        Some("Only internal HTML pages that answered with a 2xx status are rendered")
+        Some(not_rendered(shell))
     };
     if let Some(why) = why {
         placeholder(ui, &tr(why));

@@ -125,6 +125,7 @@ fn detail_table(tab: DetailTab) -> Option<DetailTable> {
     match tab {
         DetailTab::HttpHeaders => Some(DetailTable::Headers),
         DetailTab::Cookies => Some(DetailTable::Cookies),
+        DetailTab::ChromeConsoleLog => Some(DetailTable::Console),
         DetailTab::DuplicateDetails => Some(DetailTable::Duplicates),
         DetailTab::StructuredDataDetails => Some(DetailTable::StructuredData),
         _ => None,
@@ -198,10 +199,10 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         shell.detail_context((tab, urls.clone()));
         return crate::duplicate_pane::show(shell, ui, &urls);
     }
-    if tab == DetailTab::Cookies && record.is_some() {
+    if matches!(tab, DetailTab::Cookies | DetailTab::ChromeConsoleLog) && record.is_some() {
         let urls = shell.selected_urls();
         shell.detail_context((tab, urls.clone()));
-        let rows = Rows::Shared(cookies(shell, &urls));
+        let rows = Rows::Shared(if tab == DetailTab::Cookies { cookies(shell, &urls) } else { console(shell, &urls) });
         return table_of(shell, ui, &rows, true);
     }
     if tab == DetailTab::SpellingDetails && record.is_some() {
@@ -225,13 +226,6 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             placeholder(ui, &tr("No URL selected"));
             return 0;
         }
-        (DetailTab::ChromeConsoleLog, Some(r)) => match r.js.as_deref() {
-            Some(j) => j.console.iter().map(|c| vec![tr(&level_name(&c.level)), c.text.clone()]).collect(),
-            None => {
-                placeholder(ui, &tr("Only available when JavaScript Rendering is enabled"));
-                return 0;
-            }
-        },
         (DetailTab::StructuredDataDetails, Some(r)) => return crate::structured_pane::show(shell, ui, r),
         (DetailTab::PageSpeedDetails, Some(r)) => {
             let rows =
@@ -269,7 +263,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         }
         DetailTab::UrlDetails | DetailTab::SerpSnippet | DetailTab::ViewSource => &["Name", "Value"],
         DetailTab::RenderedPage => &crawlcraft_engine::reports::RESOURCE_HEADERS,
-        DetailTab::ChromeConsoleLog => &["Type", "Message"],
+        DetailTab::ChromeConsoleLog => &reports::CONSOLE_HEADERS,
         DetailTab::Cookies => &reports::COOKIE_HEADERS,
         DetailTab::DuplicateDetails => &crawlcraft_engine::reports::DUPLICATE_HEADERS,
         DetailTab::PageSpeedDetails => &crate::pagespeed::DETAILS,
@@ -288,6 +282,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         _ if shell.detail_tab == DetailTab::SpellingDetails => vec![80.0, 130.0, 330.0, 220.0, 260.0, 120.0, 300.0],
         3 => vec![500.0, 160.0, 120.0],
         _ if shell.detail_tab == DetailTab::DuplicateDetails => vec![180.0, 180.0, 85.0, 120.0, 150.0, 130.0],
+        _ if shell.detail_tab == DetailTab::ChromeConsoleLog => vec![170.0, 380.0, 110.0, 190.0, 240.0, 240.0],
         6 => vec![240.0, 90.0, 170.0, 100.0, 130.0, 170.0],
         _ if shell.detail_tab == DetailTab::Cookies => vec![220.0, 140.0, 200.0, 140.0, 60.0, 190.0, 70.0, 80.0, 80.0],
         n => vec![160.0; n],
@@ -300,7 +295,15 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
             (counts && (1..7).contains(&i))
                 || matches!(
                     *h,
-                    "Status Code" | "Similarity" | "Elements" | "Size (Bytes)" | "Transferred (Bytes)" | "Savings (Bytes)" | "Savings (ms)" | "Time (ms)"
+                    "Status Code"
+                        | "Similarity"
+                        | "Elements"
+                        | "Occurrences"
+                        | "Size (Bytes)"
+                        | "Transferred (Bytes)"
+                        | "Savings (Bytes)"
+                        | "Savings (ms)"
+                        | "Time (ms)"
                 )
         })
         .collect();
@@ -356,6 +359,7 @@ fn why_none(shell: &mut Shell, has_url: bool) -> String {
         DetailTab::DuplicateDetails => tr("No duplicate content found"),
         DetailTab::Cookies if not_kept => tr("Cookies weren't kept. Turn them on in Configuration > Crawl > Extraction."),
         DetailTab::Cookies => tr("No cookies found"),
+        DetailTab::ChromeConsoleLog => console_missing(shell, &urls),
         DetailTab::Inlinks => reasons(
             "No inlinks found. Possible reasons:",
             &[
@@ -372,6 +376,19 @@ fn why_none(shell: &mut Shell, has_url: bool) -> String {
         ),
         _ => tr("No data"),
     }
+}
+
+/// Why these pages have no console entries.
+fn console_missing(shell: &Shell, urls: &[String]) -> String {
+    let config = shell.session.config();
+    let rendered = shell.session.with_data(|d| urls.iter().filter_map(|u| d.get(u)).any(|r| r.js.is_some()));
+    tr(if !rendered {
+        crate::rendered_pane::not_rendered(shell)
+    } else if !config.render.console_log {
+        "Only available when JavaScript Error Reporting is enabled"
+    } else {
+        "The console had nothing to say"
+    })
 }
 
 /// The lower table's context menu: Copy for every table; for link tables also opening and
@@ -415,15 +432,13 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
     }
 }
 
-fn level_name(level: &str) -> String {
-    match level {
-        "error" => "Error",
-        "warning" => "Warning",
-        "issue" => "Issue",
-        "debug" => "Debug",
-        _ => "Info",
-    }
-    .to_string()
+/// What the browser's console said on these pages.
+fn console(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
+    shell.detail_rows(urls, |d, _| {
+        let mut rows = reports::console_of(urls.iter().filter_map(|u| d.get(u)), false).rows;
+        rows.iter_mut().for_each(|row| row[0] = tr(&row[0]));
+        rows
+    })
 }
 
 /// The cookies the responses of these pages set.

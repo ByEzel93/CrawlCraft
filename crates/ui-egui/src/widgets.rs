@@ -219,13 +219,18 @@ pub fn text_width(painter: &egui::Painter, text: &str, font: &egui::FontId) -> f
     painter.layout_no_wrap(text.to_owned(), font.clone(), Theme::c().text).size().x
 }
 
-/// [`elide`] at another font.
+/// [`elide`] at another font. A cut falls between grapheme clusters, so a flag or a combined
+/// character stays whole.
 pub fn elide_in(painter: &egui::Painter, text: String, max_w: f32, font: &egui::FontId) -> String {
-    let width = |s: &str| text_width(painter, s, font);
+    elide_with(text, max_w, |s| text_width(painter, s, font))
+}
+
+/// [`elide_in`] with the width of a string given by `width`.
+fn elide_with(text: String, max_w: f32, width: impl Fn(&str) -> f32) -> String {
     if width(&text) <= max_w {
         return text;
     }
-    let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).skip(1).collect();
+    let ends = grapheme_ends(&text);
     // The longest prefix whose "..." form still fits.
     let (mut lo, mut hi) = (0usize, ends.len());
     while lo < hi {
@@ -237,6 +242,12 @@ pub fn elide_in(painter: &egui::Painter, text: String, max_w: f32, font: &egui::
         }
     }
     if lo == 0 { "...".to_owned() } else { format!("{}...", &text[..ends[lo - 1]]) }
+}
+
+/// Byte offsets just after each grapheme cluster in `text`.
+fn grapheme_ends(text: &str) -> Vec<usize> {
+    use unicode_segmentation::UnicodeSegmentation;
+    text.grapheme_indices(true).map(|(i, g)| i + g.len()).collect()
 }
 
 /// A dialog window that opens in the middle of the app window.
@@ -1302,6 +1313,28 @@ mod tests {
 
     fn click(row: usize, shift: bool, command: bool) -> TableEvents {
         TableEvents { clicked_row: Some(row), modifiers: egui::Modifiers { shift, command, ..Default::default() }, ..Default::default() }
+    }
+
+    #[test]
+    fn eliding_keeps_a_flag_together() {
+        // Each scalar is one unit wide, so a cut between the flag's two halves would fit where the
+        // whole flag does not. The default test font draws both halves at the same width.
+        let width = |s: &str| s.chars().count() as f32;
+        let text = "🇹🇷 Türkiye";
+        let mut saw_cut = false;
+        let mut max_w = width("...");
+        while max_w < width(text) {
+            let cut = super::elide_with(text.to_owned(), max_w, width);
+            if cut != text {
+                saw_cut = true;
+                assert!(cut.ends_with("..."), "{cut}");
+                let shown = cut.trim_end_matches('.');
+                let flags = shown.chars().filter(|c| ('\u{1F1E6}'..='\u{1F1FF}').contains(c)).count();
+                assert_ne!(flags, 1, "a lone regional indicator before the ellipsis at width {max_w}: {cut}");
+            }
+            max_w += 1.0;
+        }
+        assert!(saw_cut, "the flag title was never cut");
     }
 
     #[test]

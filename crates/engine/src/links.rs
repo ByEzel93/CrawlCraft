@@ -41,9 +41,21 @@ impl LinkTable {
     fn kinds(self) -> &'static [LinkKind] {
         match self {
             LinkTable::Inlinks => &[],
-            LinkTable::Outlinks => &[LinkKind::Hyperlink, LinkKind::Canonical, LinkKind::Redirect, LinkKind::Pagination, LinkKind::Hreflang],
+            LinkTable::Outlinks => &[
+                LinkKind::Hyperlink,
+                LinkKind::Uncrawlable,
+                LinkKind::Canonical,
+                LinkKind::Redirect,
+                LinkKind::MetaRefresh,
+                LinkKind::HttpRefresh,
+                LinkKind::Pagination,
+                LinkKind::Hreflang,
+                LinkKind::Amp,
+                LinkKind::MobileAlternate,
+                LinkKind::Iframe,
+            ],
             LinkTable::Images => &[LinkKind::Image],
-            LinkTable::Resources => &[LinkKind::Css, LinkKind::JavaScript],
+            LinkTable::Resources => &[LinkKind::Css, LinkKind::Font, LinkKind::JavaScript, LinkKind::Video, LinkKind::Audio, LinkKind::Swf],
         }
     }
 

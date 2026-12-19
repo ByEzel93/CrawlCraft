@@ -58,11 +58,8 @@ Defaults from `seo.spider.config.SpiderCrawlConfig.<init>()` (pairs of constant 
 | Longest URL queued | 10,000 UTF-16 units | `SpiderCrawlConfig.<init> @358` (mMaxURLLength = 10000) |
 | Respect noindex / canonical, always follow redirects or canonicals | all off | `SpiderCrawlConfig.<init> @337–347, @542` |
 | Nofollow links | not followed, internal or external | `SpiderCrawlConfig.<init> @275–281` |
-| Images, CSS, JavaScript, internal and external links, canonicals | checked | `SpiderCrawlConfig.<init> @205–271, @384` |
-| Media files, hreflang | not crawled | `SpiderCrawlConfig.<init> @215, @487` (not implemented either way) |
+| Kinds of links | see "Crawl and Store" | `SpiderCrawlConfig.<init> @205–271, @384–493` |
 | Blocked by robots.txt (internal and external) | shown | `SpiderCrawlConfig.<init> @394–400` |
-| Pagination links (`rel="next"`/`"prev"`) | always read and checked; their URLs are queued only when "Crawl Pagination" is on (off) | `SpiderCrawlConfig.<init> @410–421` (mCrawlRelNextPrev = false, mStoreRelNextPrev = true) |
-| Hreflang links | always read and checked; queued only when "Crawl Hreflang" is on (off) | `SpiderCrawlConfig.<init> @487–493` (mCrawlHreflang = false, mStoreHreflang = true) |
 | XML sitemaps | read only when "Crawl Linked XML Sitemaps" is on (off); then found through robots.txt `Sitemap:` lines, or `/sitemap.xml` when there are none ("Auto Discover", on). Index files are followed; a redirected sitemap is followed. Listed internal URLs are crawled at depth 1. Gzipped sitemaps aren't read. | `SpiderCrawlConfig.<init> @548–558` (mCrawlSitemaps = false, mAutoDiscoverSitemaps = true); fallback, depth and gzip estimated |
 | Scope | Subdomain (default), Subfolder, All Subdomains, Exact URL. Not a setting of its own: the menu shows what Crawl Outside of Start Folder, Crawl All Subdomains and Limit Crawl Depth come to (depth 0 is Exact URL) and sets them, Subfolder also switching Check Links Outside of Start Folder off and Subdomain on. Leaving Exact URL brings the earlier depth limit back. The original drops any depth limit when another scope is picked; we only undo our own. | jar `seospider.i.id1595569444`, `ui.e.id1595569444` |
 | Internal | Same host and port, over http or https, with or without `www.`. With All Subdomains, any host on the site's own domain (public suffix list), whichever subdomain the crawl starts on. | jar `az.id1595569444` |
@@ -409,12 +406,10 @@ and writes one CSV per supported tab, then prints the issues.
 - **Bordered sections**: the title sits on the border; padding is 15/10/10/10 and the outer margin 5.
   Sections flow side by side and wrap as the window narrows.
 - **Crawl page:**
-  - Resource Links and Page Links use a Crawl/Store grid. Store is always on here, because links are
-    always kept.
+  - Resource Links and Page Links use a Crawl/Store grid, see "Crawl and Store".
   - New settings: Crawl All Subdomains (every subdomain of the start host is internal), Follow
     External "nofollow", AMP (queue `rel=amphtml`; off by default as in the original), and Crawl
     These Sitemaps (sitemap URLs, one a line).
-  - Media, SWF, Meta Refresh, iframes, Mobile Alternate and Crawl Invalid Links are disabled.
 - **Limits page:**
   - Limit Crawl Total (default on, 5,000,000), Crawl Depth, URLs Per Crawl Depth (1000), Max Folder
     Depth (5), Number of Query Strings (5) and Crawl Total Per Subdomain (1000). Each is a checkbox
@@ -749,6 +744,46 @@ and writes one CSV per supported tab, then prints the issues.
   as a reload and left out of that filter; a refresh to another page still counts. Directives ›
   Refresh lists both either way. A meta refresh doesn't change indexability in either mode.
   The switch only changes the analysis, so it applies to loaded results at once (estimated).
+
+## Crawl and Store
+
+For each kind of link, Crawl requests the URLs it leads to and Store keeps the links, for the link
+tables and the tabs built on them. With both off, links of that kind aren't read at all and don't
+count toward Max Links per URL. Source: jar (`SpiderCrawlConfig`, the reader in `seospider.w`).
+
+| Kind | Crawl | Store | What it is |
+|---|---|---|---|
+| Images | on | on | `img` and `amp-img` (`src`, `data-src`), and `srcset` when that is on |
+| Media | off | off | `video`, `audio` and the `source` in them |
+| CSS | on | on | style sheets, and fonts the page preloads |
+| JavaScript | on | on | `script src` |
+| SWF | on | on | `embed src`, `param name="movie"` |
+| Internal Hyperlinks | on | on | `a href` to the site |
+| External Links | on | on | `a href` elsewhere. Crawl off stops every external URL, whatever links to it |
+| Canonicals | on | on | |
+| Pagination | off | on | |
+| Hreflang | off | on | |
+| AMP | off | off | `link rel="amphtml"` |
+| Meta Refresh | on | on | the `meta` tag; ours also takes the `Refresh` response header here |
+| iframes | on | on | `iframe src`; a page of the site is crawled on from |
+| Mobile Alternate | off | off | `link rel="alternate"` for `screen` with a `max-width` up to 640px |
+| Uncrawlable Links | | off | see below |
+
+- Internal Hyperlinks off still crawls the start URL and what the other kinds lead to.
+- Without Store, the Images, Canonicals, Pagination and Hreflang tabs have nothing to show. A page's
+  indexability still counts its canonical while that is crawled or stored.
+- A refresh is followed as a redirect is: at the same depth, within Max Redirects, and in list mode
+  with Always Follow Redirects.
+- Uncrawlable links are addresses search engines don't follow: an `href` on an element that has none
+  in HTML or SVG; a click handler or `javascript:` link that sets the location, uses the history or
+  calls a router with the address written out; an Angular `routerLink`. Ours leaves out a
+  `routerLink` whose element has an `href` too, since that link can be followed. They fill Links ›
+  Pages With Uncrawlable Internal Outlinks, so that filter is empty until they are stored; they
+  aren't inlinks.
+- The AMP tab and the Mobile tab's Mobile Alternate Link read the page itself, whatever the switches
+  say (our choice).
+- With JavaScript rendering, Chrome doesn't load images, CSS, scripts or media whose Crawl is off.
+  External files are still loaded when External Links is off; the original stops them too.
 
 ## Crawl Invalid Links
 

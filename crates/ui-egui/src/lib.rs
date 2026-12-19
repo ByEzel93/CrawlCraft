@@ -76,7 +76,7 @@ impl DetailTab {
     fn in_use(self, c: &crawlcraft_core::CrawlConfig) -> bool {
         let rendered = c.render.mode == crawlcraft_core::Rendering::JavaScript;
         match self {
-            DetailTab::ImageDetails => c.check_images,
+            DetailTab::ImageDetails => c.store_images,
             DetailTab::RenderedPage => rendered && c.render.screenshots,
             DetailTab::ChromeConsoleLog => rendered && c.render.console_log,
             DetailTab::StructuredDataDetails => c.structured.on(),

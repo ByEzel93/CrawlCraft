@@ -56,7 +56,10 @@ impl TabId {
         match self {
             TabId::Dashboard => true,
             TabId::External => c.check_external,
-            TabId::Images => c.check_images,
+            TabId::Images => c.store_images,
+            TabId::Canonicals => c.store_canonicals,
+            TabId::Pagination => c.store_pagination,
+            TabId::Hreflang => c.store_hreflang,
             TabId::JavaScript => c.render.mode == crate::Rendering::JavaScript,
             TabId::StructuredData => c.structured.on(),
             TabId::Sitemaps => c.crawl_sitemaps,
@@ -1490,7 +1493,7 @@ impl Analysis {
             widen(&mut a.snippet_width, r.audit.snippets.iter().map(|s| s.values.len()));
         }
         let mut unique: HashMap<&str, std::collections::HashSet<&str>> = HashMap::new();
-        for l in links {
+        for l in links.iter().filter(|l| l.kind != LinkKind::Uncrawlable) {
             let e = a.inlinks.entry(l.to.clone()).or_default();
             e.0 += 1;
             if unique.entry(l.to.as_str()).or_default().insert(l.from.as_str()) {

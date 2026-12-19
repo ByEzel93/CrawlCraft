@@ -1,6 +1,7 @@
 //! Crawl settings and the thresholds the filters use. Values and where they came from are listed
 //! in MECHANICS.md. A configuration saves and loads as JSON (profiles); passwords are never saved.
 
+use crate::page::LinkKind;
 use serde::{Deserialize, Serialize};
 
 /// What the crawl does with the cookies sites set.
@@ -552,16 +553,39 @@ pub struct CrawlConfig {
     /// Follow internal links marked nofollow.
     pub follow_nofollow: bool,
     pub follow_external_nofollow: bool,
+    // Spider › Crawl: for each kind of link, whether its URLs are crawled and whether the links are
+    // kept. See [`CrawlConfig::crawls`] and [`CrawlConfig::stores`].
     pub check_images: bool,
+    pub store_images: bool,
+    pub crawl_media: bool,
+    pub store_media: bool,
     pub check_css: bool,
+    pub store_css: bool,
     pub check_javascript: bool,
+    pub store_javascript: bool,
+    pub crawl_swf: bool,
+    pub store_swf: bool,
+    pub crawl_internal: bool,
+    pub store_internal: bool,
+    /// Off, no external URL is crawled, whatever links to it.
     pub check_external: bool,
-    /// Queue the URLs in `<link rel="next|prev">` (they're always read and checked).
+    pub store_external: bool,
+    pub crawl_canonicals: bool,
+    pub store_canonicals: bool,
     pub crawl_pagination: bool,
-    /// Queue the URLs in `<link rel="alternate" hreflang>` (they're always read and checked).
+    pub store_pagination: bool,
     pub crawl_hreflang: bool,
-    /// Queue the page's `<link rel="amphtml">` version.
+    pub store_hreflang: bool,
     pub crawl_amp: bool,
+    pub store_amp: bool,
+    pub crawl_meta_refresh: bool,
+    pub store_meta_refresh: bool,
+    pub crawl_iframes: bool,
+    pub store_iframes: bool,
+    pub crawl_mobile_alternate: bool,
+    pub store_mobile_alternate: bool,
+    /// Uncrawlable links are only ever kept, never crawled.
+    pub store_uncrawlable: bool,
     /// Read internal XML sitemaps and crawl the URLs they list (the Sitemaps tab needs it).
     pub crawl_sitemaps: bool,
     /// With `crawl_sitemaps`, find sitemaps through robots.txt (or `/sitemap.xml`).
@@ -837,6 +861,28 @@ impl Default for CrawlConfig {
             follow_nofollow: false,
             follow_external_nofollow: false,
             check_images: true,
+            store_images: true,
+            crawl_media: false,
+            store_media: false,
+            store_css: true,
+            store_javascript: true,
+            crawl_swf: true,
+            store_swf: true,
+            crawl_internal: true,
+            store_internal: true,
+            store_external: true,
+            crawl_canonicals: true,
+            store_canonicals: true,
+            store_pagination: true,
+            store_hreflang: true,
+            store_amp: false,
+            crawl_meta_refresh: true,
+            store_meta_refresh: true,
+            crawl_iframes: true,
+            store_iframes: true,
+            crawl_mobile_alternate: false,
+            store_mobile_alternate: false,
+            store_uncrawlable: false,
             check_css: true,
             check_javascript: true,
             check_external: true,
@@ -890,6 +936,45 @@ pub fn default_agent() -> String {
 }
 
 impl CrawlConfig {
+    /// Whether the URLs that links of this kind lead to are crawled. (External ones also need
+    /// `check_external`, and a nofollow hyperlink the follow settings.)
+    pub fn crawls(&self, kind: LinkKind, internal: bool) -> bool {
+        self.crawl_and_store(kind, internal).0
+    }
+
+    /// Whether links of this kind are kept, for the link tables and what is worked out from them.
+    pub fn stores(&self, kind: LinkKind, internal: bool) -> bool {
+        self.crawl_and_store(kind, internal).1
+    }
+
+    /// Whether links of this kind are read at all.
+    pub fn reads(&self, kind: LinkKind, internal: bool) -> bool {
+        let (crawl, store) = self.crawl_and_store(kind, internal);
+        crawl || store
+    }
+
+    fn crawl_and_store(&self, kind: LinkKind, internal: bool) -> (bool, bool) {
+        use LinkKind as K;
+        match kind {
+            K::Hyperlink if internal => (self.crawl_internal, self.store_internal),
+            K::Hyperlink => (self.check_external, self.store_external),
+            K::Image => (self.check_images, self.store_images),
+            K::Css | K::Font => (self.check_css, self.store_css),
+            K::JavaScript => (self.check_javascript, self.store_javascript),
+            K::Video | K::Audio => (self.crawl_media, self.store_media),
+            K::Swf => (self.crawl_swf, self.store_swf),
+            K::Iframe => (self.crawl_iframes, self.store_iframes),
+            K::Canonical => (self.crawl_canonicals, self.store_canonicals),
+            K::Pagination => (self.crawl_pagination, self.store_pagination),
+            K::Hreflang => (self.crawl_hreflang, self.store_hreflang),
+            K::Amp => (self.crawl_amp, self.store_amp),
+            K::MetaRefresh | K::HttpRefresh => (self.crawl_meta_refresh, self.store_meta_refresh),
+            K::MobileAlternate => (self.crawl_mobile_alternate, self.store_mobile_alternate),
+            K::Uncrawlable => (false, self.store_uncrawlable),
+            K::Redirect | K::Sitemap => (true, true),
+        }
+    }
+
     /// The configuration as JSON (without passwords).
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_default()

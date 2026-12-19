@@ -11,6 +11,8 @@ use crawlcraft_core::query::{Field, Op};
 use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
 use crawlcraft_core::spelling::{ErrorKind, LanguageError, rule_of};
 use crawlcraft_core::{CrawlConfig, FilterId, TabId, segments};
+use crawlcraft_engine::bulk::Bulk;
+use crawlcraft_engine::multi::MultiExport;
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::segments::View;
 use crawlcraft_engine::{Command, LinkTable, LinkView, Session, SpiderState, export, issues, proofing, spelling};
@@ -311,6 +313,41 @@ impl Tools for Crawler {
                 Effect::Files,
             ),
             tool(
+                "bulk_exports",
+                "List the bulk exports",
+                "The ids `bulk_export` takes, with each one's name and whether it writes a folder of files.",
+                object(json!({}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "bulk_export",
+                "Bulk export",
+                "Write the links behind a filter (broken links, missing alt text, nofollow links...), or the source, text, Markdown, headers or cookies of every page. `bulk_exports` lists the ids; `custom_search.1` and `custom_extraction.1` are those of the first custom search and extractor. One that writes a folder needs a new or empty one.",
+                object(json!({"export": string("The export's id."), "path": path_prop(Access::Write)}), &["export", "path"]),
+                Effect::Files,
+            ),
+            tool(
+                "multi_export",
+                "Export several things at once",
+                "Write several tabs, bulk exports and reports, the sitemaps and the crawl to one folder. `tabs` holds entries such as \"internal\" or \"page_titles:Missing\" (a tab's id and a filter's label, as `overview` lists them), `bulk` ids of `bulk_exports`, `reports` ids that `export_report` takes, `crawl_overview` and `issues_overview`. A new folder named after the time is made in `path` unless `overwrite`.",
+                object(
+                    json!({
+                        "path": path_prop(Access::Write),
+                        "tabs": {"type": "array", "items": {"type": "string"}},
+                        "bulk": {"type": "array", "items": {"type": "string"}},
+                        "reports": {"type": "array", "items": {"type": "string"}},
+                        "sitemap": {"type": "boolean"},
+                        "images_sitemap": {"type": "boolean"},
+                        "save_crawl": {"type": "boolean"},
+                        "overwrite": {"type": "boolean"},
+                        "skip_empty": {"type": "boolean"},
+                        "pattern": string("The files' names; the tokens {date}, {datetime}, {domain}, {crawlname} and {report} are filled in. {report}, the default, must be in it."),
+                    }),
+                    &["path"],
+                ),
+                Effect::Files,
+            ),
+            tool(
                 "export_sitemap",
                 "Export an XML sitemap",
                 "Write an XML sitemap of the internal pages. The configuration's `sitemap_export` says which are listed and with what. One over 50,000 URLs or 50 MB is split, with an index at `path`.",
@@ -509,7 +546,11 @@ impl Crawler {
                 }
                 let c = CrawlConfig::from_json(&current.to_string()).map_err(|e| format!("Those settings don't fit: {e}"))?;
                 // Passwords and the app's own settings never come through here.
-                let c = c.with_private_of(&s.config());
+                let mut c = c.with_private_of(&s.config());
+                // `config_get` leaves out the headers that hold a key; they go only when the headers are set anew.
+                if !changes.contains_key("http_headers") {
+                    c.http_headers = s.config().http_headers;
+                }
                 if let Some((i, e)) = segments::problem(&c.segments, &segments::basis(&c)) {
                     return Err(format!("Segment {} can't be used: {e}. `segment_fields` lists what rules can be about.", i + 1));
                 }
@@ -670,6 +711,26 @@ impl Crawler {
                         path,
                     },
                 )
+            }
+            "bulk_exports" => {
+                let th = s.config().thresholds;
+                let line = |b: Bulk| {
+                    let (label, side) = b.label(&th);
+                    json!({"id": b.id(), "name": side.map_or(label.clone(), |s| format!("{label} {s}")), "folder": b.is_folder()})
+                };
+                Ok(json!({ "exports": Bulk::all().into_iter().map(line).collect::<Vec<_>>() }))
+            }
+            "bulk_export" => {
+                let id = str_arg(args, "export").unwrap_or_default();
+                let bulk = Bulk::from_id(id).ok_or_else(|| format!("There is no bulk export `{id}` (see `bulk_exports`)"))?;
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportBulk(bulk, path))
+            }
+            "multi_export" => {
+                let path = self.path(args, Access::Write)?;
+                let mut m: MultiExport = serde_json::from_value(args.clone()).map_err(|e| format!("Those exports don't fit: {e}"))?;
+                m.folder = path.display().to_string();
+                command(&mut self.session, Command::ExportMulti(Box::new(m)))
             }
             "export_sitemap" => {
                 let path = self.path(args, Access::Write)?;

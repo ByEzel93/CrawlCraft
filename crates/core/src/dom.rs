@@ -402,15 +402,9 @@ mod css {
             if chain.is_empty() {
                 return None;
             }
-            // Store right to left: each entry's combinator joins it to the entry before it.
-            let mut rev: Complex = Vec::new();
-            let n = chain.len();
-            for k in (0..n).rev() {
-                let joiner = if k + 1 < n { chain[k + 1].0 } else { ' ' };
-                let (_, c) = std::mem::take(&mut chain[k]);
-                rev.push((joiner, c));
-            }
-            out.push(rev);
+            // Right to left: an entry's combinator joins it to the entry after it.
+            chain.reverse();
+            out.push(chain);
         }
         Some(out)
     }
@@ -911,6 +905,10 @@ mod tests {
         assert_eq!(text("#main [itemprop=price]"), vec!["9.99"]);
         assert_eq!(text("li:first-child, a[href^='/']"), vec!["One", "A"]);
         assert_eq!(d.select("div.wrap.big > p").unwrap().len(), 2);
+        let nested = Dom::parse("<ul><li id=a>a<ul><li id=b>b</li></ul></li><li id=c>c</li><li id=d>d</li></ul><p id=e>e</p>");
+        let ids = |sel: &str| nested.select(sel).unwrap().iter().map(|&n| nested.attr(n, "id").unwrap_or("")).collect::<String>();
+        assert_eq!((ids("ul li").as_str(), ids("body > li").as_str(), ids("li > ul > li").as_str()), ("abcd", "", "b"), "a child is nearer than a descendant");
+        assert_eq!((ids("#a + li").as_str(), ids("#a ~ li").as_str(), ids("ul + p").as_str()), ("c", "cd", "e"));
         assert!(d.select("a[").is_none());
     }
 

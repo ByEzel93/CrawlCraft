@@ -179,6 +179,6 @@ fn test(ui: &mut Ui, s: &CustomRobots, path: &mut String, agent: &str) {
         let color = if allowed { Theme::c().text } else { Theme::c().danger };
         let shown = ui.add(egui::Label::new(RichText::new(text).strong().color(color)).wrap());
         // Said as it changes, for whoever can't see it.
-        shown.ctx.accesskit_node_builder(shown.id, |n| n.set_live(egui::accesskit::Live::Polite));
+        crate::widgets::announce(&shown, false);
     });
 }

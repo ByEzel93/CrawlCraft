@@ -59,14 +59,10 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     // All show: the last command's result first, so an old archive failure never hides it.
     let shown: Vec<(String, bool)> = shell.message.iter().map(|(m, e)| (crate::i18n::message(m), *e)).chain(archive).chain(stopped).collect();
     let text = shown.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>().join("  ·  ");
+    let room = Rect::from_min_max(pos2(rect.center().x + if throttling.is_some() { 180.0 } else { 110.0 }, rect.top()), pos2(bar.left() - 10.0, rect.bottom()));
     if !text.is_empty() {
         let color = if shown.iter().any(|(_, e)| *e) { Theme::c().danger } else { Theme::c().text_muted };
-        painter
-            .with_clip_rect(Rect::from_min_max(
-                pos2(rect.center().x + if throttling.is_some() { 180.0 } else { 110.0 }, rect.top()),
-                pos2(bar.left() - 10.0, rect.bottom()),
-            ))
-            .text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, &text, Theme::font(11.5), color);
+        painter.with_clip_rect(room).text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, &text, Theme::font(11.5), color);
     }
     ui.allocate_rect(rect, Sense::hover());
     if let Some(t) = &throttling {
@@ -74,7 +70,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     }
     if !text.is_empty() {
         let error = shown.iter().any(|(_, e)| *e);
-        live(ui, Rect::from_min_max(pos2(rect.center().x, rect.top()), pos2(bar.left() - 10.0, rect.bottom())), "status_message", &text, error);
+        live(ui, room, "status_message", &text, error);
     }
 }
 
@@ -83,8 +79,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
 fn live(ui: &Ui, rect: Rect, id: &str, text: &str, error: bool) {
     let resp = ui.interact(rect, ui.scope_id().with(id), Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
-    let politeness = if error { egui::accesskit::Live::Assertive } else { egui::accesskit::Live::Polite };
-    resp.ctx.accesskit_node_builder(resp.id, |n| n.set_live(politeness));
+    crate::widgets::announce(&resp, error);
 }
 
 #[cfg(test)]

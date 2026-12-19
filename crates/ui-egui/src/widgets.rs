@@ -270,6 +270,13 @@ pub fn ok_cancel(ui: &mut egui::Ui, ok_enabled: bool) -> Option<bool> {
     out
 }
 
+/// Has a screen reader say this text when it changes, without the focus: when there is a pause,
+/// or at once when it is `urgent`.
+pub fn announce(text: &Response, urgent: bool) {
+    let live = if urgent { egui::accesskit::Live::Assertive } else { egui::accesskit::Live::Polite };
+    text.ctx.accesskit_node_builder(text.id, |n| n.set_live(live));
+}
+
 /// A dialog's main button: white text on the accent.
 pub fn primary_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> Response {
     let b = egui::Button::new(egui::RichText::new(text).color(Theme::c().text_on_accent)).fill(Theme::accent()).min_size(vec2(Theme::DIALOG_BUTTON, 0.0));

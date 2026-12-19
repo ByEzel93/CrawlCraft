@@ -1458,7 +1458,9 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
             s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: job.hops + 1 });
         }
     }
-    if let Some(u) = redirect_target {
+    if let Some(u) = redirect_target
+        && (config.always_follow_redirects || Url::parse(&from).is_ok_and(|f| rules.in_scope(start, &f)))
+    {
         // A redirect keeps the depth of the URL that redirected and counts one more hop.
         enqueue(s, Found { url: &u, kind: LinkKind::Redirect, follow: true, depth: job.depth, hops: job.hops + 1 }, config, start);
     }
@@ -1700,10 +1702,19 @@ fn enqueue(s: &mut Shared, found: Found<'_>, config: &CrawlConfig, start: &Url) 
     if !wanted || (!internal && !config.check_external) || rules.excluded(&key).is_some() {
         return;
     }
+    // A page at the deepest level still crawled hands on none of its links, external ones included.
+    let too_deep = match kind {
+        LinkKind::Redirect => !config.always_follow_redirects && config.depth_limit.exceeded(depth + 1),
+        LinkKind::Canonical => !config.always_follow_canonicals && config.depth_limit.exceeded(depth),
+        _ => config.depth_limit.exceeded(depth),
+    };
+    if too_deep {
+        return;
+    }
     if internal && !within_limits(s, u, &key, depth, config) {
         return;
     }
-    let in_scope = if config.crawl_all_subdomains && internal && !urls::is_internal(start, u) { true } else { urls::in_scope(start, u, config.scope) };
+    let in_scope = rules.in_scope(start, u);
     if internal && !in_scope && kind == LinkKind::Hyperlink && !config.check_outside_folder {
         return;
     }
@@ -1720,7 +1731,6 @@ fn within_limits(s: &mut Shared, u: &Url, key: &str, depth: u32, config: &CrawlC
     let at_depth = s.per_depth.get(&depth).copied().unwrap_or(0);
     let on_host = s.per_host.get(&host).copied().unwrap_or(0);
     let refused = s.rules.included(key).is_none()
-        || config.depth_limit.exceeded(depth)
         || config.folder_depth.exceeded(rules::folder_depth(u))
         || config.query_strings.exceeded(rules::query_count(u))
         || config.urls_per_depth.exceeded(at_depth + 1)

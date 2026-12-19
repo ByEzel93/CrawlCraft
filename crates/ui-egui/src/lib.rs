@@ -410,7 +410,7 @@ impl Shell {
     }
 
     pub fn scope(&self) -> Scope {
-        self.session.config().scope
+        self.session.config().scope()
     }
 
     pub fn analysis(&mut self) -> Arc<Analysis> {

@@ -115,8 +115,12 @@ struct CrawlArgs {
     /// authority (repeatable).
     #[arg(long = "trust-cert", value_name = "FILE")]
     trust_certs: Vec<PathBuf>,
-    /// Crawl the whole host instead of the start folder only.
-    #[arg(long)]
+    /// What to crawl: the start URL's host (the default), its folder, every subdomain of the site,
+    /// or the start URL alone.
+    #[arg(long, value_parser = scope_arg, value_name = "subdomain|subfolder|all-subdomains|exact-url")]
+    scope: Option<Scope>,
+    /// The name of `--scope subdomain` before 0.1.7.
+    #[arg(long, hide = true, conflicts_with = "scope")]
     whole_host: bool,
     /// Ignore robots.txt.
     #[arg(long)]
@@ -210,6 +214,7 @@ fn main() -> ExitCode {
                 user_agent,
                 headers,
                 trust_certs,
+                scope,
                 whole_host,
                 ignore_robots,
                 sitemaps,
@@ -282,7 +287,7 @@ fn main() -> ExitCode {
                 trust_certs,
                 max_urls,
                 threads,
-                whole_host,
+                scope: scope.or(whole_host.then_some(Scope::Subdomain)),
                 ignore_robots,
                 sitemaps,
                 follow_alternates,
@@ -376,7 +381,7 @@ struct Options {
     trust_certs: Vec<PathBuf>,
     max_urls: Option<usize>,
     threads: Option<usize>,
-    whole_host: bool,
+    scope: Option<Scope>,
     ignore_robots: bool,
     sitemaps: bool,
     follow_alternates: bool,
@@ -470,6 +475,12 @@ fn read_snippet(arg: &str) -> Result<Snippet, String> {
     Ok(s)
 }
 
+/// Reads `--scope`: a scope's name in lower case, with hyphens for spaces.
+fn scope_arg(text: &str) -> Result<Scope, String> {
+    let name = |s: Scope| s.label().to_lowercase().replace(' ', "-");
+    Scope::ALL.into_iter().find(|s| name(*s) == text).ok_or_else(|| format!("use one of: {}", Scope::ALL.map(name).join(", ")))
+}
+
 fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), String> {
     let mut s = Session::default();
     let o_links = o.links;
@@ -482,8 +493,8 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     if let Some(n) = o.threads {
         c.max_threads = n.clamp(1, 32);
     }
-    if o.whole_host {
-        c.scope = Scope::Subdomain;
+    if let Some(scope) = o.scope {
+        c.set_scope(scope);
     }
     c.respect_robots &= !o.ignore_robots;
     c.crawl_sitemaps |= o.sitemaps;

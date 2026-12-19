@@ -64,8 +64,12 @@ Defaults from `seo.spider.config.SpiderCrawlConfig.<init>()` (pairs of constant 
 | Pagination links (`rel="next"`/`"prev"`) | always read and checked; their URLs are queued only when "Crawl Pagination" is on (off) | `SpiderCrawlConfig.<init> @410–421` (mCrawlRelNextPrev = false, mStoreRelNextPrev = true) |
 | Hreflang links | always read and checked; queued only when "Crawl Hreflang" is on (off) | `SpiderCrawlConfig.<init> @487–493` (mCrawlHreflang = false, mStoreHreflang = true) |
 | XML sitemaps | read only when "Crawl Linked XML Sitemaps" is on (off); then found through robots.txt `Sitemap:` lines, or `/sitemap.xml` when there are none ("Auto Discover", on). Index files are followed; a redirected sitemap is followed. Listed internal URLs are crawled at depth 1. Gzipped sitemaps aren't read. | `SpiderCrawlConfig.<init> @548–558` (mCrawlSitemaps = false, mAutoDiscoverSitemaps = true); fallback, depth and gzip estimated |
-| Scope | Subfolder (default) or Subdomain | jar (names); rules estimated |
-| Internal | Same host, any case; a host and its `www.` twin are one site (so a start URL redirecting to `www.` is crawled). Other subdomains count as external. | estimated |
+| Scope | Subdomain (default), Subfolder, All Subdomains, Exact URL. Not a setting of its own: the menu shows what Crawl Outside of Start Folder, Crawl All Subdomains and Limit Crawl Depth come to (depth 0 is Exact URL) and sets them, Subfolder also switching Check Links Outside of Start Folder off and Subdomain on. Leaving Exact URL brings the earlier depth limit back. The original drops any depth limit when another scope is picked; we only undo our own. | jar `seospider.i.id1595569444`, `ui.e.id1595569444` |
+| Internal | Same host and port, over http or https, with or without `www.`. With All Subdomains, any host on the site's own domain (public suffix list), whichever subdomain the crawl starts on. | jar `az.id1595569444` |
+| Start folder | `/blog/` and `/blog` keep to `/blog` and below; a last part with a dot is a file, so `/blog/post.html` keeps to `/blog/`. With All Subdomains the folder counts on every subdomain. | jar `az.id1595569444` |
+| CDNs | A host, with a folder if given; counts as internal and is crawled, over http or https, with or without `www.`. The original asks for a slash at the end; we add it. | jar `spider.id1386136336` |
+| Depth limit | A page at the deepest level hands on none of its links, images and external links included. Only Always Follow Redirects and Canonicals get past it. | jar `spider.id1152672036` |
+| Redirects | Followed from URLs in scope; from others only with Always Follow Redirects. | jar `spider.id1152672036` |
 | robots.txt | Respected by default. The longest matching rule wins; on a tie Allow wins; `*` and `$` work. | estimated |
 | HTML kept for View Source | Up to 512 KB per page | estimated |
 | User agent | `Mozilla/5.0 (compatible; CrawlCraft/<version>)` | our own |

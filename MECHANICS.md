@@ -1132,6 +1132,13 @@ From the original's settings classes, its texts and its checker's bytecode; the 
 | Accepted with an apostrophe | An accepted word also counts with what an apostrophe joins to it: `Wikipedia's`, `Vikipedi'nin`, `l'Arabica` | Our choice |
 | Dictionaries | English is built in (craft-proof's word list). 75 others are craft-i18n's Language packs, downloaded from GitHub on request, checked against their SHA-256 and kept in the app's folder. A Hunspell dictionary of the language that's already on the computer (the system's, LibreOffice's) is read before either, so results can differ a little between computers | Our choice |
 
+## Help menu
+
+- FAQ opens `docs/faq.md`. Debug... shows what a problem report needs (version, system, browser,
+  folders, the last crash) to copy; the home folder is written as ~. The original's window also
+  switches log groups and saves logs (jar); we keep no log, only a note of the last crash
+  (`last-crash.txt` in the settings folder), and send nothing.
+
 ## Focus mode
 
 - View › Focus Mode and Settings › User Interface switch it; it is remembered. It shows only the tabs

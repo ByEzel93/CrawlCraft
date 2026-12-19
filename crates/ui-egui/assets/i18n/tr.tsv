@@ -1851,3 +1851,15 @@ Only https:// addresses have certificates.	Yalnızca https:// adreslerinin serti
 The site couldn't be reached	Siteye ulaşılamadı
 The site showed no certificate	Site sertifika göstermedi
 The search stopped	Arama durdu
+Details for a problem report. Nothing is sent: you copy them into an issue yourself. Issues are public, so read them first.	Sorun bildirimi için ayrıntılar. Hiçbir şey gönderilmez: bildirime siz kopyalarsınız. Bildirimler herkese açıktır, önce bir okuyun.
+Interface language	Arayüz dili
+Time zone	Saat dilimi
+Browser for JavaScript	JavaScript için tarayıcı
+Settings folder	Ayarlar klasörü
+Uses a proxy	Proxy kullanıyor
+Trusted certificates added	Eklenen güvenilir sertifika
+URLs in this crawl	Bu taramadaki URL
+Last crash	Son çökme
+Open Settings Folder	Ayarlar Klasörünü Aç
+Report a Problem	Sorun Bildir
+FAQ	Sık Sorulan Sorular

@@ -220,7 +220,11 @@ impl PageRecord {
                 a.x_cards.clear();
                 (a.og_image_url, a.x_image_url) = (None, None);
             }
-            Item::Accessibility => self.audit.a11y.clear(),
+            Item::Accessibility => {
+                let a = &mut self.audit;
+                a.a11y.clear();
+                a.a11y_passed.clear();
+            }
             Item::ResponseTime => self.response_time_ms = 0,
             Item::LastModified => self.last_modified = None,
             Item::MetaRobots => {

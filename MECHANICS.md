@@ -1475,6 +1475,21 @@ From the original's panel classes and texts.
 - Messages about files the crawl refused to load are left out (jar).
 - A Chrome issue shows its kind and the reasons among its details (ours).
 
+## Accessibility Details tab
+
+- A tree of Fail, Incomplete, Not Applicable and Pass for the selected URLs, each with its rules: Issue,
+  Guidelines and Impact. The first two start open. Rules are sorted by impact, the worst first, then by
+  guideline (jar).
+- Beside it the address and the place (a CSS selector) of every element the picked rule names, with a link
+  to the rule's help (jar).
+- A place's menu shows the element in a browser window, with a frame around it, or marked in View Source
+  (jar: in the browser, and in the rendered HTML).
+- Impact, and whether a broken rule is a failure or needs a person's review, follow the rule catalogue
+  the original reports against (axe-core's published rule list, 4.14). The tab's filters count both (jar).
+- The places are read from the kept HTML when a rule is picked. Contrast and target size are measured in
+  the browser, so their places (100 a page at most) are kept with the page (ours).
+- Not Applicable is worked out from what each rule is about (ours). Rules we don't run aren't listed.
+
 ## Structured Data Details tab
 
 - A tree of the page's items and their properties, beside the issues of the picked row: validation type,

@@ -93,6 +93,13 @@ impl CodeText {
         }
     }
 
+    /// Marks one part of the text and scrolls to it.
+    pub fn mark(&mut self, part: Range<usize>) {
+        self.search.clear();
+        self.searched.clear();
+        (self.hits, self.hit, self.jump) = (vec![part], 0, true);
+    }
+
     /// Goes to the next hit, or the one before.
     pub fn step(&mut self, forward: bool) {
         let n = self.hits.len();

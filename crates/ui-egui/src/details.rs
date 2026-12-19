@@ -128,6 +128,7 @@ fn detail_table(tab: DetailTab) -> Option<DetailTable> {
         DetailTab::ChromeConsoleLog => Some(DetailTable::Console),
         DetailTab::DuplicateDetails => Some(DetailTable::Duplicates),
         DetailTab::StructuredDataDetails => Some(DetailTable::StructuredData),
+        DetailTab::AccessibilityDetails => Some(DetailTable::Accessibility),
         _ => None,
     }
 }
@@ -199,6 +200,11 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         shell.detail_context((tab, urls.clone()));
         return crate::duplicate_pane::show(shell, ui, &urls);
     }
+    if tab == DetailTab::AccessibilityDetails && record.is_some() {
+        let urls = shell.selected_urls();
+        shell.detail_context((tab, urls.clone()));
+        return crate::accessibility_pane::show(shell, ui, &urls);
+    }
     if matches!(tab, DetailTab::Cookies | DetailTab::ChromeConsoleLog) && record.is_some() {
         let urls = shell.selected_urls();
         shell.detail_context((tab, urls.clone()));
@@ -232,13 +238,6 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
                 Rows::Shared(shell.detail_rows(std::slice::from_ref(&r.address), |d, _| d.get(&r.address).map(crate::pagespeed::details).unwrap_or_default()));
             return table_of(shell, ui, &rows, true);
         }
-        (DetailTab::AccessibilityDetails, Some(r)) => r
-            .audit
-            .a11y
-            .iter()
-            .filter_map(|(i, n)| crawlcraft_core::a11y::RULES.get(usize::from(*i)).map(|rule| (rule, n)))
-            .map(|(rule, n)| vec![tr(rule.label), tr(rule.level.label()), n.to_string()])
-            .collect(),
         (DetailTab::UrlDetails, Some(r)) => TabId::Internal
             .columns()
             .iter()
@@ -261,14 +260,13 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
             anchors = crawlcraft_engine::links::anchor_headers(*table);
             &anchors
         }
-        DetailTab::UrlDetails | DetailTab::SerpSnippet | DetailTab::ViewSource => &["Name", "Value"],
+        DetailTab::UrlDetails | DetailTab::SerpSnippet | DetailTab::ViewSource | DetailTab::AccessibilityDetails => &["Name", "Value"],
         DetailTab::RenderedPage => &crawlcraft_engine::reports::RESOURCE_HEADERS,
         DetailTab::ChromeConsoleLog => &reports::CONSOLE_HEADERS,
         DetailTab::Cookies => &reports::COOKIE_HEADERS,
         DetailTab::DuplicateDetails => &crawlcraft_engine::reports::DUPLICATE_HEADERS,
         DetailTab::PageSpeedDetails => &crate::pagespeed::DETAILS,
         DetailTab::SpellingDetails => &crate::proofing_panes::DETAILS,
-        DetailTab::AccessibilityDetails => &["Rule", "Level", "Elements"],
         _ => &LINK_HEADERS,
     };
     let headers: Vec<String> = names.iter().map(|h| tr(h)).collect();

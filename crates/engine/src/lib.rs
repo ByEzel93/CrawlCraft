@@ -17,6 +17,7 @@ mod frontier;
 pub mod issues;
 pub mod library;
 pub mod links;
+pub mod locate;
 pub mod login;
 pub mod multi;
 pub mod overview;

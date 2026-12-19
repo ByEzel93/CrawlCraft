@@ -1,6 +1,7 @@
 //! The lower window's View Source tab: a page's HTML, visible content or Markdown, as served and as
 //! rendered, each with a search and an export, or the differences between them.
 
+use crawlcraft_core::dom::Dom;
 use crawlcraft_core::extraction::Item;
 use crawlcraft_core::{PageRecord, Rendering};
 use crawlcraft_engine::Command;
@@ -24,11 +25,20 @@ pub struct State {
     /// The page as served and as rendered; `None` when there is nothing to show.
     sides: [Option<CodeText>; 2],
     comparison: Option<Comparison>,
+    /// An element to show: the page's address and a selector.
+    wanted: Option<(String, String)>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { kind: PageFile::Source, differences: false, preview: [false; 2], key: None, sides: [None, None], comparison: None }
+        State { kind: PageFile::Source, differences: false, preview: [false; 2], key: None, sides: [None, None], comparison: None, wanted: None }
+    }
+}
+
+impl State {
+    /// Shows the HTML of `address` at the element `selector` finds, the next time the tab is drawn.
+    pub fn point_at(&mut self, address: String, selector: String) {
+        (self.kind, self.differences, self.wanted) = (PageFile::Source, false, Some((address, selector)));
     }
 }
 
@@ -40,6 +50,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, record: Option<&PageRecord>) {
     let config = shell.session.config();
     if let Some(r) = record {
         read(shell, r);
+        point(shell, r);
     }
     let both = record.is_some() && shell.source.sides.iter().all(Option::is_some);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.5, Theme::BAR_INSET))).layout(Layout::left_to_right(Align::Center)));
@@ -74,6 +85,22 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, record: Option<&PageRecord>) {
         if i > 0 {
             ui.painter().vline(rect.left(), rect.y_range(), Stroke::new(1.0, Theme::c().border));
         }
+    }
+}
+
+/// Marks the element asked for, in the rendered HTML if there is one: that is what was checked.
+fn point(shell: &mut Shell, r: &PageRecord) {
+    let Some((_, selector)) = shell.source.wanted.take_if(|w| w.0 == r.address) else { return };
+    let code = shell.source.sides.iter_mut().rev().flatten().next();
+    let shown = code.is_some_and(|c| {
+        let at = Dom::parse(c.text()).tag_of(c.text(), &selector);
+        at.is_some_and(|at| {
+            c.mark(at);
+            true
+        })
+    });
+    if !shown {
+        shell.message = Some(("The element isn't in the kept HTML".into(), true));
     }
 }
 

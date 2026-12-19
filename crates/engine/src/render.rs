@@ -39,6 +39,9 @@ pub struct Probe {
     pub small_text_share: f32,
     pub content_wider: bool,
     pub contrast_fails: u32,
+    /// Selectors of those elements, at most [`crawlcraft_core::a11y::MOST_PLACES`] each.
+    pub small_target_places: Vec<String>,
+    pub contrast_places: Vec<String>,
 }
 
 /// A browser shared by the crawl's workers; each page gets its own tab.
@@ -283,6 +286,8 @@ fn wait(tab: &mut Page, how: RenderWait, timeout_secs: f32) {
 fn parse_probe(json: &str) -> Probe {
     let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
     let n = |k: &str| v.get(k).and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
+    let places =
+        |k: &str| v[k].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_string)).take(crawlcraft_core::a11y::MOST_PLACES).collect();
     let total = v.get("totalText").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
     let small = v.get("smallText").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
     Probe {
@@ -290,6 +295,8 @@ fn parse_probe(json: &str) -> Probe {
         small_text_share: if total > 0.0 { (small / total) as f32 } else { 0.0 },
         content_wider: v.get("wide").and_then(serde_json::Value::as_bool).unwrap_or(false),
         contrast_fails: n("contrast"),
+        small_target_places: places("smallTargetPlaces"),
+        contrast_places: places("contrastPlaces"),
     }
 }
 
@@ -297,12 +304,26 @@ fn parse_probe(json: &str) -> Probe {
 const PROBE: &str = r#"(() => {
   const out = { smallTargets: 0, smallText: 0, totalText: 0, contrast: 0, failed: 0,
     wide: document.documentElement.scrollWidth > window.innerWidth + 1 };
+  // The same selectors as the rules read from the HTML give.
+  const ids = new Map();
+  for (const el of document.querySelectorAll('[id]')) ids.set(el.id, (ids.get(el.id) || 0) + 1);
+  const place = (el) => {
+    const steps = [];
+    for (let e = el; e; e = e.parentElement) {
+      if (/^[A-Za-z][\w-]*$/.test(e.id) && ids.get(e.id) === 1) { steps.push('#' + e.id); break; }
+      const tag = e.tagName.toLowerCase();
+      const same = e.parentElement ? [...e.parentElement.children].filter((s) => s.tagName === e.tagName) : [e];
+      steps.push(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(e) + 1})` : tag);
+    }
+    return steps.reverse().join(' > ');
+  };
+  const small = [];
   const shown = (el) => { const s = getComputedStyle(el); return s.display !== 'none' && s.visibility !== 'hidden' && parseFloat(s.opacity) > 0; };
   for (const el of document.querySelectorAll('a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[onclick]')) {
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0 || !shown(el)) continue;
     if (el.tagName === 'A' && getComputedStyle(el).display === 'inline' && el.parentElement && el.parentElement.innerText.trim().length > el.innerText.trim().length) continue;
-    if (r.width < 24 || r.height < 24) out.smallTargets++;
+    if (r.width < 24 || r.height < 24) small.push(el);
   }
   const rgba = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; };
   const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
@@ -337,6 +358,9 @@ const PROBE: &str = r#"(() => {
     }
   }
   out.contrast = failing.size;
+  out.smallTargets = small.length;
+  out.contrastPlaces = [...failing].slice(0, 100).map(place);
+  out.smallTargetPlaces = small.slice(0, 100).map(place);
   return JSON.stringify(out);
 })()"#;
 

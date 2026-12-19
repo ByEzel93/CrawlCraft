@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
 
+use crawlcraft_core::a11y::{self, Outcome};
 use crawlcraft_core::crosspage::{HreflangCheck, hreflang_checks};
 use crawlcraft_core::pagespeed::{Audit, PageSpeed, Row, Saved};
 use crawlcraft_core::structured::{Finding, Problem, Severity};
@@ -249,6 +250,7 @@ pub enum DetailTable {
     Console,
     Duplicates,
     StructuredData,
+    Accessibility,
 }
 
 impl DetailTable {
@@ -262,6 +264,7 @@ impl DetailTable {
             DetailTable::Console => "chrome_console_log",
             DetailTable::Duplicates => "duplicates",
             DetailTable::StructuredData => "structured_data_details",
+            DetailTable::Accessibility => "accessibility_details",
         }
     }
 
@@ -276,8 +279,25 @@ impl DetailTable {
             DetailTable::Console => console_of(pages(), false),
             DetailTable::Duplicates => duplicates(d, options, urls, usize::MAX),
             DetailTable::StructuredData => structured_items(d, |r| urls.contains(&r.address)),
+            DetailTable::Accessibility => accessibility_of(&pages().collect::<Vec<_>>()),
         }
     }
+}
+
+/// What these pages break of the accessibility rules, or what a person has to check, and where.
+fn accessibility_of(pages: &[&PageRecord]) -> Table {
+    let mut t = Table::new(&["Address", "Result", "Issue", "Guidelines", "Impact", "Location on Page", "Elements Not Listed", "Help"]);
+    for (outcome, rules) in a11y::outcomes(pages.iter().copied()).into_iter().filter(|(o, _)| matches!(o, Outcome::Fail | Outcome::Incomplete)) {
+        for i in rules {
+            let rule = &a11y::RULES[usize::from(i)];
+            t.rows.extend(a11y::places(pages.iter().copied(), outcome, i, usize::MAX).into_iter().map(|p| {
+                let more = if p.more > 0 { p.more.to_string() } else { String::new() };
+                let [label, level, impact] = [rule.label, rule.level.label(), rule.impact.label()].map(str::to_string);
+                vec![p.address, outcome.label().into(), label, level, impact, p.selector.unwrap_or_default(), more, rule.help()]
+            }));
+        }
+    }
+    t
 }
 
 /// A page's request headers, or its response headers after its status.

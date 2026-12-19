@@ -338,7 +338,7 @@ impl Bulk {
             Bulk::LanguageErrors => reports::build(Report::LanguageErrors, d, c.analysis, c.config, c.counts),
             Bulk::LanguageSummary => reports::build(Report::LanguageErrorsSummary, d, c.analysis, c.config, c.counts),
             Bulk::BlockedResources => {
-                let failed = |r: &PageRecord| r.js.iter().flat_map(|j| &j.failed_urls).map(|u| vec![r.address.clone(), u.clone()]).collect::<Vec<_>>();
+                let failed = |r: &PageRecord| r.js.iter().flat_map(|j| j.blocked_urls()).map(|u| vec![r.address.clone(), u.clone()]).collect::<Vec<_>>();
                 Table { rows: d.records.iter().flat_map(failed).collect(), ..Table::new(&["Source", "Destination"]) }
             }
             Bulk::JavaScriptIssues => javascript_issues(d),

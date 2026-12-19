@@ -25,6 +25,7 @@ use crawlcraft_core::{
 use url::Url;
 
 use crate::auth;
+use crate::cdp::Gate;
 use crate::charset;
 use crate::fetch::{self, Failure, Fetched};
 use crate::frontier::{Frontier, host_of};
@@ -1197,7 +1198,12 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
             archive(shared, config, &url, false, f.status, body_of(&f));
             Some(sitemap_outcome(r, f, &url, config))
         }
-        Ok(f) => Some(fill(shared, r, f, job, &url, config, renderer)),
+        Ok(f) => {
+            // A page is rendered as a search engine sees it: without the files robots.txt keeps from it.
+            let allows = |u: &str| Url::parse(u).map_or(true, |u| robots_verdict(shared, agent, &u, config).allowed);
+            let gate: Option<Gate<'_>> = if config.respect_robots { Some(&allows) } else { None };
+            Some(fill(shared, r, f, job, &url, config, renderer.map(|rn| (rn, gate))))
+        }
     }
 }
 
@@ -1271,7 +1277,15 @@ fn inflated(body: &[u8], limit: u64) -> std::borrow::Cow<'_, [u8]> {
     xml.into()
 }
 
-fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, url: &Url, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
+fn fill(
+    shared: &Mutex<Shared>,
+    mut r: PageRecord,
+    mut f: Fetched,
+    job: &Job,
+    url: &Url,
+    config: &CrawlConfig,
+    renderer: Option<(&Renderer, Option<Gate<'_>>)>,
+) -> Outcome {
     basics(&mut r, &mut f, config);
     r.too_large = f.too_large && r.is_html();
     if config.assume_html && r.content_type.trim().is_empty() {
@@ -1288,12 +1302,12 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
     let mut scanned = None;
     let renderer = renderer.filter(|_| r.internal);
     let mut snippets = Vec::new();
-    if let Some(rn) = renderer
+    if let Some((rn, gate)) = renderer
         && !r.is_html()
         && (200..300).contains(&r.status_code)
         && config.snippets.iter().any(|s| s.runs_on(&r.content_type))
     {
-        snippets = match rn.run_snippets(&r.address, &r.content_type, config) {
+        snippets = match rn.run_snippets(&r.address, &r.content_type, config, gate) {
             Ok(found) => crate::snippets::keep(found, config),
             Err(e) => crate::snippets::all_failed(&e, &r.content_type, config),
         };
@@ -1301,7 +1315,7 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
     if r.is_html() && r.status_code < 300 && !f.body.is_empty() {
         let raw = charset::decode(&r.content_type, &f.body);
         // In JavaScript mode the rendered HTML is the page; the original is kept to compare.
-        let rendered = renderer.map(|rn| rn.render(&r.address, &r.content_type, config));
+        let rendered = renderer.map(|(rn, gate)| rn.render(&r.address, &r.content_type, config, gate));
         let (text, original) = match rendered {
             Some(Ok(mut rd)) => {
                 r.page_weight = Some(rd.weight);
@@ -1418,8 +1432,8 @@ fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &mut Scanned,
         raw_word_count: o.word_count,
         js_outlinks,
         console: rd.console,
-        failed_resources: p.failed_resources,
-        failed_urls: p.failed_urls,
+        resources: rd.resources,
+        failed_urls: Vec::new(),
         small_targets: p.small_targets,
         small_text_share: p.small_text_share,
         content_wider: p.content_wider,

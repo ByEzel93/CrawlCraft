@@ -567,18 +567,21 @@ fn serve_with(page: fn(&str) -> String) -> String {
     let addr = listener.local_addr().expect("addr");
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let mut reader = BufReader::new(&stream);
-            let mut first = String::new();
-            let _ = reader.read_line(&mut first);
-            let mut line = String::new();
-            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
-                line.clear();
-            }
-            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
-            let body = if path == "/robots.txt" { String::new() } else { page(&path) };
-            let status = if body.is_empty() { "404 Not Found" } else { "200 OK" };
-            let mut s = &stream;
-            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            // A thread for each: a browser also opens connections it sends nothing on.
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(&stream);
+                let mut first = String::new();
+                let _ = reader.read_line(&mut first);
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                    line.clear();
+                }
+                let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let body = if path == "/robots.txt" { String::new() } else { page(&path) };
+                let status = if body.is_empty() { "404 Not Found" } else { "200 OK" };
+                let mut s = &stream;
+                let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            });
         }
     });
     format!("http://{addr}")
@@ -792,6 +795,39 @@ fn a_rendered_page_does_not_load_the_kinds_of_files_that_are_not_crawled() {
     };
     assert_eq!(title(true).as_deref(), Some("scripted"));
     assert_eq!(title(false).as_deref(), Some("plain"));
+}
+
+#[test]
+#[ignore = "needs Chrome or Chromium"]
+fn a_page_is_rendered_without_the_files_robots_txt_disallows() {
+    let base = serve_with(|path| {
+        match path {
+        "/" => r#"<html><head><title>plain</title><script src="/open.js"></script><script src="/private/s.js"></script></head><body><img src="/gone.png"></body></html>"#.into(),
+        "/open.js" => "document.title += ' open'".into(),
+        "/gone.png" => String::new(),
+        _ => "document.title += ' private'".into(),
+    }
+    });
+    let run = |respect: bool| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.render.mode = crawlcraft_core::Rendering::JavaScript;
+        (c.render.screenshots, c.respect_robots) = (false, respect);
+        let text = "User-agent: *\nDisallow: /private/".into();
+        c.custom_robots = vec![crawlcraft_core::config::CustomRobots { site: format!("{base}/"), text, on: true }];
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.with_data(|d| {
+            let r = d.get(&format!("{base}/")).expect("page");
+            let files = r.js.as_ref().expect("rendered").resources.iter();
+            let mut files: Vec<String> = files.map(|f| format!("{} {} {}", f.url.trim_start_matches(&base), f.status_code, f.status)).collect();
+            files.sort();
+            (r.titles[0].clone(), files.join(", "))
+        })
+    };
+    assert_eq!(run(true), ("plain open".into(), "/gone.png 404 Not Found, /open.js 200 OK, /private/s.js 0 Blocked by robots.txt".into()));
+    assert_eq!(run(false), ("plain open private".into(), "/gone.png 404 Not Found, /open.js 200 OK, /private/s.js 200 OK".into()));
 }
 
 #[test]
@@ -1569,22 +1605,24 @@ fn serve_members() -> String {
     let addr = listener.local_addr().expect("addr");
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let mut lines = BufReader::new(&stream).lines().map_while(Result::ok).take_while(|l| !l.is_empty());
-            let path = lines.next().and_then(|l| l.split_whitespace().nth(1).map(str::to_string)).unwrap_or_default();
-            let sent: Vec<String> = lines.collect();
-            let member = sent.iter().any(|l| l.to_ascii_lowercase().starts_with("cookie:") && l.contains("sid=ok"));
-            let known = sent.iter().any(|l| l.eq_ignore_ascii_case("authorization: Basic dTpw"));
-            let (status, extra, body) = match path.as_str() {
-                "/" => ("200 OK", "", r#"<title>home</title><a href="/members">m</a><a href="/staff/a">a</a>"#),
-                "/login" => ("200 OK", "Set-Cookie: sid=ok; Path=/; HttpOnly\r\n", "<title>in</title><script>localStorage.setItem('who', 'me')</script>"),
-                "/members" if member => ("200 OK", "", "<title>members</title><script>document.title += ' ' + localStorage.getItem('who')</script>"),
-                "/members" => ("403 Forbidden", "", "<title>no</title>"),
-                "/staff/a" if known => ("200 OK", "", "<title>staff</title>"),
-                "/staff/a" => ("401 Unauthorized", "WWW-Authenticate: Basic realm=\"staff\"\r\n", "<title>who?</title>"),
-                _ => ("404 Not Found", "", ""),
-            };
-            let mut s = &stream;
-            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            std::thread::spawn(move || {
+                let mut lines = BufReader::new(&stream).lines().map_while(Result::ok).take_while(|l| !l.is_empty());
+                let path = lines.next().and_then(|l| l.split_whitespace().nth(1).map(str::to_string)).unwrap_or_default();
+                let sent: Vec<String> = lines.collect();
+                let member = sent.iter().any(|l| l.to_ascii_lowercase().starts_with("cookie:") && l.contains("sid=ok"));
+                let known = sent.iter().any(|l| l.eq_ignore_ascii_case("authorization: Basic dTpw"));
+                let (status, extra, body) = match path.as_str() {
+                    "/" => ("200 OK", "", r#"<title>home</title><a href="/members">m</a><a href="/staff/a">a</a>"#),
+                    "/login" => ("200 OK", "Set-Cookie: sid=ok; Path=/; HttpOnly\r\n", "<title>in</title><script>localStorage.setItem('who', 'me')</script>"),
+                    "/members" if member => ("200 OK", "", "<title>members</title><script>document.title += ' ' + localStorage.getItem('who')</script>"),
+                    "/members" => ("403 Forbidden", "", "<title>no</title>"),
+                    "/staff/a" if known => ("200 OK", "", "<title>staff</title>"),
+                    "/staff/a" => ("401 Unauthorized", "WWW-Authenticate: Basic realm=\"staff\"\r\n", "<title>who?</title>"),
+                    _ => ("404 Not Found", "", ""),
+                };
+                let mut s = &stream;
+                let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            });
         }
     });
     format!("http://{addr}")

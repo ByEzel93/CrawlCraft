@@ -154,7 +154,7 @@ impl Browser {
     }
 
     /// Opens a blank tab and connects to it. Every command on it may take up to `timeout`.
-    pub fn new_page(&self, timeout: Duration) -> Result<Page, String> {
+    pub fn new_page<'g>(&self, timeout: Duration) -> Result<Page<'g>, String> {
         let url = format!("http://127.0.0.1:{}/json/new?about:blank", self.port);
         let text = self.http.put(&url).send_empty().and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| format!("Chrome couldn't open a tab: {e}"))?;
         let target: Value = serde_json::from_str(&text).map_err(|e| format!("Chrome couldn't open a tab: {e}"))?;
@@ -163,7 +163,7 @@ impl Browser {
     }
 
     /// Connects to the tab used last, which stays open.
-    pub fn current_page(&self, timeout: Duration) -> Result<Page, String> {
+    pub fn current_page<'g>(&self, timeout: Duration) -> Result<Page<'g>, String> {
         let url = format!("http://127.0.0.1:{}/json/list", self.port);
         let text = self.http.get(&url).call().and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| format!("Chrome doesn't answer: {e}"))?;
         let targets: Vec<Value> = serde_json::from_str(&text).map_err(|e| format!("Chrome doesn't answer: {e}"))?;
@@ -177,7 +177,7 @@ impl Browser {
     }
 
     /// Connects to a tab the browser named; `close` is the address that closes it afterwards.
-    fn connect(&self, target: &Value, close: Option<String>, timeout: Duration) -> Result<Page, String> {
+    fn connect<'g>(&self, target: &Value, close: Option<String>, timeout: Duration) -> Result<Page<'g>, String> {
         let ws = target["webSocketDebuggerUrl"].as_str().unwrap_or_default().to_string();
         if !ws.starts_with(&format!("ws://127.0.0.1:{}/", self.port)) {
             return Err("Chrome couldn't open a tab: it gave no address for it.".into());
@@ -198,6 +198,8 @@ impl Browser {
                 timeout,
                 close: close.map(|c| (self.http.clone(), c)),
                 blocked: Vec::new(),
+                gate: None,
+                refused: HashSet::new(),
                 credentials: Vec::new(),
                 proxy_login: None,
                 answered: HashSet::new(),
@@ -222,8 +224,15 @@ impl Drop for Browser {
     }
 }
 
+/// The site's icon. The browser asks for it by itself, once for a whole site, so it's no file of the
+/// page that happened to be first.
+const FAVICON: &str = "/favicon.ico";
+
+/// Whether an address may be loaded while a page is rendered.
+pub type Gate<'g> = &'g dyn Fn(&str) -> bool;
+
 /// One tab, closed when dropped.
-pub struct Page {
+pub struct Page<'g> {
     ws: WebSocket<TcpStream>,
     next: u64,
     events: Vec<Value>,
@@ -231,6 +240,9 @@ pub struct Page {
     close: Option<(ureq::Agent, String)>,
     /// The resource types that aren't loaded.
     blocked: Vec<String>,
+    gate: Option<Gate<'g>>,
+    /// The addresses the gate refused.
+    pub refused: HashSet<String>,
     /// What sites that ask for a password get, and the requests that got it already.
     credentials: Vec<Credential>,
     /// The user name and password of the proxy.
@@ -238,7 +250,7 @@ pub struct Page {
     answered: HashSet<String>,
 }
 
-impl Page {
+impl<'g> Page<'g> {
     /// Sends `method` and waits for its answer; events that arrive meanwhile are kept.
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
         self.next += 1;
@@ -281,19 +293,21 @@ impl Page {
         Ok(false)
     }
 
-    /// Stops the page from loading resources of these types, and answers sites and the proxy when
-    /// they ask for a password.
-    pub fn intercept(&mut self, blocked: &[&str], credentials: &[Credential], proxy: Option<&ProxySettings>) -> Result<(), String> {
+    /// Stops the page from loading resources of these types and those `gate` refuses, and answers
+    /// sites and the proxy when they ask for a password.
+    pub fn intercept(&mut self, blocked: &[&str], gate: Option<Gate<'g>>, credentials: &[Credential], proxy: Option<&ProxySettings>) -> Result<(), String> {
         self.proxy_login = proxy.and_then(|p| p.credentials.clone());
         let asked = !credentials.is_empty() || self.proxy_login.is_some();
-        if blocked.is_empty() && !asked {
-            return Ok(());
-        }
+        self.gate = gate;
         self.blocked = blocked.iter().map(ToString::to_string).collect();
         self.credentials = credentials.to_vec();
         // Only a request that was paused says when it needs a password.
-        let patterns: Vec<Value> =
-            if asked { vec![json!({ "urlPattern": "*" })] } else { blocked.iter().map(|t| json!({ "urlPattern": "*", "resourceType": t })).collect() };
+        let patterns: Vec<Value> = if asked || gate.is_some() {
+            vec![json!({ "urlPattern": "*" })]
+        } else {
+            let kinds = blocked.iter().map(|t| json!({ "urlPattern": "*", "resourceType": t }));
+            kinds.chain([json!({ "urlPattern": format!("*{FAVICON}") })]).collect()
+        };
         self.call("Fetch.enable", json!({ "patterns": patterns, "handleAuthRequests": asked })).map(|_| ())
     }
 
@@ -302,7 +316,16 @@ impl Page {
         let p = &event["params"];
         let id = &p["requestId"];
         match event["method"].as_str()? {
-            "Fetch.requestPaused" if self.blocked.iter().any(|b| p["resourceType"] == b.as_str()) => {
+            "Fetch.requestPaused"
+                if self.blocked.iter().any(|b| p["resourceType"] == b.as_str()) || p["request"]["url"].as_str().is_some_and(|u| u.ends_with(FAVICON)) =>
+            {
+                Some(("Fetch.failRequest", json!({ "requestId": id, "errorReason": "BlockedByClient" })))
+            }
+            "Fetch.requestPaused"
+                if let Some(url) = p["request"]["url"].as_str()
+                    && self.gate.is_some_and(|allows| url.starts_with("http") && !allows(url)) =>
+            {
+                self.refused.insert(url.to_string());
                 Some(("Fetch.failRequest", json!({ "requestId": id, "errorReason": "BlockedByClient" })))
             }
             "Fetch.requestPaused" => Some(("Fetch.continueRequest", json!({ "requestId": id }))),
@@ -389,7 +412,7 @@ impl Page {
     }
 }
 
-impl Drop for Page {
+impl Drop for Page<'_> {
     fn drop(&mut self) {
         let _ = self.ws.close(None);
         if let Some((http, url)) = self.close.take() {

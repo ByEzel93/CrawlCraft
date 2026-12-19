@@ -11,7 +11,6 @@ use crate::widgets::{
     TabSpec, bold_text, header_background, header_cell, overflow_button, placeholder, row_rule, search_field, tab_strip, triangle_down, triangle_right,
 };
 use crate::{OverviewTab, Shell};
-use crawlcraft_core::extraction::Item;
 use crawlcraft_core::{FilterId, Side, TabId};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
@@ -38,8 +37,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     match shell.overview_tab {
         OverviewTab::Overview => overview(shell, ui),
         OverviewTab::Issues => crate::issues_pane::show(shell, ui),
-        OverviewTab::SiteStructure => depth(shell, ui),
-        OverviewTab::ResponseTimes => response_times(shell, ui),
+        OverviewTab::SiteStructure => crate::site_pane::structure(shell, ui),
+        OverviewTab::ResponseTimes => crate::site_pane::response_times(shell, ui),
         OverviewTab::Segments => crate::segments_pane::show(shell, ui),
         OverviewTab::Api => crate::api_pane::show(shell, ui),
         OverviewTab::Spelling => crate::proofing_panes::pane(shell, ui),
@@ -539,72 +538,6 @@ fn slice_at(d: egui::Vec2, inner: f32, outer: f32, slices: &[(usize, usize)]) ->
     })
 }
 
-fn bars_table(ui: &mut Ui, title: &str, rows: &[(String, usize)]) {
-    let rect = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(rect, 0.0, Theme::c().surface);
-    let total: usize = rows.iter().map(|r| r.1).sum();
-    let max = rows.iter().map(|r| r.1).max().unwrap_or(0).max(1);
-    bold_text(ui.painter(), pos2(rect.left() + 12.0, rect.top() + 14.0), Align2::LEFT_CENTER, title, 12.5, Theme::c().text);
-    if total == 0 {
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr("No data for graph."), Theme::font(13.0), Theme::c().placeholder_text);
-        return;
-    }
-    let mut y = rect.top() + 34.0;
-    for (label, n) in rows {
-        ui.painter().text(pos2(rect.left() + 12.0, y), Align2::LEFT_CENTER, label, Theme::font(Theme::FONT), Theme::c().text);
-        let bar_x = rect.left() + 120.0;
-        let w = (rect.width() - 230.0).max(40.0) * *n as f32 / max as f32;
-        ui.painter().rect_filled(Rect::from_min_size(pos2(bar_x, y - 7.0), vec2(w.max(1.0), 14.0)), 1.0, Theme::accent());
-        ui.painter().text(pos2(rect.right() - 12.0, y), Align2::RIGHT_CENTER, bar_share(*n, total), Theme::font(Theme::FONT), Theme::c().text_muted);
-        y += 22.0;
-    }
-}
-
-/// A bar's count and its share of the bars, with the interface language's decimal mark.
-fn bar_share(n: usize, total: usize) -> String {
-    let share = crate::i18n::decimal(f64::from(n as f32 * 100.0 / total as f32), 1);
-    format!("{n}  ({share}%)")
-}
-
-/// Internal HTML pages by crawl depth (0 to 9, then 10+).
-pub(crate) fn depth_buckets(shell: &mut Shell) -> Vec<(String, usize)> {
-    let mut buckets: Vec<(String, usize)> = (0..=9).map(|d| (format!("{} {d}", tr("Depth")), 0)).collect();
-    buckets.push((tr("Depth 10+"), 0));
-    let a = shell.analysis();
-    shell.session.with_data(|d| {
-        for r in d.records.iter().filter(|r| r.internal && r.is_html() && a.picked(r)) {
-            let i = (r.crawl_depth as usize).min(10);
-            buckets[i].1 += 1;
-        }
-    });
-    buckets
-}
-
-/// Internal HTML pages by response time, in one-second steps.
-pub(crate) fn response_buckets(shell: &mut Shell) -> Vec<(String, usize)> {
-    let edges = [(0, 1000, "0 - 1s"), (1000, 2000, "1 - 2s"), (2000, 3000, "2 - 3s"), (3000, 4000, "3 - 4s"), (4000, 5000, "4 - 5s"), (5000, u64::MAX, "5s +")];
-    let mut buckets: Vec<(String, usize)> = edges.iter().map(|e| (e.2.to_string(), 0)).collect();
-    let a = shell.analysis();
-    shell.session.with_data(|d| {
-        for r in d.records.iter().filter(|r| r.internal && r.is_html() && r.status_code > 0 && r.has(Item::ResponseTime) && a.picked(r)) {
-            if let Some(i) = edges.iter().position(|e| r.response_time_ms >= e.0 && r.response_time_ms < e.1) {
-                buckets[i].1 += 1;
-            }
-        }
-    });
-    buckets
-}
-
-fn depth(shell: &mut Shell, ui: &mut Ui) {
-    let buckets = depth_buckets(shell);
-    bars_table(ui, &tr("Crawl Depth"), &buckets);
-}
-
-fn response_times(shell: &mut Shell, ui: &mut Ui) {
-    let buckets = response_buckets(shell);
-    bars_table(ui, &tr("Response Times (Internal HTML)"), &buckets);
-}
-
 #[cfg(test)]
 mod tests {
     use super::{in_tree, slice_at};
@@ -615,16 +548,6 @@ mod tests {
         // Summary > a; Crawl Data > Titles (matches) > x, y; H1 > z (matches), w.
         let lines = [(0, false), (1, false), (0, false), (1, true), (2, false), (2, false), (1, false), (2, true), (2, false)];
         assert_eq!(in_tree(&lines), [false, false, true, true, true, true, true, true, false]);
-    }
-
-    #[test]
-    fn a_bar_share_uses_the_interface_decimal_mark() {
-        let previous = crate::i18n::language();
-        crate::i18n::set_language(crate::i18n::Lang::Turkish);
-        let label = super::bar_share(1, 8);
-        crate::i18n::set_language(previous);
-        assert!(label.contains("12,5%"), "{label}");
-        assert!(!label.contains("12.5%"), "{label}");
     }
 
     #[test]

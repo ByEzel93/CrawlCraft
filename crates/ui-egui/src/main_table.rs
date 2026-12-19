@@ -5,12 +5,12 @@ use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use crate::Shell;
 use crate::i18n::{tr, tr_args};
 use crate::theme::Theme;
-use crate::url_tree;
 use crate::widgets::{
     DataTable, Glyph, RowSelection, TabSpec, TableEvents, TreeCell, check_menu, glyph, light_button, overflow_button, placeholder, search_field, separator,
     tab_strip, triangle_down,
 };
 use crawlcraft_core::segments::Pick;
+use crawlcraft_core::url_tree;
 use crawlcraft_core::{FilterId, Side, TabId};
 use crawlcraft_engine::{Command, LinkTable};
 
@@ -223,7 +223,9 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     // The tree view: a Path column (the tree) and a URLs column before the tab's own; each line
     // is a record, or a folder that wasn't crawled itself.
     let tree = shell.tree_view.then(|| {
-        shell.session.with_data(|d| url_tree::lines(rows.iter().filter_map(|&i| d.records.get(i).map(|r| (i, r.address.as_str()))), &shell.tree_collapsed))
+        let urls =
+            |d: &crawlcraft_engine::CrawlData| url_tree::Tree::new(rows.iter().filter_map(|&i| d.records.get(i).map(|r| (i, r.address.as_str()))), |(), _| {});
+        shell.session.with_data(|d| urls(d).lines(&|key, _| !shell.tree_collapsed.contains(key), &|_, _| std::cmp::Ordering::Equal))
     });
     let lead_cols = if tree.is_some() { 2 } else { 0 };
     let (headers, numeric, widths) = if tree.is_some() {

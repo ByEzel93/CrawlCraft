@@ -21,8 +21,8 @@ pub enum View {
 }
 
 const ISSUE_COLUMNS: [&str; 6] = ["Issues", "Warnings", "Opportunities", "High", "Medium", "Low"];
-const RESPONSES: [&str; 6] = ["Success (2xx)", "Redirection (3xx)", "Client Error (4xx)", "Server Error (5xx)", "No Response", "Blocked by robots.txt"];
-const DEPTHS: [&str; 11] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10+"];
+pub const RESPONSES: [&str; 6] = ["Success (2xx)", "Redirection (3xx)", "Client Error (4xx)", "Server Error (5xx)", "No Response", "Blocked by robots.txt"];
+pub const DEPTHS: [&str; 11] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10+"];
 
 impl View {
     pub const ALL: [View; 5] = [View::Overview, View::Issues, View::IndexabilityStatus, View::ResponseCodes, View::CrawlDepth];
@@ -113,22 +113,13 @@ impl Row {
             Indexability::NonIndexable => self.non_indexable += 1,
             Indexability::Unknown => {}
         }
-        for (n, reason) in self.statuses.iter_mut().zip(NON_INDEXABLE_REASONS) {
-            *n += usize::from(r.indexability_status.split(',').any(|s| s == reason));
+        for i in reasons(r) {
+            self.statuses[i] += 1;
         }
-        let response = match r.status_code {
-            _ if r.blocked_by_robots || r.robots_disallowed => Some(5),
-            0 => Some(4),
-            200..=299 => Some(0),
-            300..=399 => Some(1),
-            400..=499 => Some(2),
-            500.. => Some(3),
-            _ => None,
-        };
-        if let Some(i) = response {
+        if let Some(i) = response(r) {
             self.responses[i] += 1;
         }
-        self.depths[(r.crawl_depth as usize).min(10)] += 1;
+        self.depths[depth(r)] += 1;
         let mut has = [false; 6];
         for (kind, priority) in found.iter().filter_map(|&i| rules.get(i)) {
             for i in slots(*kind, *priority) {
@@ -139,6 +130,29 @@ impl Row {
             *n += 1;
         }
     }
+}
+
+/// The [`NON_INDEXABLE_REASONS`] of a URL, by position.
+pub(crate) fn reasons(r: &PageRecord) -> impl Iterator<Item = usize> + '_ {
+    (0..NON_INDEXABLE_REASONS.len()).filter(|&i| r.indexability_status.split(',').any(|s| s == NON_INDEXABLE_REASONS[i]))
+}
+
+/// Where a URL counts among [`RESPONSES`].
+pub(crate) fn response(r: &PageRecord) -> Option<usize> {
+    match r.status_code {
+        _ if r.blocked_by_robots || r.robots_disallowed => Some(5),
+        0 => Some(4),
+        200..=299 => Some(0),
+        300..=399 => Some(1),
+        400..=499 => Some(2),
+        500.. => Some(3),
+        _ => None,
+    }
+}
+
+/// Where a URL counts among [`DEPTHS`].
+pub(crate) fn depth(r: &PageRecord) -> usize {
+    (r.crawl_depth as usize).min(DEPTHS.len() - 1)
 }
 
 /// Where an issue counts among [`ISSUE_COLUMNS`].

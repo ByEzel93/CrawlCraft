@@ -47,6 +47,7 @@ pub mod snippets;
 pub mod spelling;
 pub mod structured;
 pub mod tabs;
+pub mod url_tree;
 pub mod urls;
 
 pub use config::{ApiAccess, CookieStorage, CrawlConfig, Limit, ProxySettings, RenderConfig, RenderWait, Rendering, Scope, Secret, SystemSettings, Thresholds};

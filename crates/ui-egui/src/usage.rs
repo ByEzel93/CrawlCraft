@@ -11,6 +11,7 @@ use crate::Shell;
 use crate::i18n::{decimal, settings_file, tr};
 use crate::theme::Theme;
 use crawlcraft_core::TabId;
+use crawlcraft_engine::site_structure::Sheet;
 use crawlcraft_engine::{Command, LinkTable, issues};
 
 /// What was done on one day, or over a period.
@@ -162,6 +163,9 @@ impl Event {
             Command::ExportIssues(_) => "Issues Overview",
             Command::ExportOverview(_) => "Crawl Overview",
             Command::ExportSegments(..) => "Segments",
+            Command::ExportStructure(Sheet::Tree(_), _) => "Site Structure",
+            Command::ExportStructure(Sheet::CrawlDepth, _) => "Crawl Depth",
+            Command::ExportStructure(Sheet::ResponseTimes, _) => "Response Times",
             _ => return None,
         };
         Some(Event::Export(name.to_string()))

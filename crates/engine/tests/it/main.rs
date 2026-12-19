@@ -1064,6 +1064,7 @@ fn a_gzipped_sitemap_is_read_without_content_encoding() {
     let mut s = Session::default();
     let mut c = s.config();
     c.crawl_sitemaps = true;
+    c.crawl_these_sitemaps = true;
     c.sitemap_urls = vec![sitemap.clone()];
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");

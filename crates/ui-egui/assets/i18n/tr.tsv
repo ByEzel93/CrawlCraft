@@ -918,7 +918,7 @@ Positions	Konumlar
 No position	Konum yok
 Link Position	Bağlantı Konumu
 Name the areas of a page, such as its navigation or footer. The Inlinks and Outlinks tables show which one each link is in.	Sayfanın bölümlerini adlandırın (ör. gezinme ya da alt bilgi). Gelen ve Giden Bağlantılar tabloları her bağlantının hangisinde olduğunu gösterir.
-The first pattern that matches a link's whole path names its position. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.	Bağlantının yolunun tamamıyla eşleşen ilk desen, konumunun adını verir. Bir bağlantının yolu, içinde bulunduğu öğeleri id ve class değerleriyle sıralar: /html/body/footer[@class='site']/a gibi.
+The first pattern found in a link's path names its position. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.	Bir bağlantının yolunda bulunan ilk desen, onun konumunu belirler. Bir bağlantının yolu, içinde bulunduğu öğeleri id ve class değerleriyle sıralar: /html/body/footer[@class='site']/a gibi.
 Standards Based	Standartlara Dayalı
 Forms Based	Formlara Dayalı
 Profiles	Profiller

@@ -329,21 +329,25 @@ fn markdown(ui: &mut Ui, m: &mut crawlcraft_core::config::MarkdownExport) {
 fn link_positions(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
     section(ui, "Positions", None, |ui| {
         let help = tr(
-            "The first pattern that matches a link's whole path names its position. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.",
+            "The first pattern found in a link's path names its position. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.",
         );
         ui.label(egui::RichText::new(help).color(Theme::c().text_muted));
         ui.add_space(8.0);
         let list = &mut c.link_positions;
         let (mut up, mut gone) = (None, None);
-        egui::Grid::new("cfg_link_positions").num_columns(4).spacing([8.0, 4.0]).show(ui, |ui| {
+        let last = list.len().saturating_sub(1);
+        egui::Grid::new("cfg_link_positions").num_columns(5).spacing([8.0, 4.0]).show(ui, |ui| {
             ui.label(egui::RichText::new(tr("Name")).strong());
             ui.label(egui::RichText::new(tr("Regular Expression")).strong());
             ui.end_row();
             for (i, (name, pattern)) in list.iter_mut().enumerate() {
                 named(&ui.add_sized([130.0, 22.0], egui::TextEdit::singleline(name).hint_text(tr("Enter name"))), &tr("Name"));
-                named(&ui.add_sized([300.0, 22.0], egui::TextEdit::singleline(pattern).hint_text("/footer")), &tr("Regular Expression"));
+                named(&ui.add_sized([215.0, 22.0], egui::TextEdit::singleline(pattern).hint_text("/footer")), &tr("Regular Expression"));
                 if ui.add_enabled(i > 0, egui::Button::new(tr("Move Up"))).clicked() {
                     up = Some(i);
+                }
+                if ui.add_enabled(i < last, egui::Button::new(tr("Move Down"))).clicked() {
+                    up = Some(i + 1);
                 }
                 if ui.button(tr("Remove")).clicked() {
                     gone = Some(i);
@@ -367,6 +371,9 @@ fn link_positions(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
             if ui.button(tr("Add")).clicked() {
                 // Above the last one, which by default takes whatever is left.
                 list.insert(list.len().saturating_sub(1), (String::new(), String::new()));
+            }
+            if ui.add_enabled(!list.is_empty(), egui::Button::new(tr("Delete All"))).clicked() {
+                list.clear();
             }
             if ui.button(tr("Reset to Default")).clicked() {
                 *list = crawlcraft_core::config::default_link_positions();

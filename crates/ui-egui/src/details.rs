@@ -349,12 +349,12 @@ fn why_none(shell: &mut Shell, has_url: bool) -> String {
     if !shell.detail_needle().is_empty() {
         return tr("Nothing matches the search");
     }
+    let urls = shell.selected_urls();
+    let not_kept = shell.session.with_data(|d| urls.iter().filter_map(|u| d.get(u)).all(|r| !r.has(Item::Cookies)));
     match shell.detail_tab {
         DetailTab::SpellingDetails => crate::proofing_panes::why_none(shell),
         DetailTab::DuplicateDetails => tr("No duplicate content found"),
-        DetailTab::Cookies if !shell.session.config().extracts(Item::Cookies) => {
-            tr("Cookies weren't kept. Turn them on in Configuration > Crawl > Extraction.")
-        }
+        DetailTab::Cookies if not_kept => tr("Cookies weren't kept. Turn them on in Configuration > Crawl > Extraction."),
         DetailTab::Cookies => tr("No cookies found"),
         DetailTab::Inlinks => reasons(
             "No inlinks found. Possible reasons:",

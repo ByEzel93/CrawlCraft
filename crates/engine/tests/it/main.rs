@@ -1290,6 +1290,19 @@ fn a_respected_noindex_page_is_followed_but_left_out_of_the_results() {
 }
 
 #[test]
+fn a_page_cut_off_inside_a_tag_does_not_hold_up_the_crawl() {
+    let base = serve_with(|path| if path == "/" { "<title>T</title><a href=\"/x\">x</a><b é".into() } else { String::new() });
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while s.state() != crawlcraft_engine::SpiderState::Idle {
+        assert!(std::time::Instant::now() < deadline, "the crawl never ended");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(s.with_data(|d| d.records.len()), 2, "the page and the one it links to");
+}
+
+#[test]
 fn a_bulk_export_lists_only_the_links_its_filter_is_about() {
     use crawlcraft_engine::bulk::{Bulk, PageFile};
     fn page(path: &str) -> String {

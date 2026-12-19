@@ -5,7 +5,7 @@
 //! elements and closes an open `p`, `li`, `dt`, `dd`, `tr`, `td`, `th` or `option` when a
 //! sibling of the same kind starts. That is enough for the checks here.
 
-use crate::html::{attributes, decode_entities, find_ci, tag_end, tag_name};
+use crate::html::{attributes, decode_entities, find_ci, tag_body, tag_end, tag_name};
 
 /// Elements that never hold others.
 pub(crate) const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"];
@@ -77,7 +77,7 @@ impl Dom {
                 i = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
             } else if rest.starts_with("</") {
                 let end = rest.find('>').map(|e| i + e + 1).unwrap_or(b.len());
-                let name = tag_name(&html[i + 2..end.saturating_sub(1).max(i + 2)]);
+                let name = tag_name(tag_body(&html[i + 2..end]));
                 if name == "head" {
                     in_head = false;
                 }
@@ -89,7 +89,7 @@ impl Dom {
                 i = end;
             } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
                 let end = tag_end(b, i + 1);
-                let inner = &html[i + 1..end.saturating_sub(1).max(i + 1)];
+                let inner = tag_body(&html[i + 1..end]);
                 let name = tag_name(inner);
                 let attrs = attributes(inner.get(name.len()..).unwrap_or(""));
                 i = end;

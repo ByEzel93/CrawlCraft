@@ -76,6 +76,10 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
         crate::rendered_pane::toolbar(shell, ui, &urls);
         return search(shell, ui);
     }
+    if shell.detail_tab == DetailTab::PageSpeedDetails {
+        crate::pagespeed_pane::toolbar(shell, ui);
+        return search(shell, ui);
+    }
     if shell.detail_tab == DetailTab::Ngrams {
         crate::ngram_pane::toolbar(shell, ui, &urls);
         return search(shell, ui);
@@ -237,15 +241,22 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             return 0;
         }
         (DetailTab::RenderedPage, Some(r)) => return crate::rendered_pane::show(shell, ui, r),
-        (DetailTab::RenderedPage | DetailTab::SerpSnippet | DetailTab::StructuredDataDetails | DetailTab::HttpHeaders | DetailTab::Ngrams, None) => {
+        (
+            DetailTab::RenderedPage
+            | DetailTab::SerpSnippet
+            | DetailTab::StructuredDataDetails
+            | DetailTab::HttpHeaders
+            | DetailTab::PageSpeedDetails
+            | DetailTab::Ngrams,
+            None,
+        ) => {
             placeholder(ui, &tr("No URL selected"));
             return 0;
         }
         (DetailTab::StructuredDataDetails, Some(r)) => return crate::structured_pane::show(shell, ui, r),
         (DetailTab::PageSpeedDetails, Some(r)) => {
-            let rows =
-                Rows::Shared(shell.detail_rows(std::slice::from_ref(&r.address), |d, _| d.get(&r.address).map(crate::pagespeed::details).unwrap_or_default()));
-            return table_of(shell, ui, &rows, true);
+            let pages = shell.selected_urls().len();
+            return crate::pagespeed_pane::show(shell, ui, r, pages);
         }
         (DetailTab::UrlDetails, Some(r)) => TabId::Internal
             .columns()
@@ -263,6 +274,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
 /// Draws the lower table with its selection, keys and context menu; returns how many rows it has.
 pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize {
     let anchors;
+    let (audit, audit_widths) = shell.pagespeed_details.columns();
     let names: &[&str] = match shell.detail_tab {
         _ if matches!(rows, Rows::Links(_)) => &LINK_HEADERS,
         _ if let Rows::Anchors(table, _) = rows => {
@@ -274,7 +286,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         DetailTab::ChromeConsoleLog => &reports::CONSOLE_HEADERS,
         DetailTab::Cookies => &reports::COOKIE_HEADERS,
         DetailTab::DuplicateDetails => &crawlcraft_engine::reports::DUPLICATE_HEADERS,
-        DetailTab::PageSpeedDetails => &crate::pagespeed::DETAILS,
+        DetailTab::PageSpeedDetails => &audit,
         DetailTab::SpellingDetails => &crate::proofing_panes::DETAILS,
         _ => &LINK_HEADERS,
     };
@@ -284,8 +296,8 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
             vec![110.0, 300.0, 300.0, 180.0, 140.0, 120.0, 60.0, 70.0, 110.0, 90.0, 100.0, 120.0, 110.0, 300.0, 110.0, 130.0, 90.0, 110.0]
         }
         _ if matches!(rows, Rows::Anchors(..)) => vec![200.0, 80.0, 130.0, 100.0, 140.0, 110.0, 120.0, 120.0],
+        _ if shell.detail_tab == DetailTab::PageSpeedDetails => audit_widths,
         2 => vec![260.0, 900.0],
-        _ if shell.detail_tab == DetailTab::PageSpeedDetails => vec![170.0, 330.0, 90.0, 110.0, 100.0, 80.0, 300.0],
         _ if shell.detail_tab == DetailTab::SpellingDetails => vec![80.0, 130.0, 330.0, 220.0, 260.0, 120.0, 300.0],
         3 => vec![500.0, 160.0, 120.0],
         _ if shell.detail_tab == DetailTab::DuplicateDetails => vec![180.0, 180.0, 85.0, 120.0, 150.0, 130.0],

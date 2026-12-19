@@ -2848,3 +2848,12 @@ Only available when HTML is stored. Turn it on in Configuration > Crawl > Extrac
 Word Cloud	Kelime Bulutu
 No n-gram selected	N-gram seçilmedi
 Export the rows shown to a CSV file in Downloads	Gösterilen satırları İndirilenler'e CSV olarak aktar
+# --- PageSpeed Details ---
+Diagnostics	Tanılama
+No data for the selected item	Seçilen öğe için veri yok
+No PageSpeed data for this URL	Bu URL için PageSpeed verisi yok
+PageSpeed isn't connected. Connect it in Configuration > API Access > PageSpeed.	PageSpeed bağlı değil. Yapılandırma > API Erişimi > PageSpeed sayfasından bağlayın.
+Could save {0}	Kazanç: {0}
+{0} ms	{0} ms
+{0} elements	{0} öğe
+Insights	İçgörüler

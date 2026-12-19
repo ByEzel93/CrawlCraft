@@ -1031,6 +1031,47 @@ fn a_compressed_page_counts_as_what_came_over_the_network() {
     }
 }
 
+#[test]
+fn a_gzipped_sitemap_is_read_without_content_encoding() {
+    let urls: String = (1..=3).map(|i| format!("<url><loc>https://a.test/{i}</loc></url>")).collect();
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(format!("<urlset>{urls}</urlset>").as_bytes()).expect("compress");
+    let packed = gz.finish().expect("compress");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("addr"));
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let mut reader = BufReader::new(s.try_clone().expect("clone"));
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/");
+            // The sitemap is served as application/gzip, with no Content-Encoding for the client to undo.
+            let (kind, body): (&str, &[u8]) = match path {
+                "/sitemap.xml.gz" => ("application/gzip", packed.as_slice()),
+                "/" => ("text/html", "<html><head><title>home</title></head><body>home</body></html>".as_bytes()),
+                _ => ("text/html", &[]),
+            };
+            let status = if body.is_empty() { "404 Not Found" } else { "200 OK" };
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = s.write_all(body);
+        }
+    });
+    let sitemap = format!("{base}/sitemap.xml.gz");
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.crawl_sitemaps = true;
+    c.sitemap_urls = vec![sitemap.clone()];
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let entries = s.with_data(|d| d.records.iter().find(|r| r.address == sitemap).and_then(|r| r.sitemap_entries));
+    assert_eq!(entries, Some(3), "every <loc> in the compressed sitemap is read");
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

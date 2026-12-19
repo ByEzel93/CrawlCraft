@@ -29,6 +29,8 @@ enum Cmd {
     Commands,
     /// List the languages spelling can be checked in, or download one's dictionary.
     Languages(LanguageArgs),
+    /// Show the certificates an HTTPS site presents, to trust a private authority with `crawl --trust-cert`.
+    Certificates(CertificateArgs),
     /// Serve the crawler to an AI agent over MCP (stdio). Files are read only inside the read
     /// roots and written only inside the write roots; both are required.
     Mcp(McpArgs),
@@ -45,6 +47,15 @@ struct McpArgs {
     /// Longest tool reply, in bytes; a longer one is refused with a hint to ask for less.
     #[arg(long, default_value_t = 100_000)]
     max_response_bytes: usize,
+}
+
+#[derive(clap::Args)]
+struct CertificateArgs {
+    /// The site to look at.
+    url: String,
+    /// Save the certificate to trust (the last of those shown) to this PEM file.
+    #[arg(long, value_name = "FILE")]
+    save: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -181,13 +192,8 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Cmd::Languages(a) => match languages(&a) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("{e}");
-                ExitCode::FAILURE
-            }
-        },
+        Cmd::Languages(a) => ended(languages(&a)),
+        Cmd::Certificates(a) => ended(certificates(&a)),
         Cmd::Crawl(args) => {
             let CrawlArgs {
                 url,
@@ -305,6 +311,31 @@ fn main() -> ExitCode {
             }
         }
     }
+}
+
+fn ended(r: Result<(), String>) -> ExitCode {
+    match r {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Lists what a site shows, and saves the one to trust if asked.
+fn certificates(a: &CertificateArgs) -> Result<(), String> {
+    let shown = crawlcraft_engine::certs::discover(&a.url, &crawlcraft_core::SystemSettings::default())?;
+    for c in &shown.chain {
+        let until = c.expires.map(|e| e.format("%Y-%m-%d").to_string()).unwrap_or_default();
+        println!("{}\n  issued by {}, expires on {until}", c.subject, c.issuer);
+    }
+    println!("{}", if shown.trusted { "Crawls trust this site already." } else { "Crawls don't trust this site." });
+    if let (Some(path), Some(c)) = (&a.save, shown.authority()) {
+        std::fs::write(path, crawlcraft_engine::certs::pem(std::slice::from_ref(c))).map_err(|e| format!("{}: {e}", path.display()))?;
+        println!("Saved {} to {}", c.subject, path.display());
+    }
+    Ok(())
 }
 
 fn languages(a: &LanguageArgs) -> Result<(), String> {

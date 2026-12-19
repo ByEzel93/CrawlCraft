@@ -2,11 +2,14 @@
 //! chosen page on the right, as the configuration dialog draws them. What it edits is kept in
 //! [`crate::app_settings`]; the language has its own file.
 
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
 use crate::Shell;
 use crate::app_settings::{AppSettings, DEFAULT_EXPORT_NAME, NameParts, TOKENS, ThemeChoice, export_file_name};
-use crate::i18n::{Lang, choose_language, choose_system_language, follows_system, language, tr, tr_args};
+use crate::i18n::{Lang, choose_language, choose_system_language, follows_system, language, problem, tr, tr_args};
 use crate::pages_dialog::{self, Note, card, choice, divider, note, setting};
 use crate::theme::Theme;
+use crawlcraft_engine::certs::{CertInfo, Shown};
 use egui::{Color32, Rect, Sense, Ui, pos2, vec2};
 
 /// A page of the Settings dialog, in the modelled program's order.
@@ -114,15 +117,28 @@ pub struct SettingsState {
     pub draft: AppSettings,
     /// What happened to the last certificate file added (shown on its page).
     pub cert_note: Option<(Note, String)>,
+    discovery: Discovery,
     /// The test notification's result, filled in when it has been shown.
     pub test_notification: std::sync::Arc<std::sync::Mutex<Option<Result<(), String>>>>,
+}
+
+/// Looking up the certificates a site shows (Trusted Certificates).
+#[derive(Default)]
+struct Discovery {
+    address: String,
+    running: Option<Receiver<Result<Shown, String>>>,
+    /// What the site showed, with a tick on those to add.
+    found: Option<Result<(Shown, Vec<bool>), String>>,
 }
 
 /// Opens the dialog at `page`, or at the page shown last.
 pub fn open(shell: &mut Shell, page: Option<SettingsPage>) {
     let language = Some(if follows_system() { LangChoice::System } else { LangChoice::Fixed(language()) });
     let page = page.unwrap_or(shell.settings.page);
-    shell.settings = SettingsState { open: true, page, language, draft: shell.app.clone(), ..SettingsState::default() };
+    // The site being crawled is the likely one to look at.
+    let address = Some(shell.url_input.trim().to_string()).filter(|u| u.starts_with("https://")).unwrap_or_default();
+    let discovery = Discovery { address, ..Discovery::default() };
+    shell.settings = SettingsState { open: true, page, language, draft: shell.app.clone(), discovery, ..SettingsState::default() };
 }
 
 pub fn show(shell: &mut Shell, ctx: &egui::Context) {
@@ -571,11 +587,7 @@ fn trusted_certificates(shell: &mut Shell, ui: &mut Ui) {
                 divider(ui);
             }
             let (name, help) = match c {
-                Ok(c) => {
-                    let date = c.expires.map(|e| e.format("%Y-%m-%d").to_string()).unwrap_or_default();
-                    let when = if c.expired(now) { tr_args("Expired on {0}", &[&date]) } else { tr_args("Expires on {0}", &[&date]) };
-                    (c.subject.clone(), format!("{} · {when}", tr_args("Issued by {0}", &[&c.issuer])))
-                }
+                Ok(c) => (c.subject.clone(), described(c, now)),
                 Err(e) => (tr("Unreadable certificate"), e.clone()),
             };
             setting(ui, &name, &help, |ui| {
@@ -600,9 +612,9 @@ fn trusted_certificates(shell: &mut Shell, ui: &mut Ui) {
             s.draft.trusted_certificates.clear();
             s.cert_note = None;
         }
-        crate::widgets::not_yet(ui, egui::Button::new(tr("Discover...")));
     });
     ui.add_space(14.0);
+    discovery(s, ui);
     note(
         ui,
         Note::Info,
@@ -613,15 +625,99 @@ fn trusted_certificates(shell: &mut Shell, ui: &mut Ui) {
     );
 }
 
+/// The card that asks a site for its certificates and adds the ticked ones.
+fn discovery(s: &mut SettingsState, ui: &mut Ui) {
+    let d = &mut s.discovery;
+    if let Some(from) = &d.running {
+        match from.try_recv() {
+            Err(TryRecvError::Empty) => ui.ctx().request_repaint_after(std::time::Duration::from_millis(200)),
+            ended => {
+                d.running = None;
+                d.found = Some(ended.unwrap_or_else(|_| Err("The search stopped".into())).map(|shown| {
+                    let last = shown.chain.len().saturating_sub(1);
+                    let ticks = (0..shown.chain.len()).map(|i| i == last && !shown.trusted).collect();
+                    (shown, ticks)
+                }));
+            }
+        }
+    }
+    let mut add = Vec::new();
+    card(ui, "Discover", None, |ui| {
+        ui.label(
+            egui::RichText::new(tr("Connects to a site and lists the certificates it shows. Add one only if you know who issued it."))
+                .color(Theme::c().text_muted),
+        );
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let field = ui.add(egui::TextEdit::singleline(&mut d.address).hint_text("https://www.example.com/").desired_width(360.0));
+            let name = tr("Site address");
+            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
+            let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let ready = d.running.is_none() && !d.address.trim().is_empty();
+            let clicked = ui.add_enabled(ready, egui::Button::new(tr("Discover"))).clicked();
+            if ready && (clicked || entered) {
+                let (to, from) = channel();
+                let (address, system, ctx) = (d.address.clone(), s.draft.system(), ui.ctx().clone());
+                std::thread::spawn(move || {
+                    let _ = to.send(crawlcraft_engine::certs::discover(&address, &system));
+                    ctx.request_repaint();
+                });
+                (d.running, d.found) = (Some(from), None);
+            }
+            if d.running.is_some() {
+                ui.spinner();
+            }
+        });
+        match &mut d.found {
+            None => {}
+            Some(Err(e)) => {
+                ui.add_space(8.0);
+                note(ui, Note::Error, &problem(e), |_| {});
+            }
+            Some(Ok((shown, ticks))) => {
+                ui.add_space(8.0);
+                ui.label(tr(if shown.trusted { "Crawls already trust this site." } else { "Crawls don't trust this site yet." }));
+                for (level, (c, tick)) in shown.chain.iter().zip(ticks.iter_mut()).rev().enumerate() {
+                    ui.horizontal(|ui| {
+                        // Each certificate stands under the one that vouches for it.
+                        ui.add_space(18.0 * level as f32);
+                        ui.checkbox(tick, &c.subject).on_hover_text(described(c, chrono::Utc::now()));
+                    });
+                }
+                ui.add_space(6.0);
+                if ui.add_enabled(ticks.contains(&true), egui::Button::new(tr("Add Selected"))).clicked() {
+                    add = shown.chain.iter().zip(ticks.iter()).filter(|(_, t)| **t).map(|(c, _)| c.der.clone()).collect();
+                }
+            }
+        }
+    });
+    if !add.is_empty() {
+        s.cert_note = Some(trust(&mut s.draft, add));
+        s.discovery.found = None;
+    }
+}
+
+/// Who issued a certificate and until when it is valid.
+fn described(c: &CertInfo, now: chrono::DateTime<chrono::Utc>) -> String {
+    let date = c.expires.map(|e| e.format("%Y-%m-%d").to_string()).unwrap_or_default();
+    let when = if c.expired(now) { tr_args("Expired on {0}", &[&date]) } else { tr_args("Expires on {0}", &[&date]) };
+    format!("{} · {when}", tr_args("Issued by {0}", &[&c.issuer]))
+}
+
+/// Adds certificates to the draft; says what happened.
+fn trust(draft: &mut AppSettings, ders: Vec<Vec<u8>>) -> (Note, String) {
+    match draft.trust(ders) {
+        0 => (Note::Info, tr("These certificates are already trusted.")),
+        n => (Note::Success, tr_args("{0} certificate(s) added. Press OK to keep them.", &[&n.to_string()])),
+    }
+}
+
 /// Reads a certificate file into the draft; says what happened.
 fn add_certificates(draft: &mut AppSettings, path: &std::path::Path) -> (Note, String) {
     let read = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| crawlcraft_engine::certs::read(&b));
     match read {
         Err(e) => (Note::Error, format!("{} {e}", tr("The certificate couldn't be added:"))),
-        Ok(certs) => match draft.trust(certs.into_iter().map(|c| c.der)) {
-            0 => (Note::Info, tr("These certificates are already trusted.")),
-            n => (Note::Success, tr_args("{0} certificate(s) added. Press OK to keep them.", &[&n.to_string()])),
-        },
+        Ok(certs) => trust(draft, certs.into_iter().map(|c| c.der).collect()),
     }
 }
 

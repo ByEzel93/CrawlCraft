@@ -541,7 +541,7 @@ and writes one CSV per supported tab, then prints the issues.
       (add PEM or DER files, one or more certificates each; each is listed with who it was issued
       to, its issuer and its expiry, and can be removed; crawls trust them on top of Mozilla's
       root list, so intranet sites signed by a private authority crawl over HTTPS; JavaScript
-      rendering keeps the browser's own trust; Discover is disabled) and Notifications (a desktop
+      rendering keeps the browser's own trust; Discover, see Certificate checks) and Notifications (a desktop
       notification when a crawl finishes or is stopped while CrawlCraft isn't the window in
       front, on by default, with a test button; e-mail is disabled) and MCP Server (the read and
       write folders an AI assistant may use, Downloads unless chosen, the longest reply, and the
@@ -1207,6 +1207,10 @@ From the original's settings classes, its texts and its checker's bytecode; the 
   chain failed as "invalid peer certificate: UnknownIssuer" with the bundled list alone).
   Expired, self-signed and wrong-host certificates are still refused. With certificates added
   under Settings › Trusted Certificates, the bundled web roots plus those are used instead.
+- Discover lists the certificates a site shows, so that a private authority can be trusted without
+  its file. The original asks its own website, which only helps behind a proxy that replaces
+  certificates (jar); ours asks the site the person names, through the proxy if one is set. The last
+  one shown is ticked when crawls don't trust the site. `crawlcraft-cli certificates <URL>` does the same.
 
 ## Cookie Storage
 

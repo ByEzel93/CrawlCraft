@@ -1840,3 +1840,14 @@ Transferred (bytes)	Aktarılan (bayt)
 Total Transferred (bytes)	Toplam Aktarılan (bayt)
 Turn on if the site is hosted on green energy: its pages then count as less CO2. This isn't checked.	Site yeşil enerjiyle barındırılıyorsa açın: sayfaları daha az CO2 sayılır. Doğruluğu denetlenmez.
 Show only the tabs that the crawl configuration fills.	Yalnızca tarama yapılandırmasının doldurduğu sekmeleri gösterir.
+Discover	Keşfet
+Connects to a site and lists the certificates it shows. Add one only if you know who issued it.	Bir siteye bağlanır ve gösterdiği sertifikaları listeler. Yalnızca kimin verdiğini bildiğiniz bir sertifikayı ekleyin.
+Site address	Site adresi
+Crawls already trust this site.	Taramalar bu siteye zaten güveniyor.
+Crawls don't trust this site yet.	Taramalar bu siteye henüz güvenmiyor.
+Add Selected	Seçilenleri Ekle
+This isn't a web address.	Bu bir web adresi değil.
+Only https:// addresses have certificates.	Yalnızca https:// adreslerinin sertifikası olur.
+The site couldn't be reached	Siteye ulaşılamadı
+The site showed no certificate	Site sertifika göstermedi
+The search stopped	Arama durdu

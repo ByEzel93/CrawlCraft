@@ -27,7 +27,9 @@ serde = { workspace = true }
 flate2 = "1.1"
 webpki-root-certs = "1.0.12"
 x509-parser = "0.18.1"
+# Reads the certificates a site shows (Settings > Trusted Certificates > Discover). Already in the tree
+# through ureq, with the same provider.
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 
 [dev-dependencies]
 rcgen = "0.14.12"
-rustls = "0.23.49"

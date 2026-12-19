@@ -2892,3 +2892,13 @@ Move the selection down	Seçimi aşağı taşı
 Move the selection to the end	Seçimi en sona taşı
 Undo the changes made in this window	Bu pencerede yapılan değişiklikleri geri al
 Back to the usual columns	Varsayılan sütunlara dön
+Duplicate Rule	Kuralı Çoğalt
+Duplicate Group	Grubu Çoğalt
+Advanced Table Search	Gelişmiş Tablo Araması
+Build a search from rules	Kurallarla arama oluştur
+Clear the search	Aramayı temizle
+Type a part of an address, or rules	Adresin bir bölümünü ya da kural yazın
+Shows the addresses with this text	Bu metni içeren adresleri gösterir
+Shows the URLs the rules hold for	Kurallara uyan URL'leri gösterir
+This search needs Crawl Analysis: run it first	Bu arama Tarama Analizi gerektiriyor: önce onu çalıştırın
+Join rules with And or Or, and put each text in quotes	Kuralları And ya da Or ile bağlayın, her metni tırnak içine alın

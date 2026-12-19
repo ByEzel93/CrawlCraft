@@ -1290,11 +1290,20 @@ pub enum Glyph {
     Cross,
     /// A circling arrow (reset).
     Reset,
+    /// Two sheets, one behind the other.
+    Copy,
 }
 
 pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
     let s = Stroke::new(1.3, color);
     match g {
+        Glyph::Copy => {
+            let sheet = |at: Vec2| Rect::from_center_size(c + at, vec2(7.0, 8.0));
+            let back = sheet(vec2(-2.0, -2.0));
+            p.line_segment([back.left_bottom(), back.left_top()], s);
+            p.line_segment([back.left_top(), back.right_top()], s);
+            p.rect_stroke(sheet(vec2(1.0, 1.0)), 0.0, s, StrokeKind::Middle);
+        }
         Glyph::Globe => {
             p.circle_stroke(c, 7.0, s);
             p.line_segment([c - vec2(7.0, 0.0), c + vec2(7.0, 0.0)], Stroke::new(1.0, color));
@@ -1464,30 +1473,96 @@ pub fn light_button(ui: &mut Ui, label: &str, width: f32, g: Glyph, enabled: boo
     resp
 }
 
-/// A rounded search field with a magnifying glass, a grey prompt and (with `options`) a settings
-/// glyph; its border takes the accent while it has the focus.
-pub fn search_field(ui: &mut Ui, text: &mut String, width: f32, id: &str, hint: &str, options: bool) -> Response {
+/// A rounded search field with a magnifying glass and a grey prompt; its border takes the accent
+/// while it has the focus.
+pub fn search_field(ui: &mut Ui, text: &mut String, width: f32, id: &str, hint: &str) -> Response {
+    let rect = search_box(ui, width, id);
+    glyph(ui.painter(), Glyph::Search, pos2(rect.left() + 14.0, rect.center().y), Theme::c().text_prompt);
+    search_text(ui, text, rect, rect.right() - 4.0, id, hint)
+}
+
+/// What an [`advanced_search_field`] holds, as the mark at its left says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SearchMark {
+    Empty,
+    Text,
+    Rules,
+    Wrong,
+}
+
+/// A search field that takes rules too: `mark` is what it holds and `about` the mark's tooltip.
+/// Has a button that empties it and one that opens the rules; returns whether that was clicked.
+pub fn advanced_search_field(ui: &mut Ui, text: &mut String, width: f32, id: &str, mark: SearchMark, about: &str) -> bool {
+    let rect = search_box(ui, width, id);
+    let at = |x: f32| Rect::from_center_size(pos2(x, rect.center().y), vec2(22.0, rect.height() - 4.0));
+    let badge = at(rect.left() + 15.0);
+    search_mark(ui.painter(), mark, badge.center());
+    let said = ui.interact(badge, ui.scope_id().with((id, "mark")), Sense::hover());
+    said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, about));
+    said.on_hover_text(about);
+    let button = |r: Rect, g: Glyph, label: &str| {
+        let label = crate::i18n::tr(label);
+        let b = ui.interact(r, ui.scope_id().with((id, g as u8)), Sense::click());
+        b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+        if b.hovered() || b.has_focus() {
+            ui.painter().rect_filled(r, Theme::radius(), Theme::c().control_hover);
+        }
+        glyph(ui.painter(), g, r.center(), Theme::c().icon);
+        b.on_hover_text(label).clicked()
+    };
+    let opened = button(at(rect.right() - 15.0), Glyph::Sliders, "Build a search from rules");
+    let filled = !text.is_empty();
+    if filled && button(at(rect.right() - 39.0), Glyph::Cross, "Clear the search") {
+        text.clear();
+    }
+    search_text(ui, text, rect, rect.right() - if filled { 52.0 } else { 28.0 }, id, &crate::i18n::tr("Search..."));
+    opened
+}
+
+/// A circle: empty, with a dot, or filled with a tick or a cross.
+fn search_mark(p: &egui::Painter, mark: SearchMark, c: Pos2) {
+    let line = |color: Color32, points: &[(f32, f32)]| {
+        p.add(egui::Shape::line(points.iter().map(|(x, y)| c + vec2(*x, *y)).collect(), Stroke::new(1.6, color)));
+    };
+    let white = Theme::c().text_on_accent;
+    match mark {
+        SearchMark::Empty => _ = p.circle_stroke(c, 5.5, Stroke::new(1.3, Theme::c().text_prompt)),
+        SearchMark::Text => {
+            p.circle_stroke(c, 5.5, Stroke::new(1.3, Theme::accent()));
+            p.circle_filled(c, 2.4, Theme::accent());
+        }
+        SearchMark::Rules => {
+            p.circle_filled(c, 6.5, Theme::accent());
+            line(white, &[(-3.0, 0.2), (-0.8, 2.4), (3.2, -2.2)]);
+        }
+        SearchMark::Wrong => {
+            p.circle_filled(c, 6.5, Theme::c().danger);
+            line(white, &[(-2.4, -2.4), (2.4, 2.4)]);
+            line(white, &[(2.4, -2.4), (-2.4, 2.4)]);
+        }
+    }
+}
+
+/// The frame of a search field, which its text's focus lights up.
+fn search_box(ui: &mut Ui, width: f32, id: &str) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(width, Theme::CONTROL_HEIGHT), Sense::hover());
-    let wid = ui.scope_id().with(id);
-    let focused = ui.memory(|m| m.has_focus(wid));
+    let focused = ui.memory(|m| m.has_focus(ui.scope_id().with(id)));
     ui.painter().rect_filled(rect, Theme::radius(), Theme::c().surface);
     let border = if focused { Stroke::new(1.5, Theme::accent()) } else { Stroke::new(1.0, Theme::c().control_border) };
     ui.painter().rect_stroke(rect, Theme::radius(), border, StrokeKind::Inside);
-    glyph(ui.painter(), Glyph::Search, pos2(rect.left() + 14.0, rect.center().y), Theme::c().text_prompt);
-    let left = rect.left() + 28.0;
-    let right = if options { rect.right() - 26.0 } else { rect.right() - 4.0 };
-    if options {
-        glyph(ui.painter(), Glyph::Sliders, pos2(rect.right() - 15.0, rect.center().y), Theme::c().text_prompt);
-    }
+    rect
+}
+
+fn search_text(ui: &mut Ui, text: &mut String, rect: Rect, right: f32, id: &str, hint: &str) -> Response {
     let edit = egui::TextEdit::singleline(text)
-        .id(wid)
+        .id(ui.scope_id().with(id))
         .hint_text(egui::RichText::new(hint).color(Theme::c().text_prompt))
         .font(Theme::font(Theme::FONT))
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
         .align(Align2::LEFT_CENTER);
     // In a child, so what follows goes by the whole field and not by the text in it.
-    let inner = Rect::from_min_max(pos2(left, rect.top() + 1.0), pos2(right, rect.bottom() - 1.0));
+    let inner = Rect::from_min_max(pos2(rect.left() + 28.0, rect.top() + 1.0), pos2(right, rect.bottom() - 1.0));
     ui.new_child(egui::UiBuilder::new().max_rect(inner)).put(inner, edit)
 }
 

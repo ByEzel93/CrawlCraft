@@ -1447,6 +1447,20 @@ From the original's settings classes, its texts and its checker's bytecode; the 
 - Ours: the last visible column can't be hidden, the tree's Path and URLs columns stay first, and the
   window's lists have no dragging.
 
+## Searching the main table
+
+- A plain text finds the addresses that contain it, in any letter case. A text written as rules finds the URLs the
+  rules hold for, in any column: `[Address] Contains 'shop' And [Word Count] Less Than '200'` (jar).
+- Rules: a column's name in brackets, an operator and a text in quotes. Operators are those of the segments, in words or
+  as a sign (`~ = { } : > <`), and `Is Empty`. `Not` or `!` goes before the column or the operator, `^` before the text
+  makes letter case count, `And` or `&` binds closer than `Or` or `|`, and a backslash goes before a quote or a
+  bracket. Names are those on the screen, or the English ones (jar; brackets in pairs need no backslash, ours).
+- The mark in the field says what the text is: nothing, a text, rules, or a mistake, with the reason in its tooltip. With
+  a mistake every row is shown. A text that doesn't start with a whole rule is a plain one (jar).
+- The button in the field opens Advanced Table Search: the rule editor of the segments, with the columns the table shows.
+  OK writes the rules into the field (jar).
+- Ours: the table follows while typing (the original waits for Enter), and rules may be about a hidden column.
+
 ## Site Structure and Response Times tabs
 
 From the original's panel classes and texts.

@@ -320,7 +320,7 @@ impl Side {
         let ev = ui
             .allocate_ui(size, |ui| {
                 ui.vertical(|ui| {
-                    search_field(ui, &mut self.search, size.x, id, &tr("Search..."), false);
+                    search_field(ui, &mut self.search, size.x, id, &tr("Search..."));
                     ui.add_space(6.0);
                     let name = tr(heading);
                     let body = vec2(size.x, ui.available_height());

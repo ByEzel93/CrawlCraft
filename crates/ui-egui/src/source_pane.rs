@@ -176,7 +176,7 @@ fn side(shell: &mut Shell, ui: &mut Ui, r: &PageRecord, i: usize, kept: bool) {
             // Room for the count, and for the preview's button.
             let beside = if kind == PageFile::Markdown { 160.0 } else { 70.0 };
             let width = (ui.available_width() - beside).clamp(60.0, 200.0);
-            let field = search_field(ui, &mut code.search, width, ["source_search", "rendered_search"][i], &tr("Search..."), false);
+            let field = search_field(ui, &mut code.search, width, ["source_search", "rendered_search"][i], &tr("Search..."));
             code.find();
             if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                 code.step(!ui.input(|i| i.modifiers.shift));

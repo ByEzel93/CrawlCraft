@@ -42,6 +42,7 @@ pub mod proofing_panes;
 pub mod recent;
 pub mod rendered_pane;
 pub mod robots_window;
+pub mod rule_editor;
 pub mod segments_pane;
 pub mod segments_window;
 pub mod settings_window;
@@ -53,6 +54,7 @@ pub mod source_pane;
 pub mod spelling_window;
 pub mod status_bar;
 pub mod structured_pane;
+pub mod table_search;
 pub mod theme;
 pub mod throttle_panes;
 pub mod toolbar;
@@ -230,6 +232,8 @@ pub struct Shell {
     pub hidden_tabs: HashSet<TabId>,
     pub filters: HashMap<TabId, FilterId>,
     pub search: String,
+    search_read: table_search::Read,
+    pub search_window: Option<table_search::Draft>,
     /// Text in the lower pane's and the right pane's search fields.
     pub detail_search: String,
     pub overview_search: String,
@@ -340,6 +344,8 @@ impl Default for Shell {
             hidden_tabs: HashSet::new(),
             filters: HashMap::new(),
             search: String::new(),
+            search_read: table_search::Read::default(),
+            search_window: None,
             detail_search: String::new(),
             overview_search: String::new(),
             tables: HashMap::new(),
@@ -501,17 +507,19 @@ impl Shell {
         }
         let a = self.analysis();
         let th = self.session.config().thresholds;
-        let needle = self.search.to_lowercase();
+        let found = self.searched();
+        let query = match &*found {
+            table_search::Found::Rules(groups) => crawlcraft_core::query::Query::compile(groups, &a).ok(),
+            _ => None,
+        };
+        let wanted = |r: &crawlcraft_core::PageRecord| match &*found {
+            table_search::Found::Text(text) => r.address.to_lowercase().contains(text),
+            _ => query.as_ref().is_none_or(|q| q.holds(r, &a, &th)),
+        };
         let cols = tab.columns_in(filter, &a);
         let rows = self.session.with_data(|d| {
-            let mut v: Vec<usize> = d
-                .records
-                .iter()
-                .enumerate()
-                .filter(|(_, r)| matches(tab, filter, r, &a, &th))
-                .filter(|(_, r)| needle.is_empty() || r.address.to_lowercase().contains(&needle))
-                .map(|(i, _)| i)
-                .collect();
+            let mut v: Vec<usize> =
+                d.records.iter().enumerate().filter(|(_, r)| matches(tab, filter, r, &a, &th)).filter(|(_, r)| wanted(r)).map(|(i, _)| i).collect();
             if let Some((_, asc)) = sort
                 && let Some(col) = cols.iter().copied().find(|c| heading.as_ref().is_some_and(|h| *h == i18n::tr(&c.header_in(&a))))
             {
@@ -733,6 +741,7 @@ impl Shell {
         sitemap_window::show(self, ui.ctx());
         multi_window::show(self, ui.ctx());
         column_chooser::show(self, ui.ctx());
+        table_search::show(self, ui.ctx());
         update_window::show(self, ui.ctx());
         menu::about(self, ui.ctx());
         debug_window::show(self, ui.ctx());

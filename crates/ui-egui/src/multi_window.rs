@@ -331,7 +331,7 @@ fn tab_picks(shell: &mut Shell) -> Vec<Pick> {
 /// A tree of exports to tick, with a search over it.
 fn picker(ui: &mut Ui, picks: &[Pick], chosen: &mut Vec<String>, search: &mut String) {
     ui.horizontal(|ui| {
-        crate::widgets::search_field(ui, search, 280.0, "multi_search", &tr("Search..."), false);
+        crate::widgets::search_field(ui, search, 280.0, "multi_search", &tr("Search..."));
         ui.add_space(8.0);
         ui.label(RichText::new(tr_args("{0} chosen", &[&chosen.len().to_string()])).color(Theme::c().text_muted));
         if ui.add_enabled(!chosen.is_empty(), egui::Button::new(tr("Clear"))).clicked() {

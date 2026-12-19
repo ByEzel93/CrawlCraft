@@ -898,6 +898,20 @@ fn a_site_signed_by_a_private_authority_is_crawled_once_its_certificate_is_trust
     assert!(String::from_utf8_lossy(&page.body).contains("private"));
 }
 
+#[test]
+fn the_certificate_a_site_shows_is_found_and_makes_it_trusted() {
+    use crawlcraft_engine::{certs, fetch};
+    let (url, _) = serve_tls();
+    let mut config = crawlcraft_core::CrawlConfig::default();
+    let shown = certs::discover(&url, &config.system).expect("the site shows its certificate");
+    assert!(!shown.trusted && shown.authority().is_some_and(|c| c.self_signed));
+    // Saved as a file and read back, as the command line does.
+    let read = certs::read(certs::pem(&shown.chain).as_bytes()).expect("the PEM text reads");
+    config.system.trusted_certs = read.into_iter().map(|c| c.der).collect();
+    assert!(fetch::get(&fetch::agent(&config), &url, 1 << 20, &[]).is_ok());
+    assert!(certs::discover(&url, &config.system).expect("again").trusted);
+}
+
 /// Serves a home page with a srcset image and two links to parts of one page.
 fn serve_parts() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");

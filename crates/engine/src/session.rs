@@ -180,6 +180,9 @@ pub(crate) struct Shared {
     /// Archive Website and Markdown: files that couldn't be saved, and the first reason.
     save_failures: usize,
     save_error: Option<String>,
+    /// Which address owns each file saved by Archive Website and by Markdown, so two never share one.
+    archive_paths: crawlcraft_core::archive::Paths,
+    markdown_paths: crawlcraft_core::archive::Paths,
     /// The cookies kept and sent back (Cookie Storage).
     cookies: crawlcraft_core::cookies::Jar,
     pub(crate) started: Option<Instant>,
@@ -249,6 +252,8 @@ impl Shared {
             hsts: HashSet::new(),
             save_failures: 0,
             save_error: None,
+            archive_paths: Default::default(),
+            markdown_paths: Default::default(),
             cookies: crawlcraft_core::cookies::Jar::default(),
             started: None,
             started_at: None,
@@ -1861,7 +1866,8 @@ fn body_of(f: &Fetched) -> Result<&[u8], &str> {
 /// Archive Website: saves a 2xx response's bytes under the archive folder.
 fn archive(shared: &Mutex<Shared>, config: &CrawlConfig, url: &Url, html: bool, status: u16, body: Result<&[u8], &str>) {
     if config.render.archive && (200..300).contains(&status) {
-        save_response(shared, &config.render.archive_folder, &crawlcraft_core::archive::path_for(url, html), url, body);
+        let path = lock(shared).archive_paths.claim(url.as_str(), crawlcraft_core::archive::path_for(url, html));
+        save_response(shared, &config.render.archive_folder, &path, url, body);
     }
 }
 
@@ -1873,7 +1879,7 @@ fn save_markdown(shared: &Mutex<Shared>, config: &CrawlConfig, area: &crawlcraft
     }
     let title = r.titles.first().map(String::as_str).unwrap_or_default();
     if let Some(text) = crawlcraft_core::markdown::page(html, title, &r.address, base, area, options) {
-        let path = crawlcraft_core::archive::path_for(url, true).with_extension("md");
+        let path = lock(shared).markdown_paths.claim(url.as_str(), crawlcraft_core::archive::path_for(url, true).with_extension("md"));
         save_response(shared, &options.folder, &path, url, Ok(text.as_bytes()));
     }
 }

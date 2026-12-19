@@ -561,6 +561,32 @@ fn archiving_saves_each_page_under_its_host_and_path() {
     assert!(s.save_problem().is_none(), "and nothing failed");
 }
 
+#[test]
+fn two_addresses_that_come_to_one_name_are_archived_to_two_files() {
+    let base = serve_with(|path| match path {
+        "/" => r#"<a href="/about">a</a> <a href="/about.html">b</a>"#.into(),
+        "/about" | "/about.html" => format!("<title>{path}</title>"),
+        _ => String::new(),
+    });
+    let dir = std::env::temp_dir().join(format!("crawlcraft-archive-clash-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.render.archive = true;
+    c.render.archive_folder = dir.display().to_string();
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let host = dir.join(base.trim_start_matches("http://").replace(':', "_"));
+    let saved: Vec<String> = std::fs::read_dir(&host).into_iter().flatten().flatten().filter_map(|e| std::fs::read_to_string(e.path()).ok()).collect();
+    let plain = std::fs::read_to_string(host.join("about.html")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    for page in ["/about<", "/about.html<"] {
+        assert!(saved.iter().any(|t| t.contains(page)), "{page} has a file of its own: {saved:?}");
+    }
+    assert!(plain.contains("<title>/about"), "and one of them keeps the plain name: {plain:?}");
+}
+
 /// Serves `page(path)` as HTML for every path (robots.txt and empty pages are 404); returns the base URL.
 fn serve_with(page: fn(&str) -> String) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");

@@ -2807,3 +2807,25 @@ Stack Trace	Yığın İzi
 Issue URL	Sorun URL'si
 The console had nothing to say	Konsolda hiçbir şey yok
 Only available when JavaScript Error Reporting is enabled	Yalnızca JavaScript Hata Bildirimi açıkken kullanılabilir
+# --- Accessibility Details ---
+Guidelines	Yönergeler
+Impact	Etki
+Minor	Küçük
+Moderate	Orta
+Serious	Ciddi
+Critical	Kritik
+Location on Page	Sayfadaki Yeri
+Fail: the page breaks the rule	Kaldı: sayfa kurala uymuyor
+Incomplete: a person has to check	Eksik: bir insanın bakması gerekiyor
+Not Applicable: the page has nothing to check	Uygulanamaz: sayfada bakılacak bir şey yok
+Pass: the page keeps to the rule	Geçti: sayfa kurala uyuyor
+Accessibility wasn't checked. Turn it on in Configuration > Crawl > Extraction.	Erişilebilirlik denetlenmedi. Yapılandırma > Tarama > Çıkarma bölümünden açın.
+No accessibility data for these URLs	Bu URL'ler için erişilebilirlik verisi yok
+Open the Rule's Help in Browser	Kuralın Yardımını Tarayıcıda Aç
+{0} elements not listed	{0} öğe listelenmedi
+Show Element in Browser	Öğeyi Tarayıcıda Göster
+Show Element in View Source	Öğeyi Kaynakta Göster
+Opening the page in a browser...	Sayfa tarayıcıda açılıyor...
+The element has a frame around it in the browser	Öğe tarayıcıda çerçeve içine alındı
+The element can't be seen on the page as it is now	Öğe, sayfanın şu anki halinde görünmüyor
+The element isn't in the kept HTML	Öğe, saklanan HTML'de yok

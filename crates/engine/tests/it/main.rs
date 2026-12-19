@@ -823,6 +823,31 @@ fn the_console_of_a_rendered_page_is_kept_with_counts_and_places() {
 
 #[test]
 #[ignore = "needs Chrome or Chromium"]
+fn a_rendered_page_tells_which_elements_are_small_or_hard_to_read() {
+    use crawlcraft_core::a11y::{self, Outcome};
+    let base = serve_with(|_| {
+        r#"<html><head><title>p</title></head><body><main id="m"><p>dark</p><p style="color:#ccc">pale</p></main><button style="width:9px;height:9px"></button></body></html>"#
+            .into()
+    });
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.render.mode = crawlcraft_core::Rendering::JavaScript;
+    c.render.screenshots = false;
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let place = |rule: &str| {
+        let rule = a11y::rule_index(rule).expect("a rule") as u16;
+        s.with_data(|d| a11y::places(d.get(&format!("{base}/")), Outcome::Fail, rule, 9))
+            .into_iter()
+            .map(|p| p.selector.unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!((place("color-contrast"), place("target-size")), (vec!["#m > p:nth-of-type(2)".to_string()], vec!["html > body > button".to_string()]));
+}
+
+#[test]
+#[ignore = "needs Chrome or Chromium"]
 fn a_page_is_rendered_without_the_files_robots_txt_and_exclude_keep_out() {
     let base = serve_with(|path| {
         match path {

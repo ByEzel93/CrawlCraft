@@ -5,9 +5,11 @@
 //! focus order, landmarks of content regions) need a rendered page: `color-contrast` and
 //! `target-size` are filled in from the browser in JavaScript mode, the rest are not run.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::LazyLock;
 
-use crate::dom::Dom;
+use crate::PageRecord;
+use crate::dom::{Dom, Selector};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Level {
@@ -35,94 +37,156 @@ impl Level {
     }
 }
 
-/// One rule: id, name, level.
+/// How hard a broken rule makes a page to use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Impact {
+    Minor,
+    Moderate,
+    Serious,
+    Critical,
+}
+
+impl Impact {
+    pub fn label(self) -> &'static str {
+        match self {
+            Impact::Minor => "Minor",
+            Impact::Moderate => "Moderate",
+            Impact::Serious => "Serious",
+            Impact::Critical => "Critical",
+        }
+    }
+}
+
+/// What a rule found on a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Outcome {
+    Fail,
+    /// A person has to judge.
+    Incomplete,
+    /// The page has nothing the rule is about.
+    NotApplicable,
+    Pass,
+}
+
+impl Outcome {
+    pub const ALL: [Outcome; 4] = [Outcome::Fail, Outcome::Incomplete, Outcome::NotApplicable, Outcome::Pass];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Outcome::Fail => "Fail",
+            Outcome::Incomplete => "Incomplete",
+            Outcome::NotApplicable => "Not Applicable",
+            Outcome::Pass => "Pass",
+        }
+    }
+}
+
 pub struct Rule {
     pub id: &'static str,
     pub label: &'static str,
     pub level: Level,
+    pub impact: Impact,
+    /// What it is when an element doesn't keep to it: some rules only point at what to look into.
+    pub broken: Outcome,
+    /// The elements it is about; empty when a selector can't tell.
+    about: &'static str,
+}
+
+impl Rule {
+    /// Where the rule is explained.
+    pub fn help(&self) -> String {
+        format!("https://dequeuniversity.com/rules/axe/4.14/{}", self.id)
+    }
 }
 
 macro_rules! rules {
-    ($($id:literal, $label:literal, $level:ident;)*) => {
-        pub const RULES: &[Rule] = &[$(Rule { id: $id, label: $label, level: Level::$level }),*];
+    ($($id:literal, $label:literal, $level:ident, $impact:ident, $broken:ident, $about:literal;)*) => {
+        pub const RULES: &[Rule] = &[$(Rule {
+            id: $id,
+            label: $label,
+            level: Level::$level,
+            impact: Impact::$impact,
+            broken: Outcome::$broken,
+            about: $about,
+        }),*];
     };
 }
 
 rules! {
-    "area-alt", "Active <area> Elements Require Alternate Text", Wcag2A;
-    "aria-allowed-attr", "Elements Must Use Allowed ARIA Attributes", Wcag2A;
-    "aria-command-name", "ARIA Commands Require Accessible Name", Wcag2A;
-    "aria-deprecated-role", "Deprecated ARIA Roles Must Not Be Used", Wcag2A;
-    "aria-hidden-body", "Aria-hidden=true Must Not Be Used In <body>", Wcag2A;
-    "aria-hidden-focus", "Aria-hidden Elements Contains Focusable Elements", Wcag2A;
-    "aria-input-field-name", "ARIA Input Fields Require Accessible Name", Wcag2A;
-    "aria-meter-name", "ARIA Meter Nodes Require Accessible Name", Wcag2A;
-    "aria-progressbar-name", "ARIA Progressbar Nodes Require Accessible Name", Wcag2A;
-    "aria-required-attr", "Required ARIA Attributes Must Be Provided", Wcag2A;
-    "aria-roles", "ARIA Roles Require Valid Values", Wcag2A;
-    "aria-toggle-field-name", "ARIA Toggle Fields Require Accessible Name", Wcag2A;
-    "aria-tooltip-name", "ARIA Tooltip Nodes Require Accessible Name", Wcag2A;
-    "aria-valid-attr", "ARIA Attributes Require Valid Names", Wcag2A;
-    "blink", "<blink> Elements Deprecated & Must Not Be Used", Wcag2A;
-    "button-name", "Buttons Require Discernible Text", Wcag2A;
-    "bypass", "Page Requires Means To Bypass Repeated Blocks", Wcag2A;
-    "definition-list", "<dl> Must Only Have Ordered <dt> & <dd> Groups", Wcag2A;
-    "dlitem", "<dt> & <dd> Elements Must Be Contained by <dl>", Wcag2A;
-    "document-title", "Page Must Contain <title>", Wcag2A;
-    "duplicate-id-aria", "IDs Used In ARIA & Labels Must Be Unique", Wcag2A;
-    "form-field-multiple-labels", "Form Field Must Not Have Multiple Label Elements", Wcag2A;
-    "frame-title", "Frames Require Title Attribute", Wcag2A;
-    "html-has-lang", "HTML Element Requires Lang Attribute", Wcag2A;
-    "html-lang-valid", "HTML Element Lang Attribute Value Must Be Valid", Wcag2A;
-    "html-xml-lang-mismatch", "HTML Lang & XML Lang Value Should Match", Wcag2A;
-    "image-alt", "Images Require Alternate Text", Wcag2A;
-    "input-button-name", "Input Buttons Require Discernible Text", Wcag2A;
-    "input-image-alt", "Image Button Requires Alternate Text", Wcag2A;
-    "label", "Form <input> Elements Require Labels", Wcag2A;
-    "link-name", "Links Require Discernible Text", Wcag2A;
-    "list", "Lists Must Only Contain <li> Content Elements", Wcag2A;
-    "listitem", "List Items Must Be Contained In List Elements", Wcag2A;
-    "marquee", "Deprecated <marquee> Element Must Not Be Used", Wcag2A;
-    "meta-refresh", "Timed Meta Refresh Must Not Exist", Wcag2A;
-    "nested-interactive", "Interactive Controls Must Not Be Nested", Wcag2A;
-    "no-autoplay-audio", "<video> or <audio> Elements Must Not Auto-play", Wcag2A;
-    "object-alt", "<object> Elements Require Alternate Text", Wcag2A;
-    "role-img-alt", "Elements Marked role=img Require Alternate Text", Wcag2A;
-    "select-name", "Select Element Requires Accessible Name", Wcag2A;
-    "server-side-image-map", "Server-Side Image Maps Must Not Be Used", Wcag2A;
-    "summary-name", "Summary Elements Require Discernible Text", Wcag2A;
-    "svg-img-alt", "SVG Images & Graphics Require Accessible Text", Wcag2A;
-    "td-headers-attr", "Table Header Attr Must Refer To Cell In Same Table", Wcag2A;
-    "video-caption", "<video> Elements Require <track> For Captions", Wcag2A;
-    "meta-viewport", "Meta Viewport Zoom & Scaling Disabled", Wcag2AA;
-    "valid-lang", "Lang Attribute Requires Valid Value", Wcag2AA;
-    "meta-refresh-no-exceptions", "Delayed Meta Refresh Must Not Be Used", Wcag2AAA;
-    "autocomplete-valid", "Autocomplete Attribute Must Be Used Correctly", Wcag21AA;
-    "avoid-inline-spacing", "Inline Text Spacing Must Be Adjustable", Wcag21AA;
-    "color-contrast", "Text Requires Higher Color Contrast to Background", Wcag2AA;
-    "target-size", "Touch Targets Require Sufficient Size & Spacing", Wcag22AA;
-    "accesskeys", "Accesskey Attribute Value Must Be Unique", BestPractice;
-    "aria-dialog-name", "ARIA Dialog & Alertdialog Require Accessible Name", BestPractice;
-    "aria-treeitem-name", "ARIA Treeitem Nodes Require Accessible Name", BestPractice;
-    "empty-heading", "Headings Should Not Be Empty", BestPractice;
-    "empty-table-header", "Table Headers Require Discernible Text", BestPractice;
-    "frame-title-unique", "Frames Require Unique Title Attribute", BestPractice;
-    "heading-order", "Heading Levels Should Only Increase By One", BestPractice;
-    "image-redundant-alt", "Alt Text Should Not Be Repeated As Text", BestPractice;
-    "landmark-banner-is-top-level", "Banner Landmark Must Not Be In Another Landmark", BestPractice;
-    "landmark-complementary-is-top-level", "Complementary Landmarks & Asides Must Be Top Level", BestPractice;
-    "landmark-contentinfo-is-top-level", "Contentinfo Landmark Must Be Top Level Landmark", BestPractice;
-    "landmark-main-is-top-level", "Main Landmark Must Not Be In Another Landmark", BestPractice;
-    "landmark-no-duplicate-banner", "Page Must Not Have More Than One Banner Landmark", BestPractice;
-    "landmark-no-duplicate-contentinfo", "Page Must Not Have Multiple Contentinfo Landmarks", BestPractice;
-    "landmark-no-duplicate-main", "Page Requires At Most One Main Landmark", BestPractice;
-    "landmark-one-main", "Page Requires One Main Landmark", BestPractice;
-    "meta-viewport-large", "Meta Viewport Should Allow Zoom & Scale Up to 500%", BestPractice;
-    "page-has-heading-one", "Page Must Contain <h1>", BestPractice;
-    "scope-attr-valid", "Scope Attribute Should Be Used Correctly On Tables", BestPractice;
-    "skip-link", "Skip-link Target Should Exist & Be Focusable", BestPractice;
-    "tabindex", "Elements Must Not Have Tabindex Greater Than Zero", BestPractice;
-    "table-duplicate-name", "Table With Identical Summary & Caption Text", BestPractice;
+    "area-alt", "Active <area> Elements Require Alternate Text", Wcag2A, Critical, Fail, "area[href]";
+    "aria-allowed-attr", "Elements Must Use Allowed ARIA Attributes", Wcag2A, Critical, Fail, "";
+    "aria-command-name", "ARIA Commands Require Accessible Name", Wcag2A, Serious, Fail, "[role=button], [role=link], [role=menuitem]";
+    "aria-deprecated-role", "Deprecated ARIA Roles Must Not Be Used", Wcag2A, Minor, Fail, "[role]";
+    "aria-hidden-body", "Aria-hidden=true Must Not Be Used In <body>", Wcag2A, Critical, Fail, "body";
+    "aria-hidden-focus", "Aria-hidden Elements Contains Focusable Elements", Wcag2A, Serious, Fail, "[aria-hidden=true]";
+    "aria-input-field-name", "ARIA Input Fields Require Accessible Name", Wcag2A, Serious, Fail, "[role=combobox], [role=listbox], [role=searchbox], [role=slider], [role=spinbutton], [role=textbox]";
+    "aria-meter-name", "ARIA Meter Nodes Require Accessible Name", Wcag2A, Serious, Fail, "[role=meter]";
+    "aria-progressbar-name", "ARIA Progressbar Nodes Require Accessible Name", Wcag2A, Serious, Fail, "[role=progressbar]";
+    "aria-required-attr", "Required ARIA Attributes Must Be Provided", Wcag2A, Critical, Fail, "[role=checkbox], [role=combobox], [role=heading], [role=menuitemcheckbox], [role=menuitemradio], [role=meter], [role=radio], [role=scrollbar], [role=slider], [role=switch]";
+    "aria-roles", "ARIA Roles Require Valid Values", Wcag2A, Critical, Fail, "[role]";
+    "aria-toggle-field-name", "ARIA Toggle Fields Require Accessible Name", Wcag2A, Serious, Fail, "[role=checkbox], [role=menuitemcheckbox], [role=menuitemradio], [role=radio], [role=switch], [role=option]";
+    "aria-tooltip-name", "ARIA Tooltip Nodes Require Accessible Name", Wcag2A, Serious, Fail, "[role=tooltip]";
+    "aria-valid-attr", "ARIA Attributes Require Valid Names", Wcag2A, Critical, Fail, "";
+    "blink", "<blink> Elements Deprecated & Must Not Be Used", Wcag2A, Serious, Fail, "blink";
+    "button-name", "Buttons Require Discernible Text", Wcag2A, Critical, Fail, "button";
+    "bypass", "Page Requires Means To Bypass Repeated Blocks", Wcag2A, Serious, Incomplete, "a[href]";
+    "definition-list", "<dl> Must Only Have Ordered <dt> & <dd> Groups", Wcag2A, Serious, Fail, "dl";
+    "dlitem", "<dt> & <dd> Elements Must Be Contained by <dl>", Wcag2A, Serious, Fail, "dt, dd";
+    "document-title", "Page Must Contain <title>", Wcag2A, Serious, Fail, "html";
+    "duplicate-id-aria", "IDs Used In ARIA & Labels Must Be Unique", Wcag2A, Critical, Incomplete, "[aria-labelledby], [aria-describedby], [for]";
+    "form-field-multiple-labels", "Form Field Must Not Have Multiple Label Elements", Wcag2A, Moderate, Incomplete, "input, select, textarea";
+    "frame-title", "Frames Require Title Attribute", Wcag2A, Serious, Fail, "iframe, frame";
+    "html-has-lang", "HTML Element Requires Lang Attribute", Wcag2A, Serious, Fail, "html";
+    "html-lang-valid", "HTML Element Lang Attribute Value Must Be Valid", Wcag2A, Serious, Fail, "html[lang]";
+    "html-xml-lang-mismatch", "HTML Lang & XML Lang Value Should Match", Wcag2A, Moderate, Fail, "html[lang][xml:lang]";
+    "image-alt", "Images Require Alternate Text", Wcag2A, Critical, Fail, "img";
+    "input-button-name", "Input Buttons Require Discernible Text", Wcag2A, Critical, Fail, "input[type=button]";
+    "input-image-alt", "Image Button Requires Alternate Text", Wcag2A, Critical, Fail, "input[type=image]";
+    "label", "Form <input> Elements Require Labels", Wcag2A, Critical, Fail, "input, select, textarea";
+    "link-name", "Links Require Discernible Text", Wcag2A, Serious, Fail, "a[href]";
+    "list", "Lists Must Only Contain <li> Content Elements", Wcag2A, Serious, Fail, "ul, ol";
+    "listitem", "List Items Must Be Contained In List Elements", Wcag2A, Serious, Fail, "li";
+    "marquee", "Deprecated <marquee> Element Must Not Be Used", Wcag2A, Serious, Fail, "marquee";
+    "meta-refresh", "Timed Meta Refresh Must Not Exist", Wcag2A, Critical, Fail, "meta[http-equiv]";
+    "nested-interactive", "Interactive Controls Must Not Be Nested", Wcag2A, Serious, Fail, "a, button, [role=button], [role=link]";
+    "no-autoplay-audio", "<video> or <audio> Elements Must Not Auto-play", Wcag2A, Moderate, Incomplete, "audio[autoplay], video[autoplay]";
+    "object-alt", "<object> Elements Require Alternate Text", Wcag2A, Serious, Fail, "object";
+    "role-img-alt", "Elements Marked role=img Require Alternate Text", Wcag2A, Serious, Fail, "[role=img]";
+    "select-name", "Select Element Requires Accessible Name", Wcag2A, Critical, Fail, "select";
+    "server-side-image-map", "Server-Side Image Maps Must Not Be Used", Wcag2A, Minor, Incomplete, "img[ismap]";
+    "summary-name", "Summary Elements Require Discernible Text", Wcag2A, Serious, Fail, "summary";
+    "svg-img-alt", "SVG Images & Graphics Require Accessible Text", Wcag2A, Serious, Fail, "svg[role=img], svg[role=graphics-document], svg[role=graphics-symbol]";
+    "td-headers-attr", "Table Header Attr Must Refer To Cell In Same Table", Wcag2A, Serious, Fail, "td[headers]";
+    "video-caption", "<video> Elements Require <track> For Captions", Wcag2A, Critical, Incomplete, "video";
+    "meta-viewport", "Meta Viewport Zoom & Scaling Disabled", Wcag2AA, Moderate, Fail, "meta[name=viewport]";
+    "valid-lang", "Lang Attribute Requires Valid Value", Wcag2AA, Serious, Fail, "body [lang]";
+    "meta-refresh-no-exceptions", "Delayed Meta Refresh Must Not Be Used", Wcag2AAA, Minor, Fail, "meta[http-equiv]";
+    "autocomplete-valid", "Autocomplete Attribute Must Be Used Correctly", Wcag21AA, Serious, Fail, "[autocomplete]";
+    "avoid-inline-spacing", "Inline Text Spacing Must Be Adjustable", Wcag21AA, Serious, Fail, "[style]";
+    "color-contrast", "Text Requires Higher Color Contrast to Background", Wcag2AA, Serious, Fail, "";
+    "target-size", "Touch Targets Require Sufficient Size & Spacing", Wcag22AA, Serious, Fail, "";
+    "accesskeys", "Accesskey Attribute Value Must Be Unique", BestPractice, Serious, Fail, "[accesskey]";
+    "aria-dialog-name", "ARIA Dialog & Alertdialog Require Accessible Name", BestPractice, Serious, Fail, "[role=dialog], [role=alertdialog]";
+    "aria-treeitem-name", "ARIA Treeitem Nodes Require Accessible Name", BestPractice, Serious, Fail, "[role=treeitem]";
+    "empty-heading", "Headings Should Not Be Empty", BestPractice, Minor, Fail, "h1, h2, h3, h4, h5, h6, [role=heading]";
+    "empty-table-header", "Table Headers Require Discernible Text", BestPractice, Minor, Fail, "th";
+    "frame-title-unique", "Frames Require Unique Title Attribute", BestPractice, Serious, Incomplete, "iframe[title], frame[title]";
+    "heading-order", "Heading Levels Should Only Increase By One", BestPractice, Moderate, Fail, "h1, h2, h3, h4, h5, h6, [role=heading]";
+    "image-redundant-alt", "Alt Text Should Not Be Repeated As Text", BestPractice, Minor, Fail, "img[alt]";
+    "landmark-banner-is-top-level", "Banner Landmark Must Not Be In Another Landmark", BestPractice, Moderate, Fail, "header, [role=banner]";
+    "landmark-complementary-is-top-level", "Complementary Landmarks & Asides Must Be Top Level", BestPractice, Moderate, Fail, "aside, [role=complementary]";
+    "landmark-contentinfo-is-top-level", "Contentinfo Landmark Must Be Top Level Landmark", BestPractice, Moderate, Fail, "footer, [role=contentinfo]";
+    "landmark-main-is-top-level", "Main Landmark Must Not Be In Another Landmark", BestPractice, Moderate, Fail, "main, [role=main]";
+    "landmark-no-duplicate-banner", "Page Must Not Have More Than One Banner Landmark", BestPractice, Moderate, Fail, "header, [role=banner]";
+    "landmark-no-duplicate-contentinfo", "Page Must Not Have Multiple Contentinfo Landmarks", BestPractice, Moderate, Fail, "footer, [role=contentinfo]";
+    "landmark-no-duplicate-main", "Page Requires At Most One Main Landmark", BestPractice, Moderate, Fail, "main, [role=main]";
+    "landmark-one-main", "Page Requires One Main Landmark", BestPractice, Moderate, Fail, "html";
+    "meta-viewport-large", "Meta Viewport Should Allow Zoom & Scale Up to 500%", BestPractice, Minor, Fail, "meta[name=viewport]";
+    "page-has-heading-one", "Page Must Contain <h1>", BestPractice, Moderate, Fail, "html";
+    "scope-attr-valid", "Scope Attribute Should Be Used Correctly On Tables", BestPractice, Moderate, Fail, "[scope]";
+    "skip-link", "Skip-link Target Should Exist & Be Focusable", BestPractice, Moderate, Fail, "a[href^='#']";
+    "tabindex", "Elements Must Not Have Tabindex Greater Than Zero", BestPractice, Serious, Fail, "[tabindex]";
+    "table-duplicate-name", "Table With Identical Summary & Caption Text", BestPractice, Minor, Fail, "table";
 }
 
 /// Violations per rule on one page: (index into [`RULES`], elements failing).
@@ -183,8 +247,36 @@ struct Page<'a> {
 }
 
 impl Page<'_> {
+    fn new(dom: &Dom) -> Page<'_> {
+        let mut ids: HashMap<&str, u32> = HashMap::new();
+        for id in dom.elements().filter_map(|e| dom.attr(e, "id")) {
+            *ids.entry(id).or_default() += 1;
+        }
+        Page { dom, ids }
+    }
+
     fn attr(&self, n: usize, a: &str) -> Option<&str> {
         self.dom.attr(n, a)
+    }
+
+    /// A selector that finds only `n`: from the nearest element with an id of its own on.
+    fn place(&self, n: usize) -> String {
+        let mut steps = Vec::new();
+        for e in std::iter::once(n).chain(self.dom.ancestors(n)) {
+            let plain = |id: &&str| id.starts_with(|c: char| c.is_ascii_alphabetic()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+            if let Some(id) = self.attr(e, "id").filter(plain).filter(|id| self.ids.get(id) == Some(&1)) {
+                steps.push(format!("#{id}"));
+                break;
+            }
+            let tag = &self.dom.nodes[e].tag;
+            let same: Vec<usize> = self.dom.nodes[self.dom.nodes[e].parent].children.iter().copied().filter(|&s| self.dom.nodes[s].tag == *tag).collect();
+            steps.push(match same.iter().position(|&s| s == e) {
+                Some(at) if same.len() > 1 => format!("{tag}:nth-of-type({})", at + 1),
+                _ => tag.clone(),
+            });
+        }
+        steps.reverse();
+        steps.join(" > ")
     }
 
     fn has_text_attr(&self, n: usize, a: &str) -> bool {
@@ -262,27 +354,136 @@ impl Page<'_> {
     }
 }
 
-/// Runs every rule on the page and returns those with failures.
-pub fn check(dom: &Dom) -> Violations {
-    let mut ids: HashMap<&str, u32> = HashMap::new();
-    for e in dom.elements() {
-        if let Some(id) = dom.attr(e, "id") {
-            *ids.entry(id).or_default() += 1;
-        }
-    }
-    let p = Page { dom, ids };
-    let mut out = Violations::new();
+/// What the rules found on one page.
+#[derive(Clone, Debug, Default)]
+pub struct Checked {
+    pub violations: Violations,
+    /// The rules the page has something for and keeps to.
+    pub passed: Vec<u16>,
+}
+
+/// The most elements of a page listed for a rule.
+pub const MOST_PLACES: usize = 100;
+
+/// Runs every rule on the page.
+pub fn check(dom: &Dom) -> Checked {
+    static ABOUT: LazyLock<Vec<Option<Selector>>> = LazyLock::new(|| RULES.iter().map(|r| Selector::parse(r.about)).collect());
+    let p = Page::new(dom);
+    let mut out = Checked::default();
     for (i, rule) in RULES.iter().enumerate() {
-        let n = run(&p, rule.id);
-        if n > 0 {
-            out.push((i as u16, n));
+        let found = run(&p, rule.id);
+        let i = i as u16;
+        if !found.is_empty() {
+            out.violations.push((i, found.len() as u32));
+        } else if applies(&p, rule, ABOUT[usize::from(i)].as_ref()) {
+            out.passed.push(i);
         }
     }
     out
 }
 
-fn count(it: impl Iterator<Item = bool>) -> u32 {
-    it.filter(|b| *b).count() as u32
+/// What `rule` found on a page; `None` when it wasn't asked there.
+fn outcome(r: &PageRecord, i: u16) -> Option<Outcome> {
+    let a = &r.audit;
+    if a.a11y.iter().any(|(at, _)| *at == i) {
+        return Some(RULES[usize::from(i)].broken);
+    }
+    if a.a11y_passed.contains(&i) {
+        return Some(Outcome::Pass);
+    }
+    // No page passes nothing: it is no page, or from a crawl that didn't keep what passed. Two rules
+    // need a rendered page.
+    (!a.a11y_passed.is_empty() && !RENDERED.contains(&RULES[usize::from(i)].id)).then_some(Outcome::NotApplicable)
+}
+
+/// The rules only a rendered page can answer.
+const RENDERED: [&str; 2] = ["color-contrast", "target-size"];
+
+/// Rules, by index into [`RULES`], under what they found.
+pub type ByOutcome = Vec<(Outcome, Vec<u16>)>;
+
+/// The rules by what they found on any of these pages, the hardest to use a page without first.
+pub fn outcomes<'a>(pages: impl IntoIterator<Item = &'a PageRecord>) -> ByOutcome {
+    let mut found: BTreeMap<Outcome, BTreeSet<u16>> = BTreeMap::new();
+    for r in pages.into_iter().filter(|r| !r.audit.a11y.is_empty() || !r.audit.a11y_passed.is_empty()) {
+        for i in 0..RULES.len() as u16 {
+            if let Some(o) = outcome(r, i) {
+                found.entry(o).or_default().insert(i);
+            }
+        }
+    }
+    let sorted = |rules: BTreeSet<u16>| {
+        let mut rules: Vec<u16> = rules.into_iter().collect();
+        rules.sort_by_key(|&i| (std::cmp::Reverse(RULES[usize::from(i)].impact), RULES[usize::from(i)].level, RULES[usize::from(i)].label));
+        rules
+    };
+    found.into_iter().map(|(o, rules)| (o, sorted(rules))).collect()
+}
+
+/// An element a rule names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub address: String,
+    /// `None` for a page as a whole, or for the elements that aren't listed.
+    pub selector: Option<String>,
+    /// How many elements of the page aren't listed.
+    pub more: u32,
+}
+
+/// Where `rule` found `what` on these pages, at most `most` places. The kept HTML is read for it.
+pub fn places<'a>(pages: impl IntoIterator<Item = &'a PageRecord>, what: Outcome, rule: u16, most: usize) -> Vec<Place> {
+    let mut out = Vec::new();
+    for r in pages.into_iter().filter(|r| outcome(r, rule) == Some(what)) {
+        if out.len() >= most {
+            break;
+        }
+        let place = |selector: Option<String>, more: u32| Place { address: r.address.clone(), selector, more };
+        let count = r.audit.a11y.iter().find(|(at, _)| *at == rule).map_or(0, |(_, n)| *n);
+        let found = if count > 0 { on_page(r, RULES[usize::from(rule)].id) } else { Vec::new() };
+        let more = count.saturating_sub(found.len() as u32);
+        out.extend(found.into_iter().map(|s| place(Some(s), 0)));
+        if more > 0 || count == 0 {
+            out.push(place(None, more));
+        }
+    }
+    out.truncate(most);
+    out
+}
+
+fn on_page(r: &PageRecord, id: &str) -> Vec<String> {
+    match (id, r.js.as_deref(), r.html()) {
+        ("color-contrast", js, _) => js.map(|j| j.contrast_places.clone()).unwrap_or_default(),
+        ("target-size", js, _) => js.map(|j| j.small_target_places.clone()).unwrap_or_default(),
+        (_, _, Some(html)) => {
+            let dom = Dom::parse(html);
+            let p = Page::new(&dom);
+            run(&p, id).into_iter().take(MOST_PLACES).map(|n| p.place(n)).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the page has anything `rule` is about.
+fn applies(p: &Page, rule: &Rule, about: Option<&Selector>) -> bool {
+    match rule.id {
+        "aria-allowed-attr" | "aria-valid-attr" => p.dom.elements().any(|n| p.dom.nodes[n].attrs.iter().any(|(k, _)| k.starts_with("aria-"))),
+        "label" | "form-field-multiple-labels" => form_fields(p).next().is_some(),
+        _ => about.is_some_and(|s| p.dom.elements().any(|n| p.dom.is(n, s))),
+    }
+}
+
+fn pick(it: impl Iterator<Item = usize>, mut fails: impl FnMut(usize) -> bool) -> Vec<usize> {
+    it.filter(|&n| fails(n)).collect()
+}
+
+/// The elements whose `value`, apart from its case, another one has too.
+fn shared<'a>(it: impl Iterator<Item = usize>, value: impl Fn(usize) -> Option<&'a str>) -> Vec<usize> {
+    let values: Vec<(usize, String)> = it.filter_map(|n| Some((n, value(n)?.trim().to_lowercase()))).filter(|(_, v)| !v.is_empty()).collect();
+    let mut seen: HashMap<&str, u32> = HashMap::new();
+    for (_, v) in &values {
+        *seen.entry(v).or_default() += 1;
+    }
+    values.iter().filter(|(_, v)| seen[v.as_str()] > 1).map(|(n, _)| *n).collect()
 }
 
 fn lang_ok(v: &str) -> bool {
@@ -290,108 +491,102 @@ fn lang_ok(v: &str) -> bool {
     !primary.is_empty() && crate::codes::valid_hreflang(primary)
 }
 
-fn run(p: &Page, id: &str) -> u32 {
+fn run(p: &Page, id: &str) -> Vec<usize> {
     let d = p.dom;
     let els = || d.elements();
     let tag = |n: usize| d.nodes[n].tag.as_str();
     let html = d.by_tag("html").next();
+    // What is wrong with the page as a whole is at its root.
+    let page = |wrong: bool| if wrong { vec![html.or_else(|| els().next()).unwrap_or(0)] } else { Vec::new() };
     if let Some((_, roles)) = NAMED_ROLES.iter().find(|(r, _)| *r == id) {
-        return count(els().map(|n| p.role(n).is_some_and(|r| roles.contains(&r)) && tag(n) != "button" && tag(n) != "a" && !p.named(n)));
+        return pick(els(), |n| p.role(n).is_some_and(|r| roles.contains(&r)) && tag(n) != "button" && tag(n) != "a" && !p.named(n));
     }
     match id {
-        "area-alt" => count(d.by_tag("area").map(|n| p.attr(n, "href").is_some() && !p.has_text_attr(n, "alt") && !p.has_text_attr(n, "aria-label"))),
+        "area-alt" => pick(d.by_tag("area"), |n| p.attr(n, "href").is_some() && !p.has_text_attr(n, "alt") && !p.has_text_attr(n, "aria-label")),
         "aria-allowed-attr" | "aria-valid-attr" => {
-            count(els().map(|n| d.nodes[n].attrs.iter().any(|(k, _)| k.strip_prefix("aria-").is_some_and(|a| !ARIA_ATTRS.split(' ').any(|x| x == a)))))
+            pick(els(), |n| d.nodes[n].attrs.iter().any(|(k, _)| k.strip_prefix("aria-").is_some_and(|a| !ARIA_ATTRS.split(' ').any(|x| x == a))))
         }
-        "aria-deprecated-role" => count(els().map(|n| matches!(p.role(n), Some("directory" | "doc-biblioentry" | "doc-endnote")))),
-        "aria-hidden-body" => count(d.by_tag("body").map(|n| p.attr(n, "aria-hidden") == Some("true"))),
+        "aria-deprecated-role" => pick(els(), |n| matches!(p.role(n), Some("directory" | "doc-biblioentry" | "doc-endnote"))),
+        "aria-hidden-body" => pick(d.by_tag("body"), |n| p.attr(n, "aria-hidden") == Some("true")),
         // `inert` takes a subtree out of focus, so an inert hidden menu passes.
-        "aria-hidden-focus" => count(els().map(|n| {
+        "aria-hidden-focus" => pick(els(), |n| {
             p.attr(n, "aria-hidden") == Some("true")
                 && p.attr(n, "inert").is_none()
                 && !d.ancestors(n).any(|a| d.attr(a, "inert").is_some())
                 && d.descendants(n).into_iter().any(|x| d.is_element(x) && p.focusable(x) && !d.ancestors(x).any(|a| d.attr(a, "inert").is_some()))
-        })),
-        "aria-required-attr" => count(els().map(|n| {
+        }),
+        "aria-required-attr" => pick(els(), |n| {
             p.role(n).and_then(|r| REQUIRED_ATTRS.iter().find(|(x, _)| *x == r)).is_some_and(|(r, need)| {
                 // Native elements carry the state themselves.
                 let native = matches!((*r, tag(n)), ("checkbox" | "radio" | "switch", "input") | ("heading", "h1" | "h2" | "h3" | "h4" | "h5" | "h6"));
                 !native && need.iter().any(|a| p.attr(n, a).is_none())
             })
-        })),
-        "aria-roles" => count(
-            els().map(|n| p.attr(n, "role").is_some_and(|r| !r.trim().is_empty() && !r.split_whitespace().any(|x| VALID_ROLES.split(' ').any(|v| v == x)))),
-        ),
-        "blink" => d.by_tag("blink").count() as u32,
-        "marquee" => d.by_tag("marquee").count() as u32,
-        "button-name" => count(d.by_tag("button").map(|n| !p.named(n) && !p.has_text_attr(n, "value"))),
+        }),
+        "aria-roles" => {
+            pick(els(), |n| p.attr(n, "role").is_some_and(|r| !r.trim().is_empty() && !r.split_whitespace().any(|x| VALID_ROLES.split(' ').any(|v| v == x))))
+        }
+        "blink" => d.by_tag("blink").collect(),
+        "marquee" => d.by_tag("marquee").collect(),
+        "button-name" => pick(d.by_tag("button"), |n| !p.named(n) && !p.has_text_attr(n, "value")),
         "bypass" => {
             let main = els().any(|n| p.landmark(n) == Some("main"));
             let headings = els().any(|n| matches!(tag(n), "h1" | "h2" | "h3" | "h4" | "h5" | "h6"));
             let skip = d.by_tag("a").any(|n| p.attr(n, "href").is_some_and(|h| h.starts_with('#') && h.len() > 1));
-            u32::from(!(main || headings || skip) && d.by_tag("a").count() > 0)
+            page(!(main || headings || skip) && d.by_tag("a").next().is_some())
         }
-        "definition-list" => count(d.by_tag("dl").map(|n| {
+        "definition-list" => pick(d.by_tag("dl"), |n| {
             d.nodes[n].children.iter().any(|&c| {
                 (d.is_element(c) && !matches!(tag(c), "dt" | "dd" | "div" | "script" | "template")) || (!d.is_element(c) && !d.nodes[c].text.trim().is_empty())
             })
-        })),
-        "dlitem" => count(els().filter(|&n| matches!(tag(n), "dt" | "dd")).map(|n| {
+        }),
+        "dlitem" => pick(els().filter(|&n| matches!(tag(n), "dt" | "dd")), |n| {
             let par = d.nodes[n].parent;
             let ok = tag(par) == "dl" || (tag(par) == "div" && tag(d.nodes[par].parent) == "dl");
             !ok
-        })),
-        "document-title" => u32::from(!d.by_tag("title").any(|n| !d.text_of(n).is_empty())),
+        }),
+        "document-title" => page(!d.by_tag("title").any(|n| !d.text_of(n).is_empty())),
         "duplicate-id-aria" => {
             let referenced: HashSet<&str> = els()
                 .flat_map(|n| ["aria-labelledby", "aria-describedby", "for"].into_iter().filter_map(move |a| d.attr(n, a)).flat_map(str::split_whitespace))
                 .collect();
-            referenced.iter().filter(|id| p.ids.get(*id).is_some_and(|&c| c > 1)).count() as u32
+            // The first element of each shared id stands for them.
+            let mut first: HashSet<&str> = HashSet::new();
+            pick(els(), |n| d.attr(n, "id").is_some_and(|id| referenced.contains(id) && p.ids.get(id).is_some_and(|&c| c > 1) && first.insert(id)))
         }
-        "form-field-multiple-labels" => count(form_fields(p).map(|n| p.label_count(n) > 1)),
-        "frame-title" => count(
-            els()
-                .filter(|&n| matches!(tag(n), "iframe" | "frame"))
-                .map(|n| !p.has_text_attr(n, "title") && !p.has_text_attr(n, "aria-label") && !p.hidden_from_all(n)),
-        ),
-        "frame-title-unique" => {
-            let mut seen: HashMap<String, u32> = HashMap::new();
-            for n in els().filter(|&n| matches!(tag(n), "iframe" | "frame")) {
-                if let Some(t) = p.attr(n, "title").map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()) {
-                    *seen.entry(t).or_default() += 1;
-                }
-            }
-            seen.values().filter(|&&c| c > 1).sum()
-        }
-        "html-has-lang" => u32::from(html.is_some_and(|h| !p.has_text_attr(h, "lang") && !p.has_text_attr(h, "xml:lang"))),
-        "html-lang-valid" => u32::from(html.and_then(|h| p.attr(h, "lang")).is_some_and(|l| !l.trim().is_empty() && !lang_ok(l))),
-        "html-xml-lang-mismatch" => u32::from(html.is_some_and(|h| match (p.attr(h, "lang"), p.attr(h, "xml:lang")) {
+        "form-field-multiple-labels" => pick(form_fields(p), |n| p.label_count(n) > 1),
+        "frame-title" => pick(els().filter(|&n| matches!(tag(n), "iframe" | "frame")), |n| {
+            !p.has_text_attr(n, "title") && !p.has_text_attr(n, "aria-label") && !p.hidden_from_all(n)
+        }),
+        "frame-title-unique" => shared(els().filter(|&n| matches!(tag(n), "iframe" | "frame")), |n| p.attr(n, "title")),
+        "html-has-lang" => page(html.is_some_and(|h| !p.has_text_attr(h, "lang") && !p.has_text_attr(h, "xml:lang"))),
+        "html-lang-valid" => page(html.and_then(|h| p.attr(h, "lang")).is_some_and(|l| !l.trim().is_empty() && !lang_ok(l))),
+        "html-xml-lang-mismatch" => page(html.is_some_and(|h| match (p.attr(h, "lang"), p.attr(h, "xml:lang")) {
             (Some(a), Some(b)) => lang_ok(a) && lang_ok(b) && !a.split('-').next().unwrap_or("").eq_ignore_ascii_case(b.split('-').next().unwrap_or("")),
             _ => false,
         })),
-        "valid-lang" => count(els().filter(|&n| tag(n) != "html").map(|n| p.attr(n, "lang").is_some_and(|l| !l.trim().is_empty() && !lang_ok(l)))),
-        "image-alt" => count(d.by_tag("img").map(|n| {
+        "valid-lang" => pick(els().filter(|&n| tag(n) != "html"), |n| p.attr(n, "lang").is_some_and(|l| !l.trim().is_empty() && !lang_ok(l))),
+        "image-alt" => pick(d.by_tag("img"), |n| {
             p.attr(n, "alt").is_none()
                 && !matches!(p.role(n), Some("presentation" | "none"))
                 && !p.has_text_attr(n, "aria-label")
                 && !p.labelledby(n)
                 && !p.has_text_attr(n, "title")
                 && !p.hidden_from_all(n)
-        })),
-        "input-button-name" => count(d.by_tag("input").map(|n| {
+        }),
+        "input-button-name" => pick(d.by_tag("input"), |n| {
             matches!(p.attr(n, "type").map(str::to_ascii_lowercase).as_deref(), Some("button"))
                 && !p.has_text_attr(n, "value")
                 && !p.has_text_attr(n, "aria-label")
                 && !p.labelledby(n)
                 && !p.has_text_attr(n, "title")
-        })),
-        "input-image-alt" => count(d.by_tag("input").map(|n| {
+        }),
+        "input-image-alt" => pick(d.by_tag("input"), |n| {
             p.attr(n, "type").is_some_and(|t| t.eq_ignore_ascii_case("image"))
                 && !p.has_text_attr(n, "alt")
                 && !p.has_text_attr(n, "aria-label")
                 && !p.labelledby(n)
-        })),
-        "label" => count(form_fields(p).map(|n| {
+        }),
+        "label" => pick(form_fields(p), |n| {
             p.label_count(n) == 0
                 && !p.has_text_attr(n, "aria-label")
                 && !p.labelledby(n)
@@ -399,30 +594,28 @@ fn run(p: &Page, id: &str) -> u32 {
                 && !p.has_text_attr(n, "placeholder")
                 && tag(n) != "select"
                 && !p.hidden_from_all(n)
-        })),
+        }),
         "select-name" => {
-            count(d.by_tag("select").map(|n| p.label_count(n) == 0 && !p.has_text_attr(n, "aria-label") && !p.labelledby(n) && !p.has_text_attr(n, "title")))
+            pick(d.by_tag("select"), |n| p.label_count(n) == 0 && !p.has_text_attr(n, "aria-label") && !p.labelledby(n) && !p.has_text_attr(n, "title"))
         }
-        "link-name" => {
-            count(d.by_tag("a").map(|n| p.attr(n, "href").is_some() && !p.named(n) && !p.hidden_from_all(n) && p.role(n).is_none_or(|r| r == "link")))
-        }
-        "list" => count(els().filter(|&n| matches!(tag(n), "ul" | "ol") && p.role(n).is_none()).map(|n| {
+        "link-name" => pick(d.by_tag("a"), |n| p.attr(n, "href").is_some() && !p.named(n) && !p.hidden_from_all(n) && p.role(n).is_none_or(|r| r == "link")),
+        "list" => pick(els().filter(|&n| matches!(tag(n), "ul" | "ol") && p.role(n).is_none()), |n| {
             d.nodes[n]
                 .children
                 .iter()
                 .any(|&c| (d.is_element(c) && !matches!(tag(c), "li" | "script" | "template")) || (!d.is_element(c) && !d.nodes[c].text.trim().is_empty()))
-        })),
-        "listitem" => count(d.by_tag("li").map(|n| {
+        }),
+        "listitem" => pick(d.by_tag("li"), |n| {
             let par = d.nodes[n].parent;
             !matches!(tag(par), "ul" | "ol" | "menu") && !matches!(p.role(par), Some("list"))
-        })),
-        "meta-refresh" | "meta-refresh-no-exceptions" => count(d.by_tag("meta").map(|n| {
+        }),
+        "meta-refresh" | "meta-refresh-no-exceptions" => pick(d.by_tag("meta"), |n| {
             p.attr(n, "http-equiv").is_some_and(|h| h.eq_ignore_ascii_case("refresh"))
                 && p.attr(n, "content")
                     .and_then(|c| c.split([';', ',']).next()?.trim().parse::<f64>().ok())
                     .is_some_and(|delay| if id == "meta-refresh" { delay > 0.0 && delay <= 72000.0 } else { delay > 0.0 })
-        })),
-        "meta-viewport" | "meta-viewport-large" => count(d.by_tag("meta").map(|n| {
+        }),
+        "meta-viewport" | "meta-viewport-large" => pick(d.by_tag("meta"), |n| {
             p.attr(n, "name").is_some_and(|v| v.eq_ignore_ascii_case("viewport"))
                 && p.attr(n, "content").is_some_and(|c| {
                     let c = c.to_ascii_lowercase().replace(' ', "");
@@ -431,77 +624,63 @@ fn run(p: &Page, id: &str) -> u32 {
                     let max = prop("maximum-scale").and_then(|v| v.parse::<f64>().ok());
                     if id == "meta-viewport" { no_zoom || max.is_some_and(|m| m < 2.0) } else { no_zoom || max.is_some_and(|m| m < 5.0) }
                 })
-        })),
-        "nested-interactive" => count(
-            els()
-                .filter(|&n| matches!(tag(n), "a" | "button") || matches!(p.role(n), Some("button" | "link")))
-                .map(|n| d.descendants(n).into_iter().any(|x| d.is_element(x) && p.interactive(x))),
-        ),
+        }),
+        "nested-interactive" => pick(els().filter(|&n| matches!(tag(n), "a" | "button") || matches!(p.role(n), Some("button" | "link"))), |n| {
+            d.descendants(n).into_iter().any(|x| d.is_element(x) && p.interactive(x))
+        }),
         "no-autoplay-audio" => {
-            count(els().filter(|&n| matches!(tag(n), "audio" | "video")).map(|n| p.attr(n, "autoplay").is_some() && p.attr(n, "muted").is_none()))
+            pick(els().filter(|&n| matches!(tag(n), "audio" | "video")), |n| p.attr(n, "autoplay").is_some() && p.attr(n, "muted").is_none())
         }
-        "object-alt" => count(d.by_tag("object").map(|n| !p.named(n))),
-        "role-img-alt" => count(
-            els()
-                .filter(|&n| tag(n) != "img" && tag(n) != "svg" && p.role(n) == Some("img"))
-                .map(|n| !p.has_text_attr(n, "aria-label") && !p.labelledby(n) && !p.has_text_attr(n, "title")),
-        ),
-        "svg-img-alt" => count(d.by_tag("svg").filter(|&n| matches!(p.role(n), Some("img" | "graphics-document" | "graphics-symbol"))).map(|n| {
+        "object-alt" => pick(d.by_tag("object"), |n| !p.named(n)),
+        "role-img-alt" => pick(els().filter(|&n| tag(n) != "img" && tag(n) != "svg" && p.role(n) == Some("img")), |n| {
+            !p.has_text_attr(n, "aria-label") && !p.labelledby(n) && !p.has_text_attr(n, "title")
+        }),
+        "svg-img-alt" => pick(d.by_tag("svg").filter(|&n| matches!(p.role(n), Some("img" | "graphics-document" | "graphics-symbol"))), |n| {
             !p.has_text_attr(n, "aria-label") && !p.labelledby(n) && !d.descendants(n).into_iter().any(|x| tag(x) == "title" && !d.text_of(x).is_empty())
-        })),
-        "server-side-image-map" => count(d.by_tag("img").map(|n| p.attr(n, "ismap").is_some())),
-        "summary-name" => count(d.by_tag("summary").map(|n| !p.named(n))),
-        "td-headers-attr" => count(d.by_tag("td").map(|n| {
+        }),
+        "server-side-image-map" => pick(d.by_tag("img"), |n| p.attr(n, "ismap").is_some()),
+        "summary-name" => pick(d.by_tag("summary"), |n| !p.named(n)),
+        "td-headers-attr" => pick(d.by_tag("td"), |n| {
             p.attr(n, "headers").is_some_and(|h| {
                 let table = d.ancestors(n).find(|&a| tag(a) == "table");
                 h.split_whitespace().any(|id| table.is_none_or(|t| !d.descendants(t).into_iter().any(|x| d.attr(x, "id") == Some(id))))
             })
-        })),
-        "video-caption" => count(
-            d.by_tag("video")
-                .map(|n| !d.descendants(n).into_iter().any(|x| tag(x) == "track" && p.attr(x, "kind").is_some_and(|k| k.eq_ignore_ascii_case("captions")))),
-        ),
-        "autocomplete-valid" => count(els().filter(|&n| matches!(tag(n), "input" | "select" | "textarea")).map(|n| {
+        }),
+        "video-caption" => pick(d.by_tag("video"), |n| {
+            !d.descendants(n).into_iter().any(|x| tag(x) == "track" && p.attr(x, "kind").is_some_and(|k| k.eq_ignore_ascii_case("captions")))
+        }),
+        "autocomplete-valid" => pick(els().filter(|&n| matches!(tag(n), "input" | "select" | "textarea")), |n| {
             p.attr(n, "autocomplete").is_some_and(|v| {
                 let v = v.trim().to_ascii_lowercase();
                 !v.is_empty() && !v.split_whitespace().all(|t| t.starts_with("section-") || AUTOCOMPLETE.split(' ').any(|a| a == t))
             })
-        })),
-        "avoid-inline-spacing" => count(els().map(|n| {
+        }),
+        "avoid-inline-spacing" => pick(els(), |n| {
             p.attr(n, "style").is_some_and(|s| {
                 let s = s.to_ascii_lowercase().replace(' ', "");
                 ["line-height", "letter-spacing", "word-spacing"]
                     .iter()
                     .any(|prop| s.split(';').any(|decl| decl.starts_with(&format!("{prop}:")) && decl.ends_with("!important")))
             })
-        })),
-        "accesskeys" => {
-            let mut seen: HashMap<String, u32> = HashMap::new();
-            for n in els() {
-                if let Some(k) = p.attr(n, "accesskey").map(|k| k.trim().to_lowercase()).filter(|k| !k.is_empty()) {
-                    *seen.entry(k).or_default() += 1;
-                }
-            }
-            seen.values().filter(|&&c| c > 1).sum()
-        }
-        "empty-heading" => count(
-            els()
-                .filter(|&n| matches!(tag(n), "h1" | "h2" | "h3" | "h4" | "h5" | "h6") || p.role(n) == Some("heading"))
-                .map(|n| !p.named(n) && !p.hidden_from_all(n)),
-        ),
-        "empty-table-header" => count(d.by_tag("th").map(|n| !p.named(n))),
+        }),
+        "accesskeys" => shared(els(), |n| p.attr(n, "accesskey")),
+        "empty-heading" => pick(els().filter(|&n| matches!(tag(n), "h1" | "h2" | "h3" | "h4" | "h5" | "h6") || p.role(n) == Some("heading")), |n| {
+            !p.named(n) && !p.hidden_from_all(n)
+        }),
+        "empty-table-header" => pick(d.by_tag("th"), |n| !p.named(n)),
         "heading-order" => {
-            let levels: Vec<u8> = els().filter_map(|n| tag(n).strip_prefix('h').and_then(|l| l.parse::<u8>().ok()).filter(|l| (1..=6).contains(l))).collect();
-            count(levels.windows(2).map(|w| w[1] > w[0] + 1))
+            let levels: Vec<(usize, u8)> =
+                els().filter_map(|n| tag(n).strip_prefix('h').and_then(|l| l.parse().ok()).filter(|l| (1..=6).contains(l)).map(|l| (n, l))).collect();
+            levels.windows(2).filter(|w| w[1].1 > w[0].1 + 1).map(|w| w[1].0).collect()
         }
-        "image-redundant-alt" => count(d.by_tag("img").map(|n| {
+        "image-redundant-alt" => pick(d.by_tag("img"), |n| {
             p.attr(n, "alt").map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty()).is_some_and(|alt| {
                 d.ancestors(n).find(|&a| matches!(tag(a), "a" | "button" | "figure" | "p" | "li")).is_some_and(|a| {
                     let around = d.text_of(a).to_lowercase();
                     !around.is_empty() && around == alt
                 })
             })
-        })),
+        }),
         "landmark-banner-is-top-level" | "landmark-contentinfo-is-top-level" | "landmark-main-is-top-level" | "landmark-complementary-is-top-level" => {
             let kind = match id {
                 "landmark-banner-is-top-level" => "banner",
@@ -509,19 +688,20 @@ fn run(p: &Page, id: &str) -> u32 {
                 "landmark-main-is-top-level" => "main",
                 _ => "complementary",
             };
-            count(els().filter(|&n| p.landmark(n) == Some(kind)).map(|n| d.ancestors(n).any(|a| p.landmark(a).is_some())))
+            pick(els().filter(|&n| p.landmark(n) == Some(kind)), |n| d.ancestors(n).any(|a| p.landmark(a).is_some()))
         }
         "landmark-no-duplicate-banner" | "landmark-no-duplicate-contentinfo" | "landmark-no-duplicate-main" => {
             let kind = id.rsplit('-').next().unwrap_or("");
-            let n = els().filter(|&n| p.landmark(n) == Some(kind)).count() as u32;
-            u32::from(n > 1)
+            let mut found = els().filter(|&n| p.landmark(n) == Some(kind));
+            let first = found.next();
+            first.filter(|_| found.next().is_some()).into_iter().collect()
         }
-        "landmark-one-main" => u32::from(!els().any(|n| p.landmark(n) == Some("main"))),
-        "page-has-heading-one" => u32::from(!els().any(|n| tag(n) == "h1" || (p.role(n) == Some("heading") && p.attr(n, "aria-level") == Some("1")))),
-        "scope-attr-valid" => count(els().map(|n| {
+        "landmark-one-main" => page(!els().any(|n| p.landmark(n) == Some("main"))),
+        "page-has-heading-one" => page(!els().any(|n| tag(n) == "h1" || (p.role(n) == Some("heading") && p.attr(n, "aria-level") == Some("1")))),
+        "scope-attr-valid" => pick(els(), |n| {
             p.attr(n, "scope").is_some_and(|s| tag(n) != "th" || !matches!(s.trim().to_ascii_lowercase().as_str(), "row" | "col" | "rowgroup" | "colgroup"))
-        })),
-        "skip-link" => count(d.by_tag("a").map(|n| {
+        }),
+        "skip-link" => pick(d.by_tag("a"), |n| {
             p.attr(n, "href").and_then(|h| h.strip_prefix('#')).is_some_and(|frag| {
                 !frag.is_empty()
                     && !frag.starts_with('!')
@@ -531,16 +711,16 @@ fn run(p: &Page, id: &str) -> u32 {
                     && !d.by_tag("a").any(|a| d.attr(a, "name") == Some(frag))
                     && d.text_of(n).to_lowercase().contains("skip")
             })
-        })),
-        "tabindex" => count(els().map(|n| p.attr(n, "tabindex").and_then(|v| v.trim().parse::<i32>().ok()).is_some_and(|t| t > 0))),
-        "table-duplicate-name" => count(d.by_tag("table").map(|n| {
+        }),
+        "tabindex" => pick(els(), |n| p.attr(n, "tabindex").and_then(|v| v.trim().parse::<i32>().ok()).is_some_and(|t| t > 0)),
+        "table-duplicate-name" => pick(d.by_tag("table"), |n| {
             let caption = d.descendants(n).into_iter().find(|&x| tag(x) == "caption").map(|c| d.text_of(c).to_lowercase());
             match (p.attr(n, "summary").map(|s| s.trim().to_lowercase()), caption) {
                 (Some(s), Some(c)) => !s.is_empty() && s == c,
                 _ => false,
             }
-        })),
-        _ => 0,
+        }),
+        _ => Vec::new(),
     }
 }
 
@@ -563,7 +743,7 @@ mod tests {
     use super::*;
 
     fn failing(html: &str) -> Vec<&'static str> {
-        check(&Dom::parse(html)).into_iter().map(|(i, _)| RULES[i as usize].id).collect()
+        check(&Dom::parse(html)).violations.into_iter().map(|(i, _)| RULES[i as usize].id).collect()
     }
 
     #[test]
@@ -598,5 +778,30 @@ mod tests {
         let hidden = "<div aria-hidden=true><a href=/x>x</a></div>";
         assert!(failing(hidden).contains(&"aria-hidden-focus"));
         assert!(!failing(&hidden.replace("aria-hidden=true", "aria-hidden=true inert")).contains(&"aria-hidden-focus"));
+    }
+
+    #[test]
+    fn each_place_is_a_selector_for_the_one_element_the_rule_names() {
+        let html = "<html><head><title>t</title></head><body><main id=m><h1>T</h1><p><img src=a></p><p><img src=b alt=b><img src=c></p></main>\
+                    <img src=d><div id=x></div><div id=x><img src=e></div></body></html>";
+        let mut r = PageRecord::new("https://a.test/".into(), true, 0);
+        let found = check(&Dom::parse(html));
+        (r.audit.a11y, r.audit.a11y_passed, r.source) = (found.violations, found.passed, Some(html.into()));
+        let rule = |id: &str| rule_index(id).expect("a rule") as u16;
+        let places = places([&r], Outcome::Fail, rule("image-alt"), 10);
+        let selectors: Vec<&str> = places.iter().filter_map(|p| p.selector.as_deref()).collect();
+        assert_eq!(
+            selectors,
+            ["#m > p:nth-of-type(1) > img", "#m > p:nth-of-type(2) > img:nth-of-type(2)", "html > body > img", "html > body > div:nth-of-type(2) > img"]
+        );
+        let dom = Dom::parse(html);
+        assert!(selectors.iter().all(|s| dom.select(s).is_some_and(|f| f.len() == 1)));
+
+        let of = |id: &str| outcomes([&r]).into_iter().find(|(_, rules)| rules.contains(&rule(id))).map(|(o, _)| o);
+        assert_eq!((of("image-alt"), of("document-title"), of("video-caption")), (Some(Outcome::Fail), Some(Outcome::Pass), Some(Outcome::NotApplicable)));
+        assert_eq!(of("color-contrast"), None, "only a rendered page can tell");
+        r.source = None;
+        let unkept = super::places([&r], Outcome::Fail, rule("image-alt"), 10);
+        assert_eq!((unkept.len(), unkept[0].more), (1, 4), "without the HTML only the count is known");
     }
 }

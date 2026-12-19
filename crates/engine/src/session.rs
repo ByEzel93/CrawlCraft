@@ -1429,10 +1429,11 @@ fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &mut Scanned,
     crate::links::compare(o.links, &mut rendered.links, base);
     let p = rd.probe;
     for (rule, n) in [("color-contrast", p.contrast_fails), ("target-size", p.small_targets)] {
-        if n > 0
-            && let Some(i) = a11y::rule_index(rule)
-        {
-            r.audit.a11y.push((i as u16, n));
+        let Some(i) = a11y::rule_index(rule).map(|i| i as u16) else { continue };
+        if n > 0 {
+            r.audit.a11y.push((i, n));
+        } else {
+            r.audit.a11y_passed.push(i);
         }
     }
     r.js = Some(Box::new(JsAudit {
@@ -1447,6 +1448,8 @@ fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &mut Scanned,
         resources: rd.resources,
         failed_urls: Vec::new(),
         small_targets: p.small_targets,
+        small_target_places: p.small_target_places,
+        contrast_places: p.contrast_places,
         small_text_share: p.small_text_share,
         content_wider: p.content_wider,
         contrast_fails: p.contrast_fails,
@@ -1466,7 +1469,8 @@ fn tree_checks(r: &mut PageRecord, text: &str, base: &Url, config: &CrawlConfig)
         r.audit.structure = dom.structure.clone();
     }
     r.structured = structured::items(&dom, base, &config.structured).summary(&config.structured, chrono::Local::now().date_naive());
-    r.audit.a11y = a11y::check(&dom);
+    let found = a11y::check(&dom);
+    (r.audit.a11y, r.audit.a11y_passed) = (found.violations, found.passed);
     // Applets, and objects or embeds that load Flash, Silverlight or Java.
     let plugin = |n: usize| {
         let v = ["type", "data", "src", "classid", "codebase"].iter().filter_map(|a| dom.attr(n, a)).collect::<Vec<_>>().join(" ").to_ascii_lowercase();

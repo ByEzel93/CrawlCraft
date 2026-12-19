@@ -532,6 +532,9 @@ pub struct JsAudit {
     pub failed_urls: Vec<String>,
     /// Tap targets smaller than 24 by 24 CSS pixels.
     pub small_targets: u32,
+    /// Selectors of some of them ([`crate::a11y::MOST_PLACES`]), and of the low contrast ones below.
+    pub small_target_places: Vec<String>,
+    pub contrast_places: Vec<String>,
     /// Share of the visible text (0 to 1) set smaller than 12 CSS pixels.
     pub small_text_share: f32,
     /// The page is wider than the window, so it scrolls sideways.
@@ -593,6 +596,8 @@ pub struct PageAudit {
     /// What the tree builder saw of `<html>`, `<head>` and `<body>`.
     pub structure: crate::dom::Structure,
     pub a11y: crate::a11y::Violations,
+    /// The rules the page has something for and keeps to.
+    pub a11y_passed: Vec<u16>,
     /// The `<meta name="viewport">` content.
     pub viewport: Option<String>,
     /// Elements that need a browser plugin (applets, Flash, Silverlight).

@@ -2,6 +2,7 @@
 //! draws one part of the window and asks for changes through [`Shell::run`], which dispatches
 //! engine commands.
 
+pub mod accessibility_pane;
 pub mod ai_panes;
 pub mod api_account;
 pub mod api_pane;
@@ -262,6 +263,7 @@ pub struct Shell {
     pub rendered: rendered_pane::State,
     pub duplicates: duplicate_pane::State,
     pub structured: structured_pane::State,
+    pub accessibility: accessibility_pane::State,
     pub headers: headers_pane::State,
     /// The Image Details tab's picture.
     pub picture: picture_pane::State,
@@ -352,6 +354,7 @@ impl Default for Shell {
             rendered: Default::default(),
             duplicates: Default::default(),
             structured: Default::default(),
+            accessibility: Default::default(),
             headers: Default::default(),
             picture: Default::default(),
             config_draft,
@@ -715,6 +718,7 @@ impl Shell {
         login_panes::ask_password(self, ui.ctx());
         cell_popup(self, ui.ctx());
         structured_pane::window(self, ui.ctx());
+        accessibility_pane::arrive(self, ui.ctx());
     }
 }
 

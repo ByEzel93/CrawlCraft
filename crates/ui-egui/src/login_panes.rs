@@ -192,7 +192,7 @@ pub fn forms(shell: &mut Shell, ui: &mut Ui) {
 }
 
 /// What a background task sent, or `None` while it is still under way.
-fn arrived<T>(from: &Receiver<Result<T, String>>, ctx: &egui::Context) -> Option<Result<T, String>> {
+pub fn arrived<T>(from: &Receiver<Result<T, String>>, ctx: &egui::Context) -> Option<Result<T, String>> {
     match from.try_recv() {
         Ok(r) => Some(r),
         Err(TryRecvError::Empty) => {
@@ -204,7 +204,7 @@ fn arrived<T>(from: &Receiver<Result<T, String>>, ctx: &egui::Context) -> Option
 }
 
 /// Runs `work` on a thread of its own.
-fn start<T: Send + 'static>(ctx: &egui::Context, work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Receiver<Result<T, String>> {
+pub fn start<T: Send + 'static>(ctx: &egui::Context, work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Receiver<Result<T, String>> {
     let (to, from) = channel();
     let ctx = ctx.clone();
     std::thread::spawn(move || {

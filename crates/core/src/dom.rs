@@ -26,6 +26,8 @@ pub struct Node {
     pub attrs: Vec<(String, String)>,
     pub parent: usize,
     pub children: Vec<usize>,
+    /// Where an element's tag begins in the HTML.
+    pub at: usize,
     /// Text of a text node; raw source of `script` and `style`.
     pub text: String,
 }
@@ -92,6 +94,7 @@ impl Dom {
                 let inner = tag_body(&html[i + 1..end]);
                 let name = tag_name(inner);
                 let attrs = attributes(inner.get(name.len()..).unwrap_or(""));
+                let at = i;
                 i = end;
                 let s = &mut dom.structure;
                 match name.as_str() {
@@ -122,7 +125,7 @@ impl Dom {
                 }
                 implicit_close(&dom, &mut stack, &name);
                 let parent = *stack.last().unwrap_or(&0);
-                let id = dom.push(parent, Node { tag: name.clone(), attrs, parent, ..Node::default() });
+                let id = dom.push(parent, Node { tag: name.clone(), attrs, parent, at, ..Node::default() });
                 if name == "script" || name == "style" || name == "textarea" || name == "title" {
                     let body_end = find_ci(html, i, &format!("</{name}")).unwrap_or(b.len());
                     let raw = &html[i..body_end];
@@ -277,13 +280,33 @@ impl Dom {
     /// `:nth-of-type(n)`, descendant, `>`, `+` and `~` combinators, and `,` lists).
     /// `None` when the selector can't be read.
     pub fn select(&self, selector: &str) -> Option<Vec<usize>> {
-        let groups = css::parse(selector)?;
-        Some(self.elements().filter(|&e| groups.iter().any(|g| css::matches(self, e, g))).collect())
+        let selector = Selector::parse(selector)?;
+        Some(self.elements().filter(|&e| self.is(e, &selector)).collect())
+    }
+
+    /// Where the first element matching `selector` has its tag in `html`, which this was read from.
+    pub fn tag_of(&self, html: &str, selector: &str) -> Option<std::ops::Range<usize>> {
+        let at = self.nodes[*self.select(selector)?.first()?].at;
+        Some(at..tag_end(html.as_bytes(), at + 1))
+    }
+
+    /// Whether element `id` matches `selector`.
+    pub fn is(&self, id: usize, selector: &Selector) -> bool {
+        selector.0.iter().any(|g| css::matches(self, id, g))
     }
 
     /// Evaluates an XPath expression (a subset; see [`xpath`]). `None` when it can't be read.
     pub fn xpath(&self, expr: &str) -> Option<Vec<XValue>> {
         xpath::eval(self, expr)
+    }
+}
+
+/// A CSS selector, read once for many elements ([`Dom::select`] says what it may hold).
+pub struct Selector(Vec<css::Complex>);
+
+impl Selector {
+    pub fn parse(text: &str) -> Option<Selector> {
+        css::parse(text).map(Selector)
     }
 }
 
@@ -501,8 +524,8 @@ mod css {
         if !c.ids.iter().all(|id| dom.attr(e, "id") == Some(id.as_str())) {
             return false;
         }
-        let classes: Vec<&str> = dom.attr(e, "class").unwrap_or("").split_whitespace().collect();
-        if !c.classes.iter().all(|cl| classes.contains(&cl.as_str())) {
+        let has_class = |class: &String| dom.attr(e, "class").is_some_and(|own| own.split_whitespace().any(|c| c == class));
+        if !c.classes.iter().all(has_class) {
             return false;
         }
         let attrs_ok = c.attrs.iter().all(|(name, op, val)| {

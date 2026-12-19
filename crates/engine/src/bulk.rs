@@ -600,11 +600,13 @@ fn pages(c: &Crawl<'_>, what: PageFile, folder: &Path) -> Result<usize, String> 
     let area = c.config.content_area.cleaned();
     let options = &c.config.markdown;
     let mut n = 0;
+    let mut paths = archive::Paths::default();
     for r in c.data.records.iter().filter(|r| r.is_html()) {
         let Ok(url) = url::Url::parse(&r.address) else { continue };
+        let path = paths.claim(url.as_str(), archive::path_for(&url, true));
         let mut write = |under: &str, ext: &str, bytes: &[u8]| {
-            let to = folder.join(under).join(archive::path_for(&url, true));
-            // The address's own ending stays, so `/a` and `/a.html` don't share a file.
+            let to = folder.join(under).join(&path);
+            // The name's own ending stays before the file type's (`a.html.md`).
             let to = if ext == "html" { to } else { to.with_extension(format!("{}.{ext}", to.extension().and_then(|e| e.to_str()).unwrap_or("html"))) };
             n += 1;
             write_whole(&to, bytes).map_err(|e| format!("Couldn't write {}: {e}", to.display()))

@@ -898,12 +898,17 @@ when a Retry-After is over two minutes (on).
   (nothing is saved until one is chosen; the page warns). Each 2xx response with a body, sitemaps
   included, is saved under `<folder>/<host>[_port]/<path>`, byte for byte as served; in JavaScript
   mode a page is saved as rendered.
-- Names: `index.html` for a path ending in `/`, `~.html` added to a page name without an extension,
+- Names: `index.html` for a path ending in `/`, `.html` added to a page name without an extension,
   `.bin` to any other, so a file doesn't take the name of a folder (`/api` and `/api/items`). A
   query becomes a short hash in the name (`list_q1a2b3c4d.html`). Every part keeps only letters,
   digits and `.-_`, `.` and `..` parts are dropped, and Windows device names get a `_` in front
-  (`_CON~.html`). Since no part keeps a `~` from the address, `/about` (`about~.html`), `/about.html`
-  and `/about/` each get their own file (our choice). Links in the saved pages aren't rewritten.
+  (`_CON.html`). Links in the saved pages aren't rewritten.
+- Our choice: two URLs that come to one name (`/about` and `/about.html`, `/a+b` and `/a_b`, names cut
+  at 120 characters, `/About` and `/about`, compared without case for macOS and Windows) don't share a
+  file. The crawl remembers which URL each saved path belongs to: the first keeps the plain name, a later
+  one gets the first free marked name (`about~2.html`, then `~3`). No plain name keeps a `~` from the
+  address, so a marked name can't be another URL's plain one. A URL crawled again keeps its path.
+  Exporting page files in bulk names them the same way.
 - A file is written beside its place and moved there when complete, so an earlier copy isn't lost
   to a failed write. A file that can't be written, or a body that can't be read, doesn't stop the
   crawl; the status bar shows how many failed and the first reason, after the last command's result.
@@ -1068,7 +1073,8 @@ own words, unless marked as our choice.
 - Configuration › Content › Markdown: Save Pages as Markdown (off) with a folder, and what to keep:
   links, images and tables (all on). Each internal HTML page answered with a 2xx that has content
   is saved as it's crawled, under the same host and path as Archive Website would use, with the
-  extension `.md`; in JavaScript mode, as rendered. `/about` and `/about.html` get their own files.
+  extension `.md`; in JavaScript mode, as rendered. Two URLs that come to one name get their own
+  files, as in Archive Website (`about.md`, `about~2.md`).
 - A file starts with a front matter block holding the page's title and address. Then comes the text
   of the Content Area as CommonMark: headings, paragraphs, lists, quotes, code blocks, rules,
   emphasis and line breaks. Links and images get full addresses. A page without content gets no

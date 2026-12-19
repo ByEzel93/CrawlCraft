@@ -1302,6 +1302,7 @@ fn a_page_cut_off_inside_a_tag_does_not_hold_up_the_crawl() {
     assert_eq!(s.with_data(|d| d.records.len()), 2, "the page and the one it links to");
 }
 
+#[test]
 fn a_bulk_export_lists_only_the_links_its_filter_is_about() {
     use crawlcraft_engine::bulk::{Bulk, PageFile};
     fn page(path: &str) -> String {

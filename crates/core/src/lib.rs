@@ -2,6 +2,7 @@
 //!
 //! - [`urls`]: normalising, resolving and scoping URLs.
 //! - [`a11y`]: accessibility rules read from the HTML.
+//! - [`columns`]: the main tables' columns, by tab and filter.
 //! - [`custom`]: user-set custom searches and extractors.
 //! - [`dom`]: a forgiving HTML tree with CSS selector and XPath subsets.
 //! - [`extraction`]: what is read from each URL, and what a record does without.
@@ -16,12 +17,13 @@
 //! - [`sitemap`], [`structured`], [`codes`]: XML sitemaps, structured data and hreflang codes.
 //! - [`crosspage`]: checks that compare pages with each other (pagination, hreflang, links, sitemaps).
 //! - [`spelling`]: the text Spelling & Grammar checks and what it found.
-//! - [`tabs`]: the tabs, their filters and columns, and which records each filter keeps.
+//! - [`tabs`]: the tabs, their filters, and which records each filter keeps.
 
 pub mod a11y;
 pub mod ai;
 pub mod archive;
 pub mod codes;
+pub mod columns;
 pub mod compare;
 pub mod config;
 pub mod cookies;
@@ -35,6 +37,7 @@ pub mod html;
 pub mod issue;
 pub mod link_score;
 pub mod markdown;
+pub mod ngrams;
 pub mod page;
 pub mod pagespeed;
 pub mod pixels;

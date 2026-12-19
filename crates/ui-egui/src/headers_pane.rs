@@ -50,6 +50,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) -> usize {
     for (i, (rect, title)) in [(left, "HTTP Request Headers"), (right, "HTTP Response Headers")].into_iter().enumerate() {
         let mut rows = page_headers(r, i == 1);
         rows.retain(|(name, value)| needle.is_empty() || name.to_lowercase().contains(&needle) || value.to_lowercase().contains(&needle));
+        widgets::sort_by_column(&mut rows, s.sides[i].0.sort, |(name, value), col| if col == 0 { name.clone() } else { value.clone() });
         shown += rows.len();
         let mut side = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         widgets::heading(&mut side, &tr(title));
@@ -80,7 +81,8 @@ fn table(ui: &mut Ui, title: &str, rows: &[(String, String)], (state, picked): &
         ((_, value), _) if value == NOT_KEPT => tr(value),
         ((_, value), _) => value.clone(),
     });
-    *picked = ev.clicked_row.or(ev.moved_to).or(ev.secondary_row).or(*picked);
+    // Sorting puts another row in the picked one's place.
+    *picked = ev.clicked_row.or(ev.moved_to).or(ev.secondary_row).or(picked.filter(|_| ev.sort_column.is_none()));
     let Some((resp, (name, value))) = ev.response.as_ref().zip(picked.and_then(|r| rows.get(r))) else { return };
     resp.context_menu(|ui| {
         for (label, text) in [("Copy Header Name", name), ("Copy Header Value", value)] {

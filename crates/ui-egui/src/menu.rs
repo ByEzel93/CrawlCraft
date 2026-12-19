@@ -616,7 +616,14 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
     use MenuAction as A;
     match a {
         A::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-        A::ResetColumns => shell.tables.clear(),
+        A::ResetColumns => {
+            shell.tables.clear();
+            shell.tree_tables.clear();
+            shell.columns.reset_all();
+            if let Some(w) = &mut shell.arrange {
+                w.forget();
+            }
+        }
         A::ResetTabs => {
             shell.tab = TabId::Internal;
             shell.filters.clear();

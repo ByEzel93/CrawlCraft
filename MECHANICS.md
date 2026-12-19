@@ -193,7 +193,8 @@ and writes one CSV per supported tab, then prints the issues.
   legend box at the left listing only non-empty shares. Colours HTML #82b545, JavaScript
   #c2dc70, CSS #e1f8c7, Images #adb7d5 (the rest are ours). Title in the band above the graph.
 - Data-table rows are 20 pt, striped #f9f9f9 / #f4f4f4 with #dbdbdb rules; the row number
-  column is 30 pt, bold and centred. Address 500 pt, Content Type 200 pt, other columns 100 pt.
+  column is 30 pt, bold and centred. Address 500 pt, Content Type 200 pt; each column
+  has its own width, most 100 to 400 pt.
   Cut text ends in "...". The "+" column chooser stays at the visible header's right edge.
 - The filter total line adds the share of the tab ("496 (100,00%)"). Numbers use the
   language's decimal mark. The window title is "<start URL with non-alphanumerics as -> -
@@ -641,9 +642,31 @@ and writes one CSV per supported tab, then prints the issues.
     side doesn't have (redirect chains outside the site) falls back to that side's All.
   - Changing the tab, filter or search keeps only the selected rows still shown.
   - The lower window shows at most 5,000 link rows; its Export writes all of them.
+  - Its tables sort by the column that is clicked, the other way round on the next click: empty cells,
+    numbers by value, then texts. Of a longer list of links the first 5,000 in that order are shown. An export
+    keeps the crawl's order.
   - During a crawl the cross-page analysis, the filter counts and the table rows are worked out
     again at most once a second (on a 1,389-URL test crawl one recount took about 18 ms). They
     used to be worked out every frame, which made the window lag on bigger sites.
+
+### Columns of the main tabs (jar: the column lists and column classes)
+
+- A tab's columns stand in the original's order (`crates/core/src/columns.rs`). Response Codes, Content and JavaScript
+  have other columns for some filters: the robots.txt filters show the matched line, a title filter both versions of
+  the title, Low Content the word count.
+- What a page can have several of gets as many columns as the crawl's pages need, at most: 2 titles, H1s, H2s,
+  canonicals, pagination links and meta refreshes; 20 descriptions, keywords and robots tags; 30 structured data types
+  and features; 500 hreflang entries. A width and the sort stay with their column when the others change.
+- Filters for duplicates open sorted, so that equal ones stand together: by the first title, description, keywords, H1
+  or H2, by the card's title or description, Exact Duplicates by hash and Near Duplicates by the closest match, the
+  highest first (jar). A sort the user picked stays instead while its column does.
+- % of Total: the unique inlinks over the site's HTML pages that answered 200. Folder Depth: the folders in the path.
+  Text Ratio: the body text's characters over all of the HTML's. The unique JS counts are links only the rendered page has.
+- Redirect URL and Redirect Type are of what sends the visitor on first: HTTP, HSTS, an HTTP refresh or a meta refresh.
+- **Our extras**, after the original's: status and alt text in Images, sitemap counts in Sitemaps, the formats and
+  parse errors in Structured Data, the viewport in Mobile.
+- **Not yet:** canonical, pagination and hreflang links of the HTTP `Link` header, hreflang of XML sitemaps, PDF details,
+  response header columns, image dimensions, choosing columns with the "+".
 
 ## App identity on macOS
 
@@ -751,7 +774,7 @@ From a static reading of the original's robots.txt classes and settings. `crates
   an empty one blocks nothing. It isn't read when robots.txt is ignored. It can start from the site's
   file, and a path is tested as it is typed, with the deciding line.
 - **Matched Robots.txt Line:** the line that blocks a URL, with its number, in Response Codes and URL
-  Details. The original shows the column only in its Blocked filter.
+  Details. The column shows in the three robots.txt filters, as in the original.
 
 ## Percent Encoding Mode
 
@@ -901,8 +924,13 @@ when a Retry-After is over two minutes (on).
   `.bin` to any other, so a file doesn't take the name of a folder (`/api` and `/api/items`). A
   query becomes a short hash in the name (`list_q1a2b3c4d.html`). Every part keeps only letters,
   digits and `.-_`, `.` and `..` parts are dropped, and Windows device names get a `_` in front
-  (`_CON.html`). Two URLs that still come to one name (`/about` and `/about.html`) share the file;
-  the last one fetched stays. Links in the saved pages aren't rewritten.
+  (`_CON.html`). Links in the saved pages aren't rewritten.
+- Our choice: two URLs that come to one name (`/about` and `/about.html`, `/a+b` and `/a_b`, names cut
+  at 120 characters, `/About` and `/about`, compared without case for macOS and Windows) don't share a
+  file. The crawl remembers which URL each saved path belongs to: the first keeps the plain name, a later
+  one gets the first free marked name (`about~2.html`, then `~3`). No plain name keeps a `~` from the
+  address, so a marked name can't be another URL's plain one. A URL crawled again keeps its path.
+  Exporting page files in bulk names them the same way.
 - A file is written beside its place and moved there when complete, so an earlier copy isn't lost
   to a failed write. A file that can't be written, or a body that can't be read, doesn't stop the
   crawl; the status bar shows how many failed and the first reason, after the last command's result.
@@ -1067,7 +1095,8 @@ own words, unless marked as our choice.
 - Configuration › Content › Markdown: Save Pages as Markdown (off) with a folder, and what to keep:
   links, images and tables (all on). Each internal HTML page answered with a 2xx that has content
   is saved as it's crawled, under the same host and path as Archive Website would use, with the
-  extension `.md`; in JavaScript mode, as rendered. `/about` and `/about.html` share a file.
+  extension `.md`; in JavaScript mode, as rendered. Two URLs that come to one name get their own
+  files, as in Archive Website (`about.md`, `about~2.md`).
 - A file starts with a front matter block holding the page's title and address. Then comes the text
   of the Content Area as CommonMark: headings, paragraphs, lists, quotes, code blocks, rules,
   emphasis and line breaks. Links and images get full addresses. A page without content gets no
@@ -1262,7 +1291,18 @@ Ours: the API key is sent in a header, never in the address, is kept in memory o
 from the environment variable `CRAWLCRAFT_PAGESPEED_KEY`. Not there yet: running Lighthouse on this
 computer.
 
-PageSpeed Details (lower tab) and the reports (Reports › PageSpeed):
+PageSpeed Details (lower tab), for one selected page (layout, groups and order from the jar):
+
+- A tree with Name and Value beside a table. The groups are the summary, the two of real visitors, the
+  test load, Insights and Diagnostics. The last two hold the audits the page fails, the worst score
+  first, with a red mark for a score under 50 and an orange one from 50, and are open at first.
+- Only the measurements ticked in the settings are listed; one without a number says so.
+- An audit's value is what it measured (main thread, JavaScript, request chain, DOM size, page size) or
+  what it could save (ours; the original repeats the report's English text).
+- The table lists what the picked audit found, with only the columns it fills. Export writes those rows.
+- The measurements that belong to one audit are in the PageSpeed tab only.
+
+The reports (Reports › PageSpeed), and the tab's table:
 
 - Each failed audit's table, checklist or tree of requests is read into lines with the same columns:
   item, size, savings in bytes and ms, time, and the rest of the report's own columns as text. At
@@ -1395,6 +1435,24 @@ From the original's settings classes, its texts and its checker's bytecode; the 
   crawled itself (its URL ends in `/`) shows that URL's columns. Our choice: the tree is in name
   order (folders before pages); a column sort applies to the list view only.
 
+## Choosing the main table's columns
+
+- The "+" at the end of the header opens a menu: a window to arrange the columns, a reset, and a tick
+  box for every column, which stays open while ticking. A numbered series (Title 1, Title 2...) has one
+  line (jar).
+- The window has the hidden columns on the left and the visible ones on the right, each with a search
+  field. Buttons move the selected ones or all of them across, and the visible ones to the start, up,
+  down or to the end; two more undo the window's changes and bring back the usual columns. A
+  double-click moves a column across, Alt with the up and down arrows moves it in its list. What is
+  shown again goes to the end. Every change counts at once (jar).
+- Dragging a heading moves its column (jar).
+- Order, hidden columns and widths are kept between starts in `columns.json`, apart for the list and the
+  tree, and for filters that have columns of their own (jar). A column that wasn't there before
+  comes after the one it usually follows; a later one of a series is hidden when the first is.
+- Exports, the MCP server and the lower URL Details tab keep every column, whatever the table shows.
+- Ours: the last visible column can't be hidden, the tree's Path and URLs columns stay first, and the
+  window's lists have no dragging.
+
 ## Site Structure and Response Times tabs
 
 From the original's panel classes and texts.
@@ -1474,6 +1532,25 @@ From the original's panel classes and texts.
   We count lines and columns from 1, as the browser shows them (ours).
 - Messages about files the crawl refused to load are left out (jar).
 - A Chrome issue shows its kind and the reasons among its details (ours).
+
+## N-grams tab
+
+- Counts runs of 1 to 6 words over the selected URLs: N-gram, Total, Density and one column for each
+  source (jar). Sorted by Body Text, most first. A filter shows one source's n-grams.
+- Sources: the content area's text; that text without its links; H1 and H2; titles; anchor and alt texts of
+  followed inlinks (jar). Total adds body, titles, anchors and alts: the others are body text already (jar).
+- Density is the body text's count over all n-grams of that length in the body text (jar).
+- A sentence ends at a line end, or at `.`, `?` or `!` with a space after it; no n-gram goes over it (jar).
+  Brackets, quotes and commas are left out; words are lower case and cut after 50 characters (jar).
+- Single words have only letters, and stop words of the page's language (English when it has none) are left
+  out; longer runs keep every word (jar). Our stop words are the Stopwords ISO lists. Turkish and
+  Azerbaijani are written in lower case with their own rules for I and İ (ours).
+- Unlinked: each link takes one use of each n-gram in its text. We compare whole words (ours; the original
+  also finds parts of words).
+- Beside it: the pages that use the picked n-grams, with their inlinks, depth and link score, or a word
+  cloud of the 100 most used, 8 to 80 points on a linear scale (jar). In a small window the largest is smaller,
+  so that all of them fit (ours).
+- Needs the kept HTML (jar).
 
 ## Accessibility Details tab
 

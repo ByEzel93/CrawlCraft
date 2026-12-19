@@ -3,6 +3,7 @@
 use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::Shell;
+use crate::column_chooser::{self, View};
 use crate::i18n::{tr, tr_args};
 use crate::theme::Theme;
 use crate::widgets::{
@@ -212,13 +213,25 @@ fn segment_list(shell: &mut Shell, ui: &mut Ui, a: &crawlcraft_core::Analysis) {
     });
 }
 
+/// The columns the tree view puts before the tab's own, and how wide they usually are.
+const TREE_COLUMNS: [(&str, f32); 2] = [("Path", 300.0), ("URLs", 60.0)];
+
 fn table(shell: &mut Shell, ui: &mut Ui) {
     let tab = shell.tab;
     let a = shell.analysis();
-    let cols = tab.columns_in(&a);
+    let view = View { tab, filter: shell.filter(), tree: shell.tree_view };
+    let places = view.places(&a);
+    let shown = shell.columns.shown(&view.name(), &places);
+    let cols: Vec<crawlcraft_core::Column> = shown.iter().map(|s| places[s.place].column).collect();
     let headers: Vec<String> = cols.iter().map(|c| tr(&c.header_in(&a))).collect();
     let numeric: Vec<bool> = cols.iter().map(|c| c.numeric()).collect();
-    let widths: Vec<f32> = cols.iter().map(|c| c.width()).collect();
+    let widths: Vec<f32> = shown.iter().map(|s| s.width).collect();
+    if !shell.tree_view {
+        let usual = tab.usual_sort(shell.filter()).and_then(|(column, up)| Some((cols.iter().position(|c| *c == column)?, up)));
+        let state = shell.tables.entry(tab).or_default();
+        state.follow(&headers, &widths);
+        state.open_sorted(usual);
+    }
     let rows = shell.visible_rows();
     // The tree view: a Path column (the tree) and a URLs column before the tab's own; each line
     // is a record, or a folder that wasn't crawled itself.
@@ -227,12 +240,12 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
             |d: &crawlcraft_engine::CrawlData| url_tree::Tree::new(rows.iter().filter_map(|&i| d.records.get(i).map(|r| (i, r.address.as_str()))), |(), _| {});
         shell.session.with_data(|d| urls(d).lines(&|key, _| !shell.tree_collapsed.contains(key), &|_, _| std::cmp::Ordering::Equal))
     });
-    let lead_cols = if tree.is_some() { 2 } else { 0 };
+    let lead_cols = if tree.is_some() { TREE_COLUMNS.len() } else { 0 };
     let (headers, numeric, widths) = if tree.is_some() {
         (
-            [tr("Path"), tr("URLs")].into_iter().chain(headers).collect::<Vec<_>>(),
+            TREE_COLUMNS.iter().map(|(id, _)| tr(id)).chain(headers).collect::<Vec<_>>(),
             [false, true].into_iter().chain(numeric).collect::<Vec<_>>(),
-            [300.0, 60.0].into_iter().chain(widths).collect::<Vec<_>>(),
+            TREE_COLUMNS.iter().map(|(id, usual)| shell.columns.width(&view.name(), id).unwrap_or(*usual)).chain(widths).collect::<Vec<_>>(),
         )
     } else {
         (headers, numeric, widths)
@@ -263,7 +276,8 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let table_rect = frame.shrink(1.0);
     let tables = if tree.is_some() { &mut shell.tree_tables } else { &mut shell.tables };
     let mut state = tables.remove(&tab).unwrap_or_default();
-    state.ensure(&widths);
+    state.follow(&headers, &widths);
+    state.widths.copy_from_slice(&widths);
     let value = |d: &crawlcraft_engine::CrawlData, row: usize, col: usize| -> String {
         if let Some(line) = tree.as_ref().and_then(|t| t.get(row)) {
             match col {
@@ -311,6 +325,22 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
         })
     };
     let menu_cell = state.menu_cell;
+    let ids = TREE_COLUMNS.iter().map(|c| c.0).take(lead_cols).chain(shown.iter().map(|s| places[s.place].id.as_str()));
+    for (id, (now, before)) in ids.zip(state.widths.iter().zip(&widths)) {
+        if now != before {
+            shell.columns.set_width(&view.name(), &places, id, *now);
+        }
+    }
+    if let Some((from, to)) = ev.moved_column.filter(|(from, _)| *from >= lead_cols) {
+        let mut order: Vec<String> = shown.iter().map(|s| places[s.place].id.clone()).collect();
+        let (from, to) = (from - lead_cols, to.max(lead_cols) - lead_cols);
+        let moved = order.remove(from);
+        order.insert(if to > from { to - 1 } else { to }, moved);
+        shell.columns.set_order(&view.name(), &places, &order);
+    }
+    if let Some(button) = &ev.chooser {
+        column_chooser::menu(shell, button, view, &places);
+    }
     if tree.is_some() {
         // A tree is in name order; a column sort doesn't apply to it.
         state.sort = None;
@@ -414,7 +444,7 @@ fn row_menu(shell: &mut Shell, ui: &mut Ui, cell: &str) {
     ui.menu_button(tr("Export"), |ui| {
         if ui.button(tr("URL Details")).clicked() {
             let path = shell.export_path(&format!("{}_selected", shell.tab.id()), "csv");
-            shell.run(Command::ExportRows { tab: shell.tab, urls: urls.clone(), path });
+            shell.run(Command::ExportRows { tab: shell.tab, filter: shell.filter(), urls: urls.clone(), path });
         }
         for (table, label) in LINK_TABLES {
             if ui.button(tr(label)).clicked() {

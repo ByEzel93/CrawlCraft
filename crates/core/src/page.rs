@@ -579,6 +579,11 @@ pub struct PageAudit {
     pub protocol_relative: u32,
     /// Flesch reading-ease score of the body text (None when it has no words).
     pub reading_ease: Option<f32>,
+    /// The sentences of the body text, and the words in one on average.
+    pub sentences: u32,
+    pub words_per_sentence: Option<f32>,
+    /// How much of the HTML is text a visitor reads, in percent.
+    pub text_ratio: Option<f32>,
     pub lorem_ipsum: bool,
     pub soft_404: bool,
     /// The page's bookmarks (`id`s and `<a name>`s).

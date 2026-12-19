@@ -1,14 +1,12 @@
-//! PageSpeed in the window: its settings page (Configuration › API Access › PageSpeed) and the lines
-//! of the PageSpeed Details tab.
+//! PageSpeed's settings page (Configuration › API Access › PageSpeed).
 
 use crate::api_account::{Connecting, key, parts};
 use crate::config_pages::section;
-use crate::details::TextRows;
 use crate::i18n::tr;
 use crate::pages_dialog::{divider, field, number};
 use crate::theme::Theme;
-use crawlcraft_core::pagespeed::{METRICS, Metric, PageSpeedConfig, Row, Strategy};
-use crawlcraft_core::{CrawlConfig, PageRecord};
+use crawlcraft_core::CrawlConfig;
+use crawlcraft_core::pagespeed::{METRICS, Metric, PageSpeedConfig, Strategy};
 use crawlcraft_engine::pagespeed::{KEY_VARIABLE, check, not_ready};
 use egui::Ui;
 
@@ -87,31 +85,4 @@ fn set(c: &mut PageSpeedConfig, m: Metric, on: bool) {
         c.metrics.push(m);
         c.metrics.sort();
     }
-}
-
-/// The columns of the PageSpeed Details tab.
-pub const DETAILS: [&str; 7] = {
-    let [item, size, bytes, ms, time, more] = Row::HEADERS;
-    ["Audit", item, size, bytes, ms, time, more]
-};
-
-/// What each failed audit found on a page, under the audit's name.
-pub fn details(r: &PageRecord) -> TextRows {
-    let Some(p) = r.pagespeed.as_deref() else { return Vec::new() };
-    if let Some(why) = &p.failure {
-        let mut line = vec![String::new(); DETAILS.len()];
-        line[0] = tr("PageSpeed Status");
-        line[1] = crate::i18n::message(&why.text());
-        return vec![line];
-    }
-    let mut out = Vec::new();
-    for a in &p.failed {
-        let none = [Row::default()];
-        for row in p.rows.get(a).map_or(&none[..], Vec::as_slice) {
-            let mut cells = row.cells();
-            cells[5] = tr(&cells[5]);
-            out.push(std::iter::once(tr(a.label())).chain(cells).collect());
-        }
-    }
-    out
 }

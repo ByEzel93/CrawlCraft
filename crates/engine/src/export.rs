@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crawlcraft_core::tabs::matches;
-use crawlcraft_core::{Analysis, FilterId, PageRecord, TabId, Thresholds};
+use crawlcraft_core::{Analysis, Column, FilterId, PageRecord, TabId, Thresholds};
 
 use crate::overview::FilterCounts;
 use crate::session::CrawlData;
@@ -20,14 +20,14 @@ fn is_formula(s: &str) -> bool {
     s.starts_with(['=', '+', '-', '@', '\t', '\r']) && s.len() > 1 && s.parse::<f64>().is_err()
 }
 
-/// `tab`'s column headers, as the table shows them.
-pub fn headers(tab: TabId, a: &Analysis) -> Vec<String> {
-    tab.columns_in(a).iter().map(|c| c.header_in(a)).collect()
+/// The columns' headings, as the table shows them.
+pub fn headers(columns: &[Column], a: &Analysis) -> Vec<String> {
+    columns.iter().map(|c| c.header_in(a)).collect()
 }
 
-/// One record's cells under `tab`'s columns, as the table shows them.
-pub fn cells(r: &PageRecord, tab: TabId, a: &Analysis) -> Vec<String> {
-    tab.columns_in(a).iter().map(|c| c.value(r, a)).collect()
+/// One record's cells under `columns`, as the table shows them.
+pub fn cells(r: &PageRecord, columns: &[Column], a: &Analysis) -> Vec<String> {
+    columns.iter().map(|c| c.value(r, a)).collect()
 }
 
 /// The records `tab`/`filter` shows, in crawl order.
@@ -35,14 +35,14 @@ pub fn shown<'a>(data: &'a CrawlData, a: &'a Analysis, th: &'a Thresholds, tab: 
     data.records.iter().filter(move |r| matches(tab, filter, r, a, th))
 }
 
-/// Writes `tab`'s headers and then a row for each record to `path`; returns how many rows.
-fn write_rows<'a>(tab: TabId, a: &Analysis, records: impl Iterator<Item = &'a PageRecord>, path: &Path) -> std::io::Result<usize> {
+/// Writes the headings and then a row for each record to `path`; returns how many rows.
+fn write_rows<'a>(columns: &[Column], a: &Analysis, records: impl Iterator<Item = &'a PageRecord>, path: &Path) -> std::io::Result<usize> {
     let line = |cells: Vec<String>| cells.iter().map(|c| field(c)).collect::<Vec<_>>().join(",");
     let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(f, "{}", line(headers(tab, a)))?;
+    writeln!(f, "{}", line(headers(columns, a)))?;
     let mut n = 0;
     for r in records {
-        writeln!(f, "{}", line(cells(r, tab, a)))?;
+        writeln!(f, "{}", line(cells(r, columns, a)))?;
         n += 1;
     }
     f.flush()?;
@@ -51,22 +51,22 @@ fn write_rows<'a>(tab: TabId, a: &Analysis, records: impl Iterator<Item = &'a Pa
 
 /// Writes the rows of `tab`/`filter` to `path` and returns how many were written.
 pub fn csv(data: &CrawlData, a: &Analysis, th: &Thresholds, tab: TabId, filter: FilterId, path: &Path) -> std::io::Result<usize> {
-    write_rows(tab, a, shown(data, a, th, tab, filter), path)
+    write_rows(&tab.columns_in(filter, a), a, shown(data, a, th, tab, filter), path)
 }
 
-/// Writes the rows of the given URLs, in that order, with `tab`'s columns; returns how many were
+/// Writes the rows of the given URLs, in that order, under `columns`; returns how many were
 /// written. A URL that isn't in the crawl is left out.
-pub fn rows_csv(data: &CrawlData, a: &Analysis, tab: TabId, urls: &[String], path: &Path) -> std::io::Result<usize> {
-    write_rows(tab, a, urls.iter().filter_map(|u| data.get(u)), path)
+pub fn rows_csv(data: &CrawlData, a: &Analysis, columns: &[Column], urls: &[String], path: &Path) -> std::io::Result<usize> {
+    write_rows(columns, a, urls.iter().filter_map(|u| data.get(u)), path)
 }
 
 /// List mode: writes the uploaded URLs in upload order with the Internal tab's columns. A URL not
 /// crawled (yet) gets its address and empty cells, so the file lines up with the list; one the
 /// Respect switches left out of the results still gets its row.
 pub fn list_csv(data: &CrawlData, a: &Analysis, path: &Path) -> std::io::Result<usize> {
-    let cols = TabId::Internal.columns();
+    let cols = TabId::Internal.columns_in(FilterId::All, a);
     let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(f, "{}", cols.iter().map(|c| field(c.header())).collect::<Vec<_>>().join(","))?;
+    writeln!(f, "{}", headers(&cols, a).iter().map(|h| field(h)).collect::<Vec<_>>().join(","))?;
     for url in &data.list_order {
         let line = match data.crawled(url) {
             Some(r) => cols.iter().map(|c| field(&c.value(r, a))).collect::<Vec<_>>(),

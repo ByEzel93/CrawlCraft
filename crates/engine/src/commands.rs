@@ -118,6 +118,7 @@ pub enum Command {
     },
     ExportRows {
         tab: TabId,
+        filter: FilterId,
         urls: Vec<String>,
         path: PathBuf,
     },
@@ -136,6 +137,11 @@ pub enum Command {
     ExportDetails {
         table: DetailTable,
         urls: Vec<String>,
+        path: PathBuf,
+    },
+    /// Writes a table worked out for the window.
+    ExportTable {
+        table: crate::reports::Table,
         path: PathBuf,
     },
     /// Writes a page's HTML, visible content or Markdown, as the View Source tab shows it, or its
@@ -225,6 +231,7 @@ impl Command {
             Command::ExportLinks { .. } => "export.links",
             Command::ExportLanguageErrors { .. } => "export.language_errors",
             Command::ExportDetails { .. } => "export.details",
+            Command::ExportTable { .. } => "export.table",
             Command::ExportSource { .. } => "export.source",
             Command::ExportSitemap(_) => "export.sitemap",
             Command::ExportImagesSitemap(_) => "export.images_sitemap",
@@ -321,9 +328,11 @@ impl Session {
                 Ok(format!("Saved the configuration to {}", path.display()))
             }
             Command::ExportCsv { tab, filter, path } => self.write_tab(tab, filter, &path).map(|n| format!("Exported {n} rows to {}", path.display())),
-            Command::ExportRows { tab, urls, path } => {
+            Command::ExportRows { tab, filter, urls, path } => {
                 let a = self.analysis();
-                let n = self.with_data(|d| export::rows_csv(d, &a, tab, &urls, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                let n = self
+                    .with_data(|d| export::rows_csv(d, &a, &tab.columns_in(filter, &a), &urls, &path))
+                    .map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
             Command::ExportLinks { table, urls, view, path } => {
@@ -339,6 +348,7 @@ impl Session {
                 let analysis = self.analysis();
                 write_table(&self.with_data(|d| table.build(d, &analysis.options, &urls)), &path)
             }
+            Command::ExportTable { table, path } => write_table(&table, &path),
             Command::ExportSource { url, rendered, what, path } => {
                 let config = self.config();
                 let file = self.with_data(|d| d.get(&url).and_then(|r| crate::bulk::page_bytes(what, rendered, r, &config)));

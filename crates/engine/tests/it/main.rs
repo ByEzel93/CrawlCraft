@@ -561,6 +561,32 @@ fn archiving_saves_each_page_under_its_host_and_path() {
     assert!(s.save_problem().is_none(), "and nothing failed");
 }
 
+#[test]
+fn two_addresses_that_come_to_one_name_are_archived_to_two_files() {
+    let base = serve_with(|path| match path {
+        "/" => r#"<a href="/about">a</a> <a href="/about.html">b</a>"#.into(),
+        "/about" | "/about.html" => format!("<title>{path}</title>"),
+        _ => String::new(),
+    });
+    let dir = std::env::temp_dir().join(format!("crawlcraft-archive-clash-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.render.archive = true;
+    c.render.archive_folder = dir.display().to_string();
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let host = dir.join(base.trim_start_matches("http://").replace(':', "_"));
+    let saved: Vec<String> = std::fs::read_dir(&host).into_iter().flatten().flatten().filter_map(|e| std::fs::read_to_string(e.path()).ok()).collect();
+    let plain = std::fs::read_to_string(host.join("about.html")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    for page in ["/about<", "/about.html<"] {
+        assert!(saved.iter().any(|t| t.contains(page)), "{page} has a file of its own: {saved:?}");
+    }
+    assert!(plain.contains("<title>/about"), "and one of them keeps the plain name: {plain:?}");
+}
+
 /// Serves `page(path)` as HTML for every path (robots.txt and empty pages are 404); returns the base URL.
 fn serve_with(page: fn(&str) -> String) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -819,6 +845,36 @@ fn the_console_of_a_rendered_page_is_kept_with_counts_and_places() {
     let error = rows.iter().find(|r| r[1].contains("broken")).expect("the exception");
     assert_eq!((error[0].as_str(), error[2].as_str(), error[4].as_str()), ("JavaScript Error", "1", file.as_str()));
     assert!(error[3].starts_with("go, line 2, column "), "{error:?}");
+}
+
+#[test]
+fn ngrams_are_counted_over_pages_and_the_links_to_them() {
+    use crawlcraft_core::ngrams::Source;
+    use crawlcraft_engine::ngrams::Count;
+    let base = serve_with(|path| {
+        match path {
+            "/" => r#"<title>Tea</title><p>Green tea. <a href="/b">black tea</a> <a rel="nofollow" href="/b">cheap tea</a></p>"#,
+            _ => r#"<title>Black tea</title><p>Strong tea.</p>"#,
+        }
+        .into()
+    });
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let (urls, area) = (vec![format!("{base}/"), format!("{base}/b")], s.config().content_area);
+    s.with_data(|d| {
+        let mut all = Count::new(d, urls.clone(), 1, &area);
+        assert_eq!(all.progress(), 0.0);
+        // A count that is out of time still reads a page, so it always comes to an end.
+        assert!(!all.go_on(d, std::time::Instant::now()));
+        assert!(all.go_on(d, std::time::Instant::now()));
+        assert_eq!(Source::ALL.map(|s| all.found["tea"].of(s)), [4, 2, 0, 2, 1, 0], "the nofollow link doesn't count");
+
+        let mut pages = Count::by_page(d, urls, 1, &area, std::iter::once("strong".to_string()).collect());
+        pages.go_on(d, std::time::Instant::now() + std::time::Duration::from_secs(5));
+        let found: Vec<(&str, &str)> = pages.by_page.iter().map(|(url, gram, _)| (url.as_str(), gram.as_str())).collect();
+        assert_eq!(found, [(format!("{base}/b").as_str(), "strong")]);
+    });
 }
 
 #[test]
@@ -1122,7 +1178,7 @@ fn snippets_change_and_read_rendered_pages_and_save_only_in_their_folder() {
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
     s.wait(|_| {});
     let a = s.analysis();
-    let names: Vec<String> = crawlcraft_core::TabId::CustomJavaScript.columns_in(&a).iter().map(|c| c.header_in(&a)).collect();
+    let names: Vec<String> = crawlcraft_core::TabId::CustomJavaScript.columns_in(crawlcraft_core::FilterId::All, &a).iter().map(|c| c.header_in(&a)).collect();
     assert!(names.contains(&"links 1".to_string()) && !names.iter().any(|n| n.starts_with("click")), "{names:?}");
     s.with_data(|d| {
         assert!(d.get(&format!("{base}/added")).is_some(), "what an action adds to a page is crawled");

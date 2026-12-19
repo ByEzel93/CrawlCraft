@@ -217,12 +217,24 @@ pub fn size(bytes: u64) -> String {
     if mb >= 1.0 { format!("{} MB", crate::i18n::decimal(mb, 1)) } else { format!("{} KB", crate::i18n::decimal((bytes as f64 / 1024.0).max(0.1), 1)) }
 }
 
+fn entry_cell(e: &Entry, col: usize) -> String {
+    match col {
+        0 => e.name.clone(),
+        1 => e.start.clone().unwrap_or_default(),
+        2 => tr(e.mode.label()),
+        3 => e.saved_at.clone(),
+        4 => e.urls.to_string(),
+        5 => size(e.bytes),
+        _ => tr(if e.keep { "Yes" } else { "No" }),
+    }
+}
+
 fn list_window(shell: &mut Shell, ctx: &Context) {
     if !shell.library.list_open {
         return;
     }
     let mut open = true;
-    let entries = listed();
+    let mut entries = listed();
     let idle = shell.state() == SpiderState::Idle;
     let mut action: Option<Action> = None;
     crate::widgets::dialog(tr("Crawls"), ctx).open(&mut open).default_size([860.0, 440.0]).min_size([560.0, 260.0]).show(ctx, |ui| {
@@ -236,6 +248,8 @@ fn list_window(shell: &mut Shell, ctx: &Context) {
             );
         }
         ui.add_space(6.0);
+        // By its bytes, as the text may be in KB or MB.
+        crate::widgets::sort_by_column(&mut entries, shell.library.table.sort, |(_, e), col| if col == 5 { e.bytes.to_string() } else { entry_cell(e, col) });
         let picked = shell.library.picked.as_ref().and_then(|p| entries.iter().position(|(id, _)| id == p));
         let buttons_h = Theme::CONTROL_HEIGHT + 14.0;
         let table_h = (ui.available_height() - buttons_h).max(120.0);
@@ -258,18 +272,7 @@ fn list_window(shell: &mut Shell, ctx: &Context) {
                 tree: None,
                 marks: None,
             }
-            .show(ui, &mut shell.library.table, |r, c| {
-                let Some((_, e)) = entries.get(r) else { return String::new() };
-                match c {
-                    0 => e.name.clone(),
-                    1 => e.start.clone().unwrap_or_default(),
-                    2 => tr(e.mode.label()),
-                    3 => e.saved_at.clone(),
-                    4 => e.urls.to_string(),
-                    5 => size(e.bytes),
-                    _ => tr(if e.keep { "Yes" } else { "No" }),
-                }
-            });
+            .show(ui, &mut shell.library.table, |r, c| entries.get(r).map(|(_, e)| entry_cell(e, c)).unwrap_or_default());
             if let Some(r) = ev.clicked_row {
                 shell.library.picked = entries.get(r).map(|(id, _)| id.clone());
             }

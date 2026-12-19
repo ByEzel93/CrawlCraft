@@ -173,6 +173,11 @@ impl Audit {
         }
     }
 
+    /// Whether Lighthouse counts it among its insights; the others are diagnostics.
+    pub fn is_insight(self) -> bool {
+        self.id().ends_with("-insight")
+    }
+
     /// The id of its report.
     pub fn report(self) -> &'static str {
         match self {
@@ -321,6 +326,9 @@ const ORIGIN: &str = "Real Visitors: Whole Site";
 const LAB: &str = "Test Load";
 const SAVINGS: &str = "Savings";
 const CHECKS: &str = "Checks";
+
+/// The groups that measure the page itself; the others belong to an audit.
+pub const PAGE_GROUPS: [&str; 4] = [SUMMARY, PAGE, ORIGIN, LAB];
 
 /// Every measurement, in the order the groups and columns list them.
 pub const METRICS: &[MetricInfo] = {
@@ -584,6 +592,8 @@ pub struct PageSpeed {
     pub values: BTreeMap<String, f64>,
     /// The audits the page fails.
     pub failed: Vec<Audit>,
+    /// The scores of those, 0 to 1. Older files don't have them.
+    pub scores: BTreeMap<Audit, f64>,
     /// What the failed audits found, and which parts of files went unused even if few.
     pub rows: BTreeMap<Audit, Vec<Row>>,
 }
@@ -598,7 +608,16 @@ impl PageSpeed {
     }
 
     pub fn value(&self, m: Metric) -> Option<f64> {
-        self.values.get(m.info().id).copied()
+        self.value_of(m.info().id)
+    }
+
+    pub fn value_of(&self, id: &str) -> Option<f64> {
+        self.values.get(id).copied()
+    }
+
+    /// A failed audit's score.
+    pub fn score(&self, a: Audit) -> Option<f64> {
+        self.scores.get(&a).copied()
     }
 
     /// Reads the API's answer about `address`.
@@ -619,11 +638,11 @@ impl PageSpeed {
         }
         let answer = Answer { whole: &v, audits: &report["audits"], report };
         let values = METRICS.iter().filter_map(|m| answer.value(m.from).filter(|n| n.is_finite()).map(|n| (m.id.to_string(), n))).collect();
-        let failed = Audit::ALL.into_iter().filter(|a| answer.score(a.id()).is_some_and(|s| s < GOOD)).collect();
-        let failed: Vec<Audit> = failed;
+        let scores: BTreeMap<Audit, f64> = Audit::ALL.into_iter().filter_map(|a| answer.score(a.id()).filter(|s| *s < GOOD).map(|s| (a, s))).collect();
+        let failed: Vec<Audit> = Audit::ALL.into_iter().filter(|a| scores.contains_key(a)).collect();
         let listed = |a: &Audit| failed.contains(a) || matches!(a, Audit::UnusedCss | Audit::UnusedJavaScript);
         let rows = Audit::ALL.into_iter().filter(listed).map(|a| (a, answer.rows(a))).filter(|(_, r)| !r.is_empty()).collect();
-        PageSpeed { strategy, failure: None, values, failed, rows }
+        PageSpeed { strategy, failure: None, values, failed, scores, rows }
     }
 
     pub fn saved(&self, a: Audit) -> Saved {
@@ -940,6 +959,8 @@ mod tests {
         assert_eq!(get(&p, "chain_ms"), Some(900.0));
         assert_eq!((get(&p, "compressed"), get(&p, "lcp_eager")), (Some(0.0), Some(1.0)));
         assert_eq!(p.failed, [Audit::UnusedJavaScript, Audit::DocumentLatency, Audit::ImageDelivery]);
+        assert_eq!(p.failed.iter().map(|a| p.score(*a)).collect::<Vec<_>>(), [Some(0.5), Some(0.5), Some(0.0)]);
+        assert_eq!(p.score(Audit::MinifyCss), None, "a passed audit has none");
     }
 
     #[test]

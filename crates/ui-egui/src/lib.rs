@@ -8,6 +8,7 @@ pub mod api_account;
 pub mod api_pane;
 pub mod app_settings;
 pub mod code_view;
+pub mod column_chooser;
 pub mod config_more;
 pub mod config_pages;
 pub mod config_window;
@@ -30,10 +31,12 @@ pub mod main_table;
 pub mod markdown;
 pub mod menu;
 pub mod multi_window;
+pub mod ngram_pane;
 pub mod notify;
 pub mod overview;
 pub mod pages_dialog;
 pub mod pagespeed;
+mod pagespeed_pane;
 pub mod picture_pane;
 pub mod proofing_panes;
 pub mod recent;
@@ -57,13 +60,14 @@ pub mod update_window;
 pub mod updates;
 pub mod usage;
 pub mod widgets;
+mod word_cloud;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crawlcraft_core::extraction::Item;
 use crawlcraft_core::tabs::matches;
-use crawlcraft_core::{Analysis, Column, CrawlConfig, FilterId, Scope, TabId};
+use crawlcraft_core::{Analysis, CrawlConfig, FilterId, Scope, TabId};
 use crawlcraft_engine::{Command, CrawlMode, FilterCounts, Session, SpiderState, export_name};
 
 pub use theme::Theme;
@@ -88,6 +92,7 @@ pub enum DetailTab {
     PageSpeedDetails,
     AccessibilityDetails,
     SpellingDetails,
+    Ngrams,
 }
 
 impl DetailTab {
@@ -96,7 +101,7 @@ impl DetailTab {
         let rendered = c.render.mode == crawlcraft_core::Rendering::JavaScript;
         match self {
             DetailTab::ImageDetails => c.store_images,
-            DetailTab::ViewSource => c.extracts(Item::Html) || (rendered && c.extracts(Item::RenderedHtml)),
+            DetailTab::ViewSource | DetailTab::Ngrams => c.extracts(Item::Html) || (rendered && c.extracts(Item::RenderedHtml)),
             DetailTab::HttpHeaders => c.extracts(Item::HttpHeaders),
             DetailTab::Cookies => c.extracts(Item::Cookies),
             DetailTab::DuplicateDetails => c.extracts(Item::Hash) || c.duplicates.near,
@@ -110,7 +115,7 @@ impl DetailTab {
         }
     }
 
-    pub const ALL: [DetailTab; 16] = [
+    pub const ALL: [DetailTab; 17] = [
         DetailTab::UrlDetails,
         DetailTab::Inlinks,
         DetailTab::Outlinks,
@@ -127,6 +132,7 @@ impl DetailTab {
         DetailTab::PageSpeedDetails,
         DetailTab::AccessibilityDetails,
         DetailTab::SpellingDetails,
+        DetailTab::Ngrams,
     ];
 
     pub fn title(self) -> &'static str {
@@ -147,6 +153,7 @@ impl DetailTab {
             DetailTab::PageSpeedDetails => "PageSpeed Details",
             DetailTab::AccessibilityDetails => "Accessibility Details",
             DetailTab::SpellingDetails => "Spelling & Grammar Details",
+            DetailTab::Ngrams => "N-grams",
         }
     }
 }
@@ -204,8 +211,8 @@ impl OverviewTab {
 /// What the visible rows depend on: data generation, tab, filter, search text and sort.
 type RowKey = (u64, TabId, FilterId, String, Option<(usize, bool)>);
 
-/// What a lower tab's lines depend on: tab, view generation, URLs and search.
-type DetailRowsKey = (DetailTab, u64, Vec<String>, String);
+/// What a lower tab's lines depend on: tab, view generation, URLs, search and sort.
+type DetailRowsKey = (DetailTab, u64, Vec<String>, String, Option<(usize, bool)>);
 
 /// The rows of the current tab and filter, sorted, cached by data generation.
 #[derive(Default)]
@@ -232,6 +239,10 @@ pub struct Shell {
     /// The tree's closed folders (their URL prefixes), and the column widths it keeps per tab.
     pub tree_collapsed: HashSet<String>,
     pub tree_tables: HashMap<TabId, TableState>,
+    /// The order, the hidden ones and the widths of the main table's columns.
+    pub columns: column_chooser::Columns,
+    /// The window that arranges them, when it is open.
+    pub arrange: Option<column_chooser::Arrange>,
     /// The focus row's URL: the lower window shows it.
     pub selected_url: Option<String>,
     /// Every selected URL of the main table (the focus row's too when more than one is).
@@ -264,6 +275,8 @@ pub struct Shell {
     pub duplicates: duplicate_pane::State,
     pub structured: structured_pane::State,
     pub accessibility: accessibility_pane::State,
+    pagespeed_details: pagespeed_pane::State,
+    pub ngrams: ngram_pane::State,
     pub headers: headers_pane::State,
     /// The Image Details tab's picture.
     pub picture: picture_pane::State,
@@ -333,6 +346,8 @@ impl Default for Shell {
             tree_view: false,
             tree_collapsed: HashSet::new(),
             tree_tables: HashMap::new(),
+            columns: column_chooser::Columns::load(),
+            arrange: None,
             selected_url: None,
             selection: HashSet::new(),
             anchor_url: None,
@@ -355,6 +370,8 @@ impl Default for Shell {
             duplicates: Default::default(),
             structured: Default::default(),
             accessibility: Default::default(),
+            pagespeed_details: Default::default(),
+            ngrams: Default::default(),
             headers: Default::default(),
             picture: Default::default(),
             config_draft,
@@ -474,7 +491,10 @@ impl Shell {
     pub fn visible_rows(&mut self) -> Arc<Vec<usize>> {
         let tab = self.tab;
         let filter = self.filter();
-        let sort = self.tables.get(&tab).and_then(|t| t.sort);
+        let state = self.tables.get(&tab);
+        let sort = state.and_then(|t| t.sort);
+        // The columns differ by filter, so the sort is of a heading, not of a place.
+        let heading = state.zip(sort).and_then(|(t, (c, _))| t.headings.get(c).cloned());
         let key = (self.session.view_generation(), tab, filter, self.search.clone(), sort);
         if self.rows.key.as_ref() == Some(&key) {
             return self.rows.rows.clone();
@@ -482,7 +502,7 @@ impl Shell {
         let a = self.analysis();
         let th = self.session.config().thresholds;
         let needle = self.search.to_lowercase();
-        let cols = tab.columns_in(&a);
+        let cols = tab.columns_in(filter, &a);
         let rows = self.session.with_data(|d| {
             let mut v: Vec<usize> = d
                 .records
@@ -492,10 +512,10 @@ impl Shell {
                 .filter(|(_, r)| needle.is_empty() || r.address.to_lowercase().contains(&needle))
                 .map(|(i, _)| i)
                 .collect();
-            if let Some((c, asc)) = sort
-                && let Some(col) = cols.get(c).copied()
+            if let Some((_, asc)) = sort
+                && let Some(col) = cols.iter().copied().find(|c| heading.as_ref().is_some_and(|h| *h == i18n::tr(&c.header_in(&a))))
             {
-                sort_rows(&mut v, col, asc, &d.records, &a);
+                widgets::sort_by_column(&mut v, Some((0, asc)), |&i, _| col.value(&d.records[i], &a));
             }
             v
         });
@@ -569,7 +589,7 @@ impl Shell {
         urls: &[String],
         make: impl FnOnce(&crawlcraft_engine::session::CrawlData, &crawlcraft_core::AnalysisOptions) -> details::TextRows,
     ) -> Arc<details::TextRows> {
-        let key = (self.detail_tab, self.session.view_generation(), urls.to_vec(), self.detail_needle());
+        let key = (self.detail_tab, self.session.view_generation(), urls.to_vec(), self.detail_needle(), self.detail_table.sort);
         if let Some((k, rows)) = &self.detail_rows
             && *k == key
         {
@@ -577,7 +597,7 @@ impl Shell {
         }
         let analysis = self.analysis();
         let found = self.session.with_data(|d| make(d, &analysis.options));
-        let rows = Arc::new(details::containing(found, &key.3));
+        let rows = Arc::new(details::arranged(found, &key.3, key.4));
         self.detail_rows = Some((key, rows.clone()));
         rows
     }
@@ -635,6 +655,10 @@ impl Shell {
     pub fn detail_context(&mut self, (tab, urls): (DetailTab, Vec<String>)) {
         let context = (tab, urls, self.detail_needle());
         if self.detail_context.as_ref() != Some(&context) {
+            // Another tab has other columns.
+            if self.detail_context.as_ref().is_some_and(|c| c.0 != tab) {
+                self.detail_table.sort = None;
+            }
             self.detail_selection.clear();
             self.detail_context = Some(context);
         }
@@ -708,6 +732,7 @@ impl Shell {
         settings_window::show(self, ui.ctx());
         sitemap_window::show(self, ui.ctx());
         multi_window::show(self, ui.ctx());
+        column_chooser::show(self, ui.ctx());
         update_window::show(self, ui.ctx());
         menu::about(self, ui.ctx());
         debug_window::show(self, ui.ctx());
@@ -732,21 +757,6 @@ fn cell_popup(shell: &mut Shell, ctx: &egui::Context) {
     });
     if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         shell.cell_popup = None;
-    }
-}
-
-fn sort_rows(v: &mut [usize], col: Column, asc: bool, records: &[crawlcraft_core::PageRecord], a: &Analysis) {
-    if col.numeric() {
-        v.sort_by(|&x, &y| {
-            let fx: f64 = col.value(&records[x], a).parse().unwrap_or(0.0);
-            let fy: f64 = col.value(&records[y], a).parse().unwrap_or(0.0);
-            fx.partial_cmp(&fy).unwrap_or(std::cmp::Ordering::Equal)
-        });
-    } else {
-        v.sort_by_cached_key(|&x| col.value(&records[x], a).to_lowercase());
-    }
-    if !asc {
-        v.reverse();
     }
 }
 

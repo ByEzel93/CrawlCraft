@@ -215,19 +215,38 @@ Status Code	Durum Kodu
 Status	Durum
 Indexability	Dizinlenebilirlik
 Indexability Status	Dizinlenebilirlik Durumu
-Title 1	Başlık 1
-Title 1 Length	Başlık 1 Uzunluğu
-Title 1 Pixel Width	Başlık 1 Piksel Genişliği
-Meta Description 1	Meta Açıklama 1
-Meta Description 1 Length	Meta Açıklama 1 Uzunluğu
-Meta Description 1 Pixel Width	Meta Açıklama 1 Piksel Genişliği
-Meta Keywords 1	Meta Anahtar Kelimeler 1
-Meta Keywords 1 Length	Meta Anahtar Kelimeler 1 Uzunluğu
-H1-1 Length	H1-1 Uzunluğu
-H1-2 Length	H1-2 Uzunluğu
-H2-1 Length	H2-1 Uzunluğu
-H2-2 Length	H2-2 Uzunluğu
-Canonical Link Element 1	Kanonik Bağlantı Öğesi 1
+Title {}	Başlık {}
+Title {} Length	Başlık {} Uzunluğu
+Title {} Pixel Width	Başlık {} Piksel Genişliği
+Meta Description {}	Meta Açıklama {}
+Meta Description {} Length	Meta Açıklama {} Uzunluğu
+Meta Description {} Pixel Width	Meta Açıklama {} Piksel Genişliği
+Meta Keywords {}	Meta Anahtar Kelimeler {}
+Meta Keywords {} Length	Meta Anahtar Kelimeler {} Uzunluğu
+H{}-{} Length	H{}-{} Uzunluğu
+Meta Refresh {}	Meta Yenileme {}
+Canonical Link Element {}	Kanonik Bağlantı Öğesi {}
+Rendered HTML Meta Robots {}	İşlenmiş HTML Meta Robots {}
+Type-{}	Tür {}
+Feature-{}	Özellik {}
+amphtml Link Element	amphtml Bağlantı Öğesi
+Sentence Count	Cümle Sayısı
+Average Words Per Sentence	Cümle Başına Ortalama Kelime
+Text Ratio	Metin Oranı
+Folder Depth	Klasör Derinliği
+Unique JS Inlinks	Benzersiz JS Gelen Bağlantılar
+IMG Inlinks	Görsel Gelen Bağlantıları
+Unique External Outlinks	Benzersiz Harici Giden Bağlantılar
+Unique External JS Outlinks	Benzersiz Harici JS Giden Bağlantılar
+Redirect Type	Yönlendirme Türü
+HSTS Redirect	HSTS Yönlendirmesi
+URL Encoded Address	URL Kodlu Adres
+Crawl Timestamp	Tarama Zamanı
+Pretty URL	Sade URL
+Ugly URL	Kaçışlı URL
+JS Info	JS Bilgisi
+JS Debug	JS Hata Ayıklama
+How much of the HTML is text a visitor reads.	HTML'nin ne kadarı ziyaretçinin okuduğu metin.
 Size (bytes)	Boyut (bayt)
 Word Count	Kelime Sayısı
 Unique Inlinks	Benzersiz Gelen Bağlantılar
@@ -2829,3 +2848,47 @@ Opening the page in a browser...	Sayfa tarayıcıda açılıyor...
 The element has a frame around it in the browser	Öğe tarayıcıda çerçeve içine alındı
 The element can't be seen on the page as it is now	Öğe, sayfanın şu anki halinde görünmüyor
 The element isn't in the kept HTML	Öğe, saklanan HTML'de yok
+# --- N-grams ---
+N-grams	N-gramlar
+N-gram	N-gram
+Total	Toplam
+Density	Yoğunluk
+Body Text	Gövde Metni
+Body Text (Unlinked)	Gövde Metni (Bağlantısız)
+Headings	Başlıklar
+Inlinks Anchor Text	Gelen Bağlantı Metni
+Inlinks Alt Text	Gelen Bağlantı Alt Metni
+{0}-gram	{0}-gram
+Words in an n-gram	N-gramdaki kelime sayısı
+Source	Kaynak
+Counting n-grams...	N-gramlar sayılıyor...
+No n-grams on these pages	Bu sayfalarda n-gram yok
+Only available when HTML is stored. Turn it on in Configuration > Crawl > Extraction.	Yalnızca HTML saklanınca kullanılabilir. Yapılandırma > Tarama > Çıkarma bölümünden açın.
+Word Cloud	Kelime Bulutu
+No n-gram selected	N-gram seçilmedi
+Export the rows shown to a CSV file in Downloads	Gösterilen satırları İndirilenler'e CSV olarak aktar
+# --- PageSpeed Details ---
+Diagnostics	Tanılama
+No data for the selected item	Seçilen öğe için veri yok
+No PageSpeed data for this URL	Bu URL için PageSpeed verisi yok
+PageSpeed isn't connected. Connect it in Configuration > API Access > PageSpeed.	PageSpeed bağlı değil. Yapılandırma > API Erişimi > PageSpeed sayfasından bağlayın.
+Could save {0}	Kazanç: {0}
+{0} ms	{0} ms
+{0} elements	{0} öğe
+Insights	İçgörüler
+Choose columns	Sütunları seç
+Arrange Columns...	Sütunları Düzenle...
+Reset Columns	Sütunları Sıfırla
+Arrange Columns: {0}	Sütunları Düzenle: {0}
+Hidden	Gizli
+Visible	Görünür
+Show the selected columns	Seçili sütunları göster
+Show every column	Tüm sütunları göster
+Hide the selected columns	Seçili sütunları gizle
+Hide every column but the first	İlki dışında tüm sütunları gizle
+Move the selection to the start	Seçimi en başa taşı
+Move the selection up	Seçimi yukarı taşı
+Move the selection down	Seçimi aşağı taşı
+Move the selection to the end	Seçimi en sona taşı
+Undo the changes made in this window	Bu pencerede yapılan değişiklikleri geri al
+Back to the usual columns	Varsayılan sütunlara dön

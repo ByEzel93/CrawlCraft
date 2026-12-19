@@ -102,6 +102,12 @@ pub fn invalid_reason(base: &Url, href: &str) -> Option<String> {
     base.join(h).err().map(|e| e.to_string())
 }
 
+/// How many folders the address is in: 0 for `/page`, 1 for `/shop/` and `/shop/page`.
+pub fn folder_depth(address: &str) -> usize {
+    let path = Url::parse(address).map(|u| u.path().to_string()).unwrap_or_default();
+    path.split('/').filter(|s| !s.is_empty()).count().saturating_sub(usize::from(!path.ends_with('/')))
+}
+
 /// The `?_escaped_fragment_=` form of a `#!` URL (the retired AJAX crawling scheme), or `None`
 /// when its fragment doesn't start with `!`. In the fragment, `%`, `#`, `&`, `+` and control
 /// characters and spaces are escaped, as the scheme asked.
@@ -295,6 +301,13 @@ mod tests {
         assert!(!same("https://example.co.uk/", "https://other.co.uk/", true), "a public suffix is nobody's domain");
         assert!(!same("https://example.com/", "https://notexample.com/", true));
         assert!(!same("http://10.0.0.1/", "http://9.0.0.1/", true));
+    }
+
+    #[test]
+    fn a_folder_counts_once_whatever_the_slashes() {
+        for (path, depth) in [("", 0), ("/", 0), ("/a", 0), ("/a/", 1), ("/a/b", 1), ("/a//b/c.html?x=/y/", 2)] {
+            assert_eq!(folder_depth(&format!("https://a.test{path}")), depth, "{path}");
+        }
     }
 
     #[test]

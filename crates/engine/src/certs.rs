@@ -143,7 +143,7 @@ fn connect(host: &str, port: u16, system: &SystemSettings) -> std::io::Result<Tc
     let Some(p) = &system.proxy else { return open(host, port) };
     let mut s = open(p.host.trim(), p.port)?;
     let to = if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") };
-    let auth = p.credentials.as_ref().map(|(u, w)| format!("Proxy-Authorization: {}\r\n", crate::fetch::basic_auth(u, w))).unwrap_or_default();
+    let auth = p.credentials.as_ref().map(|(u, w)| format!("Proxy-Authorization: {}\r\n", crate::auth::basic_auth(u, w))).unwrap_or_default();
     write!(s, "CONNECT {to} HTTP/1.1\r\nHost: {to}\r\n{auth}\r\n")?;
     // One byte at a time: what follows the answer belongs to the site.
     let (mut answer, mut byte) = (Vec::new(), [0]);

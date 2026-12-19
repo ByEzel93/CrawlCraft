@@ -75,7 +75,7 @@ pub fn custom(shell: &mut Shell, ui: &mut Ui) {
         if c.custom_robots.is_empty() {
             ui.label(RichText::new(tr("No sites yet. Each site without a file here is crawled by its own robots.txt.")).color(Theme::c().text_muted));
         }
-        NamedList { max: MAX_SITES, bad, name: |s: &mut CustomRobots| &mut s.site, indent: 10.0 }.show(
+        NamedList { max: MAX_SITES, bad, name: |s: &mut CustomRobots| &mut s.site, indent: 10.0, delete_all: false }.show(
             ui,
             &mut c.custom_robots,
             &mut shell.config_ui.row,

@@ -394,7 +394,7 @@ fn presets(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
         if kept.presets.is_empty() {
             ui.label(RichText::new(tr("No presets yet.")).color(Theme::c().text_muted));
         }
-        NamedList { max: MAX_PRESETS, bad: None, name: |p: &mut Preset| &mut p.name, indent: 10.0 }.show(
+        NamedList { max: MAX_PRESETS, bad: None, name: |p: &mut Preset| &mut p.name, indent: 10.0, delete_all: false }.show(
             ui,
             &mut kept.presets,
             row,

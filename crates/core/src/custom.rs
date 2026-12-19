@@ -31,10 +31,12 @@ pub enum SearchIn {
     PageTextNoAnchors,
     Head,
     Body,
+    /// The elements an XPath finds ([`CustomSearch::xpath`]).
+    XPath,
 }
 
 impl SearchIn {
-    pub const ALL: [SearchIn; 5] = [SearchIn::Html, SearchIn::PageText, SearchIn::PageTextNoAnchors, SearchIn::Head, SearchIn::Body];
+    pub const ALL: [SearchIn; 6] = [SearchIn::Html, SearchIn::PageText, SearchIn::PageTextNoAnchors, SearchIn::Head, SearchIn::Body, SearchIn::XPath];
     pub fn label(self) -> &'static str {
         match self {
             SearchIn::Html => "HTML",
@@ -42,6 +44,7 @@ impl SearchIn {
             SearchIn::PageTextNoAnchors => "Page Text No Anchors",
             SearchIn::Head => "HTML Head",
             SearchIn::Body => "HTML Body",
+            SearchIn::XPath => "XPath",
         }
     }
 }
@@ -55,6 +58,8 @@ pub struct CustomSearch {
     pub regex: bool,
     pub case_sensitive: bool,
     pub search_in: SearchIn,
+    /// Where to look when `search_in` is [`SearchIn::XPath`].
+    pub xpath: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +113,61 @@ pub struct Extractor {
     pub what: ExtractWhat,
 }
 
+/// Most searches, and most extractors: each is a column.
+pub const MAX_CUSTOM: usize = 100;
+
+/// What keeps the searches from being used, if anything: (its position, why).
+pub fn searches_problem(list: &[CustomSearch]) -> Option<(usize, &'static str)> {
+    let names: Vec<&str> = list.iter().map(|s| s.name.trim()).collect();
+    problem(&names, |i| {
+        let s = &list[i];
+        if s.query.is_empty() {
+            Some("Enter what to look for")
+        } else if search_pattern(s).is_none() {
+            Some("Invalid regular expression")
+        } else if s.search_in == SearchIn::XPath && Dom::parse("").xpath(&s.xpath).is_none() {
+            Some("The XPath can't be read")
+        } else {
+            None
+        }
+    })
+}
+
+/// What keeps the extractors from being used, if anything: (its position, why).
+pub fn extractors_problem(list: &[Extractor]) -> Option<(usize, &'static str)> {
+    let names: Vec<&str> = list.iter().map(|e| e.name.trim()).collect();
+    problem(&names, |i| {
+        let e = &list[i];
+        let empty = Dom::parse("");
+        if e.expr.trim().is_empty() {
+            return Some("Enter what to extract");
+        }
+        match e.by {
+            ExtractBy::XPath if empty.xpath(&e.expr).is_none() => Some("The XPath can't be read"),
+            ExtractBy::Css if empty.select(&e.expr).is_none() => Some("The CSS path can't be read"),
+            ExtractBy::Regex if Regex::new(&e.expr).is_err() => Some("Invalid regular expression"),
+            _ => None,
+        }
+    })
+}
+
+/// The first problem in a list of columns with these names; `other` judges one whose name is fine.
+fn problem(names: &[&str], other: impl Fn(usize) -> Option<&'static str>) -> Option<(usize, &'static str)> {
+    if names.len() > MAX_CUSTOM {
+        return Some((MAX_CUSTOM, "At most 100 can be used"));
+    }
+    names.iter().enumerate().find_map(|(i, name)| {
+        let why = if name.is_empty() {
+            Some("Enter a name")
+        } else if names[..i].iter().any(|n| n.eq_ignore_ascii_case(name)) {
+            Some("Another one has this name")
+        } else {
+            other(i)
+        };
+        why.map(|w| (i, w))
+    })
+}
+
 /// Most values kept per extractor on one page.
 pub const MAX_VALUES: usize = 10;
 
@@ -124,7 +184,7 @@ pub fn search(html: &str, dom: &Dom, searches: &[CustomSearch]) -> Vec<u32> {
         .iter()
         .map(|s| {
             let Some(re) = search_pattern(s).filter(|_| !s.query.is_empty()) else { return 0 };
-            let hay = haystack(html, dom, s.search_in);
+            let hay = haystack(html, dom, s);
             let n = re.find_iter(&hay).count() as u32;
             match s.mode {
                 SearchMode::Contains => n,
@@ -134,10 +194,17 @@ pub fn search(html: &str, dom: &Dom, searches: &[CustomSearch]) -> Vec<u32> {
         .collect()
 }
 
-fn haystack(html: &str, dom: &Dom, at: SearchIn) -> String {
+fn haystack(html: &str, dom: &Dom, search: &CustomSearch) -> String {
     let section = |tag: &str| dom.by_tag(tag).map(|n| dom.outer_html(n)).collect::<Vec<_>>().join("\n");
-    match at {
+    match search.search_in {
         SearchIn::Html => html.to_string(),
+        SearchIn::XPath => {
+            let found = dom.xpath(&search.xpath).unwrap_or_default().into_iter().map(|v| match v {
+                XValue::Node(n) => dom.outer_html(n),
+                XValue::Str(s) => s,
+            });
+            found.collect::<Vec<_>>().join("\n")
+        }
         SearchIn::Head => section("head"),
         SearchIn::Body => section("body"),
         SearchIn::PageText => dom.by_tag("body").next().map(|b| dom.text_of(b)).unwrap_or_default(),
@@ -211,6 +278,7 @@ mod tests {
             regex,
             case_sensitive,
             search_in,
+            xpath: "//a".into(),
         };
         let all = search(
             html,
@@ -221,12 +289,31 @@ mod tests {
                 s(SearchMode::Contains, false, false, SearchIn::PageTextNoAnchors, "buy now"),
                 s(SearchMode::NotContains, false, false, SearchIn::Head, "buy"),
                 s(SearchMode::Contains, true, false, SearchIn::Html, "[0-9"),
+                s(SearchMode::Contains, false, false, SearchIn::XPath, "buy now"),
             ],
         );
         assert!(all[0] > all[1] && all[1] > 0);
         assert!(all[2] < all[0]);
         assert_eq!(all[3], 1);
         assert_eq!(all[4], 0);
+        assert_eq!(all[5], 1, "only inside the link the XPath finds");
+    }
+
+    #[test]
+    fn a_list_names_its_first_problem() {
+        let s = |name: &str, query: &str| CustomSearch { name: name.into(), query: query.into(), ..CustomSearch::default() };
+        assert_eq!(searches_problem(&[s("a", "x"), s("b", "x")]), None);
+        assert_eq!(searches_problem(&[s("a", "x"), s(" A ", "x")]), Some((1, "Another one has this name")));
+        assert_eq!(searches_problem(&[s("", "x")]), Some((0, "Enter a name")));
+        assert_eq!(searches_problem(&[s("a", "")]), Some((0, "Enter what to look for")));
+        assert_eq!(searches_problem(&[CustomSearch { regex: true, ..s("a", "(") }]), Some((0, "Invalid regular expression")));
+        let at = |xpath: &str| [CustomSearch { search_in: SearchIn::XPath, xpath: xpath.into(), ..s("a", "x") }];
+        assert_eq!(searches_problem(&at("//main")), None);
+        assert_eq!(searches_problem(&at("")), Some((0, "The XPath can't be read")));
+        let e = |by, expr: &str| [Extractor { name: "a".into(), by, expr: expr.into(), ..Extractor::default() }];
+        assert_eq!(extractors_problem(&e(ExtractBy::XPath, "//h1")), None);
+        assert_eq!(extractors_problem(&e(ExtractBy::XPath, "//h1[")), Some((0, "The XPath can't be read")));
+        assert_eq!(extractors_problem(&e(ExtractBy::Css, "")), Some((0, "Enter what to extract")));
     }
 
     #[test]

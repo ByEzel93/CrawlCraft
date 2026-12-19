@@ -362,6 +362,41 @@ enum Part<'a> {
     Named(&'a str),
 }
 
+/// Keeps the prompts reading the same extractors or JavaScript extractions after their list changed:
+/// `{extractor_1}` becomes `{extractor_2}` when the first one moved down, and `{removed}`, which
+/// [`problem`] reports, when it's gone. `target` makes the target at a position; the lists hold the
+/// names before and after.
+pub fn follow(prompts: &mut [Prompt], target: fn(u8) -> Target, before: &[String], after: &[String]) {
+    let at = |i: usize| u8::try_from(i).ok().map(target);
+    // Where each one that isn't where it was went to; nowhere when it was removed.
+    let moved: Vec<(Target, Option<Target>)> = before
+        .iter()
+        .enumerate()
+        .filter(|(i, name)| after.get(*i) != Some(name))
+        .map(|(i, name)| (i, after.iter().position(|n| n == name)))
+        // Renamed, not moved.
+        .filter(|(_, to)| to.is_some() || after.len() < before.len())
+        .filter_map(|(i, to)| Some((at(i)?, to.and_then(at))))
+        .collect();
+    if moved.is_empty() {
+        return;
+    }
+    let to = |t: &Target| moved.iter().find(|(old, _)| old == t).map_or(Some(*t), |(_, new)| *new);
+    for p in prompts {
+        p.targets = p.targets.iter().filter_map(to).collect();
+        let text: String = split(&p.text)
+            .map(|x| match x {
+                Part::Text(t) => t.to_string(),
+                Part::Named(id) => match moved.iter().find(|(old, _)| old.id() == id) {
+                    Some((_, new)) => format!("{{{}}}", new.map_or_else(|| "removed".into(), Target::id)),
+                    None => format!("{{{id}}}"),
+                },
+            })
+            .collect();
+        p.text = text;
+    }
+}
+
 /// Takes a text apart at the names in braces. Braces around anything else are text, so a prompt can
 /// show JSON.
 fn split(text: &str) -> impl Iterator<Item = Part<'_>> {
@@ -578,6 +613,26 @@ mod tests {
 
     fn sent(p: &Prompt, c: &Connection) -> Result<String, String> {
         p.message(&page(), c, &ContentArea::default())
+    }
+
+    #[test]
+    fn a_prompt_follows_the_extractors_it_reads() {
+        let prompt =
+            Prompt { text: r#"{extractor_1} and {extractor_2}, {"ok": 1}"#.into(), targets: vec![Target::Extractor(0), Target::Title], ..Prompt::default() };
+        let after = |before: &[&str], after: &[&str]| {
+            let names = |l: &[&str]| l.iter().map(|n| (*n).to_string()).collect::<Vec<_>>();
+            let mut p = [prompt.clone()];
+            follow(&mut p, Target::Extractor, &names(before), &names(after));
+            let [p] = p;
+            (p.text, p.targets)
+        };
+        let same = (prompt.text.clone(), prompt.targets.clone());
+        assert_eq!(after(&["a", "b"], &["a", "b", "c"]), same);
+        assert_eq!(after(&["a", "b"], &["new", "b"]), same, "a new name is the same extractor");
+        let swapped = (r#"{extractor_2} and {extractor_1}, {"ok": 1}"#.to_string(), vec![Target::Extractor(1), Target::Title]);
+        assert_eq!(after(&["a", "b"], &["b", "a"]), swapped);
+        let gone = (r#"{removed} and {extractor_1}, {"ok": 1}"#.to_string(), vec![Target::Title]);
+        assert_eq!(after(&["a", "b"], &["b"]), gone);
     }
 
     #[test]

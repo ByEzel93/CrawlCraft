@@ -637,7 +637,7 @@ fn open(name: &str, attrs: &[(String, String)], cap: &mut Captures, out: &mut Sc
         "h1" => cap.h1 = Some(String::new()),
         "h2" => cap.h2 = Some(String::new()),
         "h3" | "h4" | "h5" | "h6" => cap.minor = Some(String::new()),
-        "base" => out.base_href = attr(attrs, "href"),
+        "base" if out.base_href.is_none() => out.base_href = attr(attrs, "href"),
         "meta" => meta(attrs, out, *in_head),
         "link" => link_tag(attrs, out, *in_head),
         "a" => {
@@ -973,6 +973,12 @@ mod tests {
         };
         let s = scan_with(html, ScanRules { excluded: Some(&test), position: None, content: None });
         (s.links.into_iter().map(|l| l.href).collect(), asked.into_inner())
+    }
+
+    #[test]
+    fn the_first_base_with_an_href_wins() {
+        assert_eq!(scan(r#"<base href="/en/"><base target="_blank"><base href="/fr/"><a href="x">x</a>"#).base_href.as_deref(), Some("/en/"));
+        assert_eq!(scan(r#"<base target="_blank"><base href="/en/">"#).base_href.as_deref(), Some("/en/"));
     }
 
     #[test]

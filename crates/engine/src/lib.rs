@@ -11,6 +11,7 @@ pub mod library;
 pub mod links;
 pub mod overview;
 pub mod pagespeed;
+pub mod proofing;
 pub mod render;
 pub mod reports;
 pub mod robots;

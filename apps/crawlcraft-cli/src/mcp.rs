@@ -9,10 +9,11 @@ use craft_mcp::roots::{Access, Roots};
 use craft_mcp_server::{Effect, Info, Options, Server, Tools, object, string, text_result, tool};
 use crawlcraft_core::query::{Field, Op};
 use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
+use crawlcraft_core::spelling::{ErrorKind, LanguageError, rule_of};
 use crawlcraft_core::{CrawlConfig, FilterId, TabId, segments};
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::segments::View;
-use crawlcraft_engine::{Command, LinkTable, Session, SpiderState, export, issues};
+use crawlcraft_engine::{Command, LinkTable, Session, SpiderState, export, issues, proofing, spelling};
 use serde_json::{Value, json};
 
 /// Longest request line read, in bytes.
@@ -264,6 +265,33 @@ impl Tools for Crawler {
                 "Everything a tab's columns show about one crawled URL.",
                 object(json!({"url": string("The crawled URL."), "tab": tab_prop()}), &["url"]),
                 Effect::ReadOnly,
+            ),
+            tool(
+                "language_errors",
+                "Spelling and grammar errors",
+                "The spelling and grammar errors found: each different one of the whole crawl with how many URLs have it, or, with `urls`, every error on those pages. The configuration's `spelling` switches the checks on; `missing_dictionaries` names the languages whose spelling couldn't be checked, which only a person can download (`crawlcraft-cli languages --install TAG`).",
+                object(
+                    json!({"urls": urls_prop("Only the errors on these URLs, each in its context."), "kind": {"type": "string", "enum": ["spelling", "grammar"], "description": "Only this kind (default: both)."}, "offset": integer("Errors to skip."), "limit": integer("Most errors to return (default 100, at most 1000).")}),
+                    &[],
+                ),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "language_check",
+                "Check the language again",
+                "Check the spelling and grammar of crawled pages again with the configuration as it is now, without crawling them: those in `urls`, or all. Waits until it's done.",
+                object(json!({"urls": urls_prop("Crawled URLs (default: all).")}), &[]),
+                Effect::Edits,
+            ),
+            tool(
+                "language_ignore",
+                "Ignore a word or rule",
+                "Accept a word, or switch a grammar rule off, with this configuration, and take it off the errors found. `language_errors` gives each grammar error's `rule`.",
+                object(
+                    json!({"language": string("The language tag of the pages, for example \"en\"."), "word": string("The word or phrase to accept."), "rule": string("The grammar rule to switch off.")}),
+                    &["language"],
+                ),
+                Effect::Edits,
             ),
             tool(
                 "export_csv",
@@ -601,6 +629,22 @@ impl Crawler {
                     Ok(json!({"url": url, "status": p.status(), "device": p.strategy.id(), "measurements": p.values, "failed_audits": failed}))
                 })
             }
+            "language_errors" => language_errors(s, args),
+            "language_check" => {
+                let msg = command(s, Command::CheckLanguage(urls_arg(args)))?;
+                while s.language_progress().is_some() {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Ok(msg)
+            }
+            "language_ignore" => {
+                let language = str_arg(args, "language").unwrap_or_default().to_string();
+                match (str_arg(args, "word"), str_arg(args, "rule")) {
+                    (Some(word), None) => command(s, Command::AcceptWord { word: word.into(), language, everywhere: false }),
+                    (None, Some(rule)) => command(s, Command::IgnoreRule { rule: rule.into(), language }),
+                    _ => Err("Give either a `word` or a `rule`".into()),
+                }
+            }
             "export_csv" => {
                 let tab = tab_arg(args)?;
                 let a = s.analysis();
@@ -668,6 +712,54 @@ fn filter_arg(args: &Value, tab: TabId, a: &crawlcraft_core::Analysis, th: &craw
         let names: Vec<String> = filters.iter().map(|f| f.label_in(tab, th, a)).collect();
         format!("The {} tab has no filter \"{label}\"; its filters are: {}", tab.title(), names.join(", "))
     })
+}
+
+fn language_errors(s: &Session, args: &Value) -> Result<Value, String> {
+    let kind = match str_arg(args, "kind") {
+        None => None,
+        Some("spelling") => Some(ErrorKind::Spelling),
+        Some("grammar") => Some(ErrorKind::Grammar),
+        Some(other) => return Err(format!("There is no kind `{other}`")),
+    };
+    let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(DEFAULT_ROWS).min(MAX_ROWS) as usize;
+    let urls = urls_arg(args);
+    let line = |language: &str, e: &LanguageError| {
+        let rule = (e.kind == ErrorKind::Grammar).then(|| rule_of(&e.detail));
+        json!({
+            "type": e.kind.label(), "error": e.text, "context": e.in_context(), "detail": e.detail, "rule": rule, "section": e.section.label(),
+            "language": language, "suggestions": proofing::corrections(language, e),
+        })
+    };
+    let of_kind = |e: &LanguageError| kind.is_none_or(|k| e.kind == k);
+    let (checked, missing) = s.with_data(|d| (proofing::checked(&d.records), spelling::missing(&d.records)));
+    if checked == 0 {
+        return Err("No page was checked: switch `spelling` on in the configuration, then crawl, or use `language_check` for crawled pages".into());
+    }
+    let (total, errors): (usize, Vec<Value>) = if urls.is_empty() {
+        let mut all = s.with_data(|d| proofing::summary(&d.records));
+        all.retain(|f| of_kind(&f.error));
+        let shown = all.iter().skip(offset).take(limit).map(|f| {
+            let mut v = line(&f.language, &f.error);
+            (v["count"], v["urls"], v["first_url"]) = (json!(f.count), json!(f.urls), json!(f.first));
+            v
+        });
+        (all.len(), shown.collect())
+    } else {
+        let mut all = s.with_data(|d| {
+            let pages = urls.iter().map(|u| d.get(u).ok_or_else(|| format!("{u} isn't in the crawl"))).collect::<Result<Vec<_>, String>>()?;
+            Ok::<_, String>(proofing::on_pages(pages))
+        })?;
+        all.retain(|p| of_kind(&p.error));
+        let shown = all.iter().skip(offset).take(limit).map(|p| {
+            let mut v = line(&p.language, &p.error);
+            v["url"] = json!(p.url);
+            v
+        });
+        (all.len(), shown.collect())
+    };
+    let missing: Vec<Value> = missing.into_iter().map(|(tag, pages, get)| json!({"language": tag, "pages": pages, "download": get})).collect();
+    Ok(json!({"pages_checked": checked, "missing_dictionaries": missing, "total": total, "offset": offset, "errors": errors}))
 }
 
 fn progress(s: &mut Session) -> Value {

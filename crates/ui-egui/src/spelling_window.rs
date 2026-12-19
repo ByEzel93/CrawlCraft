@@ -70,6 +70,7 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
     }
     downloads(ui, st, &languages);
     words(ui, c, st, &languages);
+    rules(ui, c, &languages);
 }
 
 /// Takes in a download that has ended.
@@ -190,6 +191,31 @@ fn words(ui: &mut Ui, c: &mut SpellingConfig, st: &mut State, languages: &[Langu
     });
     // An empty list is the same as none.
     c.ignored.retain(|_, w| !w.is_empty());
+}
+
+/// The grammar rules switched off, to switch them on again.
+fn rules(ui: &mut Ui, c: &mut SpellingConfig, languages: &[Language]) {
+    if c.rules_off.is_empty() {
+        return;
+    }
+    section(ui, "Grammar Rules Switched Off", None, |ui| {
+        for (language, off) in &mut c.rules_off {
+            let name = languages.iter().find(|l| primary(&l.tag) == language).map_or(language.as_str(), |l| l.name.split(" (").next().unwrap_or_default());
+            off.retain(|rule| {
+                let mut kept = true;
+                row(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let on = ui.button(tr("Switch On"));
+                        on.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{} {rule}", tr("Switch On"))));
+                        kept = !on.clicked();
+                        ui.add(egui::Label::new(format!("{rule} ({name})")).truncate());
+                    });
+                });
+                kept
+            });
+        }
+    });
+    c.rules_off.retain(|_, off| !off.is_empty());
 }
 
 /// Why the Content tab lists no page with errors of `kind`.

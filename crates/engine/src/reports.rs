@@ -57,10 +57,12 @@ pub enum Report {
     HttpHeaderSummary,
     CookieSummary,
     Segments,
+    LanguageErrors,
+    LanguageErrorsSummary,
 }
 
 impl Report {
-    pub const ALL: [Report; 56] = [
+    pub const ALL: [Report; 58] = [
         Report::AllRedirects,
         Report::RedirectChains,
         Report::RedirectCanonicalChains,
@@ -117,6 +119,8 @@ impl Report {
         Report::HttpHeaderSummary,
         Report::CookieSummary,
         Report::Segments,
+        Report::LanguageErrors,
+        Report::LanguageErrorsSummary,
     ];
 
     /// The id used by the CLI, command ids and file names.
@@ -160,6 +164,8 @@ impl Report {
             Report::HttpHeaderSummary => "http_header_summary",
             Report::CookieSummary => "cookie_summary",
             Report::Segments => "segments_overview",
+            Report::LanguageErrors => "spelling_and_grammar_errors",
+            Report::LanguageErrorsSummary => "spelling_and_grammar_errors_summary",
         }
     }
 
@@ -214,6 +220,8 @@ impl Report {
             Report::HttpHeaderSummary => "HTTP Header Summary",
             Report::CookieSummary => "Cookie Summary",
             Report::Segments => "Segments Overview",
+            Report::LanguageErrors => "Spelling & Grammar Errors",
+            Report::LanguageErrorsSummary => "Spelling & Grammar Errors Summary",
         }
     }
 }
@@ -226,7 +234,7 @@ pub struct Table {
 }
 
 impl Table {
-    fn new(headers: &[&str]) -> Table {
+    pub(crate) fn new(headers: &[&str]) -> Table {
         Table { headers: headers.iter().map(|h| h.to_string()).collect(), rows: Vec::new() }
     }
 }
@@ -272,6 +280,8 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, th: &Thresholds, count
         R::AccessibilitySummary => accessibility(d),
         R::HttpHeaderSummary => headers(d),
         R::CookieSummary => cookies(d),
+        R::LanguageErrors => crate::proofing::errors_table(&d.records),
+        R::LanguageErrorsSummary => crate::proofing::summary_table(&d.records),
         R::Segments => crate::segments::table(&d.records, a, th, crate::segments::View::Overview),
     }
 }

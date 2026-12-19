@@ -8,6 +8,8 @@ use crate::theme::Theme;
 use crate::widgets::{DataTable, Glyph, TabSpec, TableState, light_button, overflow_button, placeholder, search_field, tab_strip};
 use crate::{DetailTab, Shell};
 use crawlcraft_core::{AnalysisOptions, Duplicate, PageRecord, TabId, Thresholds, pixels};
+use crawlcraft_engine::proofing::OnPage;
+use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{Command, LINK_HEADERS, LinkRow, LinkTable};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
@@ -62,7 +64,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
 fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     let urls = shell.selected_urls();
     let table = link_table(shell.detail_tab);
-    let exportable = !urls.is_empty() && (table.is_some() || shell.detail_tab == DetailTab::UrlDetails);
+    let language = shell.detail_tab == DetailTab::SpellingDetails;
+    let exportable = !urls.is_empty() && (table.is_some() || language || shell.detail_tab == DetailTab::UrlDetails);
     let tip = if urls.is_empty() {
         tr("No URL selected")
     } else if exportable {
@@ -74,13 +77,20 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
         match table {
             Some(table) => {
                 let path = shell.export_path(table.id(), "csv");
-                shell.run(Command::ExportLinks { table, urls, path });
+                shell.run(Command::ExportLinks { table, urls: urls.clone(), path });
+            }
+            None if language => {
+                let path = shell.export_path(Report::LanguageErrors.id(), "csv");
+                shell.run(Command::ExportLanguageErrors { urls: urls.clone(), path });
             }
             None => {
                 let path = shell.export_path("url_details", "csv");
-                shell.run(Command::ExportRows { tab: TabId::Internal, urls, path });
+                shell.run(Command::ExportRows { tab: TabId::Internal, urls: urls.clone(), path });
             }
         }
+    }
+    if language {
+        crate::proofing_panes::toolbar(shell, ui, &urls);
     }
     let half = ui.max_rect().width() / 2.0 - 8.0;
     ui.add_space((ui.available_width() - half).max(0.0));
@@ -105,6 +115,7 @@ enum Rows {
     Text(Vec<Vec<String>>),
     Shared(std::sync::Arc<TextRows>),
     Links(std::sync::Arc<Vec<LinkRow>>),
+    Language(std::sync::Arc<Vec<OnPage>>),
 }
 
 impl Rows {
@@ -113,6 +124,7 @@ impl Rows {
             Rows::Text(r) => r.len(),
             Rows::Shared(r) => r.len(),
             Rows::Links(r) => r.len(),
+            Rows::Language(r) => r.len(),
         }
     }
 
@@ -120,6 +132,7 @@ impl Rows {
         match self {
             Rows::Text(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
             Rows::Shared(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
+            Rows::Language(r) => r.get(row).map(|e| crate::proofing_panes::cell(e, col)).unwrap_or_default(),
             Rows::Links(r) => r
                 .get(row)
                 .map(|l| match col {
@@ -149,6 +162,12 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         let urls = shell.selected_urls();
         shell.detail_context((tab, urls.clone()));
         let rows = Rows::Links(shell.detail_links(table, urls));
+        return table_of(shell, ui, &rows, true);
+    }
+    if tab == DetailTab::SpellingDetails && record.is_some() {
+        let urls = shell.selected_urls();
+        shell.detail_context((tab, urls.clone()));
+        let rows = Rows::Language(crate::proofing_panes::details(shell, urls));
         return table_of(shell, ui, &rows, true);
     }
     shell.detail_context((tab, selected.iter().cloned().collect()));
@@ -209,6 +228,7 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
         DetailTab::DuplicateDetails => &["Address", "Similarity", "Type"],
         DetailTab::StructuredDataDetails => &["Property", "Value", "Severity", "Problem"],
         DetailTab::PageSpeedDetails => &crate::pagespeed::DETAILS,
+        DetailTab::SpellingDetails => &crate::proofing_panes::DETAILS,
         DetailTab::AccessibilityDetails => &["Rule", "Level", "Elements"],
         _ => &LINK_HEADERS,
     };
@@ -218,6 +238,7 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
         2 => vec![260.0, 900.0],
         _ if shell.detail_tab == DetailTab::StructuredDataDetails => vec![190.0, 190.0, 80.0, 520.0],
         _ if shell.detail_tab == DetailTab::PageSpeedDetails => vec![170.0, 330.0, 90.0, 110.0, 100.0, 80.0, 300.0],
+        _ if shell.detail_tab == DetailTab::SpellingDetails => vec![80.0, 130.0, 330.0, 220.0, 260.0, 120.0, 300.0],
         3 => vec![500.0, 160.0, 120.0],
         8 => vec![160.0, 260.0, 160.0, 80.0, 200.0, 70.0, 80.0, 80.0],
         n => vec![160.0; n],
@@ -228,7 +249,13 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
     state.ensure(&widths);
     let id = format!("detail_{:?}", shell.detail_tab);
     let name = tr(shell.detail_tab.title());
-    let empty = if has_url { tr("No data") } else { tr("No URL selected") };
+    let empty = if shell.detail_tab == DetailTab::SpellingDetails {
+        crate::proofing_panes::why_none(shell)
+    } else if has_url {
+        tr("No data")
+    } else {
+        tr("No URL selected")
+    };
     let sel = shell.detail_selection.clone();
     let marked = |r: usize| sel.rows.contains(&r);
     let ev = DataTable {
@@ -265,6 +292,10 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
 fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, usize)>) {
     if ui.button(tr("Copy")).clicked() {
         ui.ctx().copy_text(cell.map(|(r, c)| rows.cell(r, c)).unwrap_or_default());
+    }
+    if let Rows::Language(errors) = rows {
+        let picked: Vec<OnPage> = shell.detail_selection.rows.iter().filter_map(|&r| errors.get(r)).cloned().collect();
+        return crate::proofing_panes::menu(shell, ui, &picked);
     }
     let Rows::Links(links) = rows else { return };
     let picked: Vec<&LinkRow> = shell.detail_selection.rows.iter().filter_map(|&r| links.get(r)).collect();

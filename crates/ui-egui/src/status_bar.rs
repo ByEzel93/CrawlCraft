@@ -51,7 +51,11 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let api = shell.session.pagespeed_progress();
     // Nothing was crawled for some seconds, but PageSpeed tests still run.
     let testing = p.current_rate == 0.0 && api.running + api.waiting > 0;
-    let (label, frac) = if testing { crate::pagespeed::progress_text(&api) } else { (label, frac) };
+    let (label, frac) = match shell.session.language_progress() {
+        Some(p) => crate::proofing_panes::progress_text(p),
+        None if testing => crate::pagespeed::progress_text(&api),
+        None => (label, frac),
+    };
     crate::widgets::paint_progress(painter, bar, frac, &label, [Theme::c().header, Theme::accent_alpha(), Theme::c().text]);
     let archive = shell.session.save_problem().map(|(n, first)| (format!("{} {n}: {}", tr("Files not saved:"), crate::i18n::message(&first)), true));
     let stopped = api.halted.as_ref().map(|why| (crate::pagespeed::stopped_text(why), true));

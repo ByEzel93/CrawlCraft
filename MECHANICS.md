@@ -25,7 +25,7 @@ those are left out for now.
 | Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
 
 Not available yet: the Analytics, Search Console, Link Metrics and AI tabs;
-the Spelling & Grammar tabs; SERP, Compare and API modes; Visualisations. Each shows a plain note or a
+SERP, Compare and API modes; Visualisations. Each shows a plain note or a
 greyed-out item saying it isn't available.
 
 ## Theme
@@ -1118,6 +1118,11 @@ From the original's settings classes, its texts and its checker's bytecode; the 
 | Not checked | Code, `translate="no"`, text in another `lang`, names such as `crates.io` or `snake_case`, words in letters the language isn't written in, capitals, words with digits, addresses | Our choice |
 | Grammar | No capital is asked of a paragraph's first word, as headings and captions are fragments | Our choice |
 | Issues | Spelling Errors and Grammar Errors: Issue, Medium | Observed |
+| Details tab | The errors of at most 100 selected URLs: type, error, context, detail, suggestions, part of the page, address; a choice of one part | Observed |
+| Side tab | Each different error with its count, its URLs and their share of the checked pages; below it, how it stands on the first page that has it | Observed |
+| Checking again | Crawled pages are checked again from their kept source (the first 512 KB), with the settings and words as they are now; a note says when the settings changed since | Observed; the size is ours |
+| Ignoring | Ignore All adds the word to the configuration, Add to Dictionary to every crawl, Ignore Grammar Rule switches the rule off for the language. Each takes its errors off the results at once | Observed |
+| Accepted with an apostrophe | An accepted word also counts with what an apostrophe joins to it: `Wikipedia's`, `Vikipedi'nin`, `l'Arabica` | Our choice |
 | Dictionaries | English is built in (craft-proof's word list). 75 others are craft-i18n's Language packs, downloaded from GitHub on request, checked against their SHA-256 and kept in the app's folder. A Hunspell dictionary of the language that's already on the computer (the system's, LibreOffice's) is read before either, so results can differ a little between computers | Our choice |
 
 ## Tree view

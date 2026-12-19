@@ -118,6 +118,7 @@ impl Session {
         let mut s = self.lock();
         let config = saved.config.with_private_of(&current);
         s.rules = Arc::new(crawlcraft_core::rules::UrlRules::compile(&config).unwrap_or_default());
+        s.checked_with = config.spelling.clone();
         s.config = config;
         s.mode = saved.mode;
         s.start = saved.start.as_deref().and_then(|u| url::Url::parse(u).ok());

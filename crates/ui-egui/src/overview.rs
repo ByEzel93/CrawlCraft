@@ -30,7 +30,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
             }
         }
     });
-    if !matches!(shell.overview_tab, OverviewTab::Issues | OverviewTab::Segments | OverviewTab::Api | OverviewTab::Spelling) {
+    if shell.overview_tab == OverviewTab::Overview {
         search_row(shell, ui);
     }
     match shell.overview_tab {
@@ -65,10 +65,13 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
     if scroll_to {
         ui.data_mut(|d| d.insert_temp(collapsed_id, collapsed.clone()));
     }
+    // A search looks in the closed groups too.
+    let needle = shell.overview_search.trim().to_lowercase();
+    let closed = if needle.is_empty() { collapsed.clone() } else { HashSet::new() };
     let mut rows: Vec<TreeRow> = Vec::new();
     let group = |rows: &mut Vec<TreeRow>, depth: usize, label: String, key: &str| {
         rows.push(TreeRow { depth, label, urls: None, percent: None, group: Some(key.to_string()), target: None });
-        !collapsed.contains(key)
+        !closed.contains(key)
     };
     if group(&mut rows, 0, tr("Summary"), "summary") {
         let total = progress.total.max(1) as f32;
@@ -100,7 +103,7 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
         for tab in TabId::ALL.into_iter().filter(|t| t.supported()) {
             let key = format!("tab_{}", tab.id());
             rows.push(TreeRow { depth: 1, label: tr(tab.title()), urls: None, percent: None, group: Some(key.clone()), target: Some((tab, FilterId::All)) });
-            if collapsed.contains(&key) {
+            if closed.contains(&key) {
                 continue;
             }
             let all = counts.get(tab, FilterId::All);
@@ -129,11 +132,16 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
                 let label = side.map_or_else(|| tr("Internal & External"), |s| tr(s.label()));
                 let first = filters.iter().copied().find(|f| f.response_parts().is_some_and(|p| p.0 == side));
                 rows.push(TreeRow { depth: 2, label, urls: None, percent: None, group: Some(key.clone()), target: first.map(|f| (tab, f)) });
-                if !collapsed.contains(&key) {
+                if !closed.contains(&key) {
                     rows.extend(filters.iter().filter(|f| f.response_parts().is_some_and(|p| p.0 == side)).map(|&f| row(f, 3)));
                 }
             }
         }
+    }
+    if !needle.is_empty() {
+        let lines: Vec<(usize, bool)> = rows.iter().map(|r| (r.depth, r.label.to_lowercase().contains(&needle))).collect();
+        let mut keep = in_tree(&lines).into_iter();
+        rows.retain(|_| keep.next().unwrap_or_default());
     }
     let avail = ui.available_rect_before_wrap();
     // Tree and chart share the height about evenly, with a 40 pt gap between them.
@@ -144,9 +152,9 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
     let mut toggle: Option<String> = None;
     {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(tree_rect));
-        tree(shell, &mut child, &rows, &collapsed, &mut toggle, scroll_to);
+        tree(shell, &mut child, &rows, &closed, &mut toggle, scroll_to);
     }
-    if let Some(k) = toggle {
+    if let Some(k) = toggle.filter(|_| needle.is_empty()) {
         let mut c = collapsed.clone();
         if !c.remove(&k) {
             c.insert(k);
@@ -160,6 +168,26 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
         ui.painter().text(band.center(), Align2::CENTER_CENTER, title, Theme::font(Theme::FONT_CHART_TITLE), Theme::c().text);
     }
     ui.allocate_rect(avail, Sense::hover());
+}
+
+/// Which lines of a tree to show for a search, from each line's depth and whether it matches: those
+/// that match, with the groups they are in and all that is in them.
+fn in_tree(lines: &[(usize, bool)]) -> Vec<bool> {
+    let mut keep = vec![false; lines.len()];
+    for (i, &(depth, matches)) in lines.iter().enumerate() {
+        if !matches {
+            continue;
+        }
+        keep[i] = true;
+        keep.iter_mut().zip(lines).skip(i + 1).take_while(|(_, l)| l.0 > depth).for_each(|(k, _)| *k = true);
+        let mut above = depth;
+        for (k, l) in keep.iter_mut().zip(lines).take(i).rev() {
+            if l.0 < above {
+                (*k, above) = (true, l.0);
+            }
+        }
+    }
+    keep
 }
 
 /// The search field and back/forward buttons above the right pane's views.
@@ -577,8 +605,15 @@ fn response_times(shell: &mut Shell, ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
-    use super::slice_at;
+    use super::{in_tree, slice_at};
     use egui::vec2;
+
+    #[test]
+    fn a_search_shows_matches_in_their_groups_and_all_of_a_matching_group() {
+        // Summary > a; Crawl Data > Titles (matches) > x, y; H1 > z (matches), w.
+        let lines = [(0, false), (1, false), (0, false), (1, true), (2, false), (2, false), (1, false), (2, true), (2, false)];
+        assert_eq!(in_tree(&lines), [false, false, true, true, true, true, true, true, false]);
+    }
 
     #[test]
     fn a_point_on_the_ring_finds_the_slice_drawn_there() {

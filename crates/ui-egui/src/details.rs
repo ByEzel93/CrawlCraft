@@ -92,6 +92,9 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     if language {
         crate::proofing_panes::toolbar(shell, ui, &urls);
     }
+    if matches!(shell.detail_tab, DetailTab::SerpSnippet | DetailTab::RenderedPage | DetailTab::ViewSource) {
+        return;
+    }
     let half = ui.max_rect().width() / 2.0 - 8.0;
     ui.add_space((ui.available_width() - half).max(0.0));
     search_field(ui, &mut shell.detail_search, half, "detail_search", &tr("Search..."), true);
@@ -133,21 +136,28 @@ impl Rows {
             Rows::Text(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
             Rows::Shared(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
             Rows::Language(r) => r.get(row).map(|e| crate::proofing_panes::cell(e, col)).unwrap_or_default(),
-            Rows::Links(r) => r
-                .get(row)
-                .map(|l| match col {
-                    0 => tr(l.kind.label()),
-                    1 => l.from.clone(),
-                    2 => l.to.clone(),
-                    3 => l.anchor.clone(),
-                    4 => l.alt.clone(),
-                    5 => tr(if l.follow { "True" } else { "False" }),
-                    6 => l.status.clone(),
-                    _ => l.position.to_string(),
-                })
-                .unwrap_or_default(),
+            Rows::Links(r) => r.get(row).map(|l| link_cell(l, col)).unwrap_or_default(),
         }
     }
+}
+
+pub(crate) fn link_cell(l: &LinkRow, col: usize) -> String {
+    match col {
+        0 => tr(l.kind.label()),
+        1 => l.from.clone(),
+        2 => l.to.clone(),
+        3 => l.anchor.clone(),
+        4 => l.alt.clone(),
+        5 => tr(if l.follow { "True" } else { "False" }),
+        6 => l.status.clone(),
+        _ => l.position.to_string(),
+    }
+}
+
+/// The rows with a cell that contains `needle` (in lower case).
+pub(crate) fn containing(mut rows: TextRows, needle: &str) -> TextRows {
+    rows.retain(|r| needle.is_empty() || r.iter().any(|c| c.to_lowercase().contains(needle)));
+    rows
 }
 
 /// Draws the lower table for the selected URL; returns how many rows it shows.
@@ -216,7 +226,8 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         (DetailTab::HttpHeaders, Some(r)) => r.headers.iter().map(|(k, v)| vec![k.clone(), v.clone()]).collect(),
         _ => Vec::new(),
     };
-    table_of(shell, ui, &Rows::Text(rows), record.is_some())
+    let rows = Rows::Text(containing(rows, &shell.detail_needle()));
+    table_of(shell, ui, &rows, record.is_some())
 }
 
 /// Draws the lower table with its selection, keys and context menu; returns how many rows it has.
@@ -249,7 +260,9 @@ fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize
     state.ensure(&widths);
     let id = format!("detail_{:?}", shell.detail_tab);
     let name = tr(shell.detail_tab.title());
-    let empty = if shell.detail_tab == DetailTab::SpellingDetails {
+    let empty = if has_url && !shell.detail_needle().is_empty() {
+        tr("Nothing matches the search")
+    } else if shell.detail_tab == DetailTab::SpellingDetails {
         crate::proofing_panes::why_none(shell)
     } else if has_url {
         tr("No data")

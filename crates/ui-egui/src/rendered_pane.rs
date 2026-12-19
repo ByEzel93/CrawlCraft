@@ -4,7 +4,7 @@
 use crawlcraft_core::PageRecord;
 use crawlcraft_engine::Command;
 use crawlcraft_engine::bulk::PageFile;
-use crawlcraft_engine::reports::page_resources;
+use crawlcraft_engine::reports::{DetailTable, page_resources};
 use egui::{Stroke, Ui};
 
 use crate::Shell;
@@ -37,7 +37,7 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
         for (kind, label) in KINDS {
             if dropdown_item(ui, kind == all, &tr(label), None).clicked() && kind != all {
                 shell.rendered.all = kind;
-                shell.page_rows = None;
+                shell.detail_rows = None;
             }
         }
     });
@@ -47,8 +47,9 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     if light_button(ui, &tr("Export"), 94.5, Glyph::Upload, one.is_some()).on_hover_text(tip).clicked()
         && let Some(url) = one
     {
-        let path = shell.export_path(if all { "all_resources" } else { "blocked_resources" }, "csv");
-        shell.run(Command::ExportResources { url, all, path });
+        let table = if all { DetailTable::AllResources } else { DetailTable::BlockedResources };
+        let path = shell.export_path(table.id(), "csv");
+        shell.run(Command::ExportDetails { table, urls: vec![url], path });
     }
 }
 
@@ -77,7 +78,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) -> usize {
     }
     let area = ui.available_rect_before_wrap();
     let (left, right) = widgets::split(ui, "rendered_edge", area, &mut shell.rendered.share, true);
-    let rows = Rows::Shared(shell.page_rows(r, if shell.rendered.all { |r| files(r, true) } else { |r| files(r, false) }));
+    let all = shell.rendered.all;
+    let rows = Rows::Shared(shell.detail_rows(std::slice::from_ref(&r.address), |d, _| d.get(&r.address).map(|r| files(r, all)).unwrap_or_default()));
     let shown = table_of(shell, &mut ui.new_child(egui::UiBuilder::new().max_rect(left)), &rows, true);
     ui.painter().vline(right.left(), right.y_range(), Stroke::new(1.0, Theme::c().border));
     picture(shell, &mut ui.new_child(egui::UiBuilder::new().max_rect(right)), r);

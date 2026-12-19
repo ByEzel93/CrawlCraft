@@ -239,6 +239,79 @@ impl Table {
     }
 }
 
+/// A table of the lower window, for the pages it's shown for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DetailTable {
+    BlockedResources,
+    AllResources,
+    Headers,
+    Cookies,
+    Duplicates,
+    StructuredData,
+}
+
+impl DetailTable {
+    /// A file name for it.
+    pub fn id(self) -> &'static str {
+        match self {
+            DetailTable::BlockedResources => "blocked_resources",
+            DetailTable::AllResources => "all_resources",
+            DetailTable::Headers => "http_headers",
+            DetailTable::Cookies => "cookies",
+            DetailTable::Duplicates => "duplicates",
+            DetailTable::StructuredData => "structured_data_details",
+        }
+    }
+
+    pub fn build(self, d: &CrawlData, options: &AnalysisOptions, urls: &[String]) -> Table {
+        let pages = || urls.iter().filter_map(|u| d.get(u));
+        match self {
+            DetailTable::BlockedResources | DetailTable::AllResources => {
+                Table { rows: pages().flat_map(|r| page_resources(r, self == DetailTable::AllResources).rows).collect(), ..Table::new(&RESOURCE_HEADERS) }
+            }
+            DetailTable::Headers => headers_of(pages()),
+            DetailTable::Cookies => cookies_of(pages()),
+            DetailTable::Duplicates => duplicates(d, options, urls, usize::MAX),
+            DetailTable::StructuredData => structured_items(d, |r| urls.contains(&r.address)),
+        }
+    }
+}
+
+/// A page's request headers, or its response headers after its status.
+pub fn page_headers(r: &PageRecord, response: bool) -> Vec<(String, String)> {
+    if !response {
+        return r.request_headers.to_vec();
+    }
+    let shown = r.shown_headers();
+    let status = [("Status".into(), r.status.clone()), ("Status Code".into(), r.status_code.to_string())];
+    status.into_iter().filter(|_| !shown.is_empty()).chain(shown.iter().cloned()).collect()
+}
+
+fn headers_of<'a>(pages: impl Iterator<Item = &'a PageRecord>) -> Table {
+    let mut t = Table::new(&["Address", "Message", "Header Name", "Header Value"]);
+    for r in pages {
+        for (response, message) in [(false, "Request"), (true, "Response")] {
+            t.rows.extend(page_headers(r, response).into_iter().map(|(name, value)| vec![r.address.clone(), message.into(), name, value]));
+        }
+    }
+    t
+}
+
+/// The column names of [`cookies_of`], in English.
+pub const COOKIE_HEADERS: [&str; 9] = ["Address", "Cookie Name", "Cookie Value", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite"];
+
+/// The cookies the responses of these pages set.
+pub fn cookies_of<'a>(pages: impl IntoIterator<Item = &'a PageRecord>) -> Table {
+    let yes_no = |b: bool| if b { "True" } else { "False" }.to_string();
+    let mut t = Table::new(&COOKIE_HEADERS);
+    for r in pages {
+        for k in r.cookies() {
+            t.rows.push(vec![r.address.clone(), k.name, k.value, k.domain, k.path, k.expiry, yes_no(k.secure), yes_no(k.http_only), k.same_site]);
+        }
+    }
+    t
+}
+
 /// The column names of [`page_resources`], in English.
 pub const RESOURCE_HEADERS: [&str; 6] = ["Resource", "Status Code", "Status", "Size (Bytes)", "Transferred (Bytes)", "Content Type"];
 
@@ -938,9 +1011,7 @@ fn cookies(d: &CrawlData) -> Table {
     let mut order = Vec::new();
     for r in &d.records {
         for c in r.cookies() {
-            let host = url::Url::parse(&r.address).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
-            let domain = if c.domain.is_empty() { host } else { c.domain.clone() };
-            let key = (c.name.clone(), domain, c.path.clone());
+            let key = (c.name.clone(), c.domain.clone(), c.path.clone());
             let e = seen.entry(key.clone()).or_insert_with(|| {
                 order.push(key);
                 (c, 0, r.address.as_str())

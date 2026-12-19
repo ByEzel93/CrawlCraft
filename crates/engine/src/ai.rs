@@ -493,6 +493,7 @@ mod tests {
             status,
             reason: "Reason".into(),
             headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            asked: Vec::new(),
             body: body.as_bytes().to_vec(),
             transferred: 0,
             body_error: None,

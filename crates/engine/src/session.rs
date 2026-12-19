@@ -1248,6 +1248,7 @@ fn basics(r: &mut PageRecord, f: &mut Fetched, config: &CrawlConfig) {
     r.status_code = f.status;
     r.status = std::mem::take(&mut f.reason);
     r.headers = std::mem::take(&mut f.headers);
+    r.request_headers = crawlcraft_core::page::sent(std::mem::take(&mut f.asked));
     r.response_time_ms = f.elapsed_ms;
     r.http_version = std::mem::take(&mut f.http_version);
     // A compressed answer's Content-Length is the compressed size.

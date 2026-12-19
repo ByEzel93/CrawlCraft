@@ -18,6 +18,7 @@ pub mod dashboard_widgets;
 pub mod debug_window;
 pub mod details;
 pub mod duplicate_pane;
+pub mod headers_pane;
 pub mod i18n;
 pub mod issue_details;
 pub mod issues_pane;
@@ -202,8 +203,8 @@ impl OverviewTab {
 /// What the visible rows depend on: data generation, tab, filter, search text and sort.
 type RowKey = (u64, TabId, FilterId, String, Option<(usize, bool)>);
 
-/// What a lower tab's lines about a page depend on: tab, view generation, URL and search.
-type PageRowsKey = (DetailTab, u64, String, String);
+/// What a lower tab's lines depend on: tab, view generation, URLs and search.
+type DetailRowsKey = (DetailTab, u64, Vec<String>, String);
 
 /// The rows of the current tab and filter, sorted, cached by data generation.
 #[derive(Default)]
@@ -242,9 +243,8 @@ pub struct Shell {
     detail_context: Option<(DetailTab, Vec<String>, String)>,
     /// The link tables of the lower window.
     pub links: link_panes::State,
-    /// The structured data or PageSpeed lines shown in the lower window, by tab, data generation and
-    /// address.
-    page_rows: Option<(PageRowsKey, Arc<details::TextRows>)>,
+    /// The lines a lower tab shows, kept while nothing they depend on changes.
+    detail_rows: Option<(DetailRowsKey, Arc<details::TextRows>)>,
     /// A double-clicked cell shown whole: (column, value).
     pub cell_popup: Option<(String, String)>,
     pub detail_table: TableState,
@@ -262,6 +262,7 @@ pub struct Shell {
     pub rendered: rendered_pane::State,
     pub duplicates: duplicate_pane::State,
     pub structured: structured_pane::State,
+    pub headers: headers_pane::State,
     /// The Image Details tab's picture.
     pub picture: picture_pane::State,
     pub config_draft: CrawlConfig,
@@ -336,7 +337,7 @@ impl Default for Shell {
             detail_selection: widgets::RowSelection::default(),
             detail_context: None,
             links: Default::default(),
-            page_rows: None,
+            detail_rows: None,
             cell_popup: None,
             detail_tab: DetailTab::UrlDetails,
             detail_table: TableState::default(),
@@ -351,6 +352,7 @@ impl Default for Shell {
             rendered: Default::default(),
             duplicates: Default::default(),
             structured: Default::default(),
+            headers: Default::default(),
             picture: Default::default(),
             config_draft,
             config_ui: config_window::State::default(),
@@ -558,16 +560,22 @@ impl Shell {
         self.session.with_data(|d| rows.iter().filter_map(|&i| d.records.get(i)).filter(|r| sel.contains(&r.address)).map(|r| r.address.clone()).collect())
     }
 
-    /// The lower tab's lines about a page, worked out by `make` again only when they change.
-    fn page_rows(&mut self, r: &crawlcraft_core::PageRecord, make: fn(&crawlcraft_core::PageRecord) -> details::TextRows) -> Arc<details::TextRows> {
-        let key = (self.detail_tab, self.session.view_generation(), r.address.clone(), self.detail_needle());
-        if let Some((k, rows)) = &self.page_rows
+    /// The lower tab's lines about these pages, worked out by `make` again only when they change.
+    fn detail_rows(
+        &mut self,
+        urls: &[String],
+        make: impl FnOnce(&crawlcraft_engine::session::CrawlData, &crawlcraft_core::AnalysisOptions) -> details::TextRows,
+    ) -> Arc<details::TextRows> {
+        let key = (self.detail_tab, self.session.view_generation(), urls.to_vec(), self.detail_needle());
+        if let Some((k, rows)) = &self.detail_rows
             && *k == key
         {
             return rows.clone();
         }
-        let rows = Arc::new(details::containing(make(r), &key.3));
-        self.page_rows = Some((key, rows.clone()));
+        let analysis = self.analysis();
+        let found = self.session.with_data(|d| make(d, &analysis.options));
+        let rows = Arc::new(details::containing(found, &key.3));
+        self.detail_rows = Some((key, rows.clone()));
         rows
     }
 

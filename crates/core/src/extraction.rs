@@ -138,9 +138,23 @@ impl PageRecord {
         if self.has(Item::HttpHeaders) { &self.headers } else { &[] }
     }
 
-    /// The cookies the response set.
+    /// The cookies the response set, each with the host it is for and how long it lasts.
     pub fn cookies(&self) -> Vec<crate::cookies::Cookie> {
-        if self.has(Item::Cookies) { crate::cookies::from_headers(&self.headers) } else { Vec::new() }
+        if !self.has(Item::Cookies) {
+            return Vec::new();
+        }
+        let mut found = crate::cookies::from_headers(&self.headers);
+        if !found.is_empty() {
+            let host = url::Url::parse(&self.address).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+            let sent = crate::cookies::sent_at(&self.headers);
+            for c in &mut found {
+                c.expiry = c.lasts(sent);
+                if c.domain.is_empty() {
+                    c.domain.clone_from(&host);
+                }
+            }
+        }
+        found
     }
 
     /// The page's kept HTML: the rendered one where the page was rendered.
@@ -158,10 +172,11 @@ impl PageRecord {
         }
         self.left_out.clone_from(items);
         if !self.has(Item::HttpHeaders) {
+            self.request_headers = Default::default();
             let cookies = self.has(Item::Cookies);
             self.headers.retain(|(name, _)| {
                 let is = |n: &&str| name.eq_ignore_ascii_case(n);
-                CHECKED_HEADERS.iter().any(&is) || (cookies && is(&"set-cookie"))
+                CHECKED_HEADERS.iter().any(&is) || (cookies && (is(&"set-cookie") || is(&"date")))
             });
         }
     }

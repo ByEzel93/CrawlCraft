@@ -1451,6 +1451,19 @@ From the original's panel classes and texts.
 - A screenshot too tall to be seen whole is shown by its width and scrolled (ours). Its
   context menu saves it, as PNG (the original saves JPG).
 
+## HTTP Headers and Cookies tabs, and empty link tables
+
+- HTTP Headers has two tables, the request's headers and the response's, each Header Name and Header Value;
+  the response's begin with Status and Status Code. The context menu copies a name or a value (jar).
+- The request's headers are those that went over the network. The values of those that hold a password, a
+  key or a cookie are not kept, and the table says so (ours).
+- Cookies lists the cookies of every selected URL, with its address (jar).
+- A cookie's expiry is how long it lasts from the response on, in the largest of days, hours, minutes and
+  seconds that fits; or that it ends with the session, or at once (jar). It is counted from the response's
+  `Date`; without one, `Expires` is shown as written (ours). `Max-Age` goes before `Expires` (RFC 6265, 5.3).
+- Both tabs say when the configuration doesn't keep what they show. Inlinks and Outlinks, when empty, list
+  what the reason may be (jar).
+
 ## Structured Data Details tab
 
 - A tree of the page's items and their properties, beside the issues of the picked row: validation type,

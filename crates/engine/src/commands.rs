@@ -7,6 +7,7 @@ use crawlcraft_core::{FilterId, Scope, TabId};
 
 use crate::export;
 use crate::links::LinkTable;
+use crate::reports::DetailTable;
 use crate::session::Session;
 
 /// A registered command id with its description.
@@ -131,19 +132,9 @@ pub enum Command {
         urls: Vec<String>,
         path: PathBuf,
     },
-    /// Writes the files a page asked for while it was rendered: all, or those it did without.
-    ExportResources {
-        url: String,
-        all: bool,
-        path: PathBuf,
-    },
-    /// Writes the structured data of these pages.
-    ExportStructured {
-        urls: Vec<String>,
-        path: PathBuf,
-    },
-    /// Writes the pages that duplicate these.
-    ExportDuplicates {
+    /// Writes a table of the lower window for these pages.
+    ExportDetails {
+        table: DetailTable,
         urls: Vec<String>,
         path: PathBuf,
     },
@@ -233,9 +224,7 @@ impl Command {
             Command::ExportRows { .. } => "export.rows",
             Command::ExportLinks { .. } => "export.links",
             Command::ExportLanguageErrors { .. } => "export.language_errors",
-            Command::ExportResources { .. } => "export.resources",
-            Command::ExportStructured { .. } => "export.structured",
-            Command::ExportDuplicates { .. } => "export.duplicates",
+            Command::ExportDetails { .. } => "export.details",
             Command::ExportSource { .. } => "export.source",
             Command::ExportSitemap(_) => "export.sitemap",
             Command::ExportImagesSitemap(_) => "export.images_sitemap",
@@ -346,16 +335,9 @@ impl Session {
                 let table = self.with_data(|d| crate::proofing::errors_table(urls.iter().filter_map(|u| d.get(u))));
                 write_table(&table, &path)
             }
-            Command::ExportResources { url, all, path } => {
-                let table = self.with_data(|d| d.get(&url).map(|r| crate::reports::page_resources(r, all)));
-                write_table(&table.ok_or("This URL isn't in the crawl")?, &path)
-            }
-            Command::ExportStructured { urls, path } => {
-                write_table(&self.with_data(|d| crate::reports::structured_items(d, |r| urls.contains(&r.address))), &path)
-            }
-            Command::ExportDuplicates { urls, path } => {
+            Command::ExportDetails { table, urls, path } => {
                 let analysis = self.analysis();
-                write_table(&self.with_data(|d| crate::reports::duplicates(d, &analysis.options, &urls, usize::MAX)), &path)
+                write_table(&self.with_data(|d| table.build(d, &analysis.options, &urls)), &path)
             }
             Command::ExportSource { url, rendered, what, path } => {
                 let config = self.config();

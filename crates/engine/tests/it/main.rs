@@ -1425,6 +1425,45 @@ fn cookies_are_sent_back_only_when_storage_keeps_them() {
 }
 
 #[test]
+fn the_headers_sent_are_kept_without_what_is_secret() {
+    use crawlcraft_core::extraction::Item;
+    use crawlcraft_engine::reports::DetailTable;
+    let base = serve_cookies();
+    let run = |left_out: Option<Item>| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        (c.max_threads, c.cookie_storage) = (1, crawlcraft_core::CookieStorage::Persistent);
+        c.http_headers = [("Authorization", "Bearer hush"), ("Accept-Language", "tr")].map(|(k, v)| (k.into(), v.into())).into();
+        c.not_extracted = left_out.into_iter().collect();
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s
+    };
+    let next = vec![format!("{base}/next")];
+    let table = |s: &mut Session| {
+        let a = s.analysis();
+        s.with_data(|d| DetailTable::Headers.build(d, &a.options, &next)).rows
+    };
+    let mut s = run(None);
+    let rows = table(&mut s);
+    let value = |message: &str, name: &str| rows.iter().find(|r| r[1] == message && r[2].eq_ignore_ascii_case(name)).map(|r| r[3].as_str());
+    assert_eq!(value("Request", "Accept-Language"), Some("tr"));
+    assert_eq!(value("Request", "User-Agent"), Some(s.config().user_agent.as_str()));
+    assert_eq!((value("Request", "Authorization"), value("Request", "Cookie")), (Some("(not kept)"), Some("(not kept)")));
+    assert_eq!((value("Response", "Status Code"), value("Response", "Content-Type")), (Some("200"), Some("text/html")));
+
+    let file = std::env::temp_dir().join(format!("crawlcraft-headers-{}.crawlcraft", std::process::id()));
+    s.dispatch(Command::SaveCrawl(file.clone())).expect("save");
+    let mut opened = Session::default();
+    opened.dispatch(Command::OpenCrawl(file.clone())).expect("open");
+    assert_eq!(table(&mut opened), rows);
+    let _ = std::fs::remove_file(&file);
+
+    assert!(table(&mut run(Some(Item::HttpHeaders))).is_empty());
+}
+
+#[test]
 fn what_extraction_leaves_out_is_not_in_the_crawl() {
     use crawlcraft_core::extraction::Item;
     let base = serve_noindex();

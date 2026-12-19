@@ -1,5 +1,8 @@
 //! The record kept for every URL the crawl meets.
 
+use std::cell::RefCell;
+use std::sync::Arc;
+
 use crate::rich::Detected;
 use crate::structured::{Finding, Severity};
 
@@ -243,17 +246,17 @@ pub struct LinkRecord {
     /// The page area the link is in (Custom Link Positions); empty for one that isn't in the
     /// page's content, as a redirect or canonical.
     #[serde(default)]
-    pub position: std::sync::Arc<str>,
+    pub position: Arc<str>,
     /// The open elements from `html` down to the link's own.
     #[serde(default)]
-    pub path: std::sync::Arc<str>,
+    pub path: Arc<str>,
     /// The element's `title`, `target` and `rel`; empty without one.
     #[serde(default)]
-    pub title: std::sync::Arc<str>,
+    pub title: Arc<str>,
     #[serde(default)]
-    pub target: std::sync::Arc<str>,
+    pub target: Arc<str>,
     #[serde(default)]
-    pub rel: std::sync::Arc<str>,
+    pub rel: Arc<str>,
     #[serde(default)]
     pub path_type: PathType,
     #[serde(default)]
@@ -334,6 +337,34 @@ impl StructuredData {
     }
 }
 
+pub type Headers = Vec<(String, String)>;
+
+/// What stands in a request header for a value that isn't kept.
+pub const NOT_KEPT: &str = "(not kept)";
+
+/// A request's headers as they are kept: passwords, keys and cookies are left out. Requests mostly
+/// send the same ones, which are then kept once.
+pub fn sent(mut headers: Headers) -> Arc<Headers> {
+    thread_local! {
+        static LAST: RefCell<Arc<Headers>> = RefCell::default();
+    }
+    for (name, value) in &mut headers {
+        if crate::config::is_secret_header(name) {
+            *value = NOT_KEPT.into();
+        }
+    }
+    LAST.with_borrow_mut(|last| {
+        if **last != headers {
+            *last = Arc::new(headers);
+        }
+        last.clone()
+    })
+}
+
+fn read_sent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Arc<Headers>, D::Error> {
+    serde::Deserialize::deserialize(d).map(sent)
+}
+
 /// Everything known about one URL.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -375,6 +406,9 @@ pub struct PageRecord {
     pub language: Option<String>,
     pub http_version: String,
     pub headers: Vec<(String, String)>,
+    /// What the crawler sent, without what is secret ([`sent`]).
+    #[serde(deserialize_with = "read_sent")]
+    pub request_headers: Arc<Headers>,
     pub last_modified: Option<String>,
     /// robots.txt disallows the URL, so it wasn't fetched (Respect robots.txt).
     pub blocked_by_robots: bool,
@@ -474,7 +508,7 @@ pub struct JsAudit {
     /// Text elements below the contrast the WCAG AA level asks for.
     pub contrast_fails: u32,
     /// PNG of the rendered window.
-    pub screenshot: Option<std::sync::Arc<Vec<u8>>>,
+    pub screenshot: Option<Arc<Vec<u8>>>,
 }
 
 impl JsAudit {
@@ -601,6 +635,7 @@ impl PageRecord {
             language: None,
             http_version: String::new(),
             headers: Vec::new(),
+            request_headers: Arc::default(),
             last_modified: None,
             blocked_by_robots: false,
             robots_disallowed: false,

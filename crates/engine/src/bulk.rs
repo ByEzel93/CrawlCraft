@@ -331,7 +331,7 @@ impl Bulk {
             Bulk::Links(TabId::Links, _) => empty_anchors(c),
             Bulk::Links(TabId::Sitemaps, filter) => in_sitemaps(c, filter),
             Bulk::ResponseHeaders => headers(d),
-            Bulk::Cookies => cookies(d),
+            Bulk::Cookies => reports::cookies_of(&d.records),
             Bulk::Structured(filter) => reports::structured_items(d, |r| c.shows(TabId::StructuredData, filter, r)),
             Bulk::ExactDuplicates => exact_duplicates(c),
             Bulk::NearDuplicates => near_duplicates(c),
@@ -509,19 +509,6 @@ fn headers(d: &CrawlData) -> Table {
     let mut t = Table::new(&["Address"]);
     t.headers.extend(names);
     Table { rows, ..t }
-}
-
-/// Every cookie every response set.
-fn cookies(d: &CrawlData) -> Table {
-    let yes_no = |b: bool| if b { "True" } else { "False" }.to_string();
-    let mut t = Table::new(&["Address", "Cookie Name", "Cookie Value", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite"]);
-    for r in &d.records {
-        for k in r.cookies() {
-            let domain = if k.domain.is_empty() { r.base().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default() } else { k.domain };
-            t.rows.push(vec![r.address.clone(), k.name, k.value, domain, k.path, k.expiry, yes_no(k.secure), yes_no(k.http_only), k.same_site]);
-        }
-    }
-    t
 }
 
 /// Every page with each page that has the same text.

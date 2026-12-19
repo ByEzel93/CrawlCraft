@@ -6,23 +6,45 @@ use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, NextTi
 
 /// No answer's head is longer than this; what goes past it isn't kept.
 const MAX_HEAD: usize = 256 * 1024;
+/// What ends a head.
+const END: &[u8] = b"\r\n\r\n";
 
-/// The answer being read: its head, and how many bytes followed it.
+/// A request's head, then the answer being read: its head, and how many bytes followed it.
 #[derive(Debug, Default)]
 struct Answer {
+    asked: Vec<u8>,
     head: Vec<u8>,
     complete: bool,
     body: u64,
 }
 
 impl Answer {
+    /// Bytes of the request on their way out; its body isn't kept.
+    fn ask(&mut self, bytes: &[u8]) {
+        if self.asked.len() > MAX_HEAD || self.asked.ends_with(END) {
+            return;
+        }
+        // The end of the head may be split between two writes.
+        let from = self.asked.len().saturating_sub(END.len() - 1);
+        self.asked.extend_from_slice(bytes);
+        if let Some(end) = self.asked[from..].windows(END.len()).position(|w| w == END) {
+            self.asked.truncate(from + end + END.len());
+        }
+    }
+
+    /// The request's headers, as they were sent.
+    fn asked(&self) -> Vec<(String, String)> {
+        let head = String::from_utf8_lossy(&self.asked);
+        head.lines().skip(1).filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).collect()
+    }
+
     fn add(&mut self, bytes: &[u8]) {
         if self.complete {
             self.body += bytes.len() as u64;
             return;
         }
         self.head.extend_from_slice(bytes);
-        if let Some(end) = self.head.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4) {
+        if let Some(end) = self.head.windows(END.len()).position(|w| w == END).map(|i| i + END.len()) {
             let rest = self.head.split_off(end);
             // An interim answer (103 Early Hints) comes before the real one.
             if self.head.split(|b| *b == b' ').nth(1).is_some_and(|code| code.starts_with(b"1")) {
@@ -63,6 +85,11 @@ impl Wire {
         self.with(|a| a.header(name))
     }
 
+    /// The headers of the request.
+    pub fn asked(&self) -> Vec<(String, String)> {
+        self.with(|a| a.asked())
+    }
+
     /// The bytes of the body as they came, compressed if they were.
     pub fn body_bytes(&self) -> u64 {
         self.with(|a| a.body)
@@ -77,7 +104,7 @@ impl<In: Transport> Connector<In> for Wire {
     }
 }
 
-/// A connection whose incoming bytes are counted.
+/// A connection whose bytes are looked at.
 #[derive(Debug)]
 pub struct Watched<T> {
     inner: T,
@@ -90,6 +117,9 @@ impl<T: Transport> Transport for Watched<T> {
     }
 
     fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
+        if let Some(bytes) = self.inner.buffers().output().get(..amount) {
+            self.wire.with(|a| a.ask(bytes));
+        }
         self.inner.transmit_output(amount, timeout)
     }
 
@@ -114,6 +144,17 @@ impl<T: Transport> Transport for Watched<T> {
 #[cfg(test)]
 mod tests {
     use super::Answer;
+
+    #[test]
+    fn a_requests_headers_are_read_without_its_body() {
+        let sent = b"POST /a HTTP/1.1\r\nHost: a.test\r\nAccept: */*\r\n\r\nX: 1\r\n\r\n";
+        for step in [1, 7, sent.len()] {
+            let mut a = Answer::default();
+            sent.chunks(step).for_each(|c| a.ask(c));
+            let found = a.asked();
+            assert_eq!(found.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(), [("Host", "a.test"), ("Accept", "*/*")], "in steps of {step}");
+        }
+    }
 
     #[test]
     fn the_head_and_the_body_are_told_apart_however_the_bytes_arrive() {

@@ -70,7 +70,7 @@ impl Renderer {
                 .ok_or_else(|| "JavaScript rendering needs Google Chrome or Chromium, and neither was found on this computer.".to_string())?,
         };
         let (width, height) = config.render.window();
-        Ok(Renderer { browser: Browser::launch(&path, width, height)?, sizes: Mutex::default() })
+        Ok(Renderer { browser: Browser::launch(&path, width, height, config.system.proxy.as_ref())?, sizes: Mutex::default() })
     }
 
     /// Opens `url`, waits as configured, runs the snippets for `content_type`, and reads the rendered

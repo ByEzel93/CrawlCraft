@@ -12,6 +12,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use crawlcraft_core::ProxySettings;
 use serde_json::{Value, json};
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Message, WebSocket};
@@ -64,6 +65,12 @@ fn candidates() -> Vec<PathBuf> {
     std::env::split_paths(&path).flat_map(|dir| names.iter().map(move |n| dir.join(n))).collect()
 }
 
+/// The `--proxy-server` value for the Settings' proxy. Credentials are not passed: Chrome would ask
+/// for them and nothing answers, so a page fails instead of going direct.
+fn proxy_server(proxy: &ProxySettings) -> String {
+    format!("{}:{}", proxy.host.trim(), proxy.port)
+}
+
 /// A running browser, ended (and its temporary profile removed) when dropped.
 pub struct Browser {
     child: Mutex<Child>,
@@ -80,7 +87,7 @@ impl std::fmt::Debug for Browser {
 
 impl Browser {
     /// Starts `exe` without a window, with a fresh profile, and waits until it listens.
-    pub fn launch(exe: &Path, width: u32, height: u32) -> Result<Browser, String> {
+    pub fn launch(exe: &Path, width: u32, height: u32, proxy: Option<&ProxySettings>) -> Result<Browser, String> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let profile = std::env::temp_dir().join(format!("crawlcraft-chrome-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&profile);
@@ -108,6 +115,9 @@ impl Browser {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if let Some(p) = proxy {
+            command.arg(format!("--proxy-server={}", proxy_server(p)));
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -302,5 +312,18 @@ impl Drop for Page {
         if let Some((http, url)) = self.close.take() {
             let _ = http.get(&url).call();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_proxy_is_given_to_the_browser_as_its_host_and_port() {
+        let p = ProxySettings { host: " proxy.corp ".into(), port: 3128, credentials: None };
+        assert_eq!(proxy_server(&p), "proxy.corp:3128");
+        let with_login = ProxySettings { credentials: Some(("user".into(), "secret".into())), ..p };
+        assert_eq!(proxy_server(&with_login), proxy_server(&p));
     }
 }

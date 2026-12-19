@@ -141,6 +141,9 @@ struct CrawlArgs {
     /// Check every page in this language (`en-gb`, `tr`) instead of the one its `lang` names.
     #[arg(long, value_name = "TAG")]
     language: Option<String>,
+    /// The site is hosted on green energy: count less CO2 for its pages (this isn't checked).
+    #[arg(long)]
+    green_hosting: bool,
     /// Render pages with JavaScript in an installed Chrome or Chromium (fills the JavaScript tab).
     #[arg(long)]
     javascript: bool,
@@ -212,6 +215,7 @@ fn main() -> ExitCode {
                 check_spelling,
                 check_grammar,
                 language,
+                green_hosting,
                 javascript,
                 pagespeed,
                 links,
@@ -285,6 +289,7 @@ fn main() -> ExitCode {
                 check_spelling,
                 check_grammar,
                 language,
+                green_hosting,
                 javascript,
                 pagespeed,
                 links,
@@ -353,6 +358,7 @@ struct Options {
     check_spelling: bool,
     check_grammar: bool,
     language: Option<String>,
+    green_hosting: bool,
     javascript: bool,
     pagespeed: Option<String>,
     links: bool,
@@ -492,6 +498,7 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
             return Err(format!("--pagespeed needs an API key in the environment variable {}", crawlcraft_engine::pagespeed::KEY_VARIABLE));
         }
     }
+    c.green_hosting |= o.green_hosting;
     if o.javascript {
         c.render.mode = crawlcraft_core::Rendering::JavaScript;
     }

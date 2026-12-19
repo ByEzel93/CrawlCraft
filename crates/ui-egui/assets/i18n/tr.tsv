@@ -1836,3 +1836,6 @@ There are no crawled pages to check	Denetlenecek taranmış sayfa yok
 This report needs the spelling or grammar check: switch it on in Configuration › Content › Spelling & Grammar	Bu rapor yazım veya dil bilgisi denetimini gerektirir: Yapılandırma › İçerik › Yazım ve Dil Bilgisi sayfasında açın
 Detail	Ayrıntı
 Nothing matches the search	Aramayla eşleşen bir şey yok
+Transferred (bytes)	Aktarılan (bayt)
+Total Transferred (bytes)	Toplam Aktarılan (bayt)
+Turn on if the site is hosted on green energy: its pages then count as less CO2. This isn't checked.	Site yeşil enerjiyle barındırılıyorsa açın: sayfaları daha az CO2 sayılır. Doğruluğu denetlenmez.

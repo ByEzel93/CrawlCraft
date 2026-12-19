@@ -320,7 +320,8 @@ pub(crate) fn ended_by(name: &str) -> &'static [&'static str] {
     match name {
         "li" => &["li"],
         "dt" | "dd" => &["dt", "dd"],
-        "tr" => &["tr", "td", "th"],
+        // The row, and its open cell with it: ending only the cell would nest the new row in the old one.
+        "tr" => &["tr"],
         "td" | "th" => &["td", "th"],
         "option" => &["option"],
         "address" | "article" | "aside" | "blockquote" | "div" | "dl" | "fieldset" | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header"
@@ -912,6 +913,16 @@ mod tests {
         assert_eq!(text("li:first-child, a[href^='/']"), vec!["One", "A"]);
         assert_eq!(d.select("div.wrap.big > p").unwrap().len(), 2);
         assert!(d.select("a[").is_none());
+    }
+
+    #[test]
+    fn an_unclosed_row_ends_when_the_next_row_starts() {
+        let d = Dom::parse("<table><tr><td>a<tr><th>b<tr><td>c</table>");
+        let text = |sel: &str| d.select(sel).unwrap().iter().map(|&n| d.text_of(n)).collect::<Vec<_>>();
+        assert_eq!(text("table > tr"), ["a", "b", "c"]);
+        assert!(text("tr tr").is_empty(), "no row inside another");
+        let nested = Dom::parse("<table><tr><td><table><tr><td>in<tr><td>in2</table>out</table>");
+        assert_eq!(nested.select("td > table > tr").unwrap().len(), 2, "a row inside a cell's own table stays there");
     }
 
     #[test]

@@ -98,6 +98,7 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
         return;
     }
     let mut open = true;
+    let mut failed = None;
     let d = &shell.debug;
     crate::widgets::dialog(tr("Debug"), ctx).open(&mut open).default_width(560.0).show(ctx, |ui| {
         ui.label(
@@ -124,14 +125,18 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
             }
             if ui.button(tr("Open Settings Folder")).clicked()
                 && let Some(dir) = settings_file("")
+                && let Err(e) = crate::updates::open_path(dir)
             {
-                crate::updates::open_path(dir);
+                failed = Some(format!("{} {e}", tr("The folder couldn't be opened:")));
             }
             if ui.button(tr("Report a Problem")).clicked() {
                 crate::widgets::open_in_browser(ui.ctx(), &[crate::menu::HelpLink::Feedback.url()]);
             }
         });
     });
+    if let Some(e) = failed {
+        shell.message = Some((e, true));
+    }
     shell.debug.open = open && !ctx.input(|i| i.key_pressed(egui::Key::Escape));
 }
 

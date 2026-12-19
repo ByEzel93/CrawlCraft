@@ -391,12 +391,12 @@ pub fn clean_after_update() {
 /// Shows the downloaded file in the file manager, for installing by hand.
 fn reveal(file: &Path) -> Result<Status, String> {
     let folder = file.parent().unwrap_or(file);
-    open_path(folder);
+    open_path(folder).map_err(|e| format!("The update was downloaded to {}, but its folder couldn't be opened: {e}", folder.display()))?;
     Ok(Status::Manual(folder.display().to_string()))
 }
 
-/// Opens a folder, file or web address with the system's default program.
-pub fn open_path(target: impl AsRef<std::ffi::OsStr>) {
+/// Opens a folder, file or web address with the system's default program; an error when that program can't start.
+pub fn open_path(target: impl AsRef<std::ffi::OsStr>) -> Result<(), String> {
     let program = if cfg!(target_os = "macos") {
         "open"
     } else if cfg!(windows) {
@@ -404,7 +404,11 @@ pub fn open_path(target: impl AsRef<std::ffi::OsStr>) {
     } else {
         "xdg-open"
     };
-    let _ = std::process::Command::new(program).arg(target).spawn();
+    open_with(program, target)
+}
+
+fn open_with(program: &str, target: impl AsRef<std::ffi::OsStr>) -> Result<(), String> {
+    std::process::Command::new(program).arg(target).spawn().map(drop).map_err(|e| format!("{program}: {e}"))
 }
 
 fn writable(dir: &Path) -> bool {
@@ -582,6 +586,12 @@ mod tests {
         let assets =
             names.iter().map(|n| Asset { name: (*n).to_string(), url: format!("https://github.com/{REPO}/releases/download/{tag}/{n}"), size: 1 }).collect();
         Release { version: tag.trim_start_matches('v').to_string(), tag: tag.to_string(), notes: String::new(), page: String::new(), assets }
+    }
+
+    #[test]
+    fn a_missing_opener_is_an_error_naming_it() {
+        let e = open_with("crawlcraft-no-such-opener", ".").unwrap_err();
+        assert!(e.contains("crawlcraft-no-such-opener"), "{e}");
     }
 
     #[test]

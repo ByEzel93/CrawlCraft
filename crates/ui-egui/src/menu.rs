@@ -23,6 +23,8 @@ pub enum MenuAction {
     Exit,
     ResetColumns,
     ResetTabs,
+    /// View > Focus Mode (ticked when on).
+    FocusMode,
     /// Spider or list mode (SERP, Compare and APIs aren't there yet).
     Mode(CrawlMode),
     /// Opens the configuration dialog at a page.
@@ -110,6 +112,7 @@ impl MenuAction {
             A::Exit,
             A::ResetColumns,
             A::ResetTabs,
+            A::FocusMode,
             A::ProfileLoad,
             A::ProfileSaveAs,
             A::ProfileSetDefault,
@@ -151,6 +154,7 @@ impl MenuAction {
             A::Exit => "file.exit".into(),
             A::ResetColumns => "view.reset_columns".into(),
             A::ResetTabs => "view.reset_tabs".into(),
+            A::FocusMode => "view.focus_mode".into(),
             A::Mode(m) => format!("mode.{}", m.label().to_ascii_lowercase()),
             A::Config(p) => format!("config.page.{}", p.id()),
             A::ProfileLoad => "config.profiles.load".into(),
@@ -423,7 +427,7 @@ pub fn model() -> Vec<(String, Vec<Entry>)> {
         .collect();
     vec![
         (tr("File"), file_menu()),
-        (tr("View"), vec![act("Reset Columns for All Tables", A::ResetColumns), act("Reset Tabs", A::ResetTabs), off("Focus Mode")]),
+        (tr("View"), vec![act("Reset Columns for All Tables", A::ResetColumns), act("Reset Tabs", A::ResetTabs), Entry::Check(tr("Focus Mode"), A::FocusMode)]),
         (tr("Mode"), {
             let mut v: Vec<Entry> = CrawlMode::ALL.into_iter().map(|m| Entry::Check(tr(m.label()), A::Mode(m))).collect();
             v.extend([off("SERP"), off("Compare"), off("APIs")]);
@@ -478,6 +482,7 @@ pub fn checked(shell: &Shell, a: MenuAction) -> bool {
     match a {
         MenuAction::Mode(m) => shell.mode == m,
         MenuAction::AutoUpdates => shell.updates.prefs.auto,
+        MenuAction::FocusMode => shell.app.focus_mode,
         _ => false,
     }
 }
@@ -495,7 +500,9 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::ResetTabs => {
             shell.tab = TabId::Internal;
             shell.filters.clear();
+            shell.hidden_tabs.clear();
         }
+        A::FocusMode => shell.set_focus_mode(!shell.app.focus_mode),
         A::Mode(m) => crate::list_mode::set_mode(shell, m),
         A::New => shell.run(Command::Clear),
         A::NewWindow => {

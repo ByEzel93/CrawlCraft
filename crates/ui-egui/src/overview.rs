@@ -16,15 +16,16 @@ use crawlcraft_core::{FilterId, Side, TabId};
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::c().background);
     ui.spacing_mut().item_spacing.y = 0.0;
-    let titles: Vec<String> = OverviewTab::ALL.iter().map(|t| tr(t.title())).collect();
-    let specs: Vec<TabSpec<'_>> = OverviewTab::ALL.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.overview_tab }).collect();
+    let shown = shell.overview_tabs();
+    let titles: Vec<String> = shown.iter().map(|t| tr(t.title())).collect();
+    let specs: Vec<TabSpec<'_>> = shown.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.overview_tab }).collect();
     let (clicked, rest) = tab_strip(ui, "overview_tabs", &specs, true, 28.0);
     if let Some(i) = clicked {
-        shell.overview_tab = OverviewTab::ALL[i];
+        shell.overview_tab = shown[i];
     }
     let more_resp = overflow_button(ui, rest, true, "more_overview");
     crate::widgets::dropdown(&more_resp, |ui| {
-        for t in OverviewTab::ALL {
+        for t in shown {
             if crate::widgets::dropdown_item(ui, t == shell.overview_tab, &tr(t.title()), None).clicked() {
                 shell.overview_tab = t;
             }

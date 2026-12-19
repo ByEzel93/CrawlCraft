@@ -70,6 +70,20 @@ pub enum DetailTab {
 }
 
 impl DetailTab {
+    /// Whether a crawl with these settings fills the tab.
+    fn in_use(self, c: &crawlcraft_core::CrawlConfig) -> bool {
+        let rendered = c.render.mode == crawlcraft_core::Rendering::JavaScript;
+        match self {
+            DetailTab::ImageDetails => c.check_images,
+            DetailTab::RenderedPage => rendered && c.render.screenshots,
+            DetailTab::ChromeConsoleLog => rendered && c.render.console_log,
+            DetailTab::StructuredDataDetails => c.structured.on(),
+            DetailTab::PageSpeedDetails => c.pagespeed.enabled,
+            DetailTab::SpellingDetails => c.spelling.on(),
+            _ => true,
+        }
+    }
+
     pub const ALL: [DetailTab; 16] = [
         DetailTab::UrlDetails,
         DetailTab::Inlinks,
@@ -125,6 +139,16 @@ pub enum OverviewTab {
 }
 
 impl OverviewTab {
+    /// Whether a crawl with these settings fills the tab.
+    fn in_use(self, c: &crawlcraft_core::CrawlConfig) -> bool {
+        match self {
+            OverviewTab::Segments => !c.segments.is_empty(),
+            OverviewTab::Spelling => c.spelling.on(),
+            OverviewTab::SemanticSearch => false,
+            _ => true,
+        }
+    }
+
     pub const ALL: [OverviewTab; 8] = [
         OverviewTab::Overview,
         OverviewTab::Issues,
@@ -437,7 +461,11 @@ impl Shell {
         c.system = app.system();
         self.config_draft.system = c.system.clone();
         self.session.set_config(c);
+        let focus = app.focus_mode && !self.app.focus_mode;
         self.app = app;
+        if focus {
+            self.leave_unused_tabs();
+        }
         if let Some(ctx) = ctx
             && restyle
         {
@@ -511,6 +539,50 @@ impl Shell {
         let rows = Arc::new(details::containing(make(r), &key.3));
         self.page_rows = Some((key, rows.clone()));
         rows
+    }
+
+    /// The main tabs to show: the ticked ones, in focus mode only those the configuration fills. The
+    /// open tab is always among them, however it was opened.
+    pub(crate) fn main_tabs(&self) -> Vec<TabId> {
+        let c = self.session.config();
+        TabId::ALL.into_iter().filter(|t| *t == self.tab || !self.hidden_tabs.contains(t) && (!self.app.focus_mode || t.in_use(&c))).collect()
+    }
+
+    /// The lower tabs to show.
+    pub(crate) fn detail_tabs(&self) -> Vec<DetailTab> {
+        let c = self.session.config();
+        DetailTab::ALL.into_iter().filter(|t| *t == self.detail_tab || !self.app.focus_mode || t.in_use(&c)).collect()
+    }
+
+    /// The right side's tabs to show.
+    pub(crate) fn overview_tabs(&self) -> Vec<OverviewTab> {
+        let c = self.session.config();
+        OverviewTab::ALL.into_iter().filter(|t| *t == self.overview_tab || !self.app.focus_mode || t.in_use(&c)).collect()
+    }
+
+    /// Switches focus mode and remembers it. An open tab it hides gives way to the first one.
+    pub(crate) fn set_focus_mode(&mut self, on: bool) {
+        self.app.focus_mode = on;
+        if let Err(e) = self.app.save() {
+            self.message = Some((format!("{} {e}", i18n::tr("The settings couldn't be saved:")), true));
+        }
+        self.leave_unused_tabs();
+    }
+
+    pub(crate) fn leave_unused_tabs(&mut self) {
+        if !self.app.focus_mode {
+            return;
+        }
+        let c = self.session.config();
+        if !self.tab.in_use(&c) {
+            self.tab = TabId::Internal;
+        }
+        if !self.detail_tab.in_use(&c) {
+            self.detail_tab = DetailTab::UrlDetails;
+        }
+        if !self.overview_tab.in_use(&c) {
+            self.overview_tab = OverviewTab::Overview;
+        }
     }
 
     /// What the lower search field asks for, in lower case.

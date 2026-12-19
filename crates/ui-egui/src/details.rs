@@ -43,15 +43,16 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         Theme::c().text,
     );
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(strip));
-    let titles: Vec<String> = DetailTab::ALL.iter().map(|t| tr(t.title())).collect();
-    let specs: Vec<TabSpec<'_>> = DetailTab::ALL.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.detail_tab }).collect();
+    let shown = shell.detail_tabs();
+    let titles: Vec<String> = shown.iter().map(|t| tr(t.title())).collect();
+    let specs: Vec<TabSpec<'_>> = shown.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.detail_tab }).collect();
     let (clicked, rest) = tab_strip(&mut child, "detail_tabs", &specs, false, 28.0);
     if let Some(i) = clicked {
-        shell.detail_tab = DetailTab::ALL[i];
+        shell.detail_tab = shown[i];
     }
     let more = overflow_button(&mut child, rest, false, "more_detail_tabs");
     crate::widgets::dropdown(&more, |ui| {
-        for t in DetailTab::ALL {
+        for t in shown {
             if crate::widgets::dropdown_item(ui, t == shell.detail_tab, &tr(t.title()), None).clicked() {
                 shell.detail_tab = t;
             }

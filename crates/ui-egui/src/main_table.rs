@@ -17,7 +17,7 @@ use crawlcraft_engine::{Command, LinkTable};
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::c().background);
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-    let shown: Vec<TabId> = TabId::ALL.into_iter().filter(|t| !shell.hidden_tabs.contains(t)).collect();
+    let shown = shell.main_tabs();
     let titles: Vec<String> = shown.iter().map(|t| tr(t.title())).collect();
     let specs: Vec<TabSpec<'_>> = shown.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.tab }).collect();
     let (clicked, rest) = tab_strip(ui, "main_tabs", &specs, true, 28.0);
@@ -26,14 +26,16 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     }
     // Overflow: every tab with a tick; unticking one takes it out of the strip.
     let more_resp = overflow_button(ui, rest, true, "more_tabs");
-    let items: Vec<(String, bool)> = TabId::ALL.iter().map(|t| (tr(t.title()), !shell.hidden_tabs.contains(t))).collect();
+    let config = shell.session.config();
+    let listed: Vec<TabId> = TabId::ALL.into_iter().filter(|t| !shell.app.focus_mode || t.in_use(&config)).collect();
+    let items: Vec<(String, bool)> = listed.iter().map(|t| (tr(t.title()), !shell.hidden_tabs.contains(t))).collect();
     if let Some(i) = check_menu(&more_resp, &items) {
-        let t = TabId::ALL[i];
+        let t = listed[i];
         // The last ticked tab stays: the strip is never empty.
         if !shell.hidden_tabs.remove(&t) && shown.len() > 1 {
             shell.hidden_tabs.insert(t);
             if shell.tab == t
-                && let Some(first) = TabId::ALL.into_iter().find(|x| !shell.hidden_tabs.contains(x))
+                && let Some(first) = listed.into_iter().find(|x| !shell.hidden_tabs.contains(x))
             {
                 shell.tab = first;
             }

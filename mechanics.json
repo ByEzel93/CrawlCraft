@@ -123,7 +123,7 @@
     {
       "name": "unavailable tabs",
       "group": "layout",
-      "value": "Custom JavaScript, Analytics, Search Console, Link Metrics, AI",
+      "value": "Analytics, Search Console, Link Metrics, AI",
       "source": "our scope"
     },
     {

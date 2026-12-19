@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, SearchMode, search_pattern};
 use crawlcraft_core::pagespeed::Strategy;
+use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
 use crawlcraft_core::{FilterId, Scope, TabId};
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{COMMANDS, Command, Session, issues};
@@ -110,6 +111,14 @@ struct CrawlArgs {
     /// `NAME=xpath:EXPRESSION` or `NAME=regex:PATTERN` (repeatable); elements give their text.
     #[arg(long = "extract", value_name = "NAME=KIND:EXPRESSION")]
     extractors: Vec<String>,
+    /// Custom JavaScript to run in each rendered page, `NAME=FILE` (repeatable): what the script in
+    /// FILE returns is the page's value in the Custom JavaScript tab. `NAME=action:SECONDS:FILE`
+    /// changes the page instead, and gives it that long before it's read. Needs --javascript.
+    #[arg(long = "snippet", value_name = "NAME=FILE", requires = "javascript")]
+    snippets: Vec<String>,
+    /// Folder for the files snippets save.
+    #[arg(long, value_name = "FOLDER", requires = "snippets")]
+    snippet_folder: Option<PathBuf>,
     /// Render pages with JavaScript in an installed Chrome or Chromium (fills the JavaScript tab).
     #[arg(long)]
     javascript: bool,
@@ -169,6 +178,8 @@ fn main() -> ExitCode {
                 follow_alternates,
                 searches,
                 extractors,
+                snippets,
+                snippet_folder,
                 javascript,
                 pagespeed,
                 links,
@@ -237,6 +248,8 @@ fn main() -> ExitCode {
                 always_follow_canonicals,
                 searches: custom.0,
                 extractors: custom.1,
+                snippets,
+                snippet_folder,
                 javascript,
                 pagespeed,
                 links,
@@ -277,6 +290,8 @@ struct Options {
     always_follow_canonicals: bool,
     searches: Vec<CustomSearch>,
     extractors: Vec<Extractor>,
+    snippets: Vec<String>,
+    snippet_folder: Option<PathBuf>,
     javascript: bool,
     pagespeed: Option<String>,
     links: bool,
@@ -340,6 +355,23 @@ fn parse_extractor(arg: &str) -> Result<Extractor, String> {
     Ok(e)
 }
 
+fn read_snippet(arg: &str) -> Result<Snippet, String> {
+    let bad = || format!("--snippet needs NAME=FILE or NAME=action:SECONDS:FILE, got {arg}");
+    let (name, rest) = arg.split_once('=').ok_or_else(bad)?;
+    let mut s = Snippet { name: name.trim().into(), ..Snippet::default() };
+    let file = match rest.strip_prefix("action:") {
+        Some(action) => {
+            let (secs, file) = action.split_once(':').ok_or_else(bad)?;
+            s.kind = SnippetKind::Action;
+            s.wait_secs = secs.parse().ok().filter(|n| (1..=snippets::MAX_WAIT_SECS).contains(n)).ok_or_else(bad)?;
+            file
+        }
+        None => rest,
+    };
+    s.code = std::fs::read_to_string(file).map_err(|e| format!("Couldn't read {file}: {e}"))?;
+    Ok(s)
+}
+
 fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), String> {
     let mut s = Session::default();
     let o_links = o.links;
@@ -363,6 +395,15 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     c.always_follow_canonicals |= o.always_follow_canonicals;
     c.custom_searches.extend(o.searches);
     c.extractors.extend(o.extractors);
+    for arg in &o.snippets {
+        c.snippets.push(read_snippet(arg)?);
+    }
+    if let Some(folder) = &o.snippet_folder {
+        c.snippet_folder = folder.display().to_string();
+    }
+    if let Some((i, e)) = snippets::problem(&c.snippets) {
+        return Err(format!("Snippet {}: {e}", i + 1));
+    }
     c.include.extend(o.includes);
     c.exclude.extend(o.excludes);
     c.http_headers.extend(o.headers);

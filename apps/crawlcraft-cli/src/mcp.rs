@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use craft_mcp::roots::{Access, Roots};
 use craft_mcp_server::{Effect, Info, Options, Server, Tools, object, string, text_result, tool};
 use crawlcraft_core::query::{Field, Op};
+use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
 use crawlcraft_core::{CrawlConfig, FilterId, TabId, segments};
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::segments::View;
@@ -125,6 +126,20 @@ impl Tools for Crawler {
                 "Ask the PageSpeed API",
                 "Have Google's PageSpeed Insights API test crawled pages (their addresses are sent to Google): those in `urls`, or every page without an answer yet. `crawl_status` shows the progress and the pagespeed tab the results. The API key comes from the environment variable CRAWLCRAFT_PAGESPEED_KEY of this server; the configuration's `pagespeed` sets the device, the pace and the columns, and asks about every page while crawling when `enabled`.",
                 object(json!({"urls": {"type": "array", "items": {"type": "string"}, "description": "Crawled URLs (default: all without an answer)."}}), &[]),
+                Effect::Edits,
+            ),
+            tool(
+                "snippet_try",
+                "Try Custom JavaScript on one URL",
+                "Open a URL in the browser, run your JavaScript on it and return what it gave, with the page's console. Nothing is saved. `code` is the body of a function: `return` a text, number or list, or a promise of one; `return crawl.error(message)` reports an error, `crawl.save(name, text, append)` a text file, `crawl.download(urls)` files from the web, and `crawl.load(url)` is a promise that loads a script. To run it on every page of a crawl, add it to the configuration's `snippets` and set `render.mode` to \"JavaScript\"; results are in the custom_javascript tab, files in `snippet_folder`.",
+                object(
+                    json!({
+                        "url": string("The URL to open."),
+                        "code": string("The JavaScript."),
+                        "action": {"type": "boolean", "description": "It changes the page and gives no value (default: false)."}
+                    }),
+                    &["url", "code"],
+                ),
                 Effect::Edits,
             ),
             tool("crawl_clear", "Clear the crawl", "Stop the crawl and forget its results.", none(), Effect::Replaces),
@@ -354,7 +369,12 @@ const LOADS_SETTINGS: &[&str] = &["config_load", "crawl_open", "crawl_library"];
 impl Crawler {
     /// Refuses settings that would save pages outside the write folders.
     fn saving_allowed(&self, c: &CrawlConfig) -> Result<(), String> {
-        for (what, on, folder) in [("Archive Website", c.render.archive, &c.render.archive_folder), ("Markdown", c.markdown.save, &c.markdown.folder)] {
+        let folders = [
+            ("Archive Website", c.render.archive, &c.render.archive_folder),
+            ("Markdown", c.markdown.save, &c.markdown.folder),
+            ("Custom JavaScript", !c.snippets.is_empty(), &c.snippet_folder),
+        ];
+        for (what, on, folder) in folders {
             if on && !folder.trim().is_empty() {
                 self.roots.check(Path::new(folder), Access::Write).map_err(|e| format!("{what} can't save there: {e}"))?;
             }
@@ -362,7 +382,7 @@ impl Crawler {
         Ok(())
     }
 
-    /// Runs a tool, keeping Archive Website and Markdown inside the write folders however its settings came in.
+    /// Runs a tool, keeping Archive Website, Markdown and Custom JavaScript files inside the write folders however its settings came in.
     fn run(&mut self, name: &str, args: &Value) -> Result<Value, String> {
         if CRAWLING.contains(&name) {
             self.saving_allowed(&self.session.config())?;
@@ -374,8 +394,9 @@ impl Crawler {
             // The rest of what was loaded stands; a running crawl must not write outside.
             let mut c = self.session.config();
             (c.render.archive, c.markdown.save) = (false, false);
+            c.snippet_folder.clear();
             self.session.dispatch(Command::SetConfig(Box::new(c)))?;
-            return Err(format!("{e}. The settings were loaded with Archive Website and Markdown saving turned off."));
+            return Err(format!("{e}. The settings were loaded with Archive Website, Markdown and Custom JavaScript saving turned off."));
         }
         result
     }
@@ -401,6 +422,14 @@ impl Crawler {
             "crawl_stop" => command(s, Command::Stop),
             "crawl_analyse" => command(s, Command::Analyse),
             "pagespeed_request" => command(s, Command::RequestPageSpeed(urls_arg(args))),
+            "snippet_try" => {
+                let text = |k: &str| str_arg(args, k).unwrap_or_default();
+                let kind = if args["action"] == true { SnippetKind::Action } else { SnippetKind::Extraction };
+                let snippet = Snippet { kind, code: text("code").into(), ..Snippet::default() };
+                let t = crawlcraft_engine::snippets::try_snippet(&s.config(), &snippet, text("url"));
+                let console: Vec<Value> = t.console.iter().map(|c| json!({"level": c.level, "text": c.text})).collect();
+                Ok(json!({"values": t.values, "error": t.error, "would_save": t.would_save, "console": console}))
+            }
             "crawl_clear" => command(s, Command::Clear),
             "crawl_respider" => command(s, Command::Respider(urls_arg(args))),
             "crawl_remove" => command(s, Command::Remove(urls_arg(args))),
@@ -455,6 +484,12 @@ impl Crawler {
                 let c = c.with_private_of(&s.config());
                 if let Some((i, e)) = segments::problem(&c.segments, &segments::basis(&c)) {
                     return Err(format!("Segment {} can't be used: {e}. `segment_fields` lists what rules can be about.", i + 1));
+                }
+                if let Some((i, e)) = snippets::problem(&c.snippets) {
+                    return Err(format!("Snippet {}: {e}", i + 1));
+                }
+                if !c.snippets.is_empty() && c.render.mode != crawlcraft_core::Rendering::JavaScript {
+                    return Err("`snippets` run only while pages are rendered: set `render.mode` to \"JavaScript\" too.".into());
                 }
                 self.saving_allowed(&c)?;
                 command(&mut self.session, Command::SetConfig(Box::new(c)))

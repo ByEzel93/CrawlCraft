@@ -7,6 +7,7 @@
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use crawlcraft_core::snippets::Outcome;
 use crawlcraft_core::{ConsoleEntry, CrawlConfig, RenderWait};
 use serde_json::{Value, json};
 
@@ -19,6 +20,10 @@ pub struct Rendered {
     pub console: Vec<ConsoleEntry>,
     pub probe: Probe,
     pub screenshot: Option<Vec<u8>>,
+    /// What each Custom JavaScript extraction came to, none for those that don't run here.
+    pub snippets: Vec<Option<Outcome>>,
+    /// The actions that stopped with an error, and why.
+    pub failed_actions: Vec<(String, String)>,
 }
 
 /// Measurements of the laid-out page.
@@ -61,8 +66,18 @@ impl Renderer {
         Ok(Renderer { browser: Browser::launch(&path, width, height)? })
     }
 
-    /// Opens `url`, waits as configured, and reads the rendered page.
-    pub fn render(&self, url: &str, config: &CrawlConfig) -> Result<Rendered, String> {
+    /// Opens `url`, waits as configured, runs the snippets for `content_type`, and reads the rendered
+    /// page.
+    pub fn render(&self, url: &str, content_type: &str, config: &CrawlConfig) -> Result<Rendered, String> {
+        self.open(url, content_type, config, true)
+    }
+
+    /// Opens a URL that isn't a page only to run the snippets for its type.
+    pub fn run_snippets(&self, url: &str, content_type: &str, config: &CrawlConfig) -> Result<Vec<Option<Outcome>>, String> {
+        self.open(url, content_type, config, false).map(|r| r.snippets)
+    }
+
+    fn open(&self, url: &str, content_type: &str, config: &CrawlConfig, read: bool) -> Result<Rendered, String> {
         let r = &config.render;
         let timeout = Duration::from_secs(config.response_timeout_secs.max(5) + r.ajax_timeout_secs.ceil() as u64);
         let mut tab = self.browser.new_page(timeout)?;
@@ -95,6 +110,11 @@ impl Renderer {
                 return Err("the page didn't finish loading in time".into());
             }
             wait(&mut tab, r.wait, r.ajax_timeout_secs);
+            let failed_actions = crate::snippets::act(&mut tab, content_type, config);
+            if !read {
+                let snippets = crate::snippets::extract(&mut tab, content_type, config);
+                return Ok(Rendered { snippets, failed_actions, ..Rendered::default() });
+            }
             let mut html = string(&mut tab, "document.documentElement ? document.documentElement.outerHTML : ''")?;
             if (r.flatten_shadow_dom || r.flatten_iframes)
                 && let Ok(snapshot) = tab.call("DOMSnapshot.captureSnapshot", json!({ "computedStyles": [] }))
@@ -122,7 +142,9 @@ impl Renderer {
             } else {
                 None
             };
-            Ok::<_, String>(Rendered { html, console: Vec::new(), probe, screenshot })
+            // Last, so that a snippet can't change what was read.
+            let snippets = crate::snippets::extract(&mut tab, content_type, config);
+            Ok::<_, String>(Rendered { html, console: Vec::new(), probe, screenshot, snippets, failed_actions })
         })()
         .map_err(fail)?;
         if r.console_log {

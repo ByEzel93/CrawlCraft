@@ -590,6 +590,9 @@ pub struct CrawlConfig {
     pub segments: Vec<crate::segments::Segment>,
     pub custom_searches: Vec<crate::custom::CustomSearch>,
     pub extractors: Vec<crate::custom::Extractor>,
+    /// Custom JavaScript, run while rendering, and the folder its files are saved under.
+    pub snippets: Vec<crate::snippets::Snippet>,
+    pub snippet_folder: String,
     pub render: RenderConfig,
 }
 
@@ -802,6 +805,8 @@ impl Default for CrawlConfig {
             segments: Vec::new(),
             custom_searches: Vec::new(),
             extractors: Vec::new(),
+            snippets: Vec::new(),
+            snippet_folder: String::new(),
             render: RenderConfig::default(),
         }
     }

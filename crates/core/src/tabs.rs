@@ -7,6 +7,7 @@ use crate::crawl_analysis::Step;
 use crate::crosspage::{self, PageFlags, SitemapInfo};
 use crate::page::{ContentKind, Indexability, LinkKind, LinkRecord, PageRecord};
 use crate::pagespeed::{Audit, Metric};
+use crate::snippets::SnippetKind;
 use crate::structured::Severity;
 use crate::{codes, pixels, urls};
 
@@ -172,7 +173,7 @@ impl TabId {
 
     /// Tabs this version doesn't analyse yet: they say so instead of showing an empty table.
     pub fn supported(self) -> bool {
-        !matches!(self, TabId::Dashboard | TabId::CustomJavaScript | TabId::Analytics | TabId::SearchConsole | TabId::LinkMetrics | TabId::Ai)
+        !matches!(self, TabId::Dashboard | TabId::Analytics | TabId::SearchConsole | TabId::LinkMetrics | TabId::Ai)
     }
 
     pub fn filters(self) -> Vec<FilterId> {
@@ -573,7 +574,7 @@ impl TabId {
                 v.extend([C::Indexability, C::IndexabilityStatus]);
                 v
             }
-            TabId::CustomSearch | TabId::CustomExtraction => vec![C::Address, C::StatusCode, C::Status],
+            TabId::CustomSearch | TabId::CustomExtraction | TabId::CustomJavaScript => vec![C::Address, C::StatusCode, C::Status],
             TabId::Content => vec![
                 C::Address,
                 C::WordCount,
@@ -671,6 +672,7 @@ impl TabId {
             TabId::Mobile | TabId::Accessibility | TabId::JavaScript | TabId::CustomSearch | TabId::CustomExtraction => {
                 crawled_html && (200..300).contains(&r.status_code)
             }
+            TabId::CustomJavaScript => r.internal && (200..300).contains(&r.status_code) && (r.is_html() || r.audit.snippets.iter().any(|s| !s.is_empty())),
             TabId::PageSpeed => r.pagespeed.is_some(),
             TabId::Sitemaps => r.internal && ((r.is_html() && r.status_code > 0) || r.sitemap_entries.is_some()),
             _ => false,
@@ -921,6 +923,8 @@ pub enum FilterId {
     CustomSearch(u8),
     /// A configured extractor, by position.
     Extractor(u8),
+    /// A configured Custom JavaScript extraction, by position among them.
+    Snippet(u8),
 }
 
 /// Which side of the site a Response Codes filter looks at.
@@ -1238,6 +1242,7 @@ impl FilterId {
             F::A11yRule(i) => crate::a11y::RULES.get(usize::from(i)).map(|r| r.label).unwrap_or_default().into(),
             F::CustomSearch(i) => format!("Filter {}", u16::from(i) + 1),
             F::Extractor(i) => format!("Extractor {}", u16::from(i) + 1),
+            F::Snippet(i) => format!("Snippet {}", u16::from(i) + 1),
         }
     }
 }
@@ -1281,11 +1286,14 @@ pub struct Analysis {
     pub(crate) segments_of: HashMap<String, Vec<u8>>,
     /// The segment whose URLs are shown.
     pub pick: crate::segments::Pick,
-    /// Names of the configured custom searches and extractors (see [`Analysis::with_custom`]).
+    /// Names of the configured custom searches, extractors and JavaScript extractions (see
+    /// [`Analysis::with_custom`]).
     pub searches: Vec<String>,
     pub extractors: Vec<String>,
+    pub snippets: Vec<String>,
     /// Most values any page has per extractor (one column each).
     pub extract_width: Vec<usize>,
+    pub snippet_width: Vec<usize>,
     /// What the crawl asked the on-page checks to leave out (see [`AnalysisOptions`]).
     pub options: AnalysisOptions,
 }
@@ -1448,12 +1456,8 @@ impl Analysis {
             a.link_scores = crate::link_score::compute(records, links, options.max_redirects as usize);
         }
         for r in records {
-            for (i, v) in r.audit.extracted.iter().enumerate() {
-                if a.extract_width.len() <= i {
-                    a.extract_width.resize(i + 1, 0);
-                }
-                a.extract_width[i] = a.extract_width[i].max(v.len());
-            }
+            widen(&mut a.extract_width, r.audit.extracted.iter().map(Vec::len));
+            widen(&mut a.snippet_width, r.audit.snippets.iter().map(|s| s.values.len()));
         }
         let mut unique: HashMap<&str, std::collections::HashSet<&str>> = HashMap::new();
         for l in links {
@@ -1584,6 +1588,10 @@ pub fn holds(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thr
         },
         TabId::CustomExtraction => match filter {
             FilterId::Extractor(i) => r.audit.extracted.get(usize::from(i)).is_some_and(|v| !v.is_empty()),
+            _ => false,
+        },
+        TabId::CustomJavaScript => match filter {
+            FilterId::Snippet(i) => r.audit.snippets.get(usize::from(i)).is_some_and(|s| !s.is_empty()),
             _ => false,
         },
         TabId::PageTitles => text_element(filter, &r.titles, &a.titles, t.title_over_chars, t.title_below_chars, (t.title_over_px, t.title_below_px, true), r),
@@ -2059,6 +2067,7 @@ impl TabId {
         match self {
             TabId::CustomSearch => v.extend(n(a.searches.len()).map(FilterId::CustomSearch)),
             TabId::CustomExtraction => v.extend(n(a.extractors.len()).map(FilterId::Extractor)),
+            TabId::CustomJavaScript => v.extend(n(a.snippets.len()).map(FilterId::Snippet)),
             _ => {}
         }
         v
@@ -2071,15 +2080,16 @@ impl TabId {
             v.push(Column::Segments);
         }
         let n = |len: usize| 0..len.min(usize::from(u8::MAX)) as u8;
+        // One column for each value: (position, value), at least one column each.
+        let each = |names: &[String], widths: &[usize], column: fn(u8, u8) -> Column| {
+            let width = |i: u8| widths.get(usize::from(i)).copied().unwrap_or(0).max(1);
+            n(names.len()).flat_map(|i| n(width(i)).map(move |k| column(i, k))).collect::<Vec<_>>()
+        };
         match self {
             TabId::PageSpeed => v.retain(|c| !matches!(c, Column::PageSpeed(m) if !a.options.pagespeed_metrics.contains(m))),
             TabId::CustomSearch => v.extend(n(a.searches.len()).map(Column::SearchHits)),
-            TabId::CustomExtraction => {
-                for i in n(a.extractors.len()) {
-                    let width = a.extract_width.get(usize::from(i)).copied().unwrap_or(0).max(1);
-                    v.extend(n(width).map(|k| Column::Extracted(i, k)));
-                }
-            }
+            TabId::CustomExtraction => v.extend(each(&a.extractors, &a.extract_width, Column::Extracted)),
+            TabId::CustomJavaScript => v.extend(each(&a.snippets, &a.snippet_width, Column::Snippet)),
             _ => {}
         }
         v
@@ -2093,6 +2103,7 @@ impl FilterId {
         match self {
             FilterId::CustomSearch(i) => named(&a.searches, i),
             FilterId::Extractor(i) => named(&a.extractors, i),
+            FilterId::Snippet(i) => named(&a.snippets, i),
             _ => None,
         }
         .unwrap_or_else(|| self.label(tab, t))
@@ -2108,17 +2119,29 @@ impl Column {
         match self {
             Column::SearchHits(i) => named(&a.searches, i, "Filter"),
             Column::Extracted(i, k) => format!("{} {}", named(&a.extractors, i, "Extractor"), u16::from(k) + 1),
+            Column::Snippet(i, k) => format!("{} {}", named(&a.snippets, i, "Snippet"), u16::from(k) + 1),
             c => c.header().to_string(),
         }
     }
 }
 
 impl Analysis {
-    /// Records the names of the configured custom searches and extractors.
-    pub fn with_custom(mut self, searches: &[crate::custom::CustomSearch], extractors: &[crate::custom::Extractor]) -> Analysis {
-        self.searches = searches.iter().map(|s| s.name.clone()).collect();
-        self.extractors = extractors.iter().map(|e| e.name.clone()).collect();
+    /// Records the names of the configured custom searches, extractors and JavaScript extractions.
+    pub fn with_custom(mut self, c: &crate::CrawlConfig) -> Analysis {
+        self.searches = c.custom_searches.iter().map(|s| s.name.clone()).collect();
+        self.extractors = c.extractors.iter().map(|e| e.name.clone()).collect();
+        self.snippets = c.snippets.iter().filter(|s| s.kind == SnippetKind::Extraction).map(|s| s.name.clone()).collect();
         self
+    }
+}
+
+/// Raises each position's width to `lens`' there.
+fn widen(widths: &mut Vec<usize>, lens: impl Iterator<Item = usize>) {
+    for (i, n) in lens.enumerate() {
+        if widths.len() <= i {
+            widths.resize(i + 1, 0);
+        }
+        widths[i] = widths[i].max(n);
     }
 }
 
@@ -2320,6 +2343,8 @@ pub enum Column {
     SearchHits(u8),
     /// The n-th value of an extractor: (extractor, value).
     Extracted(u8, u8),
+    /// The n-th value of a Custom JavaScript extraction: (extraction, value).
+    Snippet(u8, u8),
 }
 
 impl Column {
@@ -2427,6 +2452,7 @@ impl Column {
             C::JsConsole(_) => "JS Issue",
             C::SearchHits(_) => "Custom Search",
             C::Extracted(..) => "Extractor",
+            C::Snippet(..) => "Snippet",
             C::ClosestSimilarity => "Closest Near Duplicate Match",
             C::NearDuplicateCount => "No. Near Duplicates",
         }
@@ -2639,6 +2665,14 @@ impl Column {
             | C::JsConsole(_) => js_value(self, r),
             C::SearchHits(i) => r.audit.search_hits.get(usize::from(i)).copied().unwrap_or(0).to_string(),
             C::Extracted(i, k) => r.audit.extracted.get(usize::from(i)).and_then(|v| v.get(usize::from(k))).cloned().unwrap_or_default(),
+            // What went wrong stands where the first value would be.
+            C::Snippet(i, k) => r
+                .audit
+                .snippets
+                .get(usize::from(i))
+                .and_then(|s| s.values.get(usize::from(k)).or(s.error.as_ref().filter(|_| k == 0)))
+                .cloned()
+                .unwrap_or_default(),
             C::ClosestSimilarity => a.near.get(&r.address).map(|n| format!("{:.0}%", n.1 * 100.0)).unwrap_or_default(),
             C::NearDuplicateCount if !a.options.duplicates.near => String::new(),
             C::NearDuplicateCount if a.waits_for(TabId::Content, FilterId::NearDuplicates).is_some() => String::new(),

@@ -363,9 +363,11 @@ impl Session {
             let steps = self.lock().analysed.clone().unwrap_or_default();
             let options = AnalysisOptions { steps, ..AnalysisOptions::from(&config) };
             let mut a = self.with_data(|d| {
-                Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options)
-                    .with_custom(&config.custom_searches, &config.extractors)
-                    .with_segments(&d.records, &config.segments, &config.thresholds)
+                Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options).with_custom(&config).with_segments(
+                    &d.records,
+                    &config.segments,
+                    &config.thresholds,
+                )
             });
             a.pick = self.pick;
             self.analysis = (g, Arc::new(a));
@@ -1051,13 +1053,29 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         r.redirect_url = r.header("location").and_then(|l| urls::resolve(url, l)).map(|u| u.to_string());
     }
     let mut scanned = None;
+    let renderer = renderer.filter(|_| r.internal);
+    let mut snippets = Vec::new();
+    if let Some(rn) = renderer
+        && !r.is_html()
+        && (200..300).contains(&r.status_code)
+        && config.snippets.iter().any(|s| s.runs_on(&r.content_type))
+    {
+        snippets = match rn.run_snippets(&r.address, &r.content_type, config) {
+            Ok(found) => crate::snippets::keep(found, config),
+            Err(e) => crate::snippets::all_failed(&e, &r.content_type, config),
+        };
+    }
     if r.is_html() && r.status_code < 300 && !f.body.is_empty() {
         let raw = String::from_utf8_lossy(&f.body).into_owned();
         // In JavaScript mode the rendered HTML is the page; the original is kept to compare.
-        let rendered = renderer.filter(|_| r.internal).map(|rn| rn.render(&r.address, config));
+        let rendered = renderer.map(|rn| rn.render(&r.address, &r.content_type, config));
         let (text, original) = match rendered {
-            Some(Ok(mut rd)) => (std::mem::take(&mut rd.html), Some((raw, rd))),
+            Some(Ok(mut rd)) => {
+                snippets = crate::snippets::keep(std::mem::take(&mut rd.snippets), config);
+                (std::mem::take(&mut rd.html), Some((raw, rd)))
+            }
             Some(Err(e)) => {
+                snippets = crate::snippets::all_failed(&e, &r.content_type, config);
                 r.js = Some(Box::new(JsAudit { console: vec![ConsoleEntry { level: "error".into(), text: e }], ..JsAudit::default() }));
                 (raw, None)
             }
@@ -1110,6 +1128,7 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
             scanned = Some(s);
         }
     }
+    r.audit.snippets = snippets;
     let (i, s) = indexability_of(&r);
     r.indexability = i;
     r.indexability_status = s;
@@ -1528,9 +1547,7 @@ fn save_markdown(shared: &Mutex<Shared>, config: &CrawlConfig, area: &crawlcraft
     }
 }
 
-/// Saves what was made of a response as `path` under `folder`, if one is chosen. The file is written
-/// beside its place and then moved there, so an earlier copy stays whole until the new one is.
-/// A failure (including a body that couldn't be read) is counted and its first reason kept, for
+/// Saves what was made of a response as `path` under `folder`, if one is chosen. A failure (including a body that couldn't be read) is counted and its first reason kept, for
 /// the window to show; the crawl goes on.
 fn save_response(shared: &Mutex<Shared>, folder: &str, path: &std::path::Path, url: &Url, body: Result<&[u8], &str>) {
     if folder.trim().is_empty() {
@@ -1539,24 +1556,23 @@ fn save_response(shared: &Mutex<Shared>, folder: &str, path: &std::path::Path, u
     let written = match body {
         Err(e) => Err(format!("the body couldn't be read ({e})")),
         Ok([]) => return,
-        Ok(bytes) => {
-            let path = std::path::Path::new(folder).join(path);
-            let part = path.with_extension(format!("{}.part", path.extension().and_then(|e| e.to_str()).unwrap_or("")));
-            path.parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(&part, bytes))
-                .and_then(|()| std::fs::rename(&part, &path))
-                .map_err(|e| {
-                    let _ = std::fs::remove_file(&part);
-                    e.to_string()
-                })
-        }
+        Ok(bytes) => write_whole(&std::path::Path::new(folder).join(path), bytes),
     };
     if let Err(e) = written {
         let mut s = lock(shared);
         s.save_failures += 1;
         s.save_error.get_or_insert_with(|| format!("Couldn't save {url}: {e}"));
     }
+}
+
+/// Writes a file and the folders it's in. It's written beside its place and then moved there, so an
+/// earlier copy stays whole until the new one is.
+pub(crate) fn write_whole(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let part = path.with_extension(format!("{}.part", path.extension().and_then(|e| e.to_str()).unwrap_or("")));
+    path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&part, bytes)).and_then(|()| std::fs::rename(&part, path)).map_err(|e| {
+        let _ = std::fs::remove_file(&part);
+        e.to_string()
+    })
 }
 
 /// Whether the Respect noindex, Canonicals or Next/Prev switches leave this page out of the

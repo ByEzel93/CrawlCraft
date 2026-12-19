@@ -363,3 +363,106 @@ pub fn footer<S: AsRef<str>>(ui: &mut Ui, errors: &[S]) -> (bool, bool) {
     });
     out
 }
+
+/// A list of things with a name, one of them picked, and the buttons that add, copy, remove and
+/// order them.
+pub struct NamedList<T> {
+    pub max: usize,
+    /// The one that can't be used as it is, shown in red.
+    pub bad: Option<usize>,
+    pub name: fn(&mut T) -> &mut String,
+    /// Where the names start, after what `paint` draws.
+    pub indent: f32,
+}
+
+impl<T: Clone> NamedList<T> {
+    /// `paint` draws on a row beside its name; `add` draws the first buttons and returns what to add.
+    /// The new one and copies get a number when their name is taken.
+    pub fn show(
+        &self,
+        ui: &mut Ui,
+        items: &mut Vec<T>,
+        row: &mut Option<usize>,
+        paint: impl Fn(&egui::Painter, egui::Rect, &T),
+        add: impl FnOnce(&mut Ui, &[T]) -> Option<T>,
+    ) {
+        if row.is_none_or(|i| i >= items.len()) {
+            *row = items.len().checked_sub(1).map(|_| 0);
+        }
+        let mut picked = *row;
+        for (i, item) in items.iter_mut().enumerate() {
+            let on = *row == Some(i);
+            let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), Theme::CONTROL_HEIGHT), egui::Sense::click());
+            if on {
+                ui.painter().rect_filled(r, Theme::radius(), Theme::selection_on(Theme::c().surface));
+            } else if resp.hovered() {
+                ui.painter().rect_filled(r, Theme::radius(), Theme::row_hover(Theme::c().surface));
+            }
+            let painter = ui.painter().with_clip_rect(r);
+            paint(&painter, r, item);
+            let name = (self.name)(item).trim();
+            let name = if name.is_empty() { tr("(no name)") } else { name.to_string() };
+            let text = if self.bad == Some(i) { Theme::c().danger } else { Theme::c().text };
+            painter.text(r.left_center() + egui::vec2(self.indent, 0.0), egui::Align2::LEFT_CENTER, &name, Theme::font(Theme::FONT), text);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, on, &name));
+            if resp.clicked() {
+                picked = Some(i);
+            }
+        }
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            if let Some(mut new) = add(ui, items) {
+                self.rename(items, &mut new);
+                items.push(new);
+                picked = Some(items.len() - 1);
+            }
+            let n = items.len();
+            let at = picked.filter(|i| *i < n);
+            if ui.add_enabled(n < self.max && at.is_some(), egui::Button::new(tr("Make a Copy"))).clicked()
+                && let Some(i) = at
+            {
+                let mut copy = items[i].clone();
+                self.rename(items, &mut copy);
+                items.insert(i + 1, copy);
+                picked = Some(i + 1);
+            }
+            if ui.add_enabled(at.is_some(), egui::Button::new(tr("Remove"))).clicked()
+                && let Some(i) = at
+            {
+                items.remove(i);
+                picked = items.len().checked_sub(1).map(|last| i.min(last));
+            }
+            if ui.add_enabled(at.is_some_and(|i| i > 0), egui::Button::new(tr("Move Up"))).clicked()
+                && let Some(i) = at
+            {
+                items.swap(i, i - 1);
+                picked = Some(i - 1);
+            }
+            if ui.add_enabled(at.is_some_and(|i| i + 1 < n), egui::Button::new(tr("Move Down"))).clicked()
+                && let Some(i) = at
+            {
+                items.swap(i, i + 1);
+                picked = Some(i + 1);
+            }
+            if ui.add_enabled(n > 1, egui::Button::new(tr("Sort by Name"))).clicked() {
+                let name = at.map(|i| (self.name)(&mut items[i]).clone());
+                items.sort_by_cached_key(|t| (self.name)(&mut t.clone()).to_lowercase());
+                picked = name.and_then(|name| items.iter_mut().position(|t| *(self.name)(t) == name));
+            }
+        });
+        *row = picked;
+    }
+
+    /// Adds a number to a name another one has.
+    fn rename(&self, items: &mut [T], new: &mut T) {
+        let taken: Vec<String> = items.iter_mut().map(|t| (self.name)(t).trim().to_lowercase()).collect();
+        let name = (self.name)(new);
+        let base = name.trim().to_string();
+        for i in 2.. {
+            if !taken.contains(&name.trim().to_lowercase()) {
+                break;
+            }
+            *name = format!("{base} {i}");
+        }
+    }
+}

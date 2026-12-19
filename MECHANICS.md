@@ -24,7 +24,7 @@ those are left out for now.
 | Right pane | Overview, Issues, Site Structure, Segments, Response Times, API, Spelling & Grammar. Overview is a tree of Summary and Crawl Data → tab → filter with URLs and % of Total; clicking a row opens that tab and filter. | jar |
 | Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
 
-Not available yet: the Custom JavaScript, Analytics, Search Console, Link Metrics and AI tabs;
+Not available yet: the Analytics, Search Console, Link Metrics and AI tabs;
 Spelling & Grammar; SERP, Compare and API modes; Visualisations. Each shows a plain note or a
 greyed-out item saying it isn't available.
 
@@ -1079,6 +1079,29 @@ PageSpeed Details (lower tab) and the reports (Reports › PageSpeed):
   the pages it is on and the pages that use none of it (columns from the jar; a page counts as using
   none of a file when 99.95% or more goes unused, ours). Lighthouse names only files with some waste.
 - One report per audit, and Request Errors for pages without numbers.
+
+## Custom JavaScript
+
+Configuration › Custom › Custom JavaScript and the Custom JavaScript tab. Runs only with JavaScript
+rendering, on internal URLs.
+
+- At most 100 snippets, each with a name of its own, a type and content types (one a line, matched
+  whole, without case or parameters; blank for all; `text/html` at first). PDFs run none (all jar).
+- An **action** changes the page: all that fit start once the render wait is over, then the longest of
+  their waits (1 to 300 seconds, 1 at first) passes before the page is read (jar). Its errors show only
+  in the page's Test.
+- An **extraction** runs after the page is read; what it returns is the value, a list one value an item
+  (jar). A promise is waited for. Ours: plain values need no helper, at most 100 values and 32,000
+  characters each are kept, and a script that keeps the page busy for 15 seconds is stopped.
+- The code is the body of a plain function (jar). Ours: an object named `crawl` with `error`, `save`,
+  `download` and `load`.
+- Errors stand in the first value's column, with the snippet's own line where it's known.
+- Ours: files go only in `crawlcraft-snippets` inside the chosen folder, whatever name a snippet gives, as
+  the crawled page can change what a snippet returns. Downloads are http(s), at most 200 a page, laid
+  out as the website archive is.
+- The tab lists internal 2xx pages, and other 2xx URLs a snippet ran on; one filter a snippet (jar).
+- Test opens one URL and runs one snippet, saving nothing. Not there yet: a library of the person's own
+  snippets, and a visible browser for tests.
 
 ## Tree view
 

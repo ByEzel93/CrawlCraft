@@ -1,12 +1,12 @@
 //! The Segments page of the configuration dialog: the list of segments, and the name, colour and
 //! rules of the selected one.
 
-use egui::{Color32, RichText, Sense, Ui, vec2};
+use egui::{Color32, RichText, Ui, vec2};
 
 use crate::Shell;
 use crate::config_pages::section;
 use crate::i18n::{problem as explain, tr, tr_args};
-use crate::pages_dialog::field;
+use crate::pages_dialog::{NamedList, field};
 use crate::theme::Theme;
 use crawlcraft_core::query::{Field, MAX_RULES, Op, Rule};
 use crawlcraft_core::segments::{MAX_SEGMENTS, Segment, basis, count, problem};
@@ -44,82 +44,22 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
 fn list(shell: &mut Shell, ui: &mut Ui) {
     let basis = basis(&shell.config_draft);
     let segments = &mut shell.config_draft.segments;
-    let row = &mut shell.config_ui.row;
-    if row.is_none_or(|i| i >= segments.len()) {
-        *row = segments.len().checked_sub(1).map(|_| 0);
-    }
     let bad = problem(segments, &basis).map(|p| p.0);
-    let mut picked = *row;
     section(ui, "Segments", None, |ui| {
         if segments.is_empty() {
             ui.label(RichText::new(tr("No segments yet.")).color(Theme::c().text_muted));
         }
-        for (i, s) in segments.iter().enumerate() {
-            let on = *row == Some(i);
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), Theme::CONTROL_HEIGHT), Sense::click());
-            if on {
-                ui.painter().rect_filled(r, Theme::radius(), Theme::selection_on(Theme::c().surface));
-            } else if resp.hovered() {
-                ui.painter().rect_filled(r, Theme::radius(), Theme::row_hover(Theme::c().surface));
-            }
-            ui.painter().rect_filled(swatch(r.left_center() + vec2(14.0, 0.0)), 3.0, colour(s.colour));
-            let name = if s.name.trim().is_empty() { tr("(no name)") } else { s.name.clone() };
-            let text = if bad == Some(i) { Theme::c().danger } else { Theme::c().text };
-            ui.painter().with_clip_rect(r).text(r.left_center() + vec2(30.0, 0.0), egui::Align2::LEFT_CENTER, &name, Theme::font(Theme::FONT), text);
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, on, &name));
-            if resp.clicked() {
-                picked = Some(i);
-            }
-        }
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            let n = segments.len();
-            let at = picked.filter(|i| *i < n);
-            let room = n < MAX_SEGMENTS;
-            if ui.add_enabled(room, egui::Button::new(tr("+ Add"))).clicked() {
-                segments.push(Segment::new(free_name(segments, &tr("New Segment")), n));
-                picked = Some(n);
-            }
-            if ui.add_enabled(room && at.is_some(), egui::Button::new(tr("Make a Copy"))).clicked()
-                && let Some(i) = at
-            {
-                let mut copy = segments[i].clone();
-                copy.name = free_name(segments, &copy.name);
-                segments.insert(i + 1, copy);
-                picked = Some(i + 1);
-            }
-            if ui.add_enabled(at.is_some(), egui::Button::new(tr("Remove"))).clicked()
-                && let Some(i) = at
-            {
-                segments.remove(i);
-                picked = segments.len().checked_sub(1).map(|last| i.min(last));
-            }
-            if ui.add_enabled(at.is_some_and(|i| i > 0), egui::Button::new(tr("Move Up"))).clicked()
-                && let Some(i) = at
-            {
-                segments.swap(i, i - 1);
-                picked = Some(i - 1);
-            }
-            if ui.add_enabled(at.is_some_and(|i| i + 1 < n), egui::Button::new(tr("Move Down"))).clicked()
-                && let Some(i) = at
-            {
-                segments.swap(i, i + 1);
-                picked = Some(i + 1);
-            }
-            if ui.add_enabled(n > 1, egui::Button::new(tr("Sort by Name"))).clicked() {
-                let name = at.map(|i| segments[i].name.clone());
-                segments.sort_by_key(|s| s.name.to_lowercase());
-                picked = name.and_then(|name| segments.iter().position(|s| s.name == name));
-            }
-        });
+        NamedList { max: MAX_SEGMENTS, bad, name: |s: &mut Segment| &mut s.name, indent: 30.0 }.show(
+            ui,
+            segments,
+            &mut shell.config_ui.row,
+            |painter, r, s| _ = painter.rect_filled(swatch(r.left_center() + vec2(14.0, 0.0)), 3.0, colour(s.colour)),
+            |ui, segments| {
+                let n = segments.len();
+                ui.add_enabled(n < MAX_SEGMENTS, egui::Button::new(tr("+ Add"))).clicked().then(|| Segment::new(tr("New Segment"), n))
+            },
+        );
     });
-    *row = picked;
-}
-
-/// `base`, with a number when another segment has that name.
-fn free_name(segments: &[Segment], base: &str) -> String {
-    let taken = |n: &str| segments.iter().any(|s| s.name.trim().eq_ignore_ascii_case(n.trim()));
-    (1..).map(|i| if i == 1 { base.to_string() } else { format!("{base} {i}") }).find(|n| !taken(n)).unwrap_or_default()
 }
 
 fn swatch(c: egui::Pos2) -> egui::Rect {

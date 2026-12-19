@@ -16,7 +16,7 @@ Settings › Trusted Certificates: add the certificate's file, or let Discover a
 Some filters need Crawl Analysis, which runs when a crawl ends or from the Crawl Analysis menu. Others follow a setting that is off; the table says so when that is the case.
 
 **Can I crawl a list of URLs?**
-Yes: Mode › List, then paste the addresses, or open a text file, a spreadsheet or an XML sitemap.
+Yes: Mode › List, then paste the addresses, or open a text or CSV file or an XML sitemap. To use a spreadsheet, save it as CSV first.
 
 **Can it run without the window?**
 Yes. `crawlcraft-cli crawl <URL>` crawls and writes CSV files, and `crawlcraft-cli mcp` serves the crawler to an AI assistant. `--help` lists the options.

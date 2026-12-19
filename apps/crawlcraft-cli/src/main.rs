@@ -288,7 +288,8 @@ fn main() -> ExitCode {
             let mut header_pairs = Vec::new();
             for h in &headers {
                 let Some((k, v)) = h.split_once(':') else {
-                    eprintln!("A header needs a name and a value: \"{h}\"");
+                    // Not repeated here: it can hold a password.
+                    eprintln!("--header needs a name and a value, as in --header \"Name: value\"");
                     return ExitCode::FAILURE;
                 };
                 header_pairs.push((k.trim().to_string(), v.trim().to_string()));

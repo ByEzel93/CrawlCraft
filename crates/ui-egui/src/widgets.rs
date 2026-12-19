@@ -286,9 +286,14 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
 /// The most browser tabs one action opens, so a big selection doesn't flood the browser.
 pub const MAX_TABS: usize = 20;
 
-/// Opens each URL in a browser tab, at most [`MAX_TABS`].
+/// Whether `url` is a web address. The system would open any other kind with whatever program claims it.
+fn is_web(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
+}
+
+/// Opens each web address in a browser tab, at most [`MAX_TABS`].
 pub fn open_in_browser<S: AsRef<str>>(ctx: &egui::Context, urls: &[S]) {
-    for u in urls.iter().take(MAX_TABS) {
+    for u in urls.iter().filter(|u| is_web(u.as_ref())).take(MAX_TABS) {
         ctx.open_url(egui::OpenUrl::new_tab(u.as_ref()));
     }
 }
@@ -1275,6 +1280,13 @@ mod tests {
 
     fn click(row: usize, shift: bool, command: bool) -> TableEvents {
         TableEvents { clicked_row: Some(row), modifiers: egui::Modifiers { shift, command, ..Default::default() }, ..Default::default() }
+    }
+
+    #[test]
+    fn only_web_addresses_are_opened() {
+        use super::is_web;
+        assert!(is_web("https://a.test/") && is_web("HTTP://a.test"));
+        assert!(!["file:///etc/passwd", "javascript:alert(1)", "ms-settings:", "/x", ""].into_iter().any(is_web));
     }
 
     #[test]

@@ -466,10 +466,12 @@ and writes one CSV per supported tab, then prints the issues.
   - Picking a preset fills both fields. Any other text shows "Custom".
   - robots.txt groups are matched against the Robots User-Agent.
 - **HTTP Header:** extra request headers (Add, Reset to Default), sent with page, robots.txt and
-  browser requests.
+  browser requests. Our choice: those whose name says they hold a key, password, token or cookie aren't saved
+  with a profile or a crawl.
 - **Authentication › Standards Based:**
   - With "Allow standards based authentication", a 401 answer is retried once with `Authorization:
-    Basic` for the first credential whose URL prefix or host matches.
+    Basic` for the first credential for that host, or for an address (same scheme, host and port) the URL is at
+    or below.
   - Credentials are kept in memory only and never saved.
   - Forms Based is disabled (it needs an embedded browser).
 - **Profiles:**
@@ -669,7 +671,9 @@ and writes one CSV per supported tab, then prints the issues.
   Error" those ending in 4xx, 5xx or no response.
 - Our choice: summaries (console, accessibility, headers, cookies) count a URL once per message,
   rule or header; a cookie is told apart by its name, domain (the page's host when it sets none)
-  and path, and counts every Set-Cookie of it.
+  and path, and counts every Set-Cookie of it. The header summary doesn't show the values of cookies and keys.
+- Our choice, for every CSV file: a cell of crawled text that a spreadsheet would run as a formula (it begins with
+  `=`, `+`, `-`, `@`, a tab or a carriage return and isn't a number) gets a `'` before it.
 
 ## Crawl library (File › Crawls, Storage Mode, Crawl Retention)
 
@@ -1372,6 +1376,8 @@ From the original's settings classes, its texts and its checker's bytecode; the 
   refused); for their path (a cookie without `Path` is kept for the request's folder); `Secure`
   ones only over https. One set again replaces the old; `Max-Age` 0 or a past `Expires` removes
   it.
+- Refused: a `Domain` that is a public suffix (`co.uk`), a `Secure` cookie set or replaced over http, and one over
+  4096 bytes. At most 180 cookies are kept for a domain and 3000 in all; the oldest go first.
 - Session Only: the same, but for one page only: its cookies go with the other requests made for
   it (an escaped-fragment snapshot) and are forgotten before the next page.
 - The setting covers our own requests. Pages rendered with JavaScript share one browser profile for

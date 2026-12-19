@@ -9,7 +9,6 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -81,10 +80,8 @@ impl std::fmt::Debug for Browser {
 impl Browser {
     /// Starts `exe` without a window, with a fresh profile, and waits until it listens.
     pub fn launch(exe: &Path, width: u32, height: u32) -> Result<Browser, String> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let profile = std::env::temp_dir().join(format!("crawlcraft-chrome-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-        let _ = std::fs::remove_dir_all(&profile);
-        std::fs::create_dir_all(&profile).map_err(|e| format!("Chrome couldn't be started: {e}"))?;
+        // The debugging port is read from it, so nobody else may write there.
+        let profile = crate::private_temp::folder("chrome").map_err(|e| format!("Chrome couldn't be started: {e}"))?;
         let mut command = Command::new(exe);
         command
             .arg("--headless=new")

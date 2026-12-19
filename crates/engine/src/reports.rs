@@ -869,6 +869,8 @@ fn headers(d: &CrawlData) -> Table {
     rows.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
     for (name, (n, values)) in rows {
         let common = values.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|v| v.0.to_string()).unwrap_or_default();
+        // A session in a report that is passed around would let others in.
+        let common = if crawlcraft_core::config::is_secret_header(&name) { "(not shown)".into() } else { common };
         t.rows.push(vec![name, n.to_string(), values.len().to_string(), common]);
     }
     t

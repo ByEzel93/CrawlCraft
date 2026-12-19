@@ -191,6 +191,13 @@ pub(crate) fn containing(mut rows: TextRows, needle: &str) -> TextRows {
     rows
 }
 
+/// Those rows in the order of the column the table is sorted by.
+pub(crate) fn arranged(rows: TextRows, needle: &str, sort: Option<(usize, bool)>) -> TextRows {
+    let mut rows = containing(rows, needle);
+    crate::widgets::sort_by_column(&mut rows, sort, |r, col| r.get(col).cloned().unwrap_or_default());
+    rows
+}
+
 /// Draws the lower table for the selected URL; returns how many rows it shows.
 fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
     let selected = shell.selected_url.clone();
@@ -267,7 +274,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         (DetailTab::HttpHeaders, Some(r)) => return crate::headers_pane::show(shell, ui, r),
         _ => Vec::new(),
     };
-    let rows = Rows::Text(containing(rows, &shell.detail_needle()));
+    let rows = Rows::Text(arranged(rows, &shell.detail_needle(), shell.detail_table.sort));
     table_of(shell, ui, &rows, record.is_some())
 }
 
@@ -351,6 +358,10 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
     let menu_cell = state.menu_cell;
     shell.detail_table = state;
     shell.detail_selection.apply(&ev, rows.len());
+    if ev.sort_column.is_some() {
+        // Other rows are in the picked places now.
+        shell.detail_selection.clear();
+    }
     if let Some(row) = ev.double_clicked_row
         && let Some(col) = ev.clicked_col
     {
@@ -467,4 +478,26 @@ fn cookies(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
         rows.iter_mut().flat_map(|row| &mut row[5..8]).for_each(|text| *text = tr(text));
         rows
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lower_tables_follow_the_column_they_are_sorted_by() {
+        let mut shell = Shell::default();
+        let rows = || [["b", "10"], ["A", "9"], ["c", ""]].map(|r| r.map(String::from).to_vec()).to_vec();
+        let mut first = |sort| {
+            shell.detail_table.sort = sort;
+            shell.detail_rows(&[], |_, _| rows()).iter().map(|r| r[0].clone()).collect::<String>()
+        };
+        assert_eq!(first(None), "bAc");
+        assert_eq!(first(Some((0, true))), "Abc");
+        assert_eq!(first(Some((1, true))), "Abc", "numbers by value, then the rest");
+        assert_eq!(first(Some((1, false))), "cbA");
+        shell.detail_context((DetailTab::Cookies, Vec::new()));
+        shell.detail_context((DetailTab::ChromeConsoleLog, Vec::new()));
+        assert_eq!(shell.detail_table.sort, None, "another tab starts unsorted");
+    }
 }

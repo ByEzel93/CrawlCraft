@@ -11,7 +11,7 @@ use crawlcraft_engine::reports::Table;
 use egui::{Stroke, Ui};
 
 use crate::Shell;
-use crate::details::{Rows, TextRows, containing, table_of};
+use crate::details::{Rows, TextRows, arranged, table_of};
 use crate::i18n::{message, tr, tr_args};
 use crate::theme::Theme;
 use crate::widgets::{self, CellMark, DataTable, Glyph, TableState, TreeCell, placeholder};
@@ -93,6 +93,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, page: &PageRecord, pages: usize) -> 
     tree(&mut ui.new_child(egui::UiBuilder::new().max_rect(left)), p, &shown, s, &needle);
     if s.picked != before {
         shell.detail_selection.clear();
+        shell.detail_table.sort = None;
     }
     ui.painter().vline(right.left(), right.y_range(), Stroke::new(1.0, Theme::c().border));
     let mut side = ui.new_child(egui::UiBuilder::new().max_rect(right));
@@ -109,7 +110,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, page: &PageRecord, pages: usize) -> 
     // A search for the audit's own name shows all it found.
     let named = tr(audit.label()).to_lowercase().contains(&needle);
     s.columns = columns;
-    s.found = Arc::new(if named { found } else { containing(found, &needle) });
+    s.found = Arc::new(arranged(found, if named { "" } else { &needle }, shell.detail_table.sort));
     let rows = Rows::Shared(s.found.clone());
     widgets::heading(&mut side, &tr(audit.label()));
     table_of(shell, &mut side, &rows, true)
@@ -132,7 +133,7 @@ fn audits(p: &PageSpeed, insights: bool) -> Vec<Audit> {
 }
 
 /// The rows on screen. A search opens every group and leaves the rows that match.
-fn lines(p: &PageSpeed, shown: &[Metric], closed: &HashSet<&'static str>, needle: &str) -> Vec<Line> {
+fn lines(p: &PageSpeed, shown: &[Metric], closed: &HashSet<&'static str>, needle: &str, sort: Option<(usize, bool)>) -> Vec<Line> {
     let metrics = PAGE_GROUPS.map(|group| (group, shown.iter().copied().filter(|m| m.info().group == group).map(Line::Metric).collect::<Vec<_>>()));
     let failed = [(INSIGHTS, true), (DIAGNOSTICS, false)].map(|(group, insights)| (group, audits(p, insights).into_iter().map(Line::Audit).collect()));
     let mut out = Vec::new();
@@ -141,6 +142,7 @@ fn lines(p: &PageSpeed, shown: &[Metric], closed: &HashSet<&'static str>, needle
         if own.is_empty() && (!needle.is_empty() || PAGE_GROUPS.contains(&group)) {
             continue;
         }
+        widgets::sort_by_column(&mut own, sort, |l, col| cell(p, *l, col));
         out.push(Line::Group(group));
         if !needle.is_empty() || !closed.contains(group) {
             out.append(&mut own);
@@ -183,12 +185,16 @@ fn value(p: &PageSpeed, line: Line) -> String {
     })
 }
 
+fn cell(p: &PageSpeed, line: Line, col: usize) -> String {
+    if col == 0 { name(p, line) } else { value(p, line) }
+}
+
 fn kilobytes(bytes: f64) -> String {
     format!("{:.1} KB", bytes / 1024.0)
 }
 
 fn tree(ui: &mut Ui, p: &PageSpeed, metrics: &[Metric], s: &mut State, needle: &str) {
-    let lines = lines(p, metrics, &s.closed, needle);
+    let lines = lines(p, metrics, &s.closed, needle, s.tree.sort);
     // Both columns fit at first, so the values aren't out of sight.
     let room = (ui.available_width() - 48.0).max(240.0);
     s.tree.ensure(&[room * 0.58, room * 0.42]);
@@ -200,7 +206,7 @@ fn tree(ui: &mut Ui, p: &PageSpeed, metrics: &[Metric], s: &mut State, needle: &
         Some(Line::Audit(a)) if col == 0 => p.score(*a).map(|score| if score < 0.5 { CellMark::Issue } else { CellMark::Warning }),
         _ => None,
     };
-    let cell = |row: usize, col: usize| lines.get(row).map(|l| if col == 0 { name(p, *l) } else { value(p, *l) }).unwrap_or_default();
+    let cell = |row: usize, col: usize| lines.get(row).map(|l| cell(p, *l, col)).unwrap_or_default();
     let ev = DataTable {
         id: "pagespeed_tree",
         name: &tr("PageSpeed Details"),
@@ -252,7 +258,7 @@ mod tests {
     fn failed_audits_come_in_two_groups_with_the_worst_first() {
         let p = page();
         let score = Metric::from_id("performance_score").expect("a measurement");
-        let all = lines(&p, &[score], &HashSet::new(), "");
+        let all = lines(&p, &[score], &HashSet::new(), "", None);
         let expected = [
             Line::Group(PAGE_GROUPS[0]),
             Line::Metric(score),
@@ -264,9 +270,9 @@ mod tests {
         ];
         assert_eq!(all, expected);
         let closed = HashSet::from([INSIGHTS, DIAGNOSTICS]);
-        assert_eq!(lines(&p, &[], &closed, ""), [Line::Group(INSIGHTS), Line::Group(DIAGNOSTICS)]);
+        assert_eq!(lines(&p, &[], &closed, "", None), [Line::Group(INSIGHTS), Line::Group(DIAGNOSTICS)]);
         let needle = Audit::DomSize.label().to_lowercase();
-        assert_eq!(lines(&p, &[score], &closed, &needle), [Line::Group(INSIGHTS), Line::Audit(Audit::DomSize)], "a search opens the groups");
+        assert_eq!(lines(&p, &[score], &closed, &needle, None), [Line::Group(INSIGHTS), Line::Audit(Audit::DomSize)], "a search opens the groups");
     }
 
     #[test]

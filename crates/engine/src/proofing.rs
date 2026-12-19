@@ -80,7 +80,7 @@ pub fn corrections(language: &str, e: &LanguageError) -> Vec<String> {
 }
 
 /// Looks the corrections of many errors up at once, so that [`corrections`] has them at hand.
-fn look_up<'a>(errors: impl Iterator<Item = (&'a str, &'a LanguageError)>) {
+pub fn look_up<'a>(errors: impl Iterator<Item = (&'a str, &'a LanguageError)>) {
     let words: HashSet<(&str, &str)> = errors.filter(|(_, e)| e.kind == ErrorKind::Spelling).map(|(l, e)| (l, e.text.as_str())).collect();
     let words: Vec<(&str, &str)> = words.into_iter().collect();
     let next = AtomicUsize::new(0);

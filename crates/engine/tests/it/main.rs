@@ -1152,7 +1152,7 @@ fn snippets_change_and_read_rendered_pages_and_save_only_in_their_folder() {
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
     s.wait(|_| {});
     let a = s.analysis();
-    let names: Vec<String> = crawlcraft_core::TabId::CustomJavaScript.columns_in(&a).iter().map(|c| c.header_in(&a)).collect();
+    let names: Vec<String> = crawlcraft_core::TabId::CustomJavaScript.columns_in(crawlcraft_core::FilterId::All, &a).iter().map(|c| c.header_in(&a)).collect();
     assert!(names.contains(&"links 1".to_string()) && !names.iter().any(|n| n.starts_with("click")), "{names:?}");
     s.with_data(|d| {
         assert!(d.get(&format!("{base}/added")).is_some(), "what an action adds to a page is crawled");

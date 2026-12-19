@@ -118,6 +118,7 @@ pub enum Command {
     },
     ExportRows {
         tab: TabId,
+        filter: FilterId,
         urls: Vec<String>,
         path: PathBuf,
     },
@@ -327,9 +328,11 @@ impl Session {
                 Ok(format!("Saved the configuration to {}", path.display()))
             }
             Command::ExportCsv { tab, filter, path } => self.write_tab(tab, filter, &path).map(|n| format!("Exported {n} rows to {}", path.display())),
-            Command::ExportRows { tab, urls, path } => {
+            Command::ExportRows { tab, filter, urls, path } => {
                 let a = self.analysis();
-                let n = self.with_data(|d| export::rows_csv(d, &a, tab, &urls, &path)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+                let n = self
+                    .with_data(|d| export::rows_csv(d, &a, &tab.columns_in(filter, &a), &urls, &path))
+                    .map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
             Command::ExportLinks { table, urls, view, path } => {

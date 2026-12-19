@@ -202,7 +202,7 @@ pub fn cell(col: crawlcraft_core::Column, value: String) -> String {
     use crawlcraft_core::Column as C;
     match col {
         C::IndexabilityStatus => value.split(',').map(tr).collect::<Vec<_>>().join(", "),
-        C::Indexability | C::Status | C::Readability if !value.is_empty() => tr(&value),
+        C::Indexability | C::Status | C::Readability | C::RedirectType if !value.is_empty() => tr(&value),
         C::PageSpeedStatus => message(&value),
         // "Success", or each failed prompt's name with the reason.
         C::AiStatus => value

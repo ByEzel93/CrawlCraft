@@ -6,6 +6,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crawlcraft_core::a11y::{self, Outcome};
+use crawlcraft_core::columns::{Many, Part};
 use crawlcraft_core::crosspage::{HreflangCheck, hreflang_checks};
 use crawlcraft_core::pagespeed::{Audit, PageSpeed, Row, Saved};
 use crawlcraft_core::structured::{Finding, Problem, Severity};
@@ -843,7 +844,8 @@ fn columns(cols: &[Column], records: impl Iterator<Item = impl std::ops::Deref<T
 /// How each indexable internal page's title and description would read in search results.
 fn serp(d: &CrawlData, a: &Analysis) -> Table {
     use Column as C;
-    let cols = [C::Address, C::Title1, C::Title1Length, C::Title1Pixels, C::Meta1, C::Meta1Length, C::Meta1Pixels];
+    let of = |m: Many| [Part::Text, Part::Length, Part::Pixels].map(|p| C::Nth(m, p, 0));
+    let cols: Vec<Column> = std::iter::once(C::Address).chain(of(Many::Title)).chain(of(Many::Meta)).collect();
     columns(&cols, d.records.iter().filter(|r| r.internal && r.is_html() && r.indexability == Indexability::Indexable), a)
 }
 

@@ -109,7 +109,7 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
             }
             None => {
                 let path = shell.export_path("url_details", "csv");
-                shell.run(Command::ExportRows { tab: TabId::Internal, urls: urls.clone(), path });
+                shell.run(Command::ExportRows { tab: TabId::Internal, filter: crawlcraft_core::FilterId::All, urls: urls.clone(), path });
             }
         }
     }
@@ -266,10 +266,10 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             return crate::pagespeed_pane::show(shell, ui, r, pages);
         }
         (DetailTab::UrlDetails, Some(r)) => TabId::Internal
-            .columns()
-            .iter()
-            .chain(r.robots_line.is_some().then_some(&crawlcraft_core::tabs::Column::RobotsLine))
-            .map(|c| vec![tr(c.header()), crate::i18n::cell(*c, c.value(r, &a))])
+            .columns_in(crawlcraft_core::FilterId::All, &a)
+            .into_iter()
+            .chain(r.robots_line.is_some().then_some(crawlcraft_core::Column::RobotsLine))
+            .map(|c| vec![tr(&c.header_in(&a)), crate::i18n::cell(c, c.value(r, &a))])
             .collect(),
         (DetailTab::HttpHeaders, Some(r)) => return crate::headers_pane::show(shell, ui, r),
         _ => Vec::new(),

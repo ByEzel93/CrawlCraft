@@ -215,7 +215,7 @@ fn segment_list(shell: &mut Shell, ui: &mut Ui, a: &crawlcraft_core::Analysis) {
 fn table(shell: &mut Shell, ui: &mut Ui) {
     let tab = shell.tab;
     let a = shell.analysis();
-    let cols = tab.columns_in(&a);
+    let cols = tab.columns_in(shell.filter(), &a);
     let headers: Vec<String> = cols.iter().map(|c| tr(&c.header_in(&a))).collect();
     let numeric: Vec<bool> = cols.iter().map(|c| c.numeric()).collect();
     let widths: Vec<f32> = cols.iter().map(|c| c.width()).collect();
@@ -263,7 +263,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let table_rect = frame.shrink(1.0);
     let tables = if tree.is_some() { &mut shell.tree_tables } else { &mut shell.tables };
     let mut state = tables.remove(&tab).unwrap_or_default();
-    state.ensure(&widths);
+    state.follow(&headers, &widths);
     let value = |d: &crawlcraft_engine::CrawlData, row: usize, col: usize| -> String {
         if let Some(line) = tree.as_ref().and_then(|t| t.get(row)) {
             match col {
@@ -414,7 +414,7 @@ fn row_menu(shell: &mut Shell, ui: &mut Ui, cell: &str) {
     ui.menu_button(tr("Export"), |ui| {
         if ui.button(tr("URL Details")).clicked() {
             let path = shell.export_path(&format!("{}_selected", shell.tab.id()), "csv");
-            shell.run(Command::ExportRows { tab: shell.tab, urls: urls.clone(), path });
+            shell.run(Command::ExportRows { tab: shell.tab, filter: shell.filter(), urls: urls.clone(), path });
         }
         for (table, label) in LINK_TABLES {
             if ui.button(tr(label)).clicked() {

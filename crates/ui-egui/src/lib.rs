@@ -484,7 +484,10 @@ impl Shell {
     pub fn visible_rows(&mut self) -> Arc<Vec<usize>> {
         let tab = self.tab;
         let filter = self.filter();
-        let sort = self.tables.get(&tab).and_then(|t| t.sort);
+        let state = self.tables.get(&tab);
+        let sort = state.and_then(|t| t.sort);
+        // The columns differ by filter, so the sort is of a heading, not of a place.
+        let heading = state.zip(sort).and_then(|(t, (c, _))| t.headings.get(c).cloned());
         let key = (self.session.view_generation(), tab, filter, self.search.clone(), sort);
         if self.rows.key.as_ref() == Some(&key) {
             return self.rows.rows.clone();
@@ -492,7 +495,7 @@ impl Shell {
         let a = self.analysis();
         let th = self.session.config().thresholds;
         let needle = self.search.to_lowercase();
-        let cols = tab.columns_in(&a);
+        let cols = tab.columns_in(filter, &a);
         let rows = self.session.with_data(|d| {
             let mut v: Vec<usize> = d
                 .records
@@ -502,8 +505,8 @@ impl Shell {
                 .filter(|(_, r)| needle.is_empty() || r.address.to_lowercase().contains(&needle))
                 .map(|(i, _)| i)
                 .collect();
-            if let Some((c, asc)) = sort
-                && let Some(col) = cols.get(c).copied()
+            if let Some((_, asc)) = sort
+                && let Some(col) = cols.iter().copied().find(|c| heading.as_ref().is_some_and(|h| *h == i18n::tr(&c.header_in(&a))))
             {
                 sort_rows(&mut v, col, asc, &d.records, &a);
             }

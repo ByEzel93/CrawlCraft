@@ -65,7 +65,7 @@ pub struct Rule {
 
 impl Default for Rule {
     fn default() -> Self {
-        Rule { field: Column::Address.header().into(), op: Op::Contains, not: false, value: String::new(), case_sensitive: false }
+        Rule { field: Column::Address.header(), op: Op::Contains, not: false, value: String::new(), case_sensitive: false }
     }
 }
 
@@ -81,7 +81,7 @@ impl Field {
     pub fn all(a: &Analysis) -> Vec<Field> {
         let tabs = || TabId::ALL.into_iter().filter(|t| t.supported());
         let mut out: Vec<Field> = Vec::new();
-        for c in tabs().flat_map(|t| t.columns_in(a)).filter(|c| *c != Column::Segments) {
+        for c in tabs().flat_map(|t| t.every_column(a)).filter(|c| *c != Column::Segments) {
             if !out.contains(&Field::Column(c)) {
                 out.push(Field::Column(c));
             }
@@ -106,9 +106,7 @@ impl Field {
     fn waits_for(self, a: &Analysis) -> Option<Step> {
         match self {
             Field::Filter(t, f) => a.waits_for(t, f),
-            Field::Column(Column::LinkScore) => Some(Step::LinkScore).filter(|s| !a.options.steps.contains(s)),
-            Field::Column(Column::ClosestSimilarity | Column::NearDuplicateCount) => a.waits_for(TabId::Content, FilterId::NearDuplicates),
-            Field::Column(_) => None,
+            Field::Column(c) => c.waits_for(a),
         }
     }
 }

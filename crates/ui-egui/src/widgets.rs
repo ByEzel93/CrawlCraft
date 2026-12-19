@@ -567,9 +567,22 @@ pub struct TableState {
     pub menu_cell: Option<(usize, usize)>,
     /// A row to bring into view next frame (after a keyboard move).
     pub scroll_to: Option<usize>,
+    /// The headings the widths and the sort are for ([`TableState::follow`]).
+    pub headings: Vec<String>,
 }
 
 impl TableState {
+    /// Keeps the widths and the sort with their columns in a table whose columns change.
+    pub fn follow(&mut self, headings: &[String], defaults: &[f32]) {
+        if self.headings == headings && self.widths.len() == defaults.len() {
+            return;
+        }
+        let was = |h: &String| self.headings.iter().position(|o| o == h);
+        self.sort = self.sort.and_then(|(c, up)| Some((headings.iter().position(|h| Some(h) == self.headings.get(c))?, up)));
+        self.widths = headings.iter().zip(defaults).map(|(h, d)| was(h).and_then(|i| self.widths.get(i)).copied().unwrap_or(*d)).collect();
+        self.headings = headings.to_vec();
+    }
+
     pub fn ensure(&mut self, defaults: &[f32]) {
         if self.widths.len() != defaults.len() {
             self.widths = defaults.to_vec();
@@ -1437,6 +1450,19 @@ mod tests {
 
     fn click(row: usize, shift: bool, command: bool) -> TableEvents {
         TableEvents { clicked_row: Some(row), modifiers: egui::Modifiers { shift, command, ..Default::default() }, ..Default::default() }
+    }
+
+    #[test]
+    fn widths_and_the_sort_stay_with_their_columns() {
+        let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut t = super::TableState::default();
+        t.follow(&names(&["Address", "Title 1", "Status"]), &[500.0, 400.0, 100.0]);
+        t.widths[2] = 80.0;
+        t.sort = Some((2, false));
+        t.follow(&names(&["Address", "Title 1", "Title 2", "Status"]), &[500.0, 400.0, 400.0, 100.0]);
+        assert_eq!((t.widths.as_slice(), t.sort), ([500.0, 400.0, 400.0, 80.0].as_slice(), Some((3, false))));
+        t.follow(&names(&["Address", "Hash"]), &[500.0, 250.0]);
+        assert_eq!((t.widths.as_slice(), t.sort), ([500.0, 250.0].as_slice(), None), "nothing to sort by any more");
     }
 
     #[test]

@@ -1571,6 +1571,9 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
             let w = s.word_count as f32;
             206.835 - 1.015 * (w / s.sentences as f32) - 84.6 * (s.syllables as f32 / w)
         }),
+        sentences: if s.word_count > 0 { s.sentences as u32 } else { 0 },
+        words_per_sentence: (s.word_count > 0).then(|| s.word_count as f32 / s.sentences as f32),
+        text_ratio: Some(s.text_ratio),
         lorem_ipsum: s.lorem_ipsum,
         soft_404: path || r.titles.iter().chain(&r.h1).chain(&r.h2).chain(&s.minor_headings).chain(&s.short_text).any(not_found),
         ids: s.ids.clone(),

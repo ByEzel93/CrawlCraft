@@ -4,6 +4,8 @@
 //! A small script we wrote ([`PROBE`]) measures what only a laid-out page can tell: tap target
 //! sizes, font sizes, sideways scrolling and text contrast.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -17,6 +19,8 @@ use crate::cdp::{self, Browser, Page};
 #[derive(Debug, Default)]
 pub struct Rendered {
     pub html: String,
+    /// The bytes the page and everything it loaded took over the network.
+    pub weight: u64,
     pub console: Vec<ConsoleEntry>,
     pub probe: Probe,
     pub screenshot: Option<Vec<u8>>,
@@ -40,6 +44,9 @@ pub struct Probe {
 #[derive(Debug)]
 pub struct Renderer {
     browser: Browser,
+    /// The bytes each URL took when it was loaded. Pages share the browser's cache, and a file that
+    /// comes from there still belongs to the page's weight.
+    sizes: Mutex<HashMap<String, u64>>,
 }
 
 /// The Chrome or Chromium JavaScript rendering finds by itself (the `CRAWLCRAFT_CHROME` or `CHROME`
@@ -63,7 +70,7 @@ impl Renderer {
                 .ok_or_else(|| "JavaScript rendering needs Google Chrome or Chromium, and neither was found on this computer.".to_string())?,
         };
         let (width, height) = config.render.window();
-        Ok(Renderer { browser: Browser::launch(&path, width, height)? })
+        Ok(Renderer { browser: Browser::launch(&path, width, height)?, sizes: Mutex::default() })
     }
 
     /// Opens `url`, waits as configured, runs the snippets for `content_type`, and reads the rendered
@@ -142,9 +149,10 @@ impl Renderer {
             } else {
                 None
             };
+            let weight = weigh(tab.events(), &mut self.sizes.lock().unwrap_or_else(PoisonError::into_inner));
             // Last, so that a snippet can't change what was read.
             let snippets = crate::snippets::extract(&mut tab, content_type, config);
-            Ok::<_, String>(Rendered { html, console: Vec::new(), probe, screenshot, snippets, failed_actions })
+            Ok::<_, String>(Rendered { html, weight, console: Vec::new(), probe, screenshot, snippets, failed_actions })
         })()
         .map_err(fail)?;
         if r.console_log {
@@ -152,6 +160,32 @@ impl Renderer {
         }
         Ok(out)
     }
+}
+
+/// The bytes a tab's page and everything it loaded took over the network, from the tab's events.
+/// What came from the browser's cache counts as much as when it was loaded, which `sizes` remembers.
+fn weigh(events: &[Value], sizes: &mut HashMap<String, u64>) -> u64 {
+    let mut urls: HashMap<&str, &str> = HashMap::new();
+    let mut total = 0;
+    for e in events {
+        let p = &e["params"];
+        let Some(id) = p["requestId"].as_str() else { continue };
+        match e["method"].as_str() {
+            Some("Network.responseReceived") => {
+                urls.insert(id, p["response"]["url"].as_str().unwrap_or_default());
+            }
+            Some("Network.loadingFinished") => {
+                let Some(url) = urls.get(id).filter(|u| u.starts_with("http")) else { continue };
+                let bytes = p["encodedDataLength"].as_f64().unwrap_or(0.0) as u64;
+                if bytes > 0 {
+                    sizes.insert((*url).to_string(), bytes);
+                }
+                total += if bytes > 0 { bytes } else { sizes.get(*url).copied().unwrap_or(0) };
+            }
+            _ => {}
+        }
+    }
+    total
 }
 
 /// Sets the emulated window: size, scaling factor and whether it's a mobile device.
@@ -297,6 +331,10 @@ const PROBE: &str = r#"(() => {
 mod tests {
     use super::*;
 
+    fn ev(m: &str, p: Value) -> Value {
+        json!({ "method": m, "params": p })
+    }
+
     #[test]
     fn a_probe_report_turns_into_shares_and_counts() {
         let p = parse_probe(r#"{"smallTargets":3,"smallText":50,"totalText":200,"contrast":2,"failed":1,"wide":true}"#);
@@ -306,8 +344,22 @@ mod tests {
     }
 
     #[test]
+    fn a_file_from_the_browsers_cache_counts_in_every_page_that_uses_it() {
+        let load = |id: &str, url: &str, bytes: u32| {
+            [
+                ev("Network.responseReceived", json!({ "requestId": id, "response": { "url": url } })),
+                ev("Network.loadingFinished", json!({ "requestId": id, "encodedDataLength": bytes })),
+            ]
+        };
+        let css = "https://a.com/s.css";
+        let first = [load("1", "https://a.com/", 100), load("2", css, 900)].concat();
+        let second = [load("3", "https://a.com/b", 50), load("4", css, 0), load("5", "data:image/png;base64,AA", 70)].concat();
+        let mut sizes = HashMap::new();
+        assert_eq!((weigh(&first, &mut sizes), weigh(&second, &mut sizes)), (1000, 950));
+    }
+
+    #[test]
     fn browser_events_become_console_entries_and_other_events_dont() {
-        let ev = |m: &str, p: Value| json!({ "method": m, "params": p });
         let call = console_entry(&ev("Runtime.consoleAPICalled", json!({ "type": "warning", "args": [{ "value": "low" }, { "value": 3 }] }))).unwrap();
         assert_eq!((call.level.as_str(), call.text.as_str()), ("warning", "low 3"));
         let thrown = console_entry(&ev(

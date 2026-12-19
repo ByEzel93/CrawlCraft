@@ -137,7 +137,7 @@ pub fn key(config: &CrawlConfig) -> Option<String> {
 }
 
 struct Asker {
-    agent: ureq::Agent,
+    agent: fetch::Client,
     endpoint: String,
     key: String,
     settings: PageSpeedConfig,
@@ -380,6 +380,7 @@ mod tests {
             reason: "Reason".into(),
             headers: Vec::new(),
             body: body.as_bytes().to_vec(),
+            transferred: 0,
             body_error: None,
             elapsed_ms: 0,
             http_version: String::new(),

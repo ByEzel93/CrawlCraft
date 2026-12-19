@@ -398,7 +398,7 @@ fn sample(ui: &mut Ui, (w, h): (u32, u32)) {
 }
 
 fn advanced(ui: &mut Ui, c: &mut CrawlConfig, locked: bool) {
-    use crate::pages_dialog::{field, number, switch, switch_fixed};
+    use crate::pages_dialog::{field, number, switch};
     section(ui, "Following", None, |ui| {
         ui.add_enabled_ui(!locked, |ui| {
             switch(ui, &mut c.always_follow_redirects, &tr("Always Follow Redirects"), &tr("Follow redirects to the end, also in list mode."));
@@ -483,7 +483,12 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig, locked: bool) {
                 &tr("Perform HTML Validation"),
                 &tr("Check each page's HTML structure for the Validation tab: head and body, elements outside them, sizes."),
             );
-            switch_fixed(ui, false, &tr("Green Hosting Carbon Calculation"));
+            switch(
+                ui,
+                &mut c.green_hosting,
+                &tr("Green Hosting Carbon Calculation"),
+                &tr("Turn on if the site is hosted on green energy: its pages then count as less CO2. This isn't checked."),
+            );
             switch(ui, &mut c.assume_html, &tr("Assume Pages are HTML"), &tr("Read an answer with no Content-Type as an HTML page, whatever its URL ends in."));
         });
     });

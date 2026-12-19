@@ -3,8 +3,13 @@
 
 use std::time::{Duration, Instant};
 
+use crate::wire::Wire;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::config::Credential;
+use ureq::unversioned::{
+    resolver::DefaultResolver,
+    transport::{Connector as _, DefaultConnector},
+};
 
 pub struct Fetched {
     pub status: u16,
@@ -13,11 +18,20 @@ pub struct Fetched {
     pub body: Vec<u8>,
     /// Why the body couldn't be read (too large, or the connection broke); `body` is then empty.
     pub body_error: Option<String>,
+    /// The body's bytes as they came over the network, compressed if the server compressed them.
+    pub transferred: u64,
     pub elapsed_ms: u64,
     pub http_version: String,
 }
 
-pub fn agent(config: &CrawlConfig) -> ureq::Agent {
+/// Makes requests, one at a time, and knows what their answers looked like on the wire.
+#[derive(Debug)]
+pub struct Client {
+    agent: ureq::Agent,
+    wire: Wire,
+}
+
+pub fn agent(config: &CrawlConfig) -> Client {
     let sys = &config.system;
     let family = if sys.ipv4_only { ureq::config::IpFamily::Ipv4Only } else { ureq::config::IpFamily::Any };
     let mut builder = ureq::Agent::config_builder()
@@ -30,7 +44,9 @@ pub fn agent(config: &CrawlConfig) -> ureq::Agent {
         builder = builder.proxy(proxy(p));
     }
     builder = builder.tls_config(ureq::tls::TlsConfig::builder().root_certs(crate::certs::roots(&sys.trusted_certs)).build());
-    builder.build().into()
+    let wire = Wire::default();
+    let connector = DefaultConnector::default().chain(wire.clone());
+    Client { agent: ureq::Agent::with_parts(builder.build(), connector, DefaultResolver::default()), wire }
 }
 
 /// The proxy for the Settings' address, or none when it doesn't make one (the Settings dialog
@@ -44,22 +60,32 @@ fn proxy(p: &crawlcraft_core::ProxySettings) -> Option<ureq::Proxy> {
 }
 
 /// GETs `url`. `Err` carries the reason there was no response (shown as the Status).
-pub fn get(agent: &ureq::Agent, url: &str, limit: u64, headers: &[(String, String)]) -> Result<Fetched, String> {
+pub fn get(client: &Client, url: &str, limit: u64, headers: &[(String, String)]) -> Result<Fetched, String> {
     let started = Instant::now();
-    let mut req = agent.get(url);
+    client.wire.reset();
+    let mut req = client.agent.get(url);
     for (k, v) in headers.iter().filter(|(k, _)| !k.trim().is_empty()) {
         req = req.header(k.trim(), v.as_str());
     }
     let mut resp = req.call().map_err(describe)?;
     let status = resp.status();
     let reason = status.canonical_reason().unwrap_or("").to_string();
-    let headers = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
+    let mut headers: Vec<(String, String)> = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
+    for name in ["content-encoding", "content-length"] {
+        if !headers.iter().any(|(k, _)| k == name)
+            && let Some(v) = client.wire.header(name)
+        {
+            headers.push((name.into(), v));
+        }
+    }
     let http_version = format!("{:?}", resp.version()).replace("HTTP/", "");
     let (body, body_error) = match resp.body_mut().with_config().limit(limit).read_to_vec() {
         Ok(b) => (b, None),
         Err(e) => (Vec::new(), Some(e.to_string())),
     };
-    Ok(Fetched { status: status.as_u16(), reason, headers, body, body_error, elapsed_ms: started.elapsed().as_millis() as u64, http_version })
+    // A chunked body's count includes the few bytes that frame each chunk.
+    let transferred = client.wire.body_bytes();
+    Ok(Fetched { status: status.as_u16(), reason, headers, body, body_error, transferred, elapsed_ms: started.elapsed().as_millis() as u64, http_version })
 }
 
 fn describe(e: ureq::Error) -> String {

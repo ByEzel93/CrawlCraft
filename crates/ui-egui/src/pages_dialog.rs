@@ -187,17 +187,6 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str, help: &str) -> egui::Resp
     resp.unwrap_or_else(|| ui.label(""))
 }
 
-/// A setting this version can't change, drawn as a switch that is off limits, saying why on hover.
-pub fn switch_fixed(ui: &mut Ui, on: bool, label: &str) {
-    let why = tr(if on { "Always on in this version." } else { crate::widgets::NOT_YET });
-    row(ui, |ui| {
-        setting(ui, label, "", |ui| {
-            let mut v = on;
-            ui.add_enabled_ui(false, |ui| crate::widgets::toggle(ui, &mut v, label)).response.on_disabled_hover_text(&why);
-        });
-    });
-}
-
 /// A row of a card: the same height and padding whatever it holds.
 pub fn row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.add_space(Theme::ROW_PAD);

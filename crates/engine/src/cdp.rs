@@ -235,6 +235,11 @@ impl Page {
         self.events.retain(|e| e["method"].as_str() != Some(method));
     }
 
+    /// The events read so far and not forgotten or taken.
+    pub fn events(&self) -> &[Value] {
+        &self.events
+    }
+
     /// The events read so far, after reading what arrives within `grace`.
     pub fn take_events(&mut self, grace: Duration) -> Vec<Value> {
         let deadline = Instant::now() + grace;

@@ -814,6 +814,37 @@ fn misspelt_words_are_reported_and_accepted_ones_are_not() {
     assert!(crawl(SpellingConfig::default()).with_data(|d| d.records.iter().all(|r| r.audit.language.is_none())), "nothing is checked unless it's asked for");
 }
 
+#[test]
+fn a_compressed_page_counts_as_what_came_over_the_network() {
+    use std::io::Write as _;
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}/", listener.local_addr().expect("addr"));
+    let html = format!("<title>Long</title><p>{}</p>", "the same words again ".repeat(500));
+    let plain = html.len() as u64;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(html.as_bytes()).expect("compress");
+    let packed = gz.finish().expect("compress");
+    let size = packed.len() as u64;
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let mut reader = BufReader::new(s.try_clone().expect("clone"));
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            // Two pages over one connection would count apart too, but closing keeps the server simple.
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Encoding: gzip\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n");
+            let _ = s.write_all(&packed);
+        }
+    });
+    let client = crawlcraft_engine::fetch::agent(&crawlcraft_core::CrawlConfig::default());
+    for _ in 0..2 {
+        let f = crawlcraft_engine::fetch::get(&client, &url, 1 << 20, &[]).expect("answers");
+        assert_eq!((f.transferred, f.body.len() as u64), (size, plain), "the last answer's bytes aren't counted again");
+        assert!(f.headers.iter().any(|(k, v)| k == "content-encoding" && v == "gzip"), "the header ureq drops is back");
+    }
+}
+
 /// Serves one HTTPS page with a self-signed certificate for `localhost`; returns the address and
 /// the certificate as PEM.
 fn serve_tls() -> (String, String) {

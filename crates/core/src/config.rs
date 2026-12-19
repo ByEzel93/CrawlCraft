@@ -498,6 +498,8 @@ pub struct CrawlConfig {
     pub crawl_invalid_links: bool,
     /// A response without a Content-Type is read as HTML, whatever its URL's extension.
     pub assume_html: bool,
+    /// The site runs on green energy, so loading its pages counts as less CO2. Nothing checks it.
+    pub green_hosting: bool,
     /// Check each page's HTML structure (the Validation tab).
     pub html_validation: bool,
     pub structured: StructuredChecks,
@@ -753,6 +755,7 @@ impl Default for CrawlConfig {
             crawl_fragments: false,
             crawl_invalid_links: false,
             assume_html: false,
+            green_hosting: false,
             html_validation: true,
             structured: StructuredChecks::default(),
             ignore_non_indexable_issues: false,

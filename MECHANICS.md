@@ -257,9 +257,16 @@ and writes one CSV per supported tab, then prints the issues.
   another element opens inside `<html>` before it; an element that may not be in `<head>`
   (anything but title, meta, link, script, style, base, noscript, template) counts once and ends
   the head, as a browser parser would. 15MB is the original's default limit.
-- CO2 (mg) and Carbon Rating (estimated): transfer size of the URL alone, sustainable web design
-  model v3 per visit (0.81 kWh/GB, 442 g/kWh, 75% new and 25% returning visits reloading 2%),
-  rated A+ (≤ 95 mg) to F (> 846 mg). High Carbon Rating is F, as the original's issue text says.
+- Transferred is the body as it came over the network, compressed if the server compressed it; Size
+  is the body unpacked (as the original). Total Transferred is the same, except on a page rendered
+  with JavaScript: there it adds up all the page loaded. A file the browser had cached counts with
+  the size it had when loaded, so a page's weight doesn't depend on the crawl's order (ours).
+- CO2 (mg) comes from Total Transferred: 148.2 g per GB, or 121.03 g with Green Hosting Carbon
+  Calculation on (jar; both equal the Sustainable Web Design model v4 at 494 g/kWh, green hosting
+  without the data centres' running share). The switch is taken at its word; no list of green hosts
+  is asked. It applies from the next crawl.
+- Carbon Rating only rates rendered pages (jar), as HTML alone isn't a page's weight: A+ (≤ 95 mg)
+  to F (> 846 mg). High Carbon Rating is F.
 - Mobile: only the checks the HTML answers are run (Viewport Not Set, Contains Unsupported
   Plugins, Mobile Alternate Link). Target Size, Content Not Sized Correctly and Illegible Font
   Size need a rendered page and are left out.

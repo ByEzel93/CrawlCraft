@@ -818,7 +818,7 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
 }
 
 fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
-    let mut agent: Option<(String, ureq::Agent)> = None;
+    let mut agent: Option<(String, fetch::Client)> = None;
     loop {
         match next_job(&shared) {
             Next::Done => return,
@@ -852,7 +852,7 @@ struct Outcome {
 }
 
 /// Finds the start host's sitemaps (robots.txt `Sitemap:` lines, else `/sitemap.xml`) and queues them.
-fn discover(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &CrawlConfig, start: &Url) {
+fn discover(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &CrawlConfig, start: &Url) {
     let Ok(url) = Url::parse(&job.url) else {
         lock(shared).in_flight -= 1;
         return;
@@ -875,7 +875,7 @@ fn discover(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &Cra
     }
 }
 
-fn robots_for(shared: &Mutex<Shared>, agent: &ureq::Agent, url: &Url, config: &CrawlConfig) -> Arc<Robots> {
+fn robots_for(shared: &Mutex<Shared>, agent: &fetch::Client, url: &Url, config: &CrawlConfig) -> Arc<Robots> {
     let origin = url.origin().ascii_serialization();
     if let Some(r) = lock(shared).robots.get(&origin) {
         return r.clone();
@@ -890,7 +890,7 @@ fn robots_for(shared: &Mutex<Shared>, agent: &ureq::Agent, url: &Url, config: &C
     robots
 }
 
-fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
+fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
     let mut r = PageRecord::new(job.url.clone(), job.internal, job.depth);
     r.crawl_timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let url = match Url::parse(&job.url) {
@@ -981,7 +981,7 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &ureq::Agent, job: &Job, config: &Cr
         }
         Ok(f) if job.role == Role::Sitemap => {
             archive(shared, config, &url, false, f.status, body_of(&f));
-            sitemap_outcome(r, f, &url)
+            sitemap_outcome(r, f, &url, config)
         }
         Ok(f) => fill(shared, r, f, job, &url, config, renderer),
     }
@@ -997,7 +997,7 @@ fn hsts_covers(hosts: &HashSet<String>, host: &str) -> bool {
 /// GETs a URL with the configured headers, retrying connection failures and 5xx answers as set,
 /// and answering a 401 challenge with matching credentials when standards based authentication
 /// is allowed.
-fn request(agent: &ureq::Agent, url: &str, config: &CrawlConfig, cookie: Option<String>) -> Result<Fetched, String> {
+fn request(agent: &fetch::Client, url: &str, config: &CrawlConfig, cookie: Option<String>) -> Result<Fetched, String> {
     let mut headers = config.http_headers.clone();
     if let Some(c) = cookie {
         headers.push(("Cookie".into(), c));
@@ -1030,19 +1030,23 @@ fn request(agent: &ureq::Agent, url: &str, config: &CrawlConfig, cookie: Option<
 }
 
 /// The answer headers every record keeps.
-fn basics(r: &mut PageRecord, f: &mut Fetched) {
+fn basics(r: &mut PageRecord, f: &mut Fetched, config: &CrawlConfig) {
+    r.green_host = config.green_hosting;
     r.status_code = f.status;
     r.status = std::mem::take(&mut f.reason);
     r.headers = std::mem::take(&mut f.headers);
     r.response_time_ms = f.elapsed_ms;
     r.http_version = std::mem::take(&mut f.http_version);
-    r.size_bytes = r.header("content-length").and_then(|v| v.parse().ok()).unwrap_or(f.body.len() as u64).max(f.body.len() as u64);
+    // A compressed answer's Content-Length is the compressed size.
+    let announced = if r.header("content-encoding").is_some() { None } else { r.header("content-length").and_then(|v| v.parse().ok()) };
+    r.size_bytes = announced.unwrap_or(0).max(f.body.len() as u64);
+    r.transferred_bytes = Some(f.transferred);
     r.content_type = r.header("content-type").unwrap_or("").to_string();
     r.kind = ContentKind::detect(&r.content_type, &r.address);
 }
 
-fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url) -> Outcome {
-    basics(&mut r, &mut f);
+fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url, config: &CrawlConfig) -> Outcome {
+    basics(&mut r, &mut f, config);
     if (300..400).contains(&r.status_code) {
         r.redirect_url = r.header("location").and_then(|l| urls::resolve(url, l)).map(|u| u.to_string());
     }
@@ -1056,7 +1060,7 @@ fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url) -> Outcome {
 }
 
 fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, url: &Url, config: &CrawlConfig, renderer: Option<&Renderer>) -> Outcome {
-    basics(&mut r, &mut f);
+    basics(&mut r, &mut f, config);
     if config.assume_html && r.content_type.trim().is_empty() {
         r.kind = ContentKind::Html;
     }
@@ -1087,6 +1091,7 @@ fn fill(shared: &Mutex<Shared>, mut r: PageRecord, mut f: Fetched, job: &Job, ur
         let rendered = renderer.map(|rn| rn.render(&r.address, &r.content_type, config));
         let (text, original) = match rendered {
             Some(Ok(mut rd)) => {
+                r.page_weight = Some(rd.weight);
                 snippets = crate::snippets::keep(std::mem::take(&mut rd.snippets), config);
                 (std::mem::take(&mut rd.html), Some((raw, rd)))
             }
@@ -1512,7 +1517,7 @@ fn host_of_text(address: &str) -> Option<&str> {
 }
 
 /// Whether robots.txt lets `u` be requested.
-fn robots_allow(shared: &Mutex<Shared>, agent: &ureq::Agent, u: &Url, config: &CrawlConfig) -> bool {
+fn robots_allow(shared: &Mutex<Shared>, agent: &fetch::Client, u: &Url, config: &CrawlConfig) -> bool {
     robots_for(shared, agent, u, config).allowed(&u[url::Position::BeforePath..])
 }
 

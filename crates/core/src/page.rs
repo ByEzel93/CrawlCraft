@@ -220,6 +220,12 @@ pub struct PageRecord {
     pub canonicals: Vec<String>,
     pub redirect_url: Option<String>,
     pub size_bytes: u64,
+    /// The body's bytes as they came over the network; none in crawls saved before it was counted.
+    pub transferred_bytes: Option<u64>,
+    /// The bytes of the rendered page with everything it loaded (JavaScript rendering only).
+    pub page_weight: Option<u64>,
+    /// The crawl took the site as hosted on green energy.
+    pub green_host: bool,
     pub word_count: usize,
     pub response_time_ms: u64,
     pub crawl_depth: u32,
@@ -408,6 +414,9 @@ impl PageRecord {
             canonicals: Vec::new(),
             redirect_url: None,
             size_bytes: 0,
+            transferred_bytes: None,
+            page_weight: None,
+            green_host: false,
             word_count: 0,
             response_time_ms: 0,
             crawl_depth,

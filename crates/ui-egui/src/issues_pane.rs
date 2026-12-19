@@ -118,7 +118,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     }
     child.add_space(4.0);
     let search_w = (child.available_width() - 36.0).max(80.0);
-    search_field(&mut child, &mut shell.issues_view.search, search_w, "issues_search", &tr("Search issues"), false);
+    search_field(&mut child, &mut shell.issues_view.search, search_w, "issues_search", &tr("Search issues"));
     child.add_space(6.0);
     let changed = !config.issue_changes.is_empty();
     let (r, reset) = child.allocate_exact_size(vec2(30.0, Theme::CONTROL_HEIGHT), if changed { Sense::click() } else { Sense::hover() });

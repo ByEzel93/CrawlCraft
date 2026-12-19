@@ -126,7 +126,7 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
 fn search(shell: &mut Shell, ui: &mut Ui) {
     let half = (ui.max_rect().width() / 2.0 - 8.0).min(ui.available_width() - 6.0).max(80.0);
     ui.add_space((ui.available_width() - half).max(0.0));
-    search_field(ui, &mut shell.detail_search, half, "detail_search", &tr("Search..."), true);
+    search_field(ui, &mut shell.detail_search, half, "detail_search", &tr("Search..."));
 }
 
 /// The table a lower tab exports for the selected URLs, if it isn't one of links.

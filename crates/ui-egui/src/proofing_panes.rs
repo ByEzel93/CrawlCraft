@@ -229,7 +229,7 @@ pub fn pane(shell: &mut Shell, ui: &mut Ui) {
         crate::config_window::open(shell, Page::Spelling);
     }
     let width = child.available_width().max(60.0);
-    search_field(&mut child, &mut shell.proofing.search, width, "proofing_search", &tr("Search..."), false);
+    search_field(&mut child, &mut shell.proofing.search, width, "proofing_search", &tr("Search..."));
 
     // Which kind, with how many different errors of it there are.
     let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), Theme::CONTROL_HEIGHT + 8.0), Sense::hover());

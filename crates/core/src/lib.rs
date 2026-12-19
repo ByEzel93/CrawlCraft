@@ -42,6 +42,7 @@ pub mod page;
 pub mod pagespeed;
 pub mod pixels;
 pub mod query;
+pub mod query_text;
 pub mod rich;
 pub mod rules;
 pub mod schema_org;

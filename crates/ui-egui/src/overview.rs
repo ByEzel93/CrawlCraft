@@ -198,7 +198,7 @@ fn search_row(shell: &mut Shell, ui: &mut Ui) {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
     let ui = &mut child;
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-    search_field(ui, &mut shell.overview_search, 277.0, "overview_search", &tr("Search..."), false);
+    search_field(ui, &mut shell.overview_search, 277.0, "overview_search", &tr("Search..."));
     ui.add_space(4.0);
     // Back and forward through the selected elements: not available yet, so drawn disabled.
     for (k, label) in [(-1.0_f32, "Back"), (1.0, "Forward")] {

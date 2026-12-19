@@ -7,8 +7,8 @@ use crate::column_chooser::{self, View};
 use crate::i18n::{tr, tr_args};
 use crate::theme::Theme;
 use crate::widgets::{
-    DataTable, Glyph, RowSelection, TabSpec, TableEvents, TreeCell, check_menu, glyph, light_button, overflow_button, placeholder, search_field, separator,
-    tab_strip, triangle_down,
+    DataTable, Glyph, RowSelection, TabSpec, TableEvents, TreeCell, check_menu, glyph, light_button, overflow_button, placeholder, separator, tab_strip,
+    triangle_down,
 };
 use crawlcraft_core::segments::Pick;
 use crawlcraft_core::url_tree;
@@ -152,7 +152,7 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     }
     ui.add_space(11.0);
     let w = ui.available_width();
-    search_field(ui, &mut shell.search, w, "main_search", &tr("Search..."), true);
+    crate::table_search::field(shell, ui, w);
 }
 
 /// The Response Codes scope list: internal and external URLs, internal only or external only. A

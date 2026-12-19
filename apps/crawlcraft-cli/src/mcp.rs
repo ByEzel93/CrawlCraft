@@ -667,21 +667,24 @@ impl Crawler {
                 let filter = filter_arg(args, tab, &a, &th)?;
                 let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
                 let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(DEFAULT_ROWS).min(MAX_ROWS) as usize;
+                let columns = tab.columns_in(filter, &a);
                 Ok(s.with_data(|d| {
                     let total = export::shown(d, &a, &th, tab, filter).count();
-                    let rows: Vec<Vec<String>> = export::shown(d, &a, &th, tab, filter).skip(offset).take(limit).map(|r| export::cells(r, tab, &a)).collect();
-                    json!({"columns": export::headers(tab, &a), "total": total, "offset": offset, "rows": rows})
+                    let rows: Vec<Vec<String>> =
+                        export::shown(d, &a, &th, tab, filter).skip(offset).take(limit).map(|r| export::cells(r, &columns, &a)).collect();
+                    json!({"columns": export::headers(&columns, &a), "total": total, "offset": offset, "rows": rows})
                 }))
             }
             "url" => {
                 let tab = tab_arg(args)?;
                 let url = str_arg(args, "url").unwrap_or_default();
                 let a = s.analysis();
+                let columns = tab.every_column(&a);
                 s.with_data(|d| {
                     let r = d.get(url).ok_or_else(|| format!("{url} isn't in the crawl"))?;
                     // In the table's column order, which a JSON object would lose.
                     let fields: Vec<Value> =
-                        export::headers(tab, &a).into_iter().zip(export::cells(r, tab, &a)).map(|(h, v)| json!({"column": h, "value": v})).collect();
+                        export::headers(&columns, &a).into_iter().zip(export::cells(r, &columns, &a)).map(|(h, v)| json!({"column": h, "value": v})).collect();
                     Ok(json!({"url": url, "tab": tab.id(), "fields": fields}))
                 })
             }

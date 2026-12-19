@@ -282,6 +282,8 @@ pub struct Scanned {
     pub protocol_relative: u32,
     /// Sentences and syllables in the body text, for the reading-ease score.
     pub sentences: usize,
+    /// The body text's share of the HTML's characters, in percent.
+    pub text_ratio: f32,
     pub syllables: usize,
     pub lorem_ipsum: bool,
     /// `id` attributes and `<a name>` values: the page's bookmarks.
@@ -507,6 +509,8 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
     out.short_text = (content.len() < SHORT_PAGE_WORDS).then(|| collapse(&cap.content));
     out.syllables = content.iter().map(|w| syllables(w)).sum();
     out.sentences = sentence_count(&cap.content);
+    let read: usize = body_text.split_whitespace().map(|w| w.chars().count() + 1).sum();
+    out.text_ratio = read.saturating_sub(1) as f32 * 100.0 / html.chars().count().max(1) as f32;
     out.lorem_ipsum = body_text.to_lowercase().contains("lorem ipsum");
     out.minhash = minhash(&content);
     out.amp.doctype_html = html.trim_start().get(..15).is_some_and(|d| d.eq_ignore_ascii_case("<!doctype html>"));
@@ -973,6 +977,13 @@ mod tests {
         };
         let s = scan_with(html, ScanRules { excluded: Some(&test), position: None, content: None });
         (s.links.into_iter().map(|l| l.href).collect(), asked.into_inner())
+    }
+
+    #[test]
+    fn the_text_ratio_is_the_shown_characters_over_all() {
+        let html = "<html><head><title>no</title><script>var x;</script></head><body><p>caf\u{e9}</p> <p>now</p></body></html>";
+        let wanted = 8.0 * 100.0 / html.chars().count() as f32;
+        assert!((scan(html).text_ratio - wanted).abs() < 0.001, "{}", scan(html).text_ratio);
     }
 
     #[test]

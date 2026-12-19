@@ -1,12 +1,15 @@
-//! The tabs of the main table, their filters and columns, and which records each filter keeps.
+//! The tabs of the main table, their filters, and which records each filter keeps. Their columns are
+//! in [`crate::columns`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+pub use crate::columns::{Column, Element};
+use crate::columns::{LinkCounts, Many};
 use crate::config::Thresholds;
 use crate::crawl_analysis::Step;
 use crate::crosspage::{self, PageFlags, SitemapInfo};
 use crate::extraction::Item;
-use crate::page::{ContentKind, Indexability, LinkKind, LinkRecord, PageRecord};
+use crate::page::{ContentKind, Indexability, LinkKind, LinkOrigin, LinkRecord, PageRecord};
 use crate::pagespeed::{Audit, Metric};
 use crate::snippets::SnippetKind;
 use crate::spelling::ErrorKind;
@@ -493,210 +496,6 @@ impl TabId {
         }
     }
 
-    pub fn columns(self) -> Vec<Column> {
-        use Column as C;
-        match self {
-            TabId::Internal => vec![
-                C::Address,
-                C::ContentType,
-                C::StatusCode,
-                C::Status,
-                C::Indexability,
-                C::IndexabilityStatus,
-                C::Title1,
-                C::Title1Length,
-                C::Title1Pixels,
-                C::Meta1,
-                C::Meta1Length,
-                C::Meta1Pixels,
-                C::H1First,
-                C::H1FirstLength,
-                C::H2First,
-                C::H2FirstLength,
-                C::MetaRobots1,
-                C::XRobotsTag1,
-                C::Canonical1,
-                C::Size,
-                C::Transferred,
-                C::TotalTransferred,
-                C::Co2,
-                C::CarbonRating,
-                C::WordCount,
-                C::CrawlDepth,
-                C::LinkScore,
-                C::Inlinks,
-                C::UniqueInlinks,
-                C::Outlinks,
-                C::ExternalOutlinks,
-                C::ResponseTime,
-                C::RedirectUrl,
-                C::Language,
-                C::HttpVersion,
-                C::LastModified,
-                C::Hash,
-            ],
-            TabId::External => vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::CrawlDepth, C::Inlinks, C::ResponseTime, C::RedirectUrl],
-            TabId::Security => vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::Indexability, C::IndexabilityStatus],
-            TabId::ResponseCodes => {
-                vec![
-                    C::Address,
-                    C::ContentType,
-                    C::StatusCode,
-                    C::Status,
-                    C::Indexability,
-                    C::IndexabilityStatus,
-                    C::Inlinks,
-                    C::ResponseTime,
-                    C::RedirectUrl,
-                    C::RobotsLine,
-                ]
-            }
-            TabId::Url => vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::Indexability, C::IndexabilityStatus, C::Hash, C::UrlLength],
-            TabId::PageTitles => {
-                vec![C::Address, C::Occurrences(Element::Title), C::Title1, C::Title1Length, C::Title1Pixels, C::Indexability, C::IndexabilityStatus]
-            }
-            TabId::MetaDescription => {
-                vec![C::Address, C::Occurrences(Element::Meta), C::Meta1, C::Meta1Length, C::Meta1Pixels, C::Indexability, C::IndexabilityStatus]
-            }
-            TabId::MetaKeywords => {
-                vec![C::Address, C::Occurrences(Element::Keywords), C::Keywords1, C::Keywords1Length, C::Indexability, C::IndexabilityStatus]
-            }
-            TabId::H1 => vec![
-                C::Address,
-                C::Occurrences(Element::H1),
-                C::H1First,
-                C::H1FirstLength,
-                C::H1Second,
-                C::H1SecondLength,
-                C::Indexability,
-                C::IndexabilityStatus,
-            ],
-            TabId::H2 => vec![
-                C::Address,
-                C::Occurrences(Element::H2),
-                C::H2First,
-                C::H2FirstLength,
-                C::H2Second,
-                C::H2SecondLength,
-                C::Indexability,
-                C::IndexabilityStatus,
-            ],
-            TabId::Amp => vec![C::Address, C::StatusCode, C::Status, C::Canonical1, C::Indexability, C::IndexabilityStatus],
-            TabId::Validation => {
-                vec![C::Address, C::ContentType, C::StatusCode, C::Status, C::Size, C::Co2, C::CarbonRating, C::Indexability, C::IndexabilityStatus]
-            }
-            TabId::Mobile => vec![C::Address, C::Viewport, C::MobileAlt, C::Indexability, C::IndexabilityStatus],
-            TabId::JavaScript => vec![
-                C::Address,
-                C::StatusCode,
-                C::Status,
-                C::HtmlWordCount,
-                C::JsWordCount,
-                C::WordCountChange,
-                C::JsWordPercent,
-                C::HtmlTitle,
-                C::JsTitle,
-                C::HtmlH1,
-                C::JsH1,
-                C::HtmlMeta,
-                C::JsMeta,
-                C::HtmlCanonical,
-                C::JsCanonical,
-                C::JsUniqueOutlinks,
-                C::JsConsole("error"),
-                C::JsConsole("warning"),
-                C::JsConsole("issue"),
-                C::Indexability,
-                C::IndexabilityStatus,
-            ],
-            TabId::Accessibility => {
-                let mut v = vec![C::Address, C::A11yAll];
-                v.extend(crate::a11y::Level::ALL.into_iter().map(C::A11yLevel));
-                v.extend([C::Indexability, C::IndexabilityStatus]);
-                v
-            }
-            TabId::Ai => vec![C::Address, C::AiStatus],
-            TabId::PageSpeed => {
-                let mut v = vec![C::Address, C::PageSpeedStatus];
-                v.extend(Metric::all().map(C::PageSpeed));
-                v.extend([C::Indexability, C::IndexabilityStatus]);
-                v
-            }
-            TabId::CustomSearch | TabId::CustomExtraction | TabId::CustomJavaScript => vec![C::Address, C::StatusCode, C::Status],
-            TabId::Content => vec![
-                C::Address,
-                C::WordCount,
-                C::ClosestSimilarity,
-                C::NearDuplicateCount,
-                C::ReadingEase,
-                C::Readability,
-                C::AllLanguageErrors,
-                C::LanguageErrors(ErrorKind::Spelling),
-                C::LanguageErrors(ErrorKind::Grammar),
-                C::CheckedLanguage,
-                C::Hash,
-                C::Size,
-                C::Indexability,
-                C::IndexabilityStatus,
-            ],
-            TabId::Social => vec![
-                C::Address,
-                C::SocialTag("og:title"),
-                C::SocialTag("og:description"),
-                C::SocialTag("og:image"),
-                C::SocialTag("og:url"),
-                C::SocialTag("og:type"),
-                C::SocialTag("twitter:card"),
-                C::SocialTag("twitter:title"),
-                C::SocialTag("twitter:description"),
-                C::SocialTag("twitter:image"),
-                C::Indexability,
-                C::IndexabilityStatus,
-            ],
-            TabId::Images => vec![C::Address, C::ContentType, C::Size, C::StatusCode, C::Status, C::AltText, C::Inlinks],
-            TabId::Canonicals => vec![C::Address, C::Occurrences(Element::Canonical), C::Canonical1, C::Indexability, C::IndexabilityStatus],
-            TabId::Directives => {
-                vec![C::Address, C::Occurrences(Element::Robots), C::MetaRobots1, C::XRobotsTag1, C::MetaRefresh1, C::Indexability, C::IndexabilityStatus]
-            }
-            TabId::Pagination => vec![C::Address, C::Occurrences(Element::Pagination), C::NextUrl, C::PrevUrl, C::Indexability, C::IndexabilityStatus],
-            TabId::Hreflang => vec![
-                C::Address,
-                C::Occurrences(Element::Hreflang),
-                C::Language,
-                C::HreflangCode(0),
-                C::HreflangUrl(0),
-                C::HreflangCode(1),
-                C::HreflangUrl(1),
-                C::Indexability,
-                C::IndexabilityStatus,
-            ],
-            TabId::Links => {
-                vec![C::Address, C::CrawlDepth, C::Inlinks, C::UniqueInlinks, C::Outlinks, C::ExternalOutlinks, C::Indexability, C::IndexabilityStatus]
-            }
-            TabId::StructuredData => vec![
-                C::Address,
-                C::SchemaTypes,
-                C::TotalTypes,
-                C::UniqueTypes,
-                C::SchemaErrors,
-                C::SchemaWarnings,
-                C::RichErrors,
-                C::RichWarnings,
-                C::RichFeatures,
-                C::ParseErrors,
-                C::JsonLd,
-                C::Microdata,
-                C::Rdfa,
-                C::Indexability,
-                C::IndexabilityStatus,
-            ],
-            TabId::Sitemaps => {
-                vec![C::Address, C::ContentType, C::StatusCode, C::Indexability, C::IndexabilityStatus, C::InSitemaps, C::SitemapEntries, C::Inlinks]
-            }
-            _ => vec![C::Address, C::StatusCode, C::Status],
-        }
-    }
-
     /// Whether a record belongs in this tab at all (before the filter).
     pub fn includes(self, r: &PageRecord) -> bool {
         let crawled_html = r.internal && r.is_html() && r.status_code > 0;
@@ -731,20 +530,6 @@ impl TabId {
             _ => false,
         }
     }
-}
-
-/// Which element an "Occurrences" column counts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Element {
-    Title,
-    Meta,
-    Keywords,
-    H1,
-    H2,
-    Canonical,
-    Robots,
-    Pagination,
-    Hreflang,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1352,6 +1137,16 @@ pub struct Analysis {
     /// Most values any page has per extractor (one column each).
     pub extract_width: Vec<usize>,
     pub snippet_width: Vec<usize>,
+    /// Most of each kind of element any page has, by its place in [`Many`].
+    pub(crate) most: Vec<usize>,
+    /// What each page links to, and how many pages link to a URL from their scripts alone.
+    pub(crate) outlinks: HashMap<String, LinkCounts>,
+    pub(crate) js_inlinks: HashMap<String, u32>,
+    /// The site's pages that answered 200.
+    pub(crate) pages: u32,
+    /// A page was rendered, and the PageSpeed API was asked about one.
+    pub(crate) rendered: bool,
+    pub(crate) speed_read: bool,
     /// What the crawl asked the on-page checks to leave out (see [`AnalysisOptions`]).
     pub options: AnalysisOptions,
 }
@@ -1455,6 +1250,8 @@ pub enum Duplicate {
 /// Alt text and size attributes across every `<img>` that shows an image.
 #[derive(Clone, Debug, Default)]
 pub struct ImageInfo {
+    /// How many `<img>`s show it.
+    pub shown: u32,
     pub alt: Option<String>,
     pub missing_alt_attribute: bool,
     pub missing_alt_text: bool,
@@ -1516,7 +1313,12 @@ impl Analysis {
         for r in records {
             widen(&mut a.extract_width, r.audit.extracted.iter().map(Vec::len));
             widen(&mut a.snippet_width, r.audit.snippets.iter().map(|s| s.values.len()));
+            widen(&mut a.most, Many::ALL.iter().map(|m| m.count(r)));
+            a.rendered |= r.js.is_some();
+            a.speed_read |= r.pagespeed.is_some();
+            a.pages += u32::from(r.internal && r.is_html() && r.status_code == 200);
         }
+        a.count_links(links);
         let mut unique: HashMap<&str, std::collections::HashSet<&str>> = HashMap::new();
         for l in links.iter().filter(|l| l.kind != LinkKind::Uncrawlable) {
             let e = a.inlinks.entry(l.to.clone()).or_default();
@@ -1526,6 +1328,7 @@ impl Analysis {
             }
             if l.kind == LinkKind::Image {
                 let info = a.images.entry(l.to.clone()).or_default();
+                info.shown += 1;
                 match &l.alt {
                     None => info.missing_alt_attribute = true,
                     Some(s) if s.trim().is_empty() => info.missing_alt_text = true,
@@ -1544,6 +1347,42 @@ impl Analysis {
             }
         }
         a
+    }
+
+    /// Counts the different pages each page links to, and those only its rendered HTML links to.
+    /// A page's links stand together, as the crawl adds them.
+    fn count_links(&mut self, links: &[LinkRecord]) {
+        let mut seen: HashSet<&str> = HashSet::new();
+        for page in links.chunk_by(|a, b| a.from == b.from) {
+            seen.clear();
+            let mut n = LinkCounts::default();
+            // The links of the HTML first, so what is left are those the scripts add.
+            for js in [false, true] {
+                for l in page.iter().filter(|l| l.kind == LinkKind::Hyperlink && (l.origin == LinkOrigin::Rendered) == js) {
+                    if !seen.insert(&l.to) {
+                        continue;
+                    }
+                    let (all, added) = if l.internal == Some(false) { (&mut n.external, &mut n.external_js) } else { (&mut n.unique, &mut n.unique_js) };
+                    *all += 1;
+                    if js {
+                        *added += 1;
+                        *self.js_inlinks.entry(l.to.clone()).or_default() += 1;
+                    }
+                }
+            }
+            if !seen.is_empty() {
+                self.outlinks.insert(page[0].from.clone(), n);
+            }
+        }
+    }
+
+    pub fn outlinks_of(&self, url: &str) -> LinkCounts {
+        self.outlinks.get(url).copied().unwrap_or_default()
+    }
+
+    /// How many of the site's pages link to `url`, in percent.
+    pub fn share_of_pages(&self, url: &str) -> f64 {
+        if self.pages == 0 { 0.0 } else { f64::from(self.inlinks_of(url).1) * 100.0 / f64::from(self.pages) }
     }
 
     fn count(map: &HashMap<String, usize>, v: Option<&String>) -> usize {
@@ -2070,12 +1909,12 @@ pub fn co2_mg(bytes: u64, green_host: bool) -> f64 {
 }
 
 /// A page's estimated CO2: of all it loads when it was rendered, else of its own bytes.
-fn page_co2(r: &PageRecord) -> Option<f64> {
+pub(crate) fn page_co2(r: &PageRecord) -> Option<f64> {
     r.page_weight.or(r.transferred_bytes).map(|b| co2_mg(b, r.green_host))
 }
 
 /// The rating of a rendered page. HTML alone says nothing about a whole page's weight.
-fn page_rating(r: &PageRecord) -> Option<&'static str> {
+pub(crate) fn page_rating(r: &PageRecord) -> Option<&'static str> {
     r.page_weight.map(|b| carbon_rating(co2_mg(b, r.green_host)))
 }
 
@@ -2165,29 +2004,6 @@ impl TabId {
         }
         v
     }
-
-    /// [`TabId::columns`] plus the Segments column and those of the custom searches and extractors.
-    pub fn columns_in(self, a: &Analysis) -> Vec<Column> {
-        let mut v = self.columns();
-        if !a.segments.is_empty() && !v.is_empty() {
-            v.push(Column::Segments);
-        }
-        let n = |len: usize| 0..len.min(usize::from(u8::MAX)) as u8;
-        // One column for each value: (position, value), at least one column each.
-        let each = |names: &[String], widths: &[usize], column: fn(u8, u8) -> Column| {
-            let width = |i: u8| widths.get(usize::from(i)).copied().unwrap_or(0).max(1);
-            n(names.len()).flat_map(|i| n(width(i)).map(move |k| column(i, k))).collect::<Vec<_>>()
-        };
-        match self {
-            TabId::PageSpeed => v.retain(|c| !matches!(c, Column::PageSpeed(m) if !a.options.pagespeed_metrics.contains(m))),
-            TabId::CustomSearch => v.extend(n(a.searches.len()).map(Column::SearchHits)),
-            TabId::CustomExtraction => v.extend(each(&a.extractors, &a.extract_width, Column::Extracted)),
-            TabId::CustomJavaScript => v.extend(each(&a.snippets, &a.snippet_width, Column::Snippet)),
-            TabId::Ai => v.extend(n(a.prompts.len()).map(Column::Ai)),
-            _ => {}
-        }
-        v
-    }
 }
 
 impl FilterId {
@@ -2201,22 +2017,6 @@ impl FilterId {
             _ => None,
         }
         .unwrap_or_else(|| self.label(tab, t))
-    }
-}
-
-impl Column {
-    /// The column's heading, with custom searches and extractors named as configured.
-    pub fn header_in(self, a: &Analysis) -> String {
-        let named = |names: &[String], i: u8, base: &str| {
-            names.get(usize::from(i)).filter(|n| !n.trim().is_empty()).cloned().unwrap_or_else(|| format!("{base} {}", u16::from(i) + 1))
-        };
-        match self {
-            Column::SearchHits(i) => named(&a.searches, i, "Filter"),
-            Column::Ai(i) => named(&a.prompts, i, "Prompt"),
-            Column::Extracted(i, k) => format!("{} {}", named(&a.extractors, i, "Extractor"), u16::from(k) + 1),
-            Column::Snippet(i, k) => format!("{} {}", named(&a.snippets, i, "Snippet"), u16::from(k) + 1),
-            c => c.header().to_string(),
-        }
     }
 }
 
@@ -2238,47 +2038,6 @@ fn widen(widths: &mut Vec<usize>, lens: impl Iterator<Item = usize>) {
             widths.resize(i + 1, 0);
         }
         widths[i] = widths[i].max(n);
-    }
-}
-
-/// The JavaScript tab's cells: the original HTML's values, and (when the page was rendered) the
-/// rendered HTML's. Without rendering, the page's own values are the original HTML's.
-fn js_value(c: Column, r: &PageRecord) -> String {
-    use Column as C;
-    let first = |v: &[String]| v.first().cloned().unwrap_or_default();
-    let Some(j) = r.js.as_deref() else {
-        return match c {
-            C::HtmlWordCount => r.word_count.to_string(),
-            C::HtmlTitle => first(&r.titles),
-            C::HtmlH1 => first(&r.h1),
-            C::HtmlMeta => first(&r.meta_descriptions),
-            C::HtmlCanonical => first(&r.canonicals),
-            _ => String::new(),
-        };
-    };
-    let change = r.word_count as i64 - j.raw_word_count as i64;
-    match c {
-        C::HtmlWordCount => j.raw_word_count.to_string(),
-        C::JsWordCount => r.word_count.to_string(),
-        C::WordCountChange => change.to_string(),
-        C::JsWordPercent => {
-            if r.word_count == 0 {
-                "0".into()
-            } else {
-                format!("{:.2}", change.max(0) as f64 * 100.0 / r.word_count as f64)
-            }
-        }
-        C::HtmlTitle => first(&j.raw_titles),
-        C::JsTitle => first(&r.titles),
-        C::HtmlH1 => first(&j.raw_h1),
-        C::JsH1 => first(&r.h1),
-        C::HtmlMeta => first(&j.raw_metas),
-        C::JsMeta => first(&r.meta_descriptions),
-        C::HtmlCanonical => first(&j.raw_canonicals),
-        C::JsCanonical => first(&r.canonicals),
-        C::JsUniqueOutlinks => j.js_outlinks.len().to_string(),
-        C::JsConsole(level) => j.count(level).to_string(),
-        _ => String::new(),
     }
 }
 
@@ -2344,482 +2103,6 @@ pub fn readability_band(score: f32) -> &'static str {
         s if s >= 50.0 => "Fairly Hard",
         s if s >= 30.0 => "Hard",
         _ => "Very Hard",
-    }
-}
-
-/// A table column.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Column {
-    Address,
-    ContentType,
-    StatusCode,
-    Status,
-    Indexability,
-    IndexabilityStatus,
-    Title1,
-    Title1Length,
-    Title1Pixels,
-    Meta1,
-    Meta1Length,
-    Meta1Pixels,
-    Keywords1,
-    Keywords1Length,
-    H1First,
-    H1FirstLength,
-    H1Second,
-    H1SecondLength,
-    H2First,
-    H2FirstLength,
-    H2Second,
-    H2SecondLength,
-    MetaRobots1,
-    XRobotsTag1,
-    MetaRefresh1,
-    Canonical1,
-    Size,
-    Transferred,
-    TotalTransferred,
-    WordCount,
-    CrawlDepth,
-    LinkScore,
-    Inlinks,
-    UniqueInlinks,
-    Outlinks,
-    ExternalOutlinks,
-    ResponseTime,
-    RobotsLine,
-    RedirectUrl,
-    Language,
-    HttpVersion,
-    LastModified,
-    Hash,
-    UrlLength,
-    AltText,
-    Occurrences(Element),
-    NextUrl,
-    PrevUrl,
-    HreflangCode(usize),
-    HreflangUrl(usize),
-    SchemaTypes,
-    TotalTypes,
-    UniqueTypes,
-    SchemaErrors,
-    SchemaWarnings,
-    RichErrors,
-    RichWarnings,
-    RichFeatures,
-    JsonLd,
-    Microdata,
-    Rdfa,
-    ParseErrors,
-    InSitemaps,
-    SitemapEntries,
-    /// The names of the segments the URL is in.
-    Segments,
-    /// The first value of an Open Graph or card tag, by its name (`og:title`).
-    SocialTag(&'static str),
-    ReadingEase,
-    Readability,
-    ClosestSimilarity,
-    NearDuplicateCount,
-    Co2,
-    CarbonRating,
-    Viewport,
-    MobileAlt,
-    A11yAll,
-    A11yLevel(crate::a11y::Level),
-    /// Whether the PageSpeed API answered, or why not.
-    PageSpeedStatus,
-    PageSpeed(Metric),
-    /// Whether the AI prompts were answered, and what failed.
-    AiStatus,
-    /// An AI prompt's answer.
-    Ai(u8),
-    HtmlWordCount,
-    JsWordCount,
-    WordCountChange,
-    JsWordPercent,
-    HtmlTitle,
-    JsTitle,
-    HtmlH1,
-    JsH1,
-    HtmlMeta,
-    JsMeta,
-    HtmlCanonical,
-    JsCanonical,
-    JsUniqueOutlinks,
-    /// Console entries of one level (`error`, `warning`, `issue`).
-    JsConsole(&'static str),
-    /// Matches of a custom search, by position.
-    SearchHits(u8),
-    /// The n-th value of an extractor: (extractor, value).
-    Extracted(u8, u8),
-    /// The n-th value of a Custom JavaScript extraction: (extraction, value).
-    Snippet(u8, u8),
-    /// Spelling & Grammar: every error, those of a kind, and the language it was checked in.
-    AllLanguageErrors,
-    LanguageErrors(ErrorKind),
-    CheckedLanguage,
-}
-
-impl Column {
-    pub fn header(self) -> &'static str {
-        use Column as C;
-        match self {
-            C::Address => "Address",
-            C::Segments => "Segments",
-            C::ContentType => "Content Type",
-            C::StatusCode => "Status Code",
-            C::Status => "Status",
-            C::Indexability => "Indexability",
-            C::IndexabilityStatus => "Indexability Status",
-            C::Title1 => "Title 1",
-            C::Title1Length => "Title 1 Length",
-            C::Title1Pixels => "Title 1 Pixel Width",
-            C::Meta1 => "Meta Description 1",
-            C::Meta1Length => "Meta Description 1 Length",
-            C::Meta1Pixels => "Meta Description 1 Pixel Width",
-            C::Keywords1 => "Meta Keywords 1",
-            C::Keywords1Length => "Meta Keywords 1 Length",
-            C::H1First => "H1-1",
-            C::H1FirstLength => "H1-1 Length",
-            C::H1Second => "H1-2",
-            C::H1SecondLength => "H1-2 Length",
-            C::H2First => "H2-1",
-            C::H2FirstLength => "H2-1 Length",
-            C::H2Second => "H2-2",
-            C::H2SecondLength => "H2-2 Length",
-            C::MetaRobots1 => "Meta Robots 1",
-            C::XRobotsTag1 => "X-Robots-Tag 1",
-            C::MetaRefresh1 => "Meta Refresh 1",
-            C::Canonical1 => "Canonical Link Element 1",
-            C::Size => "Size (bytes)",
-            C::Transferred => "Transferred (bytes)",
-            C::TotalTransferred => "Total Transferred (bytes)",
-            C::WordCount => "Word Count",
-            C::CrawlDepth => "Crawl Depth",
-            C::LinkScore => "Link Score",
-            C::Inlinks => "Inlinks",
-            C::UniqueInlinks => "Unique Inlinks",
-            C::Outlinks => "Outlinks",
-            C::ExternalOutlinks => "External Outlinks",
-            C::ResponseTime => "Response Time",
-            C::RobotsLine => "Matched Robots.txt Line",
-            C::RedirectUrl => "Redirect URL",
-            C::Language => "Language",
-            C::HttpVersion => "HTTP Version",
-            C::LastModified => "Last Modified",
-            C::Hash => "Hash",
-            C::UrlLength => "Length",
-            C::AltText => "Alt Text",
-            C::Occurrences(_) => "Occurrences",
-            C::NextUrl => "rel=\"next\" 1",
-            C::PrevUrl => "rel=\"prev\" 1",
-            C::HreflangCode(0) => "HTML hreflang 1",
-            C::HreflangCode(_) => "HTML hreflang 2",
-            C::HreflangUrl(0) => "HTML hreflang 1 URL",
-            C::HreflangUrl(_) => "HTML hreflang 2 URL",
-            C::SchemaTypes => "Types",
-            C::TotalTypes => "Total Types",
-            C::UniqueTypes => "Unique Types",
-            C::SchemaErrors => "Errors",
-            C::SchemaWarnings => "Warnings",
-            C::RichErrors => "Rich Result Errors",
-            C::RichWarnings => "Rich Result Warnings",
-            C::RichFeatures => "Rich Result Features",
-            C::JsonLd => "JSON-LD",
-            C::Microdata => "Microdata",
-            C::Rdfa => "RDFa",
-            C::ParseErrors => "Parse Errors",
-            C::InSitemaps => "Sitemaps",
-            C::SitemapEntries => "Sitemap Entries",
-            C::SocialTag(name) => name,
-            C::ReadingEase => "Flesch Reading Ease Score",
-            C::Readability => "Readability",
-            C::AllLanguageErrors => "Total Language Errors",
-            C::LanguageErrors(k) => k.errors(),
-            C::CheckedLanguage => "Checked As",
-            C::Co2 => "CO2 (mg)",
-            C::CarbonRating => "Carbon Rating",
-            C::Viewport => "Viewport",
-            C::MobileAlt => "Mobile Alternate Link",
-            C::PageSpeedStatus => "PageSpeed Status",
-            C::AiStatus => "AI Status",
-            C::Ai(_) => "Prompt",
-            C::PageSpeed(m) => m.info().label,
-            C::A11yAll => "All Violations",
-            C::A11yLevel(l) => match l {
-                crate::a11y::Level::Wcag2A => "WCAG 2.0 A Violations",
-                crate::a11y::Level::Wcag2AA => "WCAG 2.0 AA Violations",
-                crate::a11y::Level::Wcag2AAA => "WCAG 2.0 AAA Violations",
-                crate::a11y::Level::Wcag21A => "WCAG 2.1 A Violations",
-                crate::a11y::Level::Wcag21AA => "WCAG 2.1 AA Violations",
-                crate::a11y::Level::Wcag22AA => "WCAG 2.2 AA Violations",
-                crate::a11y::Level::BestPractice => "Best Practice Violations",
-            },
-            C::HtmlWordCount => "HTML Word Count",
-            C::JsWordCount => "Rendered HTML Word Count",
-            C::WordCountChange => "Word Count Change",
-            C::JsWordPercent => "JS Word Count %",
-            C::HtmlTitle => "HTML Title",
-            C::JsTitle => "Rendered HTML Title",
-            C::HtmlH1 => "HTML H1",
-            C::JsH1 => "Rendered HTML H1",
-            C::HtmlMeta => "HTML Meta Description",
-            C::JsMeta => "Rendered HTML Meta Description",
-            C::HtmlCanonical => "HTML Canonical",
-            C::JsCanonical => "Rendered HTML Canonical",
-            C::JsUniqueOutlinks => "Unique JS Outlinks",
-            C::JsConsole("error") => "JS Error",
-            C::JsConsole("warning") => "JS Warning",
-            C::JsConsole(_) => "JS Issue",
-            C::SearchHits(_) => "Custom Search",
-            C::Extracted(..) => "Extractor",
-            C::Snippet(..) => "Snippet",
-            C::ClosestSimilarity => "Closest Near Duplicate Match",
-            C::NearDuplicateCount => "No. Near Duplicates",
-        }
-    }
-
-    /// Default width in points.
-    pub fn width(self) -> f32 {
-        use Column as C;
-        match self {
-            // Address, Content Type and Status Code measured on the original (500, 200, 100 pt).
-            C::Address | C::RedirectUrl | C::Canonical1 | C::NextUrl | C::PrevUrl | C::HreflangUrl(_) => 500.0,
-            C::SchemaTypes => 220.0,
-            C::Title1 | C::Meta1 | C::Keywords1 | C::H1First | C::H1Second | C::H2First | C::H2Second | C::AltText => 220.0,
-            C::ContentType | C::PageSpeedStatus | C::PageSpeed(_) | C::AiStatus => 200.0,
-            C::Ai(_) => 320.0,
-            C::Segments | C::IndexabilityStatus | C::MetaRobots1 | C::XRobotsTag1 | C::MetaRefresh1 | C::LastModified => 150.0,
-            C::Hash => 140.0,
-            C::Status | C::Indexability => 110.0,
-            _ => 100.0,
-        }
-    }
-
-    pub fn numeric(self) -> bool {
-        use Column as C;
-        matches!(
-            self,
-            C::StatusCode
-                | C::Title1Length
-                | C::Title1Pixels
-                | C::Meta1Length
-                | C::Meta1Pixels
-                | C::Keywords1Length
-                | C::H1FirstLength
-                | C::H1SecondLength
-                | C::H2FirstLength
-                | C::H2SecondLength
-                | C::Size
-                | C::Transferred
-                | C::TotalTransferred
-                | C::WordCount
-                | C::CrawlDepth
-                | C::LinkScore
-                | C::Inlinks
-                | C::UniqueInlinks
-                | C::Outlinks
-                | C::ExternalOutlinks
-                | C::ResponseTime
-                | C::UrlLength
-                | C::Occurrences(_)
-                | C::TotalTypes
-                | C::UniqueTypes
-                | C::SchemaErrors
-                | C::SchemaWarnings
-                | C::RichErrors
-                | C::RichWarnings
-                | C::JsonLd
-                | C::Microdata
-                | C::Rdfa
-                | C::ParseErrors
-                | C::ReadingEase
-                | C::AllLanguageErrors
-                | C::LanguageErrors(_)
-                | C::NearDuplicateCount
-                | C::Co2
-                | C::A11yAll
-                | C::A11yLevel(_)
-                | C::SearchHits(_)
-                | C::HtmlWordCount
-                | C::JsWordCount
-                | C::WordCountChange
-                | C::JsUniqueOutlinks
-                | C::JsConsole(_)
-                | C::InSitemaps
-                | C::SitemapEntries
-        ) || matches!(self, C::PageSpeed(m) if m.numeric())
-    }
-
-    /// The cell text for record `r`.
-    pub fn value(self, r: &PageRecord, a: &Analysis) -> String {
-        use Column as C;
-        if !r.shows(self) {
-            return String::new();
-        }
-        let language = |of: &dyn Fn(&crate::spelling::PageErrors) -> String| r.audit.language.as_deref().map(of).unwrap_or_default();
-        let nth = |v: &Vec<String>, i: usize| v.get(i).cloned().unwrap_or_default();
-        let len = |v: &Vec<String>, i: usize| v.get(i).map(|s| s.chars().count().to_string()).unwrap_or_else(|| "0".into());
-        let fetched = r.status_code > 0;
-        match self {
-            C::Address => r.address.clone(),
-            C::Segments => a.segment_names(&r.address),
-            C::ContentType => r.content_type.clone(),
-            C::StatusCode => r.status_code.to_string(),
-            C::Status => r.status.clone(),
-            C::Indexability => r.indexability.label().into(),
-            C::IndexabilityStatus => r.indexability_status.clone(),
-            C::Title1 => nth(&r.titles, 0),
-            C::Title1Length => len(&r.titles, 0),
-            C::Title1Pixels => r.titles.first().map(|t| pixels::title_width(t)).unwrap_or(0).to_string(),
-            C::Meta1 => nth(&r.meta_descriptions, 0),
-            C::Meta1Length => len(&r.meta_descriptions, 0),
-            C::Meta1Pixels => r.meta_descriptions.first().map(|t| pixels::description_width(t)).unwrap_or(0).to_string(),
-            C::Keywords1 => nth(&r.meta_keywords, 0),
-            C::Keywords1Length => len(&r.meta_keywords, 0),
-            C::H1First => nth(&r.h1, 0),
-            C::H1FirstLength => len(&r.h1, 0),
-            C::H1Second => nth(&r.h1, 1),
-            C::H1SecondLength => len(&r.h1, 1),
-            C::H2First => nth(&r.h2, 0),
-            C::H2FirstLength => len(&r.h2, 0),
-            C::H2Second => nth(&r.h2, 1),
-            C::H2SecondLength => len(&r.h2, 1),
-            C::MetaRobots1 => nth(&r.meta_robots, 0),
-            C::XRobotsTag1 => r.x_robots_tag.clone().unwrap_or_default(),
-            C::MetaRefresh1 => r.meta_refresh.clone().unwrap_or_default(),
-            C::Canonical1 => nth(&r.canonicals, 0),
-            C::Size => {
-                if fetched {
-                    r.size_bytes.to_string()
-                } else {
-                    String::new()
-                }
-            }
-            C::WordCount => {
-                if r.is_html() && fetched {
-                    r.word_count.to_string()
-                } else {
-                    String::new()
-                }
-            }
-            C::CrawlDepth => r.crawl_depth.to_string(),
-            C::LinkScore => a.link_scores.get(&r.address).map(u8::to_string).unwrap_or_default(),
-            C::Inlinks => a.inlinks_of(&r.address).0.to_string(),
-            C::UniqueInlinks => a.inlinks_of(&r.address).1.to_string(),
-            C::Outlinks => r.outlinks.to_string(),
-            C::ExternalOutlinks => r.external_outlinks.to_string(),
-            C::RobotsLine => r.robots_line.as_ref().map(|(n, line)| format!("{n}: {line}")).unwrap_or_default(),
-            C::ResponseTime => {
-                if fetched {
-                    format!("{:.3}", r.response_time_ms as f64 / 1000.0)
-                } else {
-                    String::new()
-                }
-            }
-            C::RedirectUrl => r.redirect_url.clone().unwrap_or_default(),
-            C::Language => r.language.clone().unwrap_or_default(),
-            C::HttpVersion => r.http_version.clone(),
-            C::LastModified => r.last_modified.clone().unwrap_or_default(),
-            C::Hash => {
-                if r.hash != 0 {
-                    format!("{:016x}", r.hash)
-                } else {
-                    String::new()
-                }
-            }
-            C::UrlLength => r.address.chars().count().to_string(),
-            C::AltText => a.images.get(&r.address).and_then(|i| i.alt.clone()).unwrap_or_default(),
-            C::Occurrences(e) => match e {
-                Element::Title => r.titles.len(),
-                Element::Meta => r.meta_descriptions.len(),
-                Element::Keywords => r.meta_keywords.len(),
-                Element::H1 => r.h1.len(),
-                Element::H2 => r.h2.len(),
-                Element::Canonical => r.canonicals.len(),
-                Element::Robots => r.meta_robots.len() + usize::from(r.x_robots_tag.is_some()),
-                Element::Pagination => r.rel_next.len() + r.rel_prev.len(),
-                Element::Hreflang => r.hreflang.len(),
-            }
-            .to_string(),
-            C::NextUrl => nth(&r.rel_next, 0),
-            C::PrevUrl => nth(&r.rel_prev, 0),
-            C::HreflangCode(i) => r.hreflang.get(i).map(|h| h.code.clone()).unwrap_or_default(),
-            C::HreflangUrl(i) => r.hreflang.get(i).map(|h| h.url.clone()).unwrap_or_default(),
-            C::SchemaTypes => r.structured.types.join(", "),
-            C::TotalTypes => r.structured.total_types.to_string(),
-            C::UniqueTypes => r.structured.types.len().to_string(),
-            C::SchemaErrors => r.structured.count(Severity::Error, false).to_string(),
-            C::SchemaWarnings => r.structured.count(Severity::Warning, false).to_string(),
-            C::RichErrors => r.structured.count(Severity::Error, true).to_string(),
-            C::RichWarnings => r.structured.count(Severity::Warning, true).to_string(),
-            C::RichFeatures => r.structured.features.iter().map(|f| f.feature.as_str()).collect::<Vec<_>>().join(", "),
-            C::JsonLd => r.structured.jsonld.to_string(),
-            C::Microdata => r.structured.microdata.to_string(),
-            C::Rdfa => r.structured.rdfa.to_string(),
-            C::ParseErrors => r.structured.parse_errors.to_string(),
-            C::InSitemaps => a.flags_of(&r.address).in_sitemaps.to_string(),
-            C::SitemapEntries => r.sitemap_entries.map(|n| n.to_string()).unwrap_or_default(),
-            C::SocialTag(name) => {
-                let tags = if name.starts_with("og:") { &r.audit.og } else { &r.audit.x_cards };
-                crate::page::PageAudit::tag(tags, name).unwrap_or_default().to_string()
-            }
-            C::ReadingEase => r.audit.reading_ease.map(|s| format!("{s:.3}")).unwrap_or_default(),
-            C::Transferred => r.transferred_bytes.map(|b| b.to_string()).unwrap_or_default(),
-            C::TotalTransferred => r.page_weight.or(r.transferred_bytes).map(|b| b.to_string()).unwrap_or_default(),
-            C::Co2 => page_co2(r).map(|mg| format!("{mg:.3}")).unwrap_or_default(),
-            C::CarbonRating => page_rating(r).unwrap_or_default().into(),
-            C::Viewport => r.audit.viewport.clone().unwrap_or_default(),
-            C::MobileAlt => r.audit.mobile_alt.clone().unwrap_or_default(),
-            C::AiStatus => crate::ai::status(&r.ai, &a.prompts),
-            C::Ai(i) => a.prompts.get(usize::from(i)).and_then(|n| r.ai.get(n)).map(crate::ai::Answer::text).unwrap_or_default(),
-            C::PageSpeedStatus => r.pagespeed.as_ref().map(|p| p.status()).unwrap_or_default(),
-            C::PageSpeed(m) => r.pagespeed.as_ref().and_then(|p| p.value(m)).map(|v| m.text(v)).unwrap_or_default(),
-            C::A11yAll => r.audit.a11y.iter().map(|(_, n)| n).sum::<u32>().to_string(),
-            C::A11yLevel(l) => r
-                .audit
-                .a11y
-                .iter()
-                .filter(|(i, _)| crate::a11y::RULES.get(usize::from(*i)).is_some_and(|x| x.level == l))
-                .map(|(_, n)| n)
-                .sum::<u32>()
-                .to_string(),
-            C::HtmlWordCount
-            | C::JsWordCount
-            | C::WordCountChange
-            | C::JsWordPercent
-            | C::HtmlTitle
-            | C::JsTitle
-            | C::HtmlH1
-            | C::JsH1
-            | C::HtmlMeta
-            | C::JsMeta
-            | C::HtmlCanonical
-            | C::JsCanonical
-            | C::JsUniqueOutlinks
-            | C::JsConsole(_) => js_value(self, r),
-            C::SearchHits(i) => r.audit.search_hits.get(usize::from(i)).copied().unwrap_or(0).to_string(),
-            C::Extracted(i, k) => r.audit.extracted.get(usize::from(i)).and_then(|v| v.get(usize::from(k))).cloned().unwrap_or_default(),
-            // What went wrong stands where the first value would be.
-            C::Snippet(i, k) => r
-                .audit
-                .snippets
-                .get(usize::from(i))
-                .and_then(|s| s.values.get(usize::from(k)).or(s.error.as_ref().filter(|_| k == 0)))
-                .cloned()
-                .unwrap_or_default(),
-            C::ClosestSimilarity => a.near.get(&r.address).map(|n| format!("{:.0}%", n.1 * 100.0)).unwrap_or_default(),
-            C::NearDuplicateCount if !a.options.duplicates.near => String::new(),
-            C::NearDuplicateCount if a.waits_for(TabId::Content, FilterId::NearDuplicates).is_some() => String::new(),
-            C::NearDuplicateCount => a.near.get(&r.address).map(|n| n.0).unwrap_or(0).to_string(),
-            C::Readability => r.audit.reading_ease.map(|s| readability_band(s).to_string()).unwrap_or_default(),
-            C::AllLanguageErrors => language(&|l| l.errors.len().to_string()),
-            C::LanguageErrors(ErrorKind::Spelling) if r.audit.language.as_ref().is_some_and(|l| l.no_dictionary) => String::new(),
-            C::LanguageErrors(k) => language(&|l| l.count(k).to_string()),
-            C::CheckedLanguage => language(&|l| if l.no_dictionary { format!("{} (no dictionary)", l.language) } else { l.language.clone() }),
-        }
     }
 }
 

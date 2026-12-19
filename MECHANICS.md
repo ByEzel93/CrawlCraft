@@ -193,7 +193,8 @@ and writes one CSV per supported tab, then prints the issues.
   legend box at the left listing only non-empty shares. Colours HTML #82b545, JavaScript
   #c2dc70, CSS #e1f8c7, Images #adb7d5 (the rest are ours). Title in the band above the graph.
 - Data-table rows are 20 pt, striped #f9f9f9 / #f4f4f4 with #dbdbdb rules; the row number
-  column is 30 pt, bold and centred. Address 500 pt, Content Type 200 pt, other columns 100 pt.
+  column is 30 pt, bold and centred. Address 500 pt, Content Type 200 pt; each column
+  has its own width, most 100 to 400 pt.
   Cut text ends in "...". The "+" column chooser stays at the visible header's right edge.
 - The filter total line adds the share of the tab ("496 (100,00%)"). Numbers use the
   language's decimal mark. The window title is "<start URL with non-alphanumerics as -> -
@@ -648,6 +649,22 @@ and writes one CSV per supported tab, then prints the issues.
     again at most once a second (on a 1,389-URL test crawl one recount took about 18 ms). They
     used to be worked out every frame, which made the window lag on bigger sites.
 
+### Columns of the main tabs (jar: the column lists and column classes)
+
+- A tab's columns stand in the original's order (`crates/core/src/columns.rs`). Response Codes, Content and JavaScript
+  have other columns for some filters: the robots.txt filters show the matched line, a title filter both versions of
+  the title, Low Content the word count.
+- What a page can have several of gets as many columns as the crawl's pages need, at most: 2 titles, H1s, H2s,
+  canonicals, pagination links and meta refreshes; 20 descriptions, keywords and robots tags; 30 structured data types
+  and features; 500 hreflang entries. A width and the sort stay with their column when the others change.
+- % of Total: the unique inlinks over the site's HTML pages that answered 200. Folder Depth: the folders in the path.
+  Text Ratio: the body text's characters over all of the HTML's. The unique JS counts are links only the rendered page has.
+- Redirect URL and Redirect Type are of what sends the visitor on first: HTTP, HSTS, an HTTP refresh or a meta refresh.
+- **Our extras**, after the original's: status and alt text in Images, sitemap counts in Sitemaps, the formats and
+  parse errors in Structured Data, the viewport in Mobile.
+- **Not yet:** canonical, pagination and hreflang links of the HTTP `Link` header, hreflang of XML sitemaps, PDF details,
+  response header columns, image dimensions, choosing columns with the "+".
+
 ## App identity on macOS
 
 - From the operator's screenshots of the original:
@@ -754,7 +771,7 @@ From a static reading of the original's robots.txt classes and settings. `crates
   an empty one blocks nothing. It isn't read when robots.txt is ignored. It can start from the site's
   file, and a path is tested as it is typed, with the deciding line.
 - **Matched Robots.txt Line:** the line that blocks a URL, with its number, in Response Codes and URL
-  Details. The original shows the column only in its Blocked filter.
+  Details. The column shows in the three robots.txt filters, as in the original.
 
 ## Percent Encoding Mode
 

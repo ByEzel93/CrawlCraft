@@ -317,11 +317,10 @@ fn list_pages(shell: &mut Shell, ctx: &egui::Context, urls: &[String]) {
     let s = &mut shell.ngrams;
     let Some((key, picked, job)) = s.listing.take() else { return };
     let rows = shell.session.with_data(|d| {
-        let pages = d.records.iter().filter(|r| r.internal && r.is_html() && r.status_code == 200).count() as u32;
         let row = |(url, gram, c): (String, String, Counts)| {
             let of = |column: Column| d.get(&url).map(|r| column.value(r, &a)).unwrap_or_default();
             let links = [Column::UniqueInlinks, Column::Inlinks, Column::CrawlDepth, Column::LinkScore].map(of);
-            let share = percent(a.inlinks_of(&url).1, pages);
+            let share = format!("{:.2}%", a.share_of_pages(&url));
             let start = [url.clone(), gram, c.total().to_string(), percent(c.of(Source::Body), s.text)];
             let cells = start.into_iter().chain(links).chain([share]).chain(Source::ALL.map(|s| c.of(s).to_string())).collect();
             (cells, c)

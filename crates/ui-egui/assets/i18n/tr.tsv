@@ -215,19 +215,38 @@ Status Code	Durum Kodu
 Status	Durum
 Indexability	Dizinlenebilirlik
 Indexability Status	Dizinlenebilirlik Durumu
-Title 1	Başlık 1
-Title 1 Length	Başlık 1 Uzunluğu
-Title 1 Pixel Width	Başlık 1 Piksel Genişliği
-Meta Description 1	Meta Açıklama 1
-Meta Description 1 Length	Meta Açıklama 1 Uzunluğu
-Meta Description 1 Pixel Width	Meta Açıklama 1 Piksel Genişliği
-Meta Keywords 1	Meta Anahtar Kelimeler 1
-Meta Keywords 1 Length	Meta Anahtar Kelimeler 1 Uzunluğu
-H1-1 Length	H1-1 Uzunluğu
-H1-2 Length	H1-2 Uzunluğu
-H2-1 Length	H2-1 Uzunluğu
-H2-2 Length	H2-2 Uzunluğu
-Canonical Link Element 1	Kanonik Bağlantı Öğesi 1
+Title {}	Başlık {}
+Title {} Length	Başlık {} Uzunluğu
+Title {} Pixel Width	Başlık {} Piksel Genişliği
+Meta Description {}	Meta Açıklama {}
+Meta Description {} Length	Meta Açıklama {} Uzunluğu
+Meta Description {} Pixel Width	Meta Açıklama {} Piksel Genişliği
+Meta Keywords {}	Meta Anahtar Kelimeler {}
+Meta Keywords {} Length	Meta Anahtar Kelimeler {} Uzunluğu
+H{}-{} Length	H{}-{} Uzunluğu
+Meta Refresh {}	Meta Yenileme {}
+Canonical Link Element {}	Kanonik Bağlantı Öğesi {}
+Rendered HTML Meta Robots {}	İşlenmiş HTML Meta Robots {}
+Type-{}	Tür {}
+Feature-{}	Özellik {}
+amphtml Link Element	amphtml Bağlantı Öğesi
+Sentence Count	Cümle Sayısı
+Average Words Per Sentence	Cümle Başına Ortalama Kelime
+Text Ratio	Metin Oranı
+Folder Depth	Klasör Derinliği
+Unique JS Inlinks	Benzersiz JS Gelen Bağlantılar
+IMG Inlinks	Görsel Gelen Bağlantıları
+Unique External Outlinks	Benzersiz Harici Giden Bağlantılar
+Unique External JS Outlinks	Benzersiz Harici JS Giden Bağlantılar
+Redirect Type	Yönlendirme Türü
+HSTS Redirect	HSTS Yönlendirmesi
+URL Encoded Address	URL Kodlu Adres
+Crawl Timestamp	Tarama Zamanı
+Pretty URL	Sade URL
+Ugly URL	Kaçışlı URL
+JS Info	JS Bilgisi
+JS Debug	JS Hata Ayıklama
+How much of the HTML is text a visitor reads.	HTML'nin ne kadarı ziyaretçinin okuduğu metin.
 Size (bytes)	Boyut (bayt)
 Word Count	Kelime Sayısı
 Unique Inlinks	Benzersiz Gelen Bağlantılar

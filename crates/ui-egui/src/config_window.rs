@@ -337,6 +337,8 @@ enum Editable {
 /// The dialog's own state: the page shown, the tree search, collapsed groups and page scratch.
 #[derive(Default)]
 pub struct State {
+    /// The configuration as it was when the dialog opened, to tell its edits from changes made elsewhere.
+    pub opened_with: CrawlConfig,
     pub page: Page,
     pub search: String,
     pub collapsed: HashSet<Page>,
@@ -370,6 +372,7 @@ pub struct State {
 /// Opens the dialog at `page`, editing a copy of the current configuration.
 pub fn open(shell: &mut Shell, page: Page) {
     shell.config_draft = shell.session.config();
+    shell.config_ui.opened_with = shell.config_draft.clone();
     shell.config_ui.page = page;
     shell.config_ui.row = None;
     shell.config_ui.segment_test = None;
@@ -383,6 +386,24 @@ pub fn open(shell: &mut Shell, page: Page) {
         shell.config_ui.collapsed.remove(&parent);
     }
     shell.show_config = true;
+}
+
+/// What OK saves: the settings in use now, with the ones edited in the dialog taken from it. A
+/// setting changed elsewhere while the dialog was open (a kept sitemap choice, say) stays, unless
+/// the dialog edited it too. Settings no file holds (passwords, keys, app settings) come from the dialog.
+fn to_save(shell: &Shell) -> CrawlConfig {
+    let draft = &shell.config_draft;
+    let json = |c: &CrawlConfig| serde_json::to_value(c).unwrap_or_default();
+    let (opened, edited, mut out) = (json(&shell.config_ui.opened_with), json(draft), json(&shell.session.config()));
+    if let (Some(opened), Some(edited), Some(out)) = (opened.as_object(), edited.as_object(), out.as_object_mut()) {
+        for (key, value) in edited.iter().filter(|(k, v)| opened.get(*k) != Some(*v)) {
+            out.insert(key.clone(), value.clone());
+        }
+    }
+    match serde_json::from_value::<CrawlConfig>(out) {
+        Ok(c) => CrawlConfig { depth_before_exact: draft.depth_before_exact, ..c.with_private_of(draft) },
+        Err(_) => draft.clone(),
+    }
 }
 
 /// The problems that keep OK from saving, with the page each is on.
@@ -483,7 +504,7 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
         });
     clear_prompt(shell, ctx);
     if apply && errs.is_empty() {
-        let mut c = shell.config_draft.clone();
+        let mut c = to_save(shell);
         crate::spelling_window::tidy(&mut c.spelling.ignored);
         shell.run(Command::SetConfig(Box::new(c)));
         if let Err(e) = shell.config_ui.spelling.save() {
@@ -606,5 +627,23 @@ fn clear_prompt(shell: &mut Shell, ctx: &egui::Context) {
         if yes {
             shell.run(Command::Clear);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ok_keeps_a_setting_changed_elsewhere_while_the_dialog_is_open() {
+        let mut shell = Shell::default();
+        open(&mut shell, Page::default());
+        let mut elsewhere = shell.session.config();
+        elsewhere.sitemap_export.noindex = !elsewhere.sitemap_export.noindex;
+        shell.session.set_config(elsewhere.clone());
+        shell.config_draft.max_body_bytes += 1;
+        let saved = to_save(&shell);
+        assert_eq!(saved.sitemap_export.noindex, elsewhere.sitemap_export.noindex, "the change made elsewhere stays");
+        assert_eq!(saved.max_body_bytes, shell.config_draft.max_body_bytes, "and the dialog's edit is saved");
     }
 }

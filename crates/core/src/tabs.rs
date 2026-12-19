@@ -51,6 +51,24 @@ pub enum TabId {
 }
 
 impl TabId {
+    /// Whether a crawl with these settings fills the tab. Focus mode shows only these.
+    pub fn in_use(self, c: &crate::CrawlConfig) -> bool {
+        match self {
+            TabId::Dashboard => true,
+            TabId::External => c.check_external,
+            TabId::Images => c.check_images,
+            TabId::JavaScript => c.render.mode == crate::Rendering::JavaScript,
+            TabId::StructuredData => c.structured.on(),
+            TabId::Sitemaps => c.crawl_sitemaps,
+            TabId::PageSpeed => c.pagespeed.enabled,
+            TabId::CustomSearch => !c.custom_searches.is_empty(),
+            TabId::CustomExtraction => !c.extractors.is_empty(),
+            TabId::CustomJavaScript => !c.snippets.is_empty(),
+            TabId::Validation => c.html_validation,
+            _ => self.supported(),
+        }
+    }
+
     /// Every tab, in the order of the strip.
     pub const ALL: [TabId; 34] = [
         TabId::Dashboard,

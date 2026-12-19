@@ -532,7 +532,7 @@ and writes one CSV per supported tab, then prints the issues.
     - Settings pages that work: User Interface (theme: Light, Dark, or System, which follows the
       computer and switches with it while the app runs, each chosen from a small picture of the
       window in its colours; accent colour from eight ready-made colours or a hue slider, with
-      Reset to default; Focus mode is disabled), Language (System follows the
+      Reset to default; Focus mode, see below), Language (System follows the
       computer's language, or a fixed one), Network (an HTTP proxy with address, port and optional
       user name and password; Use IPv4 only, on by default), Export Filename (a pattern with the
       tokens Date, Date and Time, Domain, Crawl Name and Report Name, an example line and Reset),
@@ -1131,6 +1131,17 @@ From the original's settings classes, its texts and its checker's bytecode; the 
 | Ignoring | Ignore All adds the word to the configuration, Add to Dictionary to every crawl, Ignore Grammar Rule switches the rule off for the language. Each takes its errors off the results at once | Observed |
 | Accepted with an apostrophe | An accepted word also counts with what an apostrophe joins to it: `Wikipedia's`, `Vikipedi'nin`, `l'Arabica` | Our choice |
 | Dictionaries | English is built in (craft-proof's word list). 75 others are craft-i18n's Language packs, downloaded from GitHub on request, checked against their SHA-256 and kept in the app's folder. A Hunspell dictionary of the language that's already on the computer (the system's, LibreOffice's) is read before either, so results can differ a little between computers | Our choice |
+
+## Focus mode
+
+- View › Focus Mode and Settings › User Interface switch it; it is remembered. It shows only the tabs
+  the current configuration fills, in the main, lower and right-hand rows, and changes nothing else
+  (jar). Tabs unticked by hand stay hidden.
+- A tab follows its own setting: External, Images, Sitemaps, Structured Data (any format), JavaScript
+  (rendering), PageSpeed, Segments, Spelling & Grammar, and the custom tabs once one is set up. Tabs
+  this version can't fill are hidden. What we always read (titles, headings, directives...) has no
+  setting here, so those tabs always show; the original hides them with their extraction switched off.
+- The open tab shows even when its setting is off, so a click in Overview always leads somewhere (ours).
 
 ## Tree view
 

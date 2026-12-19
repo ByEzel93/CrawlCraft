@@ -46,6 +46,8 @@ pub struct AppSettings {
     pub theme: ThemeChoice,
     /// The accent's hue in degrees; `None` keeps the default green.
     pub accent_hue: Option<f32>,
+    /// Show only the tabs the configuration fills.
+    pub focus_mode: bool,
     pub proxy: bool,
     pub proxy_host: String,
     pub proxy_port: u16,
@@ -142,6 +144,7 @@ impl Default for AppSettings {
         AppSettings {
             theme: ThemeChoice::Light,
             accent_hue: None,
+            focus_mode: false,
             proxy: false,
             proxy_host: String::new(),
             proxy_port: 3128,

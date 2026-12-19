@@ -614,6 +614,13 @@ pub struct StructuredChecks {
     pub case_sensitive: bool,
 }
 
+impl StructuredChecks {
+    /// Whether any format is read.
+    pub fn on(&self) -> bool {
+        self.jsonld || self.microdata || self.rdfa
+    }
+}
+
 impl Default for StructuredChecks {
     fn default() -> Self {
         StructuredChecks { jsonld: true, microdata: true, rdfa: true, schema_org: true, rich_results: true, case_sensitive: false }

@@ -1839,3 +1839,4 @@ Nothing matches the search	Aramayla eşleşen bir şey yok
 Transferred (bytes)	Aktarılan (bayt)
 Total Transferred (bytes)	Toplam Aktarılan (bayt)
 Turn on if the site is hosted on green energy: its pages then count as less CO2. This isn't checked.	Site yeşil enerjiyle barındırılıyorsa açın: sayfaları daha az CO2 sayılır. Doğruluğu denetlenmez.
+Show only the tabs that the crawl configuration fills.	Yalnızca tarama yapılandırmasının doldurduğu sekmeleri gösterir.

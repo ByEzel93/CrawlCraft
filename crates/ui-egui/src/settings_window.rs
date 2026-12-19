@@ -272,9 +272,8 @@ fn user_interface(shell: &mut Shell, ui: &mut Ui) {
             }
         });
         divider(ui);
-        setting(ui, &tr("Focus mode"), &tr(crate::widgets::NOT_YET), |ui| {
-            let mut off = false;
-            ui.add_enabled_ui(false, |ui| crate::widgets::toggle(ui, &mut off, &tr("Focus mode")));
+        setting(ui, &tr("Focus mode"), &tr("Show only the tabs that the crawl configuration fills."), |ui| {
+            crate::widgets::toggle(ui, &mut d.focus_mode, &tr("Focus mode"));
         });
     });
 }

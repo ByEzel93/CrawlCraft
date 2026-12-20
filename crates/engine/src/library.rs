@@ -14,6 +14,8 @@ use crate::session::{CrawlMode, Session, replace_file};
 
 /// The index file in the library folder.
 const INDEX: &str = "library.json";
+/// Locked while the index is changed.
+const LOCK: &str = "library.lock";
 /// How dates are written in the index (local time).
 const DATE: &str = "%Y-%m-%d %H:%M:%S";
 
@@ -70,8 +72,28 @@ pub struct Entry {
 /// The index: crawl id (its file name without the extension) to what it holds.
 type Index = BTreeMap<String, Entry>;
 
-fn read_index(dir: &Path) -> Index {
-    std::fs::read_to_string(dir.join(INDEX)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+/// The index of `dir`: empty without a file, and an error when the file can't be read, so that
+/// nothing is written over it. Ids that aren't ours are left out: they could name a file elsewhere.
+fn read_index(dir: &Path) -> Result<Index, String> {
+    let path = dir.join(INDEX);
+    let unreadable = |e: String| format!("The crawl library index {} can't be read: {e}", path.display());
+    let mut index: Index = match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| unreadable(e.to_string()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Index::new(),
+        Err(e) => return Err(unreadable(e.to_string())),
+    };
+    index.retain(|id, _| valid_id(id));
+    Ok(index)
+}
+
+/// Changes the index and writes it back, with no other window or program changing it meanwhile.
+fn change_index<T>(dir: &Path, f: impl FnOnce(&mut Index) -> Result<T, String>) -> Result<T, String> {
+    let locked = std::fs::File::create(dir.join(LOCK)).and_then(|lock| lock.lock().map(|()| lock));
+    let _lock = locked.map_err(|e| format!("Couldn't lock the crawl library: {e}"))?;
+    let mut index = read_index(dir)?;
+    let out = f(&mut index)?;
+    write_index(dir, &index)?;
+    Ok(out)
 }
 
 fn write_index(dir: &Path, index: &Index) -> Result<(), String> {
@@ -96,7 +118,7 @@ fn valid_id(id: &str) -> bool {
 
 /// The crawls in the library, newest first. A crawl whose file is gone is left out.
 pub fn list(dir: &Path) -> Vec<(String, Entry)> {
-    let mut v: Vec<(String, Entry)> = read_index(dir).into_iter().filter(|(id, _)| file(dir, id).is_file()).collect();
+    let mut v: Vec<(String, Entry)> = read_index(dir).unwrap_or_default().into_iter().filter(|(id, _)| file(dir, id).is_file()).collect();
     v.sort_by(|a, b| b.1.saved_at.cmp(&a.1.saved_at).then(b.0.cmp(&a.0)));
     v
 }
@@ -114,31 +136,29 @@ impl Session {
             return Err(format!("`{id}` isn't a crawl id"));
         }
         std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+        // Before the crawl is written, so a file no index names isn't left behind.
+        read_index(dir)?;
         let path = file(dir, id);
         let urls = self.save_crawl(&path)?;
-        let mut index = read_index(dir);
         let start = self.start_url();
-        let old = index.remove(id);
-        let entry = Entry {
-            name: old.as_ref().map_or_else(|| default_name(start.as_deref()), |o| o.name.clone()),
-            start,
-            mode: self.mode(),
-            saved_at: chrono::Local::now().format(DATE).to_string(),
-            urls,
-            bytes: std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
-            keep: old.is_some_and(|o| o.keep),
-        };
-        index.insert(id.to_string(), entry);
-        write_index(dir, &index)?;
+        let mode = self.mode();
+        let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        change_index(dir, |index| {
+            let old = index.remove(id);
+            let name = old.as_ref().map_or_else(|| default_name(start.as_deref()), |o| o.name.clone());
+            let saved_at = chrono::Local::now().format(DATE).to_string();
+            index.insert(id.to_string(), Entry { name, start, mode, saved_at, urls, bytes, keep: old.is_some_and(|o| o.keep) });
+            Ok(())
+        })?;
         Ok(urls)
     }
 }
 
 fn change(dir: &Path, id: &str, f: impl FnOnce(&mut Entry)) -> Result<(), String> {
-    let mut index = read_index(dir);
-    let e = index.get_mut(id).ok_or_else(|| format!("There is no crawl `{id}` in the library"))?;
-    f(e);
-    write_index(dir, &index)
+    change_index(dir, |index| {
+        f(index.get_mut(id).ok_or_else(|| format!("There is no crawl `{id}` in the library"))?);
+        Ok(())
+    })
 }
 
 /// Gives crawl `id` a new name.
@@ -160,24 +180,23 @@ pub fn delete(dir: &Path, id: &str) -> Result<(), String> {
     if !valid_id(id) {
         return Err(format!("`{id}` isn't a crawl id"));
     }
-    let mut index = read_index(dir);
-    let path = file(dir, id);
-    if index.remove(id).is_none() && !path.exists() {
-        return Err(format!("There is no crawl `{id}` in the library"));
-    }
-    match std::fs::remove_file(&path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("Couldn't delete {}: {e}", path.display())),
-    }
-    write_index(dir, &index)
+    change_index(dir, |index| {
+        let path = file(dir, id);
+        if index.remove(id).is_none() && !path.exists() {
+            return Err(format!("There is no crawl `{id}` in the library"));
+        }
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Couldn't delete {}: {e}", path.display())),
+            _ => Ok(()),
+        }
+    })
 }
 
 /// Deletes the crawls last saved more than `days` days before `now`, except those marked to keep
 /// and `except`; returns how many went.
 pub fn purge(dir: &Path, days: u32, except: Option<&str>, now: chrono::NaiveDateTime) -> Result<usize, String> {
     let cutoff = now - chrono::Duration::days(i64::from(days));
-    let old: Vec<String> = read_index(dir)
+    let old: Vec<String> = read_index(dir)?
         .into_iter()
         .filter(|(id, e)| !e.keep && Some(id.as_str()) != except)
         .filter(|(_, e)| chrono::NaiveDateTime::parse_from_str(&e.saved_at, DATE).is_ok_and(|t| t < cutoff))
@@ -226,6 +245,48 @@ mod tests {
         set_app_folder(dir.clone());
         assert_eq!(app_folder(), Some(dir.clone()));
         assert_eq!(default_folder(), Some(dir.join("crawls")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn library_folder() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("crawlcraft-index-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        dir
+    }
+
+    #[test]
+    fn an_index_that_cannot_be_read_is_not_written_over() {
+        let dir = library_folder();
+        std::fs::write(dir.join(INDEX), "{ damaged").expect("write");
+        assert!(Session::default().save_to_library(&dir, "new").is_err());
+        assert!(keep(&dir, "new", true).is_err() && purge(&dir, 1, None, chrono::NaiveDateTime::default()).is_err());
+        assert_eq!(std::fs::read_to_string(dir.join(INDEX)).expect("read"), "{ damaged");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn crawls_saved_at_the_same_time_are_all_in_the_index() {
+        let dir = library_folder();
+        std::thread::scope(|s| {
+            for t in 0..4 {
+                let dir = &dir;
+                s.spawn(move || {
+                    (0..10).for_each(|n| change_index(dir, |i| Ok(i.insert(format!("{t}-{n}"), entry("2026-01-01 10:00:00", false)))).map(drop).expect("saved"))
+                });
+            }
+        });
+        assert_eq!(read_index(&dir).expect("index").len(), 40);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_index_cannot_name_a_crawl_outside_the_library() {
+        let dir = library_folder();
+        let inside = dir.join("library");
+        std::fs::create_dir_all(&inside).expect("dir");
+        std::fs::write(file(&dir, "secret"), b"x").expect("write");
+        write_index(&inside, &Index::from([("../secret".to_string(), entry("2026-01-01 10:00:00", false))])).expect("index");
+        assert!(list(&inside).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

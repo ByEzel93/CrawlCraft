@@ -3,13 +3,14 @@
 //! Crawls older than the retention period are deleted unless marked to keep.
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
 use crate::saved::EXTENSION;
-use crate::session::{CrawlMode, Session};
+use crate::session::{CrawlMode, Session, replace_file};
 
 /// The index file in the library folder.
 const INDEX: &str = "library.json";
@@ -97,8 +98,7 @@ fn change_index<T>(dir: &Path, f: impl FnOnce(&mut Index) -> Result<T, String>) 
 
 fn write_index(dir: &Path, index: &Index) -> Result<(), String> {
     let text = serde_json::to_string_pretty(index).map_err(|e| e.to_string())?;
-    let tmp = dir.join(format!("{INDEX}.part"));
-    std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, dir.join(INDEX))).map_err(|e| format!("Couldn't write the crawl library index: {e}"))
+    replace_file(&dir.join(INDEX), |f| f.write_all(text.as_bytes())).map_err(|e| format!("Couldn't write the crawl library index: {e}"))
 }
 
 /// The file of crawl `id`.

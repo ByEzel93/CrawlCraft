@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher as _, RandomState};
 use std::io::Read as _;
+use std::io::Write as _;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -1951,11 +1952,26 @@ fn save_response(shared: &Mutex<Shared>, folder: &str, path: &std::path::Path, u
 /// Writes a file and the folders it's in. It's written beside its place and then moved there, so an
 /// earlier copy stays whole until the new one is.
 pub(crate) fn write_whole(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| replace_file(path, |f| f.write_all(bytes))).map_err(|e| e.to_string())
+}
+
+/// Writes `path` through `write`, which gets a buffered writer for a file beside it. The file is
+/// synced and then moved over `path`, so an earlier copy stays whole until the new one is complete.
+/// A failed write removes the file beside it.
+pub(crate) fn replace_file<T>(path: &std::path::Path, write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> std::io::Result<T>) -> std::io::Result<T> {
     let part = path.with_extension(format!("{}.part", path.extension().and_then(|e| e.to_str()).unwrap_or("")));
-    path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&part, bytes)).and_then(|()| std::fs::rename(&part, path)).map_err(|e| {
+    let result = (|| -> std::io::Result<T> {
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&part)?);
+        let out = write(&mut f)?;
+        f.flush()?;
+        f.get_ref().sync_all()?;
+        std::fs::rename(&part, path)?;
+        Ok(out)
+    })();
+    if result.is_err() {
         let _ = std::fs::remove_file(&part);
-        e.to_string()
-    })
+    }
+    result
 }
 
 /// Whether the Respect noindex, Canonicals or Next/Prev switches leave this page out of the
@@ -2110,6 +2126,23 @@ fn within_limits(s: &mut Shared, u: &Url, key: &str, depth: u32, config: &CrawlC
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_write_leaves_the_earlier_file_whole() {
+        use std::io::Write as _;
+        let path = std::env::temp_dir().join(format!("crawlcraft-replace-{}.csv", std::process::id()));
+        std::fs::write(&path, "old\n").expect("write");
+        let failed: std::io::Result<()> = replace_file(&path, |f| {
+            writeln!(f, "new")?;
+            Err(std::io::Error::other("disk full"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "old\n");
+        assert!(!path.with_extension("csv.part").exists());
+        assert!(replace_file(&path, |f| writeln!(f, "new")).is_ok());
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "new\n");
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn a_changed_report_setting_counts_at_once_during_a_crawl() {

@@ -1346,8 +1346,6 @@ One regular expression a line; it is searched for anywhere in the URL.	Her satı
 Keep the crawl from asking a site for too much at once.	Taramanın bir siteden aynı anda çok fazla istekte bulunmasını önler.
 The name robots.txt rules are matched against.	robots.txt kurallarının eşleştirildiği ad.
 Load a configuration saved as JSON.	JSON olarak kaydedilmiş bir yapılandırmayı yükler.
-A crawl marked Keep in File › Crawls is never deleted automatically, and neither is the one open.	Dosya › Taramalar'da Sakla olarak işaretlenen tarama ve açık olan tarama hiçbir zaman otomatik silinmez.
-A kept crawl isn't deleted when the retention period (Settings › Crawl Retention) is over.	Saklanan bir tarama, saklama süresi (Ayarlar › Tarama Saklama) dolduğunda silinmez.
 A local disk is best; a network or cloud-synced folder can be slow or lose files.	En iyisi yerel bir disktir; ağ ya da bulutla eşitlenen bir klasör yavaş olabilir veya dosya kaybedebilir.
 Applies to the crawls already in the library as soon as you press OK.	Tamam'a bastığınız anda kütüphanedeki taramalara da uygulanır.
 Crawl library	Tarama kütüphanesi
@@ -1356,24 +1354,16 @@ Crawls already in the library stay in the old folder when you choose another; mo
 Crawls are kept in memory only (Settings › Storage Mode), so new crawls aren't added here.	Taramalar yalnızca bellekte tutuluyor (Ayarlar › Depolama Modu), bu yüzden yeni taramalar buraya eklenmez.
 Crawls are kept in memory while CrawlCraft is open and are gone when it closes, unless you export them (File › Export...).	Taramalar CrawlCraft açıkken bellekte tutulur ve dışa aktarmadıysanız (Dosya › Dışa Aktar...) kapanınca kaybolur.
 Custom number of days	Özel gün sayısı
-Delete Crawl	Taramayı Sil
 Delete crawls automatically after	Taramaları şu süre sonra otomatik sil
 Delete this crawl from the library? This can't be undone:	Bu tarama kütüphaneden silinsin mi? Bu geri alınamaz:
-Delete...	Sil...
-Don't Keep	Saklama
 Each crawl is saved to the folder below when it stops or pauses, and again when the window closes, so File › Crawls can open it later. Crawls are kept in memory while you work.	Her tarama durduğunda ya da duraklatıldığında ve pencere kapanırken aşağıdaki klasöre kaydedilir; Dosya › Taramalar ile sonra yeniden açılabilir. Çalışırken taramalar bellekte tutulur.
 Folder	Klasör
-Folder:	Klasör:
-Keep	Sakla
 Memory only	Yalnızca bellek
-No crawls in the library yet.	Kütüphanede henüz tarama yok.
 Open	Aç
 Rename Crawl	Taramayı Yeniden Adlandır
 Reset	Sıfırla
-Show Folder	Klasörü Göster
 The crawl couldn't be saved to the library:	Tarama kütüphaneye kaydedilemedi:
 There is no folder for the crawl library.	Tarama kütüphanesi için bir klasör yok.
-Saved	Kaydedildi
 Size	Boyut
 30 Days	30 Gün
 7 Days	7 Gün
@@ -2938,3 +2928,46 @@ Nothing to pause: the crawl is idle	Duraklatılacak bir şey yok: tarama boşta
 Nothing to pause: the crawl is paused	Duraklatılacak bir şey yok: tarama zaten duraklatılmış
 Nothing to resume: the crawl is idle	Sürdürülecek bir şey yok: tarama boşta
 Nothing to resume: the crawl is active	Sürdürülecek bir şey yok: tarama zaten sürüyor
+Read the library again	Kütüphaneyi yeniden oku
+Searches the names of projects and crawls, and the URLs	Proje ve tarama adlarında ve URL'lerde arar
+Mode:	Mod:
+Status:	Durum:
+Run as:	Çalıştırma:
+Trigger:	Tetikleyen:
+Headless	Penceresiz
+GUI	Pencereli
+Interrupted	Yarıda Kaldı
+Finished	Bitti
+Modified	Değiştirilme
+Locked	Kilitli
+URL	URL
+Saved by this version of CrawlCraft.	Bu CrawlCraft sürümüyle kaydedildi.
+Saved by an older version of CrawlCraft.	Daha eski bir CrawlCraft sürümüyle kaydedildi.
+Saved by a newer version of CrawlCraft.	Daha yeni bir CrawlCraft sürümüyle kaydedildi.
+Saved by an older version of CrawlCraft that didn't note which.	Sürümünü not etmeyen daha eski bir CrawlCraft ile kaydedildi.
+This project is locked: Crawl Retention deletes none of its crawls.	Bu proje kilitli: Tarama Saklama içindeki hiçbir taramayı silmez.
+This project isn't locked. Each of its crawls can be locked by itself.	Bu proje kilitli değil. İçindeki taramalar tek tek kilitlenebilir.
+This crawl is locked because its project is.	Bu tarama, projesi kilitli olduğu için kilitli.
+This crawl is locked: Crawl Retention doesn't delete it.	Bu tarama kilitli: Tarama Saklama onu silmez.
+This crawl isn't locked: Crawl Retention deletes it once it is old enough.	Bu tarama kilitli değil: yeterince eskiyince Tarama Saklama onu siler.
+No crawls yet. Crawl a site, or bring a saved crawl in with File › Import...	Henüz tarama yok. Bir site tarayın ya da Dosya › İçe Aktar... ile kayıtlı bir tarama getirin
+No matching crawls	Eşleşen tarama yok
+Open in New Window...	Yeni Pencerede Aç...
+Duplicate Crawl	Taramayı Çoğalt
+Copy Crawl Id	Tarama Kimliğini Kopyala
+Move to Project	Projeye Taşı
+Move to New Project...	Yeni Projeye Taşı...
+Remove from Project	Projeden Çıkar
+Lock	Kilitle
+Unlock	Kilidi Aç
+New Project	Yeni Proje
+Rename Project	Projeyi Yeniden Adlandır
+Free: {0}	Boş: {0}
+Used: {0}	Kullanılan: {0}
+Projects: {0}	Projeler: {0}
+Crawls: {0} of {1}	Taramalar: {0} / {1}
+Delete from the Library	Kütüphaneden Sil
+Delete the project {0} and the crawls in it? This can't be undone.	{0} projesi ve içindeki taramalar silinsin mi? Bu geri alınamaz.
+Delete these {0} items from the library? This can't be undone.	Kütüphaneden bu {0} öğe silinsin mi? Bu geri alınamaz.
+A project goes with the crawls in it.	Proje, içindeki taramalarla birlikte silinir.
+A crawl locked in File › Crawls, or in a locked project there, is never deleted automatically, and neither is the one open.	Dosya › Taramalar'da kilitli olan ya da kilitli bir projede bulunan taramalar ve açık olan tarama hiçbir zaman otomatik silinmez.

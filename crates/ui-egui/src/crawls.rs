@@ -1,20 +1,20 @@
-//! The crawl library in the window: saving a crawl when it stops (with library storage), File ›
-//! Crawls (the list, to open, rename, keep or delete), Open Recent, Close, Rename and Delete, and
-//! the retention period.
+//! The crawl library in the window: saving a crawl when it stops (with library storage), Open
+//! Recent, Close, Rename and Delete, and the retention period. File › Crawls is in
+//! `crawls_window.rs`.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crawlcraft_engine::library::{self, Entry};
+use crawlcraft_engine::library::{self, Entry, Projects};
 use crawlcraft_engine::{Command, SpiderState};
 use egui::{Context, Ui};
 
 use crate::Shell;
 use crate::app_settings::StorageChoice;
-use crate::i18n::tr;
+use crate::crawls_window::{CrawlsWindow, Key};
+use crate::i18n::{tr, tr_args};
 use crate::theme::Theme;
-use crate::widgets::{DataTable, TableState, primary_button};
 
 /// Most crawls File › Open Recent lists.
 pub const RECENT: usize = 10;
@@ -26,29 +26,42 @@ pub struct Library {
     pub id: Option<String>,
     /// The crawl data's generation when it was last saved or opened (nothing new to save).
     saved_generation: Option<u64>,
-    /// File › Crawls is open.
-    pub list_open: bool,
-    /// The crawl picked in the list.
-    picked: Option<String>,
-    table: TableState,
-    /// The rename dialog: which crawl and the name typed.
-    rename: Option<(String, String)>,
-    /// The delete question: which crawl.
-    delete: Option<String>,
+    /// File › Crawls.
+    pub window: CrawlsWindow,
+    /// What is being asked over the windows.
+    pub ask: Option<Ask>,
     /// The retention period and folder last applied, so a change applies at once.
     applied: Option<(Option<u32>, Option<PathBuf>)>,
     last_state: Option<SpiderState>,
 }
 
-/// The library folder and its crawls (id and entry), newest first.
-type Listing = (PathBuf, Vec<(String, Entry)>);
+/// A question about the library.
+pub enum Ask {
+    /// A new name for a crawl or a project: the one typed so far.
+    Rename(Key, String),
+    /// A name for a new project, which these crawls go in.
+    NewProject(Vec<String>, String),
+    /// Whether these are to be deleted.
+    Delete(Vec<Key>),
+}
+
+/// What the library folder holds.
+#[derive(Clone, Default)]
+pub struct Listing {
+    pub dir: PathBuf,
+    /// The crawls (id and entry), newest first.
+    pub crawls: Vec<(String, Entry)>,
+    pub projects: Projects,
+    /// The bytes free on its disk.
+    pub free: Option<u64>,
+}
 
 /// The library as the menus show it, read again when [`changed`] is called.
 static LISTED: Mutex<Option<Listing>> = Mutex::new(None);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// The menus' copy of the library list is out of date.
-fn changed() {
+/// The copy of the library list is out of date.
+pub fn changed() {
     if let Ok(mut g) = LISTED.lock() {
         *g = None;
     }
@@ -63,18 +76,20 @@ pub fn generation() -> u64 {
 /// The folder the window uses, set each frame from the settings.
 static FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-fn listed() -> Vec<(String, Entry)> {
-    let Some(dir) = FOLDER.lock().ok().and_then(|g| g.clone()) else { return Vec::new() };
+pub fn listed() -> Listing {
+    let Some(dir) = FOLDER.lock().ok().and_then(|g| g.clone()) else { return Listing::default() };
     let mut g = LISTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if g.as_ref().is_none_or(|(d, _)| *d != dir) {
-        *g = Some((dir.clone(), library::list(&dir)));
+    if let Some(l) = g.as_ref().filter(|l| l.dir == dir) {
+        return l.clone();
     }
-    g.as_ref().map(|(_, v)| v.clone()).unwrap_or_default()
+    let l = Listing { crawls: library::list(&dir), projects: library::projects(&dir), free: library::free_space(&dir), dir };
+    g.insert(l).clone()
 }
 
 /// File › Open Recent: the newest library crawls, (id, name and start URL).
 pub fn recent() -> Vec<(String, String)> {
     listed()
+        .crawls
         .into_iter()
         .take(RECENT)
         .map(|(id, e)| {
@@ -89,7 +104,7 @@ pub fn recent() -> Vec<(String, String)> {
 
 /// The `i`th crawl of [`recent`].
 pub fn recent_id(i: usize) -> Option<String> {
-    listed().into_iter().nth(i).map(|(id, _)| id)
+    listed().crawls.into_iter().nth(i).map(|(id, _)| id)
 }
 
 fn data_generation(shell: &Shell) -> u64 {
@@ -98,7 +113,7 @@ fn data_generation(shell: &Shell) -> u64 {
 
 /// Runs a library command on the window's folder; reports a missing folder. Returns whether the
 /// command worked.
-fn run(shell: &mut Shell, make: impl FnOnce(PathBuf) -> Command) -> bool {
+pub fn run(shell: &mut Shell, make: impl FnOnce(PathBuf) -> Command) -> bool {
     let ok = match shell.app.library_folder() {
         Some(dir) => {
             shell.run(make(dir));
@@ -126,7 +141,7 @@ pub fn save_if_changed(shell: &mut Shell) {
     let id = shell.library.id.clone().unwrap_or_else(library::new_id);
     let Some(dir) = shell.app.library_folder() else { return };
     // Saving quietly: the message line keeps what the person last did.
-    match shell.session.dispatch(Command::LibrarySave { dir, id: id.clone() }) {
+    match shell.session.dispatch(Command::LibrarySave { dir, id: id.clone(), headless: false }) {
         Ok(_) => {
             shell.library.id = Some(id);
             shell.library.saved_generation = Some(generation);
@@ -195,9 +210,8 @@ pub fn tick(shell: &mut Shell, ctx: &Context) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
-    list_window(shell, ctx);
-    rename_window(shell, ctx);
-    delete_window(shell, ctx);
+    crate::crawls_window::show(shell, ctx);
+    ask_window(shell, ctx);
 }
 
 /// File › Close: saves the crawl (with library storage) and clears the window.
@@ -207,15 +221,19 @@ pub fn close(shell: &mut Shell) {
 }
 
 /// File › Rename...: renames the crawl shown (once it is in the library).
-pub fn ask_rename(shell: &mut Shell, id: Option<String>) {
-    let Some(id) = id.or_else(|| shell.library.id.clone()) else { return };
-    let name = listed().into_iter().find(|(i, _)| *i == id).map(|(_, e)| e.name).unwrap_or_default();
-    shell.library.rename = Some((id, name));
+pub fn ask_rename(shell: &mut Shell) {
+    let Some(id) = shell.library.id.clone() else { return };
+    let name = name_of(&id);
+    shell.library.ask = Some(Ask::Rename(Key::Crawl(id), name));
 }
 
 /// File › Delete: asks before deleting the crawl shown from the library.
-pub fn ask_delete(shell: &mut Shell, id: Option<String>) {
-    shell.library.delete = id.or_else(|| shell.library.id.clone());
+pub fn ask_delete(shell: &mut Shell) {
+    shell.library.ask = shell.library.id.clone().map(|id| Ask::Delete(vec![Key::Crawl(id)]));
+}
+
+fn name_of(id: &str) -> String {
+    listed().crawls.into_iter().find(|(i, _)| i == id).map(|(_, e)| e.name).unwrap_or_default()
 }
 
 /// Opens library crawl `id` in the window (saving the one shown first).
@@ -226,221 +244,110 @@ pub fn open(shell: &mut Shell, id: String) {
 
 /// Whether the crawl shown is in the library (for Rename and Delete).
 pub fn in_library(shell: &Shell) -> bool {
-    shell.library.id.as_ref().is_some_and(|id| listed().iter().any(|(i, _)| i == id))
+    shell.library.id.as_ref().is_some_and(|id| listed().crawls.iter().any(|(i, _)| i == id))
 }
 
+/// A size as it is shown: in KB, MB or GB.
 pub fn size(bytes: u64) -> String {
-    let mb = bytes as f64 / 1_048_576.0;
-    if mb >= 1.0 { format!("{} MB", crate::i18n::decimal(mb, 1)) } else { format!("{} KB", crate::i18n::decimal((bytes as f64 / 1024.0).max(0.1), 1)) }
+    const MB: f64 = 1_048_576.0;
+    let (value, unit) = match bytes as f64 {
+        0.0 => return "0 KB".into(),
+        b if b >= 1024.0 * MB => (b / 1024.0 / MB, "GB"),
+        b if b >= MB => (b / MB, "MB"),
+        b => ((b / 1024.0).max(0.1), "KB"),
+    };
+    format!("{} {unit}", crate::i18n::decimal(value, 1))
 }
 
-fn entry_cell(e: &Entry, col: usize) -> String {
-    match col {
-        0 => e.name.clone(),
-        1 => e.start.clone().unwrap_or_default(),
-        2 => tr(e.mode.label()),
-        3 => e.saved_at.clone(),
-        4 => e.urls.to_string(),
-        5 => size(e.bytes),
-        _ => tr(if e.keep { "Yes" } else { "No" }),
-    }
-}
-
-fn list_window(shell: &mut Shell, ctx: &Context) {
-    if !shell.library.list_open {
-        return;
-    }
-    let mut open = true;
-    let mut entries = listed();
-    let idle = shell.state() == SpiderState::Idle;
-    let mut action: Option<Action> = None;
-    crate::widgets::dialog(tr("Crawls"), ctx).open(&mut open).default_size([860.0, 440.0]).min_size([560.0, 260.0]).show(ctx, |ui| {
-        let folder = shell.app.library_folder().map(|d| d.display().to_string()).unwrap_or_default();
-        ui.label(egui::RichText::new(format!("{} {folder}", tr("Folder:"))).color(Theme::c().text_muted).size(Theme::FONT_SMALL));
-        if shell.app.storage == StorageChoice::Memory {
-            ui.label(
-                egui::RichText::new(tr("Crawls are kept in memory only (Settings › Storage Mode), so new crawls aren't added here."))
-                    .color(Theme::c().text_muted)
-                    .size(Theme::FONT_SMALL),
-            );
-        }
-        ui.add_space(6.0);
-        // By its bytes, as the text may be in KB or MB.
-        crate::widgets::sort_by_column(&mut entries, shell.library.table.sort, |(_, e), col| if col == 5 { e.bytes.to_string() } else { entry_cell(e, col) });
-        let picked = shell.library.picked.as_ref().and_then(|p| entries.iter().position(|(id, _)| id == p));
-        let buttons_h = Theme::CONTROL_HEIGHT + 14.0;
-        let table_h = (ui.available_height() - buttons_h).max(120.0);
-        ui.allocate_ui(egui::vec2(ui.available_width(), table_h), |ui| {
-            let headers: Vec<String> = ["Name", "Start URL", "Mode", "Saved", "URLs", "Size", "Keep"].iter().map(|h| tr(h)).collect();
-            let numeric = [false, false, false, false, true, true, false];
-            shell.library.table.ensure(&[160.0, 230.0, 70.0, 140.0, 60.0, 70.0, 55.0]);
-            let empty = tr("No crawls in the library yet.");
-            let ev = DataTable {
-                id: "crawl_library",
-                name: &tr("Crawls"),
-                headers: &headers,
-                numeric: &numeric,
-                rows: entries.len(),
-                selected: picked,
-                marked: None,
-                row_numbers: false,
-                chooser: false,
-                empty: Some(&empty),
-                tree: None,
-                marks: None,
-            }
-            .show(ui, &mut shell.library.table, |r, c| entries.get(r).map(|(_, e)| entry_cell(e, c)).unwrap_or_default());
-            if let Some(r) = ev.clicked_row {
-                shell.library.picked = entries.get(r).map(|(id, _)| id.clone());
-            }
-            if let Some((id, _)) = ev.double_clicked_row.and_then(|r| entries.get(r)).filter(|_| idle) {
-                action = Some(Action::Open(id.clone()));
-            }
-        });
-        ui.add_space(8.0);
-        let chosen = picked.and_then(|i| entries.get(i)).cloned();
-        ui.horizontal(|ui| {
-            let some = chosen.is_some();
-            if primary_button(ui, &tr("Open"), some && idle).clicked()
-                && let Some((id, _)) = &chosen
-            {
-                action = Some(Action::Open(id.clone()));
-            }
-            if ui.add_enabled(some, egui::Button::new(tr("Rename..."))).clicked() {
-                action = chosen.as_ref().map(|(id, _)| Action::Rename(id.clone()));
-            }
-            let keep_label = if chosen.as_ref().is_some_and(|(_, e)| e.keep) { tr("Don't Keep") } else { tr("Keep") };
-            if ui
-                .add_enabled(some, egui::Button::new(keep_label))
-                .on_hover_text(tr("A kept crawl isn't deleted when the retention period (Settings › Crawl Retention) is over."))
-                .clicked()
-            {
-                action = chosen.as_ref().map(|(id, e)| Action::Keep(id.clone(), !e.keep));
-            }
-            let current = chosen.as_ref().is_some_and(|(id, _)| Some(id) == shell.library.id.as_ref());
-            if ui.add_enabled(some && !(current && !idle), egui::Button::new(tr("Delete..."))).clicked() {
-                action = chosen.as_ref().map(|(id, _)| Action::Delete(id.clone()));
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(tr("Show Folder")).clicked() {
-                    action = Some(Action::Reveal);
+/// Draws the question asked, if there is one, and does what is answered.
+fn ask_window(shell: &mut Shell, ctx: &Context) {
+    match shell.library.ask.take() {
+        Some(Ask::Rename(key, name)) => {
+            let title = tr(if matches!(key, Key::Crawl(_)) { "Rename Crawl" } else { "Rename Project" });
+            match ask_name(ctx, title, name) {
+                Answer::Waiting(name) => shell.library.ask = Some(Ask::Rename(key, name)),
+                Answer::Name(name) => {
+                    run(shell, |dir| match key {
+                        Key::Crawl(id) => Command::LibraryRename { dir, id, name },
+                        Key::Project(from) => Command::LibraryRenameProject { dir, from, to: name },
+                    });
                 }
-            });
-        });
-    });
-    shell.library.list_open = open;
-    match action {
-        Some(Action::Open(id)) => {
-            open_and_close(shell, id);
-        }
-        Some(Action::Rename(id)) => ask_rename(shell, Some(id)),
-        Some(Action::Keep(id, keep)) => {
-            run(shell, |dir| Command::LibraryKeep { dir, id, keep });
-        }
-        Some(Action::Delete(id)) => ask_delete(shell, Some(id)),
-        Some(Action::Reveal) => {
-            if let Some(dir) = shell.app.library_folder() {
-                let _ = std::fs::create_dir_all(&dir);
-                if let Err(e) = crate::updates::open_path(&dir) {
-                    shell.message = Some((format!("{} {e}", tr("The folder couldn't be opened:")), true));
-                }
+                Answer::Cancelled => {}
             }
         }
+        Some(Ask::NewProject(ids, name)) => match ask_name(ctx, tr("New Project"), name) {
+            Answer::Waiting(name) => shell.library.ask = Some(Ask::NewProject(ids, name)),
+            Answer::Name(name) => {
+                run(shell, |dir| Command::LibraryNewProject { dir, name, ids });
+            }
+            Answer::Cancelled => {}
+        },
+        Some(Ask::Delete(keys)) => match crate::widgets::confirm(ctx, Some(&tr("Delete from the Library")), &delete_question(&keys)) {
+            None => shell.library.ask = Some(Ask::Delete(keys)),
+            Some(true) => keys.into_iter().for_each(|key| delete_confirmed(shell, key)),
+            Some(false) => {}
+        },
         None => {}
     }
 }
 
-fn open_and_close(shell: &mut Shell, id: String) {
-    open(shell, id);
-    if !shell.message.as_ref().is_some_and(|m| m.1) {
-        shell.library.list_open = false;
-    }
+fn delete_question(keys: &[Key]) -> String {
+    let question = match keys {
+        [Key::Crawl(id)] => format!("{} {}", tr("Delete this crawl from the library? This can't be undone:"), name_of(id)),
+        [Key::Project(name)] => tr_args("Delete the project {0} and the crawls in it? This can't be undone.", &[name]),
+        _ => tr_args("Delete these {0} items from the library? This can't be undone.", &[&keys.len().to_string()]),
+    };
+    let projects = keys.iter().any(|k| matches!(k, Key::Project(_)));
+    if keys.len() > 1 && projects { format!("{question} {}", tr("A project goes with the crawls in it.")) } else { question }
 }
 
-enum Action {
-    Open(String),
-    Rename(String),
-    Keep(String, bool),
-    Delete(String),
-    Reveal,
+/// What a dialog that asks for a name has so far.
+enum Answer {
+    Waiting(String),
+    Name(String),
+    Cancelled,
 }
 
-fn rename_window(shell: &mut Shell, ctx: &Context) {
-    let Some((id, mut name)) = shell.library.rename.take() else { return };
+fn ask_name(ctx: &Context, title: String, mut name: String) -> Answer {
     let mut open = true;
-    let mut done = false;
-    let mut cancel = false;
-    crate::widgets::dialog(tr("Rename Crawl"), ctx).open(&mut open).resizable(false).show(ctx, |ui: &mut Ui| {
+    let mut answer = None;
+    crate::widgets::dialog(title, ctx).open(&mut open).resizable(false).show(ctx, |ui: &mut Ui| {
         ui.label(tr("Name"));
         let field = ui.add(egui::TextEdit::singleline(&mut name).desired_width(Theme::URL_FIELD));
         if !field.has_focus() && !field.lost_focus() && ui.memory(|m| m.focused().is_none()) {
             field.request_focus();
         }
-        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let named = !name.trim().is_empty();
+        let enter = field.lost_focus() && named && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            if primary_button(ui, &tr("OK"), !name.trim().is_empty()).clicked() || (enter && !name.trim().is_empty()) {
-                done = true;
-            }
-            if ui.button(tr("Cancel")).clicked() {
-                cancel = true;
-            }
-        });
+        answer = crate::widgets::ok_cancel(ui, named).or(enter.then_some(true));
     });
-    if cancel {
-        open = false;
-    }
-    if done {
-        let new = name.clone();
-        run(shell, |dir| Command::LibraryRename { dir, id, name: new });
-    } else if open {
-        shell.library.rename = Some((id, name));
+    match answer {
+        Some(true) => Answer::Name(name),
+        None if open => Answer::Waiting(name),
+        _ => Answer::Cancelled,
     }
 }
 
-fn delete_window(shell: &mut Shell, ctx: &Context) {
-    let Some(id) = shell.library.delete.take() else { return };
-    let name = listed().into_iter().find(|(i, _)| *i == id).map(|(_, e)| e.name).unwrap_or_default();
-    let mut open = true;
-    let mut confirmed = false;
-    let mut cancel = false;
-    crate::widgets::dialog(tr("Delete Crawl"), ctx).open(&mut open).resizable(false).show(ctx, |ui: &mut Ui| {
-        ui.label(format!("{} {name}", tr("Delete this crawl from the library? This can't be undone:")));
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            if primary_button(ui, &tr("Delete"), true).clicked() {
-                confirmed = true;
-            }
-            if ui.button(tr("Cancel")).clicked() {
-                cancel = true;
-            }
-        });
+/// Deletes a crawl or a project once the person confirmed it. The crawl shown is cleared only when
+/// the library delete worked; if it failed, the crawl stays loaded and the error is on the status bar.
+fn delete_confirmed(shell: &mut Shell, key: Key) {
+    let shown = shell.library.id.clone();
+    let current = shown.as_ref().is_some_and(|id| match &key {
+        Key::Crawl(k) => k == id,
+        Key::Project(p) => listed().crawls.iter().any(|(i, e)| i == id && e.project.as_ref() == Some(p)),
     });
-    if cancel {
-        open = false;
-    }
-    if confirmed {
-        delete_confirmed(shell, id);
-    } else if open {
-        shell.library.delete = Some(id);
-    }
-}
-
-/// Deletes library crawl `id` once the person confirmed it. The crawl shown is cleared only when the
-/// library delete worked; if it failed, the crawl stays loaded and the error is on the status bar.
-fn delete_confirmed(shell: &mut Shell, id: String) {
-    let current = shell.library.id.as_ref() == Some(&id);
-    let target = id.clone();
-    if !run(shell, |dir| Command::LibraryDelete { dir, id: target }) {
-        return;
-    }
-    if current {
+    // A crawl that is running goes on: it stays, outside any project.
+    let except = shown.filter(|_| shell.state() != SpiderState::Idle);
+    let stays = except.is_some();
+    let done = run(shell, |dir| match key {
+        Key::Crawl(id) => Command::LibraryDelete { dir, id },
+        Key::Project(name) => Command::LibraryDeleteProject { dir, name, except },
+    });
+    if done && current && !stays {
         // The crawl shown is gone from the library; clear it rather than save it again.
         shell.library.id = None;
         shell.run(Command::Clear);
-    }
-    if shell.library.picked.as_ref() == Some(&id) {
-        shell.library.picked = None;
     }
 }
 
@@ -453,7 +360,7 @@ mod tests {
         let mut shell = Shell::default();
         shell.library.id = Some("bad/id".into());
         // The library rejects this id before it removes anything, so the delete fails.
-        delete_confirmed(&mut shell, "bad/id".into());
+        delete_confirmed(&mut shell, Key::Crawl("bad/id".into()));
         assert_eq!(shell.library.id.as_deref(), Some("bad/id"), "the crawl shown stays loaded");
         assert!(shell.message.as_ref().is_some_and(|m| m.1), "the failure is shown as an error");
     }

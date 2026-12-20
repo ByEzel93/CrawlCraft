@@ -513,7 +513,12 @@ fn retention(shell: &mut Shell, ui: &mut Ui) {
             });
         });
     });
-    note(ui, Note::Info, &tr("A crawl marked Keep in File › Crawls is never deleted automatically, and neither is the one open."), |_| {});
+    note(
+        ui,
+        Note::Info,
+        &tr("A crawl locked in File › Crawls, or in a locked project there, is never deleted automatically, and neither is the one open."),
+        |_| {},
+    );
 }
 
 fn browser(shell: &mut Shell, ui: &mut Ui) {

@@ -5,6 +5,8 @@
 //! elements and closes an open `p`, `li`, `dt`, `dd`, `tr`, `td`, `th` or `option` when a
 //! sibling of the same kind starts. That is enough for the checks here.
 
+use std::collections::HashMap;
+
 use crate::html::{attributes, decode_entities, find_ci, tag_body, tag_end, tag_name};
 
 /// Elements that never hold others.
@@ -57,6 +59,8 @@ impl Dom {
     pub fn parse(html: &str) -> Dom {
         let mut dom = Dom { nodes: vec![Node { tag: "#document".into(), ..Node::default() }], structure: Structure::default() };
         let mut stack: Vec<usize> = vec![0];
+        // How many open elements of each name are on the stack, so a tag with none open needs no search.
+        let mut open: HashMap<String, usize> = HashMap::new();
         // Where on the stack the outermost open `svg` or `math` is.
         let mut foreign: Option<usize> = None;
         let mut in_head = false;
@@ -83,10 +87,11 @@ impl Dom {
                 if name == "head" {
                     in_head = false;
                 }
-                if let Some(p) = stack.iter().rposition(|&n| dom.nodes[n].tag == name)
+                if open.get(&name).is_some_and(|&n| n > 0)
+                    && let Some(p) = stack.iter().rposition(|&n| dom.nodes[n].tag == name)
                     && p > 0
                 {
-                    stack.truncate(p);
+                    close_to(&dom, &mut stack, &mut open, p);
                 }
                 i = end;
             } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
@@ -123,7 +128,7 @@ impl Dom {
                         }
                     }
                 }
-                implicit_close(&dom, &mut stack, &name);
+                implicit_close(&dom, &mut stack, &mut open, &name);
                 let parent = *stack.last().unwrap_or(&0);
                 let id = dom.push(parent, Node { tag: name.clone(), attrs, parent, at, ..Node::default() });
                 if name == "script" || name == "style" || name == "textarea" || name == "title" {
@@ -142,6 +147,7 @@ impl Dom {
                         if foreign.is_none() && matches!(name.as_str(), "svg" | "math") {
                             foreign = Some(stack.len());
                         }
+                        *open.entry(name.clone()).or_default() += 1;
                         stack.push(id);
                     }
                 }
@@ -332,9 +338,22 @@ fn escape(s: &str, attr: bool) -> String {
 }
 
 /// Closes an open element that a new `name` element ends implicitly.
-fn implicit_close(dom: &Dom, stack: &mut Vec<usize>, name: &str) {
+fn implicit_close(dom: &Dom, stack: &mut Vec<usize>, open: &mut HashMap<String, usize>, name: &str) {
+    // Without one of them open there's nothing to look for, however deep the stack is.
+    if !ended_by(name).iter().any(|t| open.get(*t).is_some_and(|&n| n > 0)) {
+        return;
+    }
     if let Some(i) = implied_end(stack.iter().map(|&n| dom.nodes[n].tag.as_str()), name) {
-        stack.truncate(i);
+        close_to(dom, stack, open, i);
+    }
+}
+
+/// Pops the open elements from stack index `at` up, and takes them out of the per-name counts.
+fn close_to(dom: &Dom, stack: &mut Vec<usize>, open: &mut HashMap<String, usize>, at: usize) {
+    for n in stack.drain(at..) {
+        if let Some(c) = open.get_mut(&dom.nodes[n].tag) {
+            *c -= 1;
+        }
     }
 }
 
@@ -944,6 +963,16 @@ mod tests {
         assert!(text("tr tr").is_empty(), "no row inside another");
         let nested = Dom::parse("<table><tr><td><table><tr><td>in<tr><td>in2</table>out</table>");
         assert_eq!(nested.select("td > table > tr").unwrap().len(), 2, "a row inside a cell's own table stays there");
+    }
+
+    #[test]
+    fn a_stray_end_tag_or_block_leaves_a_deep_stack_as_it_was() {
+        let deep = "<span>".repeat(2_000);
+        let d = Dom::parse(&format!("<p id=a>x{deep}</b>y<p id=b>z"));
+        let ids = |sel: &str| d.select(sel).unwrap().iter().map(|&n| d.attr(n, "id").unwrap_or("")).collect::<String>();
+        assert_eq!(ids("p"), "ab");
+        assert!(d.select("p p").unwrap().is_empty(), "the second paragraph ends the first, it doesn't nest in it");
+        assert_eq!(d.select("p#a span").unwrap().len(), 2_000, "a stray end tag closes nothing");
     }
 
     #[test]

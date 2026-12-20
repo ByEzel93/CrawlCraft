@@ -21,8 +21,10 @@ pub const EXTENSION: &str = "crawlcraft";
 const FORMAT: &str = "crawlcraft-crawl";
 /// The newest file layout this build writes and reads.
 const VERSION: u32 = 1;
-/// The most a saved crawl may unpack to. A few megabytes of gzip can hold gigabytes of text.
+/// The most a saved crawl may unpack to, whatever its size, and how many times its size beyond that.
+/// A crawl packs about 10 to 20 times; a file made to fill the memory packs up to 1000 times.
 const MAX_UNPACKED: u64 = 1 << 30;
+const MAX_PACKED: u64 = 100;
 
 #[derive(Serialize, Deserialize)]
 struct SavedCrawl {
@@ -58,7 +60,11 @@ fn every_step() -> Option<BTreeSet<Step>> {
 fn unpack(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("Couldn't open {}: {e}", path.display()))?;
     let mut text = Vec::new();
-    let read = flate2::read::GzDecoder::new(BufReader::new(file)).take(limit + 1).read_to_end(&mut text);
+    let mut packed = flate2::read::GzDecoder::new(BufReader::new(file));
+    if packed.header().is_none() {
+        return Err(format!("{} isn't a saved crawl", path.display()));
+    }
+    let read = packed.take(limit.saturating_add(1)).read_to_end(&mut text);
     if text.len() as u64 > limit {
         return Err(format!("{} is too large to open: it unpacks to more than {} MB", path.display(), limit >> 20));
     }
@@ -117,8 +123,9 @@ impl Session {
     /// Replaces the current crawl with the one saved in `path`; returns how many URLs it holds.
     /// Its configuration comes back too, keeping the current passwords and app settings.
     pub fn open_crawl(&mut self, path: &Path) -> Result<usize, String> {
-        let text = unpack(path, MAX_UNPACKED)?;
-        let head: serde_json::Value = serde_json::from_slice(&text).map_err(|_| format!("{} is damaged or incomplete", path.display()))?;
+        let size = std::fs::metadata(path).map_or(0, |m| m.len());
+        let text = unpack(path, MAX_UNPACKED.max(size.saturating_mul(MAX_PACKED)))?;
+        let head: serde_json::Value = serde_json::from_slice(&text).map_err(|_| format!("{} isn't a saved crawl", path.display()))?;
         if head.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
             return Err(format!("{} isn't a saved crawl", path.display()));
         }
@@ -176,6 +183,8 @@ mod tests {
         std::fs::write(&path, &packed[..packed.len() / 2]).expect("write");
         let err = unpack(&path, 1 << 20).expect_err("a cut-off file");
         assert!(err.contains("damaged or incomplete") && !err.contains("too large"), "a truncated file is damaged: {err}");
+        std::fs::write(&path, "just some text, not packed at all").expect("write");
+        assert!(unpack(&path, 1024).expect_err("another file").contains("isn't a saved crawl"));
         let _ = std::fs::remove_file(&path);
     }
 

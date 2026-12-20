@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -15,10 +16,22 @@ const INDEX: &str = "library.json";
 /// How dates are written in the index (local time).
 const DATE: &str = "%Y-%m-%d %H:%M:%S";
 
+/// The folder the app's files are kept in, once [`set_app_folder`] has set one.
+static APP_FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
+/// Keeps the app's files (settings, the default crawl library) in `dir` for the rest of the run,
+/// instead of the settings folder. Only the first call counts.
+pub fn set_app_folder(dir: PathBuf) {
+    let _ = APP_FOLDER.set(dir);
+}
+
 /// The app's own folder (settings, the default crawl library). On macOS
 /// `~/Library/Application Support/CrawlCraft`, on Windows `%APPDATA%\CrawlCraft`, elsewhere
 /// `$XDG_CONFIG_HOME/crawlcraft` or `~/.config/crawlcraft`.
 pub fn app_folder() -> Option<PathBuf> {
+    if let Some(dir) = APP_FOLDER.get() {
+        return Some(dir.clone());
+    }
     // Windows keeps settings under %APPDATA% and often has no HOME.
     if cfg!(windows) {
         return Some(PathBuf::from(std::env::var_os("APPDATA")?).join("CrawlCraft"));
@@ -204,6 +217,15 @@ mod tests {
         let left: Vec<String> = list(&dir).into_iter().map(|(id, _)| id).collect();
         assert!(!left.contains(&"old".to_string()) && !file(&dir, "old").exists());
         assert!(left.contains(&"kept".to_string()) && left.contains(&"new".to_string()) && left.contains(&"open".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_set_aside_folder_takes_the_settings_folder_place() {
+        let dir = crate::private_temp::folder("settings-test").expect("folder");
+        set_app_folder(dir.clone());
+        assert_eq!(app_folder(), Some(dir.clone()));
+        assert_eq!(default_folder(), Some(dir.join("crawls")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

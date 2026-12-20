@@ -13,7 +13,7 @@ use crawlcraft_core::structured::{Finding, Problem, Severity};
 use crawlcraft_core::tabs::{Column, near_pairs};
 use crawlcraft_core::{Analysis, AnalysisOptions, CrawlConfig, Duplicate, FilterId, Indexability, LinkKind, PageRecord, TabId, Thresholds};
 
-use crate::export::{field, shown};
+use crate::export::{BOM, field, shown};
 use crate::overview::FilterCounts;
 use crate::session::CrawlData;
 
@@ -464,6 +464,7 @@ pub fn csv(t: &Table, path: &Path) -> std::io::Result<usize> {
 /// [`csv`] of rows made one at a time, so a long export needn't fit in memory.
 pub(crate) fn csv_rows<H: AsRef<str>, R: AsRef<[String]>>(headers: &[H], rows: impl Iterator<Item = R>, path: &Path) -> std::io::Result<usize> {
     let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
+    f.write_all(BOM)?;
     writeln!(f, "{}", headers.iter().map(|h| field(h.as_ref())).collect::<Vec<_>>().join(","))?;
     let mut n = 0;
     for r in rows {
@@ -1101,6 +1102,16 @@ mod tests {
 
     fn table(report: Report, d: &CrawlData) -> Table {
         build(report, d, &Analysis::default(), &CrawlConfig::default(), &FilterCounts::default())
+    }
+
+    #[test]
+    fn a_csv_file_opens_with_a_byte_order_mark_so_spreadsheets_read_it_as_utf8() {
+        let path = std::env::temp_dir().join(format!("crawlcraft-bom-{}.csv", std::process::id()));
+        csv_rows(&["Title"], std::iter::once(vec!["Şehir rehberi".to_string()]), &path).expect("write");
+        let bytes = std::fs::read(&path).expect("read");
+        let _ = std::fs::remove_file(&path);
+        assert!(bytes.starts_with(BOM), "{bytes:?}");
+        assert_eq!(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').lines().collect::<Vec<_>>(), ["Title", "Şehir rehberi"]);
     }
 
     #[test]

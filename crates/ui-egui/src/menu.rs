@@ -418,7 +418,6 @@ fn reports_menu() -> Vec<Entry> {
             v.extend([Entry::Separator, report(R::PageSpeedErrors)]);
             v
         }),
-        group("Spelling & Grammar", &[R::LanguageErrorsSummary, R::LanguageErrors]),
         group("Mobile", &[R::TargetSize]),
         group("Accessibility", &[R::AccessibilitySummary]),
         group("HTTP Headers", &[R::HttpHeaderSummary]),
@@ -453,9 +452,13 @@ fn export_menu(shell: &Shell) -> Vec<Entry> {
     let names = shell.session.custom_names();
     let tabs = TabId::ALL.into_iter().filter(|t| t.supported()).map(|t| act(t.title(), MenuAction::ExportTab(t))).collect();
     let mut menu = vec![sub("Tabs", tabs)];
-    menu.extend(bulk::menu(names[0].len(), names[1].len()).into_iter().map(|n| export_entry(n, &names)));
-    menu.extend([sub_off("URL Inspection", &["Rich Results", "Referring Pages", "Sitemaps"]), sub_off("AI", &["Images", "Text to Speech Audio"])]);
-    menu.extend([Entry::Separator, act("Multi-Export", MenuAction::MultiExport)]);
+    for node in bulk::menu(names[0].len(), names[1].len()) {
+        if matches!(node, bulk::Node::Group("Accessibility", _)) {
+            menu.push(sub_off("URL Inspection", &["Rich Results", "Referring Pages", "Sitemaps"]));
+        }
+        menu.push(export_entry(node, &names));
+    }
+    menu.extend([sub_off("AI", &["Images", "Text to Speech Audio"]), Entry::Separator, act("Multi-Export", MenuAction::MultiExport)]);
     menu
 }
 
@@ -514,13 +517,15 @@ fn export_entry(node: bulk::Node, names: &[Vec<String>; 2]) -> Entry {
         bulk::Node::One(b) => Entry::Action(export_label(b, names), MenuAction::BulkExport(b), None),
         bulk::Node::Group(label, nodes) => {
             let mut entries: Vec<Entry> = nodes.into_iter().map(|n| export_entry(n, names)).collect();
-            // The exports of a group that this version can't make yet.
-            let missing: &[&str] = match label {
-                "Web" => &["Archived Website", "All PDF Documents", "All PDF Content", "All HTTP Request Headers"],
-                "Content" => &["Semantically Similar"],
+            // The exports of a group that this version can't make yet, each at its place.
+            let missing: &[(usize, &str)] = match label {
+                "Web" => &[(1, "Archived Website"), (5, "All PDF Documents"), (6, "All PDF Content"), (7, "All HTTP Request Headers")],
+                "Content" => &[(2, "Semantically Similar")],
                 _ => &[],
             };
-            entries.extend(missing.iter().map(|m| off(m)));
+            for (at, name) in missing {
+                entries.insert((*at).min(entries.len()), off(name));
+            }
             sub(label, entries)
         }
     }
@@ -571,7 +576,10 @@ pub fn model(shell: &Shell) -> Vec<(String, Vec<Entry>)> {
             .map(|i| off(i))
             .collect(),
         ),
-        (tr("Crawl Analysis"), vec![act("Start", A::Analyse), Entry::Separator, act("Configure", A::Config(crate::config_window::Page::CrawlAnalysis))]),
+        (
+            tr("Crawl Analysis"),
+            vec![act("Start", A::Analyse), off("Stop"), Entry::Separator, act("Configure", A::Config(crate::config_window::Page::CrawlAnalysis))],
+        ),
         (
             tr("MCP"),
             vec![off("Start MCP Server"), off("Stop MCP Server"), Entry::Separator, act("Configure", MenuAction::Settings(Some(SettingsPage::McpServer)))],
@@ -582,19 +590,19 @@ pub fn model(shell: &Shell) -> Vec<(String, Vec<Entry>)> {
 
 /// Whether an action can run now.
 pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
+    use MenuAction as A;
+    let state = shell.state();
+    let has_crawl = || shell.session.with_data(|d| !d.records.is_empty());
     match a {
-        // Modes can't change while a crawl runs.
-        MenuAction::Mode(_) => shell.state() == SpiderState::Idle,
-        // A crawl is replaced only when none is running, and saved when there is one to save.
-        MenuAction::Import | MenuAction::Recent(List::SavedCrawls | List::StartUrls, _) => shell.state() == SpiderState::Idle,
-        MenuAction::RequestApiData => shell.session.with_data(|d| !d.records.is_empty()),
-        MenuAction::Export | MenuAction::Analyse | MenuAction::MultiExport => {
-            shell.state() != SpiderState::Active && shell.session.with_data(|d| !d.records.is_empty())
+        // These replace the crawl or its settings, so a crawl under way or paused keeps them off.
+        A::Mode(_) | A::Import | A::Recent(..) | A::LibraryRecent(_) | A::ProfileLoad | A::ProfileClearDefault => state == SpiderState::Idle,
+        A::New | A::Crawls | A::XmlSitemap | A::ImagesSitemap => state != SpiderState::Active,
+        // These write what a crawl found, once it stands still.
+        A::Export | A::Analyse | A::MultiExport | A::ExportTab(_) | A::BulkExport(_) | A::Report(_) | A::CrawlOverview | A::IssuesOverview | A::Close => {
+            state != SpiderState::Active && has_crawl()
         }
-        MenuAction::LibraryRecent(_) => shell.state() == SpiderState::Idle,
-        MenuAction::Close => shell.state() != SpiderState::Active && shell.session.with_data(|d| !d.records.is_empty()),
-        MenuAction::Rename => crate::crawls::in_library(shell),
-        MenuAction::Delete => shell.state() != SpiderState::Active && crate::crawls::in_library(shell),
+        A::RequestApiData => has_crawl(),
+        A::Rename | A::Delete => state != SpiderState::Active && crate::crawls::in_library(shell),
         _ => true,
     }
 }
@@ -801,5 +809,28 @@ mod tests {
     fn an_empty_recent_list_is_a_disabled_entry() {
         assert!(matches!(recent_menu("Open Recent", Vec::new()), Entry::Disabled(_, None)));
         assert!(matches!(recent_menu("Open Recent", vec![Entry::Separator]), Entry::Sub(..)));
+    }
+
+    #[test]
+    fn without_a_crawl_there_is_nothing_to_export() {
+        let shell = Shell::default();
+        let needs_a_crawl = [MenuAction::MultiExport, MenuAction::CrawlOverview, MenuAction::ExportTab(TabId::Internal), MenuAction::Analyse];
+        assert!(needs_a_crawl.iter().all(|a| !enabled(&shell, *a)));
+        assert!([MenuAction::XmlSitemap, MenuAction::ProfileLoad, MenuAction::Import, MenuAction::New].iter().all(|a| enabled(&shell, *a)));
+    }
+
+    #[test]
+    fn exports_still_to_come_stand_at_their_places() {
+        let menu = export_menu(&Shell::default());
+        let label = |e: &Entry| match e {
+            Entry::Action(l, ..) | Entry::Check(l, _) | Entry::Disabled(l, _) | Entry::Sub(l, _) => l.clone(),
+            Entry::Separator => "-".into(),
+        };
+        let tops: Vec<String> = menu.iter().map(label).collect();
+        let last = ["Sitemaps", "URL Inspection", "Accessibility", "Issues", "AI", "-", "Multi-Export"].map(tr);
+        assert!(tops.ends_with(&last), "{tops:?}");
+        let web = menu.iter().find_map(|e| if let Entry::Sub(l, v) = e { (*l == tr("Web")).then_some(v) } else { None }).unwrap();
+        let web: Vec<String> = web.iter().map(label).collect();
+        assert_eq!((&web[1], &web[5], &web[7]), (&tr("Archived Website"), &tr("All PDF Documents"), &tr("All HTTP Request Headers")), "{web:?}");
     }
 }

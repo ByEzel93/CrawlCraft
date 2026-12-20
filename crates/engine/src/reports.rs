@@ -1227,10 +1227,15 @@ mod tests {
             r.pagespeed = Some(Box::new(PageSpeed { failed: vec![Audit::MinifyCss], values, ..PageSpeed::default() }));
             r
         };
-        let d = data(vec![failing("https://s/a", Some(100.0)), failing("https://s/b", Some(300.0)), failing("https://s/c", None), failing("https://s/d", None)]);
+        let d =
+            data(vec![failing("https://s/a", Some(100.0)), failing("https://s/b", Some(300.0)), failing("https://s/c", None), failing("https://s/d", None)]);
         let o = table(Report::PageSpeedOpportunities, &d);
         assert_eq!(o.rows.len(), 1);
-        assert_eq!((o.rows[0][1].as_str(), o.rows[0][3].as_str(), o.rows[0][5].as_str()), ("4", "400", "200"), "the average is over the two that report a saving");
+        assert_eq!(
+            (o.rows[0][1].as_str(), o.rows[0][3].as_str(), o.rows[0][5].as_str()),
+            ("4", "400", "200"),
+            "the average is over the two that report a saving"
+        );
         assert_eq!(o.rows[0][6], "", "no page reports bytes");
     }
 

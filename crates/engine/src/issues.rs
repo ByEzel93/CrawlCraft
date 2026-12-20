@@ -427,7 +427,10 @@ mod tests {
         let config = CrawlConfig::default();
         let analysis = Analysis::compute(&records, &[], &SitemapInfo::default());
         let counts = FilterCounts::compute(&records, &analysis, &config.thresholds);
-        let loops = all(&counts, &config).into_iter().find(|i| i.filter == FilterId::response(Some(Side::Internal), Resp::RedirectLoop)).expect("the internal loop issue");
+        let loops = all(&counts, &config)
+            .into_iter()
+            .find(|i| i.filter == FilterId::response(Some(Side::Internal), Resp::RedirectLoop))
+            .expect("the internal loop issue");
         assert_eq!((loops.urls, loops.percent), (2, 50.0), "2 of the 4 internal URLs, not of all 6");
     }
 }

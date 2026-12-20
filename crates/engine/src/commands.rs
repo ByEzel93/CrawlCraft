@@ -87,8 +87,8 @@ pub enum Command {
     },
     /// Asks the PageSpeed API about these crawled pages; none means every one without an answer.
     RequestPageSpeed(Vec<String>),
-    /// Runs the AI prompts on these crawled pages; none means every one without an answer.
-    RequestAi(Vec<String>),
+    /// Runs the AI prompts, or one provider's, on these crawled pages; none means every one without an answer.
+    RequestAi(Vec<String>, Option<crawlcraft_core::ai::Provider>),
     /// Checks the spelling and grammar of these crawled pages again; none means every page.
     CheckLanguage(Vec<String>),
     /// Accepts a word in a language, in every crawl or only with this configuration.
@@ -213,7 +213,7 @@ impl Command {
             Command::Remove(_) => "crawl.remove",
             Command::SetSnippet { .. } => "crawl.snippet",
             Command::RequestPageSpeed(_) => "pagespeed.request",
-            Command::RequestAi(_) => "ai.request",
+            Command::RequestAi(..) => "ai.request",
             Command::CheckLanguage(_) => "spelling.check",
             Command::AcceptWord { .. } => "spelling.accept",
             Command::IgnoreRule { .. } => "spelling.ignore_rule",
@@ -304,7 +304,7 @@ impl Session {
                 self.set_snippet(&url, &title, &description);
                 Ok("Title and description changed".into())
             }
-            Command::RequestAi(urls) => self.request_ai(&urls).map(|n| format!("AI requests to send: {n}")),
+            Command::RequestAi(urls, only) => self.request_ai(&urls, only).map(|n| format!("AI requests to send: {n}")),
             Command::RequestPageSpeed(urls) => self.request_pagespeed(&urls).map(|n| format!("Asking the PageSpeed API: {n}")),
             Command::CheckLanguage(urls) => self.check_language(&urls).map(|n| format!("Checking pages again: {n}")),
             Command::AcceptWord { word, language, everywhere } => {

@@ -632,6 +632,21 @@ impl Session {
         }
     }
 
+    /// The page's saved copy in the website archive, when archiving is on. Only one a browser opens:
+    /// a name the site chose (`/setup.command`) can make the system run the file.
+    pub fn archived(&self, url: &str) -> Option<std::path::PathBuf> {
+        let s = self.lock();
+        let r = &s.config.render;
+        if !r.archive || r.archive_folder.trim().is_empty() || !s.data.get(url)?.is_html() {
+            return None;
+        }
+        // A crawl opened from a file doesn't have the paths it was saved under.
+        let path = s.archive_paths.of(url).map(Into::into).or_else(|| Some(crawlcraft_core::archive::path_for(&Url::parse(url).ok()?, true)))?;
+        let opens = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
+        let file = std::path::Path::new(&r.archive_folder).join(path);
+        (opens && file.is_file()).then_some(file)
+    }
+
     /// Archive Website and Markdown: how many files couldn't be saved in this crawl, and the first
     /// reason.
     pub fn save_problem(&self) -> Option<(usize, String)> {

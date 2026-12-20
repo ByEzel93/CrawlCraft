@@ -47,6 +47,7 @@ pub mod saved_file;
 pub mod segments_pane;
 pub mod segments_window;
 pub mod settings_window;
+pub mod show_element;
 pub mod site_pane;
 pub mod sitemap_window;
 pub mod snippet_pane;
@@ -61,6 +62,7 @@ pub mod throttle_panes;
 pub mod toolbar;
 pub mod update_window;
 pub mod updates;
+pub mod url_menu;
 pub mod usage;
 pub mod widgets;
 mod word_cloud;
@@ -281,6 +283,9 @@ pub struct Shell {
     pub duplicates: duplicate_pane::State,
     pub structured: structured_pane::State,
     pub accessibility: accessibility_pane::State,
+    pub shown_element: show_element::State,
+    /// What the menus of URLs wait for.
+    pub url_menu: url_menu::State,
     pagespeed_details: pagespeed_pane::State,
     pub ngrams: ngram_pane::State,
     pub headers: headers_pane::State,
@@ -382,6 +387,8 @@ impl Default for Shell {
             duplicates: Default::default(),
             structured: Default::default(),
             accessibility: Default::default(),
+            shown_element: Default::default(),
+            url_menu: Default::default(),
             pagespeed_details: Default::default(),
             ngrams: Default::default(),
             headers: Default::default(),
@@ -599,6 +606,13 @@ impl Shell {
         self.session.with_data(|d| rows.iter().filter_map(|&i| d.records.get(i)).filter(|r| sel.contains(&r.address)).map(|r| r.address.clone()).collect())
     }
 
+    /// Selects one URL, or a folder of the tree view, in the main table.
+    pub(crate) fn select_url(&mut self, key: &str) {
+        self.selection = [key.to_string()].into();
+        self.anchor_url = Some(key.to_string());
+        self.selected_url = Some(key.to_string());
+    }
+
     /// The lower tab's lines about these pages, worked out by `make` again only when they change.
     fn detail_rows(
         &mut self,
@@ -762,7 +776,8 @@ impl Shell {
         login_panes::ask_password(self, ui.ctx());
         cell_popup(self, ui.ctx());
         structured_pane::window(self, ui.ctx());
-        accessibility_pane::arrive(self, ui.ctx());
+        show_element::arrive(self, ui.ctx());
+        url_menu::tick(self, ui.ctx());
     }
 }
 

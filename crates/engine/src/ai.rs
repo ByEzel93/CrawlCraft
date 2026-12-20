@@ -479,10 +479,11 @@ impl Session {
     }
 
     /// Runs the connected providers' prompts on crawled pages: those in `urls`, or, when it's empty, every page without
-    /// an answer yet. Returns how many requests that takes.
-    pub fn request_ai(&mut self, urls: &[String]) -> Result<usize, String> {
+    /// an answer yet. With `only`, that provider's alone. Returns how many requests that takes.
+    pub fn request_ai(&mut self, urls: &[String], only: Option<Provider>) -> Result<usize, String> {
         let config = self.config();
-        let used = to_ask(&config)?;
+        let mut used = to_ask(&config)?;
+        used.retain(|p| only.is_none_or(|o| o == *p));
         let n = {
             let mut s = self.lock();
             let queued: HashSet<Job> = s.ai.all().flat_map(|q| q.waiting().cloned().collect::<Vec<_>>()).collect();

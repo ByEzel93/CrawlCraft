@@ -1193,9 +1193,27 @@ Validate	Doğrula
 HTML (W3C)	HTML (W3C)
 Structured Data (Schema.org)	Yapılandırılmış Veri (Schema.org)
 Rich Results (Google)	Zengin Sonuçlar (Google)
+AMP (Google)	AMP (Google)
 Archived Copies	Arşivlenmiş Kopyalar
 Page Speed Test	Sayfa Hızı Testi
 Open robots.txt	robots.txt Dosyasını Aç
+Backlinks	Geri Bağlantılar
+History	Geçmiş
+Crawl Path	Tarama Yolu
+Open Archived Page in Browser	Arşivdeki Sayfayı Tarayıcıda Aç
+Other Domains on This IP	Bu IP'deki Diğer Alan Adları
+Couldn't find the server's address	Sunucunun adresi bulunamadı
+Open {0} URLs in the browser?	{0} URL tarayıcıda açılsın mı?
+Remove this URL from the crawl? This can't be undone.	Bu URL taramadan kaldırılsın mı? Bu işlem geri alınamaz.
+Remove {0} URLs from the crawl? This can't be undone.	{0} URL taramadan kaldırılsın mı? Bu işlem geri alınamaz.
+Expand to Level...	Düzeye Kadar Genişlet...
+Expand All	Tümünü Genişlet
+Collapse All	Tümünü Daralt
+Tree Level	Ağaç Düzeyi
+Levels to open	Açılacak düzey sayısı
+Copy {0}	Kopyala: {0}
+Show Link in Browser	Bağlantıyı Tarayıcıda Göster
+Show Link in View Source	Bağlantıyı Kaynakta Göster
 Open Source in Browser	Kaynağı Tarayıcıda Aç
 Open Target in Browser	Hedefi Tarayıcıda Aç
 Crawl Source Again	Kaynağı Yeniden Tara

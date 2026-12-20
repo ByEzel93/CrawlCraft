@@ -749,13 +749,7 @@ fn confirm(b: &mut Board, ctx: &egui::Context) {
         Confirm::Restore => "This dashboard will be replaced with the default widgets. Undo brings yours back.",
         Confirm::Delete => "This dashboard and its widgets will be deleted. This cannot be undone.",
     };
-    let mut answer = None;
-    egui::Modal::new(egui::Id::unique("dash_confirm")).show(ctx, |ui| {
-        ui.set_max_width(380.0);
-        ui.label(tr(text));
-        ui.add_space(10.0);
-        answer = crate::widgets::ok_cancel(ui, true);
-    });
+    let answer = crate::widgets::confirm(ctx, None, &tr(text));
     if answer == Some(true) {
         match c {
             Confirm::Clear => {

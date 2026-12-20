@@ -49,9 +49,9 @@ pub fn page(html: &str, title: &str, address: &str, base: &Url, area: &ContentAr
     let mut holds = vec![Holds::default(); dom.nodes.len()];
     // Children come after their parents, so going backwards each is settled before it's passed on.
     for i in (1..dom.nodes.len()).rev() {
-        let (tag, own) = (dom.nodes[i].tag.as_str(), holds[i]);
+        let (tag, own) = (dom.node(i).tag.as_str(), holds[i]);
         let structure = STRUCTURES.contains(&tag);
-        let parent = &mut holds[dom.nodes[i].parent];
+        let parent = &mut holds[dom.node(i).parent];
         parent.blocks |= own.blocks || structure || tag == "li" || PARAGRAPHS.contains(&tag) || LINES.contains(&tag);
         parent.structures |= own.structures || structure;
     }
@@ -133,7 +133,7 @@ impl Converter<'_> {
                     continue;
                 }
             };
-            let node = &self.dom.nodes[n];
+            let node = &self.dom.node(n);
             let tag = node.tag.as_str();
             if tag.is_empty() {
                 if included > 0 {
@@ -254,7 +254,7 @@ impl Converter<'_> {
     }
 
     fn children(&self, n: usize) -> Vec<Step> {
-        self.dom.nodes[n].children.iter().rev().map(|&c| Step::Enter(c)).collect()
+        self.dom.node(n).children.iter().rev().map(|&c| Step::Enter(c)).collect()
     }
 
     /// An `http(s)` address in full, safe inside Markdown's brackets.
@@ -280,7 +280,7 @@ impl Converter<'_> {
         let mut out = String::new();
         let mut left = vec![n];
         while let Some(n) = left.pop() {
-            let node = &self.dom.nodes[n];
+            let node = &self.dom.node(n);
             match node.tag.as_str() {
                 "" => out.push_str(&node.text),
                 "br" => out.push('\n'),
@@ -293,7 +293,7 @@ impl Converter<'_> {
 
     /// The language a code block names (`class="language-rust"`), on itself or its `code`.
     fn language(&self, pre: usize) -> String {
-        let code = self.dom.nodes[pre].children.iter().copied().find(|&c| self.dom.nodes[c].tag == "code");
+        let code = self.dom.node(pre).children.iter().copied().find(|&c| self.dom.node(c).tag == "code");
         [Some(pre), code]
             .into_iter()
             .flatten()
@@ -309,7 +309,7 @@ impl Converter<'_> {
     /// Whether an element isn't written, nor anything in it.
     fn leaves_out(&self, n: usize) -> bool {
         (!self.options.hidden && self.dom.attr(n, "hidden").is_some())
-            || self.area.exclude.picks(&self.dom.nodes[n].tag, self.dom.attr(n, "class"), self.dom.attr(n, "id"))
+            || self.area.exclude.picks(&self.dom.node(n).tag, self.dom.attr(n, "class"), self.dom.attr(n, "id"))
     }
 
     /// A table with its first row as the header, as Markdown needs one.
@@ -317,7 +317,7 @@ impl Converter<'_> {
         let mut rows: Vec<Vec<String>> = Vec::new();
         let mut left = vec![table];
         while let Some(n) = left.pop() {
-            let node = &self.dom.nodes[n];
+            let node = &self.dom.node(n);
             let excluded = self.leaves_out(n);
             match node.tag.as_str() {
                 _ if excluded && n != table => {}
@@ -330,7 +330,7 @@ impl Converter<'_> {
                 }
                 "tr" => {
                     let mut row = Vec::new();
-                    for &c in node.children.iter().filter(|&&c| matches!(self.dom.nodes[c].tag.as_str(), "td" | "th")) {
+                    for &c in node.children.iter().filter(|&&c| matches!(self.dom.node(c).tag.as_str(), "td" | "th")) {
                         if self.leaves_out(c) {
                             continue;
                         }

@@ -374,7 +374,7 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
     };
     let mut place = OpenElements { rules, content, open: Vec::new(), tags: Default::default(), included: 0, excluded: 0, path: String::new() };
     while i < b.len() {
-        if b[i] != b'<' {
+        if b.get(i) != Some(&b'<') {
             i += 1;
             continue;
         }
@@ -392,7 +392,7 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
             close(&name, &mut cap, &mut out, &mut in_head);
             place.close(&name);
             i = end;
-        } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
+        } else if rest.as_bytes().get(1).is_some_and(|c| c.is_ascii_alphabetic()) {
             let end = tag_end(b, i + 1);
             let inner = tag_body(&html[i + 1..end]);
             let name = tag_name(inner);
@@ -470,8 +470,10 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
                 } else {
                     let media = [("video", LinkKind::Video), ("audio", LinkKind::Audio)].into_iter().find(|(t, _)| *t == name || place.is_open(t));
                     out.links.extend(embedded(&name, &attrs, media.map(|(_, k)| k)));
-                    for l in &mut out.links[before.0..] {
-                        placed.mark(l, &attrs);
+                    if let Some(added) = out.links.get_mut(before.0..) {
+                        for l in added {
+                            placed.mark(l, &attrs);
+                        }
                     }
                 }
                 if !placed.left_out {
@@ -527,8 +529,7 @@ pub(crate) fn tag_body(tag: &str) -> &str {
 pub(crate) fn tag_end(b: &[u8], from: usize) -> usize {
     let mut quote: Option<u8> = None;
     let mut j = from;
-    while j < b.len() {
-        let c = b[j];
+    while let Some(&c) = b.get(j) {
         match quote {
             Some(q) if c == q => quote = None,
             Some(_) => {}
@@ -547,7 +548,7 @@ pub(crate) fn find_ci(hay: &str, from: usize, needle: &str) -> Option<usize> {
     if n.is_empty() || h.len() < n.len() {
         return None;
     }
-    (from..=h.len() - n.len()).find(|&k| h[k..k + n.len()].eq_ignore_ascii_case(n))
+    (from..=h.len() - n.len()).find(|&k| h.get(k..k + n.len()).is_some_and(|window| window.eq_ignore_ascii_case(n)))
 }
 
 pub(crate) fn tag_name(inner: &str) -> String {
@@ -558,44 +559,47 @@ pub(crate) fn tag_name(inner: &str) -> String {
 pub(crate) fn attributes(s: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let c: Vec<char> = s.chars().collect();
+    // The character at `i`, if the string reaches that far; the scan below reads through this.
+    let at = |i: usize| c.get(i).copied();
+    // The characters from `from` up to `to`.
+    let span = |from: usize, to: usize| c.get(from..to).unwrap_or_default().iter().collect::<String>();
     let mut i = 0;
     while i < c.len() {
-        while i < c.len() && (c[i].is_whitespace() || c[i] == '/') {
+        while at(i).is_some_and(|ch| ch.is_whitespace() || ch == '/') {
             i += 1;
         }
         let start = i;
-        while i < c.len() && !c[i].is_whitespace() && c[i] != '=' && c[i] != '>' && c[i] != '/' {
+        while at(i).is_some_and(|ch| !ch.is_whitespace() && ch != '=' && ch != '>' && ch != '/') {
             i += 1;
         }
         if i == start {
             i += 1;
             continue;
         }
-        let name: String = c[start..i].iter().collect::<String>().to_ascii_lowercase();
-        while i < c.len() && c[i].is_whitespace() {
+        let name = span(start, i).to_ascii_lowercase();
+        while at(i).is_some_and(char::is_whitespace) {
             i += 1;
         }
         let mut value = String::new();
-        if i < c.len() && c[i] == '=' {
+        if at(i) == Some('=') {
             i += 1;
-            while i < c.len() && c[i].is_whitespace() {
+            while at(i).is_some_and(char::is_whitespace) {
                 i += 1;
             }
-            if i < c.len() && (c[i] == '"' || c[i] == '\'') {
-                let q = c[i];
+            if let Some(q) = at(i).filter(|&ch| ch == '"' || ch == '\'') {
                 i += 1;
                 let vs = i;
-                while i < c.len() && c[i] != q {
+                while at(i).is_some_and(|ch| ch != q) {
                     i += 1;
                 }
-                value = c[vs..i].iter().collect();
+                value = span(vs, i);
                 i += 1;
             } else {
                 let vs = i;
-                while i < c.len() && !c[i].is_whitespace() && c[i] != '>' {
+                while at(i).is_some_and(|ch| !ch.is_whitespace() && ch != '>') {
                     i += 1;
                 }
-                value = c[vs..i].iter().collect();
+                value = span(vs, i);
             }
         }
         out.push((name, decode_entities(&value)));

@@ -268,8 +268,8 @@ impl Page<'_> {
                 steps.push(format!("#{id}"));
                 break;
             }
-            let tag = &self.dom.nodes[e].tag;
-            let same: Vec<usize> = self.dom.nodes[self.dom.nodes[e].parent].children.iter().copied().filter(|&s| self.dom.nodes[s].tag == *tag).collect();
+            let tag = &self.dom.node(e).tag;
+            let same: Vec<usize> = self.dom.node(self.dom.node(e).parent).children.iter().copied().filter(|&s| self.dom.node(s).tag == *tag).collect();
             steps.push(match same.iter().position(|&s| s == e) {
                 Some(at) if same.len() > 1 => format!("{tag}:nth-of-type({})", at + 1),
                 _ => tag.clone(),
@@ -296,9 +296,9 @@ impl Page<'_> {
             || !self.dom.text_of(n).is_empty()
             || self.has_text_attr(n, "title")
             || self.dom.descendants(n).into_iter().any(|d| {
-                let t = self.dom.nodes[d].tag.as_str();
+                let t = self.dom.node(d).tag.as_str();
                 (t == "img" || t == "area" || (t == "input" && self.attr(d, "type") == Some("image"))) && self.has_text_attr(d, "alt")
-                    || (t == "svg" && (self.has_text_attr(d, "aria-label") || self.dom.descendants(d).into_iter().any(|x| self.dom.nodes[x].tag == "title")))
+                    || (t == "svg" && (self.has_text_attr(d, "aria-label") || self.dom.descendants(d).into_iter().any(|x| self.dom.node(x).tag == "title")))
             })
     }
 
@@ -311,8 +311,8 @@ impl Page<'_> {
     }
 
     fn landmark(&self, n: usize) -> Option<&'static str> {
-        let tag = self.dom.nodes[n].tag.as_str();
-        let in_section = || self.dom.ancestors(n).any(|a| matches!(self.dom.nodes[a].tag.as_str(), "article" | "aside" | "main" | "nav" | "section"));
+        let tag = self.dom.node(n).tag.as_str();
+        let in_section = || self.dom.ancestors(n).any(|a| matches!(self.dom.node(a).tag.as_str(), "article" | "aside" | "main" | "nav" | "section"));
         match (self.role(n), tag) {
             (Some("banner"), _) => Some("banner"),
             (Some("contentinfo"), _) => Some("contentinfo"),
@@ -328,12 +328,12 @@ impl Page<'_> {
     fn label_count(&self, n: usize) -> usize {
         let id = self.attr(n, "id");
         let by_for = id.map(|id| self.dom.by_tag("label").filter(|&l| self.dom.attr(l, "for") == Some(id)).count()).unwrap_or(0);
-        let wrapping = self.dom.ancestors(n).filter(|&a| self.dom.nodes[a].tag == "label" && self.dom.attr(a, "for").is_none()).count();
+        let wrapping = self.dom.ancestors(n).filter(|&a| self.dom.node(a).tag == "label" && self.dom.attr(a, "for").is_none()).count();
         by_for + wrapping
     }
 
     fn focusable(&self, n: usize) -> bool {
-        let t = self.dom.nodes[n].tag.as_str();
+        let t = self.dom.node(n).tag.as_str();
         let disabled = self.attr(n, "disabled").is_some();
         let tabindex = self.attr(n, "tabindex").and_then(|v| v.trim().parse::<i32>().ok());
         if tabindex.is_some_and(|t| t < 0) {
@@ -346,7 +346,7 @@ impl Page<'_> {
     }
 
     fn interactive(&self, n: usize) -> bool {
-        let t = self.dom.nodes[n].tag.as_str();
+        let t = self.dom.node(n).tag.as_str();
         matches!(t, "button" | "select" | "textarea" | "details" | "embed" | "iframe")
             || (t == "a" && self.attr(n, "href").is_some())
             || (t == "input" && self.attr(n, "type") != Some("hidden"))
@@ -375,7 +375,7 @@ pub fn check(dom: &Dom) -> Checked {
         let i = i as u16;
         if !found.is_empty() {
             out.violations.push((i, found.len() as u32));
-        } else if applies(&p, rule, ABOUT[usize::from(i)].as_ref()) {
+        } else if applies(&p, rule, ABOUT.get(usize::from(i)).and_then(Option::as_ref)) {
             out.passed.push(i);
         }
     }
@@ -385,15 +385,16 @@ pub fn check(dom: &Dom) -> Checked {
 /// What `rule` found on a page; `None` when it wasn't asked there.
 fn outcome(r: &PageRecord, i: u16) -> Option<Outcome> {
     let a = &r.audit;
+    let spec = RULES.get(usize::from(i));
     if a.a11y.iter().any(|(at, _)| *at == i) {
-        return Some(RULES[usize::from(i)].broken);
+        return spec.map(|rule| rule.broken);
     }
     if a.a11y_passed.contains(&i) {
         return Some(Outcome::Pass);
     }
     // No page passes nothing: it is no page, or from a crawl that didn't keep what passed. Two rules
     // need a rendered page.
-    (!a.a11y_passed.is_empty() && !RENDERED.contains(&RULES[usize::from(i)].id)).then_some(Outcome::NotApplicable)
+    (!a.a11y_passed.is_empty() && !spec.is_some_and(|rule| RENDERED.contains(&rule.id))).then_some(Outcome::NotApplicable)
 }
 
 /// The rules only a rendered page can answer.
@@ -414,7 +415,7 @@ pub fn outcomes<'a>(pages: impl IntoIterator<Item = &'a PageRecord>) -> ByOutcom
     }
     let sorted = |rules: BTreeSet<u16>| {
         let mut rules: Vec<u16> = rules.into_iter().collect();
-        rules.sort_by_key(|&i| (std::cmp::Reverse(RULES[usize::from(i)].impact), RULES[usize::from(i)].level, RULES[usize::from(i)].label));
+        rules.sort_by_key(|&i| RULES.get(usize::from(i)).map(|rule| (std::cmp::Reverse(rule.impact), rule.level, rule.label)));
         rules
     };
     found.into_iter().map(|(o, rules)| (o, sorted(rules))).collect()
@@ -439,7 +440,10 @@ pub fn places<'a>(pages: impl IntoIterator<Item = &'a PageRecord>, what: Outcome
         }
         let place = |selector: Option<String>, more: u32| Place { address: r.address.clone(), selector, more };
         let count = r.audit.a11y.iter().find(|(at, _)| *at == rule).map_or(0, |(_, n)| *n);
-        let found = if count > 0 { on_page(r, RULES[usize::from(rule)].id) } else { Vec::new() };
+        let found = match RULES.get(usize::from(rule)) {
+            Some(spec) if count > 0 => on_page(r, spec.id),
+            _ => Vec::new(),
+        };
         let more = count.saturating_sub(found.len() as u32);
         out.extend(found.into_iter().map(|s| place(Some(s), 0)));
         if more > 0 || count == 0 {
@@ -466,7 +470,7 @@ fn on_page(r: &PageRecord, id: &str) -> Vec<String> {
 /// Whether the page has anything `rule` is about.
 fn applies(p: &Page, rule: &Rule, about: Option<&Selector>) -> bool {
     match rule.id {
-        "aria-allowed-attr" | "aria-valid-attr" => p.dom.elements().any(|n| p.dom.nodes[n].attrs.iter().any(|(k, _)| k.starts_with("aria-"))),
+        "aria-allowed-attr" | "aria-valid-attr" => p.dom.elements().any(|n| p.dom.node(n).attrs.iter().any(|(k, _)| k.starts_with("aria-"))),
         "label" | "form-field-multiple-labels" => form_fields(p).next().is_some(),
         _ => about.is_some_and(|s| p.dom.elements().any(|n| p.dom.is(n, s))),
     }
@@ -494,7 +498,7 @@ fn lang_ok(v: &str) -> bool {
 fn run(p: &Page, id: &str) -> Vec<usize> {
     let d = p.dom;
     let els = || d.elements();
-    let tag = |n: usize| d.nodes[n].tag.as_str();
+    let tag = |n: usize| d.node(n).tag.as_str();
     let html = d.by_tag("html").next();
     // What is wrong with the page as a whole is at its root.
     let page = |wrong: bool| if wrong { vec![html.or_else(|| els().next()).unwrap_or(0)] } else { Vec::new() };
@@ -504,7 +508,7 @@ fn run(p: &Page, id: &str) -> Vec<usize> {
     match id {
         "area-alt" => pick(d.by_tag("area"), |n| p.attr(n, "href").is_some() && !p.has_text_attr(n, "alt") && !p.has_text_attr(n, "aria-label")),
         "aria-allowed-attr" | "aria-valid-attr" => {
-            pick(els(), |n| d.nodes[n].attrs.iter().any(|(k, _)| k.strip_prefix("aria-").is_some_and(|a| !ARIA_ATTRS.split(' ').any(|x| x == a))))
+            pick(els(), |n| d.node(n).attrs.iter().any(|(k, _)| k.strip_prefix("aria-").is_some_and(|a| !ARIA_ATTRS.split(' ').any(|x| x == a))))
         }
         "aria-deprecated-role" => pick(els(), |n| matches!(p.role(n), Some("directory" | "doc-biblioentry" | "doc-endnote"))),
         "aria-hidden-body" => pick(d.by_tag("body"), |n| p.attr(n, "aria-hidden") == Some("true")),
@@ -535,13 +539,13 @@ fn run(p: &Page, id: &str) -> Vec<usize> {
             page(!(main || headings || skip) && d.by_tag("a").next().is_some())
         }
         "definition-list" => pick(d.by_tag("dl"), |n| {
-            d.nodes[n].children.iter().any(|&c| {
-                (d.is_element(c) && !matches!(tag(c), "dt" | "dd" | "div" | "script" | "template")) || (!d.is_element(c) && !d.nodes[c].text.trim().is_empty())
+            d.node(n).children.iter().any(|&c| {
+                (d.is_element(c) && !matches!(tag(c), "dt" | "dd" | "div" | "script" | "template")) || (!d.is_element(c) && !d.node(c).text.trim().is_empty())
             })
         }),
         "dlitem" => pick(els().filter(|&n| matches!(tag(n), "dt" | "dd")), |n| {
-            let par = d.nodes[n].parent;
-            let ok = tag(par) == "dl" || (tag(par) == "div" && tag(d.nodes[par].parent) == "dl");
+            let par = d.node(n).parent;
+            let ok = tag(par) == "dl" || (tag(par) == "div" && tag(d.node(par).parent) == "dl");
             !ok
         }),
         "document-title" => page(!d.by_tag("title").any(|n| !d.text_of(n).is_empty())),
@@ -600,13 +604,13 @@ fn run(p: &Page, id: &str) -> Vec<usize> {
         }
         "link-name" => pick(d.by_tag("a"), |n| p.attr(n, "href").is_some() && !p.named(n) && !p.hidden_from_all(n) && p.role(n).is_none_or(|r| r == "link")),
         "list" => pick(els().filter(|&n| matches!(tag(n), "ul" | "ol") && p.role(n).is_none()), |n| {
-            d.nodes[n]
+            d.node(n)
                 .children
                 .iter()
-                .any(|&c| (d.is_element(c) && !matches!(tag(c), "li" | "script" | "template")) || (!d.is_element(c) && !d.nodes[c].text.trim().is_empty()))
+                .any(|&c| (d.is_element(c) && !matches!(tag(c), "li" | "script" | "template")) || (!d.is_element(c) && !d.node(c).text.trim().is_empty()))
         }),
         "listitem" => pick(d.by_tag("li"), |n| {
-            let par = d.nodes[n].parent;
+            let par = d.node(n).parent;
             !matches!(tag(par), "ul" | "ol" | "menu") && !matches!(p.role(par), Some("list"))
         }),
         "meta-refresh" | "meta-refresh-no-exceptions" => pick(d.by_tag("meta"), |n| {
@@ -671,7 +675,13 @@ fn run(p: &Page, id: &str) -> Vec<usize> {
         "heading-order" => {
             let levels: Vec<(usize, u8)> =
                 els().filter_map(|n| tag(n).strip_prefix('h').and_then(|l| l.parse().ok()).filter(|l| (1..=6).contains(l)).map(|l| (n, l))).collect();
-            levels.windows(2).filter(|w| w[1].1 > w[0].1 + 1).map(|w| w[1].0).collect()
+            levels
+                .windows(2)
+                .filter_map(|pair| match pair {
+                    [(_, lower), (n, higher)] if *higher > *lower + 1 => Some(*n),
+                    _ => None,
+                })
+                .collect()
         }
         "image-redundant-alt" => pick(d.by_tag("img"), |n| {
             p.attr(n, "alt").map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty()).is_some_and(|alt| {
@@ -726,7 +736,7 @@ fn run(p: &Page, id: &str) -> Vec<usize> {
 
 /// Form fields that need a label: inputs other than hidden, buttons and images; textareas; selects.
 fn form_fields<'a>(p: &'a Page<'a>) -> impl Iterator<Item = usize> + 'a {
-    p.dom.elements().filter(move |&n| match p.dom.nodes[n].tag.as_str() {
+    p.dom.elements().filter(move |&n| match p.dom.node(n).tag.as_str() {
         "input" => !matches!(p.attr(n, "type").map(str::to_ascii_lowercase).as_deref(), Some("hidden" | "submit" | "reset" | "button" | "image")),
         "textarea" | "select" => true,
         _ => false,

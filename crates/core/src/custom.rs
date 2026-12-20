@@ -212,8 +212,8 @@ fn haystack(html: &str, dom: &Dom, search: &CustomSearch) -> String {
             let Some(body) = dom.by_tag("body").next() else { return String::new() };
             let mut s = String::new();
             for d in dom.descendants(body) {
-                let n = &dom.nodes[d];
-                let skipped = dom.ancestors(d).any(|a| matches!(dom.nodes[a].tag.as_str(), "a" | "script" | "style"));
+                let n = &dom.node(d);
+                let skipped = dom.ancestors(d).any(|a| matches!(dom.node(a).tag.as_str(), "a" | "script" | "style"));
                 if n.tag.is_empty() && !skipped {
                     s.push(' ');
                     s.push_str(&n.text);

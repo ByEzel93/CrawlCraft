@@ -1482,7 +1482,7 @@ fn tree_checks(r: &mut PageRecord, text: &str, base: &Url, config: &CrawlConfig)
         ["shockwave", ".swf", "silverlight", "x-java", ".jar", "flash"].iter().any(|k| v.contains(k))
     };
     r.audit.plugins =
-        dom.elements().filter(|&n| dom.nodes[n].tag == "applet" || (matches!(dom.nodes[n].tag.as_str(), "object" | "embed") && plugin(n))).count() as u32;
+        dom.elements().filter(|&n| dom.node(n).tag == "applet" || (matches!(dom.node(n).tag.as_str(), "object" | "embed") && plugin(n))).count() as u32;
     r.audit.mobile_alt = dom
         .by_tag("link")
         .find(|&n| {

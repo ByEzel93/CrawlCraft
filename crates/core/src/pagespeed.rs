@@ -454,8 +454,9 @@ impl Metric {
     }
 
     pub fn info(self) -> &'static MetricInfo {
-        // Only `all` makes a Metric, so it is always in the table.
-        METRICS.get(usize::from(self.0)).unwrap_or(&METRICS[0])
+        // Only `all` makes a Metric, so its index is always in the table.
+        #[allow(clippy::indexing_slicing, reason = "only `all` makes a Metric, from the table's own indices")]
+        &METRICS[usize::from(self.0)]
     }
 
     /// Whether the column sorts and lines up as a number.
@@ -623,11 +624,11 @@ impl PageSpeed {
     /// Reads the API's answer about `address`.
     pub fn read(answer: &str, address: &str, strategy: Strategy) -> PageSpeed {
         let Ok(v) = serde_json::from_str::<Value>(answer) else { return PageSpeed::failed(strategy, Failure::NoData) };
-        let report = &v["lighthouseResult"];
+        let report = at(&v, &["lighthouseResult"]);
         if !report["audits"].is_object() {
             return PageSpeed::failed(strategy, Failure::NoData);
         }
-        if let Some(why) = report["runtimeError"]["message"].as_str().filter(|w| !w.is_empty()) {
+        if let Some(why) = at(report, &["runtimeError", "message"]).as_str().filter(|w| !w.is_empty()) {
             return PageSpeed::failed(strategy, Failure::Api(why.into()));
         }
         // `finalUrl` is gone from newer reports, which name the loaded document instead.
@@ -662,6 +663,14 @@ fn same_page(a: &str, b: &str) -> bool {
     a == b || (parts(a).is_some() && parts(a) == parts(b))
 }
 
+/// Null, what a report gives for a key it lacks.
+static NULL: Value = Value::Null;
+
+/// What `v` holds at `keys`, one key after another. A missing key gives null, as `v[key]` does.
+fn at<'v>(v: &'v Value, keys: &[&str]) -> &'v Value {
+    keys.iter().fold(v, |cur, key| cur.get(*key).unwrap_or(&NULL))
+}
+
 struct Answer<'a> {
     whole: &'a Value,
     report: &'a Value,
@@ -671,17 +680,17 @@ struct Answer<'a> {
 impl<'a> Answer<'a> {
     /// An audit's score, 0 to 1; none when it didn't apply or only informs.
     fn score(&self, audit: &str) -> Option<f64> {
-        self.audits[audit]["score"].as_f64()
+        at(self.audits, &[audit, "score"]).as_f64()
     }
 
     fn items(&self, audit: &str) -> &'a [Value] {
-        self.audits[audit]["details"]["items"].as_array().map_or(&[], Vec::as_slice)
+        at(self.audits, &[audit, "details", "items"]).as_array().map_or(&[], Vec::as_slice)
     }
 
     fn value(&self, from: Source) -> Option<f64> {
         match from {
-            Source::Category(c) => self.report["categories"][c]["score"].as_f64().map(|s| (s * 100.0).round()),
-            Source::Lab(a) => self.audits[a]["numericValue"].as_f64(),
+            Source::Category(c) => at(self.report, &["categories", c, "score"]).as_f64().map(|s| (s * 100.0).round()),
+            Source::Lab(a) => at(self.audits, &[a, "numericValue"]).as_f64(),
             Source::LabScore(a) => self.score(a).map(|s| (s * 100.0).round()),
             Source::LabRating(a) => self.score(a.id()),
             Source::SavedBytes(a) => self.saved(a, "overallSavingsBytes", "wastedBytes"),
@@ -704,10 +713,10 @@ impl<'a> Answer<'a> {
                 .items(Audit::DomSize.id())
                 .iter()
                 .find(|i| i["node"].is_null())
-                .and_then(|i| i["value"]["value"].as_f64())
-                .or_else(|| self.audits[Audit::DomSize.id()]["numericValue"].as_f64()),
+                .and_then(|i| at(i, &["value", "value"]).as_f64())
+                .or_else(|| at(self.audits, &[Audit::DomSize.id(), "numericValue"]).as_f64()),
             Source::ChainMs => {
-                let chains = self.items(Audit::DependencyTree.id()).iter().map(|i| &i["value"]["chains"]).find(|c| c.is_object())?;
+                let chains = self.items(Audit::DependencyTree.id()).iter().map(|i| at(i, &["value", "chains"])).find(|c| c.is_object())?;
                 longest_chain(chains)
             }
         }
@@ -722,7 +731,7 @@ impl<'a> Answer<'a> {
             let of = items.iter().filter_map(|i| i[row].as_f64());
             (items.is_empty() || items.iter().any(|i| i[row].is_number())).then(|| total(of))
         };
-        audit["details"][total_key].as_f64().or_else(rows)
+        at(audit, &["details", total_key]).as_f64().or_else(rows)
     }
 
     fn all_saved(&self, total_key: &str, row: &str) -> Option<f64> {
@@ -731,7 +740,7 @@ impl<'a> Answer<'a> {
     }
 
     fn requests(&self, kind: Kind) -> Option<Vec<&'a Value>> {
-        let all = self.audits["network-requests"]["details"]["items"].as_array()?;
+        let all = at(self.audits, &["network-requests", "details", "items"]).as_array()?;
         let own: Vec<&str> = self.report["entities"]
             .as_array()
             .map_or(Vec::new(), |e| e.iter().filter(|e| e["isFirstParty"].as_bool() == Some(true)).filter_map(|e| e["name"].as_str()).collect());
@@ -756,7 +765,7 @@ impl<'a> Answer<'a> {
             Reach::Page => Some(&self.whole["loadingExperience"]).filter(|e| e["origin_fallback"].as_bool() != Some(true)),
             Reach::Origin => Some(&self.whole["originLoadingExperience"]),
         }?;
-        Some(&data["metrics"][v.key()]).filter(|m| m.is_object())
+        Some(at(data, &["metrics", v.key()])).filter(|m| m.is_object())
     }
 
     fn rating(&self, reach: Reach, v: Vital) -> Option<f64> {
@@ -772,7 +781,7 @@ impl<'a> Answer<'a> {
     /// list of those.
     fn rows(&self, a: Audit) -> Vec<Row> {
         let mut out = Vec::new();
-        let mut open = vec![&self.audits[a.id()]["details"]];
+        let mut open = vec![at(self.audits, &[a.id(), "details"])];
         // Parts are added to the end and taken from there, so each list is added backwards.
         while let Some(part) = open.pop() {
             if out.len() >= MAX_ROWS {
@@ -805,8 +814,8 @@ impl<'a> Answer<'a> {
 
     /// One line of an audit's checklist, which is the audit's details or one of their parts.
     fn line(&self, a: Audit, key: &str) -> Option<bool> {
-        let items = &self.audits[a.id()]["details"]["items"];
-        let found = |list: &Value| list[key]["value"].as_bool();
+        let items = at(self.audits, &[a.id(), "details", "items"]);
+        let found = |list: &Value| at(list, &[key, "value"]).as_bool();
         found(items).or_else(|| items.as_array()?.iter().find_map(|part| found(&part["items"])))
     }
 }
@@ -832,7 +841,7 @@ fn table_rows(headings: &[Value], item: &Value, out: &mut Vec<Row>) {
     row.saved_bytes = row.saved_bytes.or_else(|| item["wastedBytes"].as_f64());
     out.push(row);
     let columns: Vec<(&str, &str, &str)> = headings.iter().map(|h| heading(&h["subItemsHeading"], &h["label"])).collect();
-    let parts = item["subItems"]["items"].as_array().into_iter().flatten();
+    let parts = at(item, &["subItems", "items"]).as_array().into_iter().flatten();
     out.extend(parts.take(MAX_PARTS).map(|p| table_row(&columns, p, 1)).filter(|r| !r.item.is_empty()));
 }
 

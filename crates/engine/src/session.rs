@@ -556,9 +556,11 @@ impl Session {
 
     /// How many records each tab's filters hold, recomputed with the analysis.
     pub fn filter_counts(&mut self) -> Arc<FilterCounts> {
-        let a = self.analysis();
+        // The generation first, then the analysis it names: the view generation may work the
+        // analysis out again, so taking the analysis first could pair it with a newer generation.
         let g = self.view_generation();
         if self.counts.0 != g {
+            let a = Arc::clone(&self.analysis.1);
             let input = self.analysis_input();
             let c = FilterCounts::compute(&input.records, &a, &input.config.thresholds);
             self.counts = (g, Arc::new(c));

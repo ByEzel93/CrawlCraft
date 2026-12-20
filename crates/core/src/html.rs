@@ -816,7 +816,7 @@ fn meta(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
                 out.meta_descriptions.push(collapse(&content));
             }
             "keywords" => out.meta_keywords.push(collapse(&content)),
-            "robots" => out.meta_robots.push(collapse(&content)),
+            "robots" | "googlebot" => out.meta_robots.push(collapse(&content)),
             "fragment" => out.meta_fragment |= content.trim() == "!",
             _ => {}
         }
@@ -1097,6 +1097,12 @@ mod tests {
             assert!(got.contains(&want), "{want:?} in {got:?}");
         }
         assert_eq!(&*rules.link_position("/html[@class='no-js w-1/2']/head[@id='h']/script"), "Head", "with attributes on the way");
+    }
+
+    #[test]
+    fn googlebot_meta_robots_count_like_robots() {
+        let s = scan(r#"<html><head><meta name="googlebot" content="noindex"></head></html>"#);
+        assert_eq!(s.meta_robots, vec!["noindex".to_string()]);
     }
 
     #[test]

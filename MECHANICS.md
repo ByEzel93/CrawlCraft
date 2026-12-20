@@ -808,6 +808,9 @@ From a static reading of the original's robots.txt classes and settings. `crates
   URL), Self Referencing Meta Refresh (only while it is respected), Client Error, Server Error.
 - A page with none of them can have several of: Canonicalised, noindex (or `none`), Unavailable After.
   They are joined with a comma, and segments and the dashboard count the page under each.
+- Our choice: Google's own directives count too. A `<meta name="googlebot">` is read like `robots`, and a
+  `googlebot:` prefix in a meta or X-Robots-Tag directive (`googlebot: noindex`) applies to the page. The prefix
+  covers only the directive it is written before, up to the next comma. Other agents' prefixes are ignored.
 - Unavailable After: the date of the `unavailable_after` directive has passed. It is read as ISO 8601
   or as day, month name and year; without a time the day's end counts, without a zone UTC.
 - Directives count for files that aren't HTML too, from their X-Robots-Tag.

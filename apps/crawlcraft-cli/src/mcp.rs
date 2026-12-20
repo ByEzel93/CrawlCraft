@@ -184,13 +184,14 @@ impl Tools for Crawler {
             tool(
                 "crawl_library",
                 "Use a crawl library folder",
-                "A crawl library is a folder of saved crawls with an index (the CrawlCraft window keeps one; Settings › Storage Mode shows where). `list` shows its crawls; `save` saves the current crawl under `id` (a new id when left out); `open` replaces the results with crawl `id`; `rename`, `keep`, `unkeep` and `delete` change crawl `id`. The folder must be inside the allowed folders.",
+                "A crawl library is a folder of saved crawls with an index (the CrawlCraft window keeps one; Settings › Storage Mode shows where). `list` shows its crawls; `save` saves the current crawl under `id` (a new id when left out); `open` replaces the results with crawl `id`; `rename`, `keep`, `unkeep` and `delete` change crawl `id`; `purge` deletes the crawls last saved more than `days` days ago, except those kept. The folder must be inside the allowed folders.",
                 object(
                     json!({
-                        "action": {"type": "string", "enum": ["list", "save", "open", "rename", "keep", "unkeep", "delete"], "description": "What to do."},
+                        "action": {"type": "string", "enum": ["list", "save", "open", "rename", "keep", "unkeep", "delete", "purge"], "description": "What to do."},
                         "folder": string("The library folder."),
                         "id": string("The crawl's id, as `list` shows it."),
-                        "name": string("The new name, for `rename`.")
+                        "name": string("The new name, for `rename`."),
+                        "days": {"type": "integer", "minimum": 1, "description": "The age in days, for `purge`."}
                     }),
                     &["action", "folder"],
                 ),
@@ -322,6 +323,40 @@ impl Tools for Crawler {
                 Effect::Files,
             ),
             tool(
+                "export_rows",
+                "Export some rows",
+                "Write the rows of the given URLs to a CSV file, with the columns of a tab and filter.",
+                object(
+                    json!({"tab": tab_prop(), "filter": filter_prop(), "urls": urls_prop("The URLs."), "path": path_prop(Access::Write)}),
+                    &["tab", "urls", "path"],
+                ),
+                Effect::Files,
+            ),
+            tool(
+                "export_list",
+                "Export in upload order",
+                "List mode: write the uploaded URLs to a CSV file in the order they were given, with the Internal tab's columns.",
+                object(json!({"path": path_prop(Access::Write)}), &["path"]),
+                Effect::Files,
+            ),
+            tool(
+                "export_segments",
+                "Export the segments",
+                "Write a view of the Segments tab to a CSV file.",
+                object(
+                    json!({"view": {"type": "string", "enum": segment_views(), "description": "Which view (default: overview)."}, "path": path_prop(Access::Write)}),
+                    &["path"],
+                ),
+                Effect::Files,
+            ),
+            tool(
+                "export_language_errors",
+                "Export the spelling and grammar errors",
+                "Write the spelling and grammar errors of every page (or of the given ones) to a CSV file.",
+                object(json!({"urls": urls_prop("Only these pages (default: every page)."), "path": path_prop(Access::Write)}), &["path"]),
+                Effect::Files,
+            ),
+            tool(
                 "export_links",
                 "Export links",
                 "Write the inlinks, outlinks, images or resources of every crawled URL (or the given ones) to a CSV file.",
@@ -438,6 +473,16 @@ fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 
 fn urls_arg(args: &Value) -> Vec<String> {
     args.get("urls").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+}
+
+/// The URLs given, or every crawled one.
+fn urls_or_all(s: &Session, args: &Value) -> Vec<String> {
+    let urls = urls_arg(args);
+    if urls.is_empty() { s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect()) } else { urls }
+}
+
+fn view_arg(args: &Value) -> Result<View, String> {
+    str_arg(args, "view").map_or(Ok(View::default()), |v| View::from_id(v).ok_or_else(|| format!("There is no view `{v}`")))
 }
 
 fn tab_arg(args: &Value) -> Result<TabId, String> {
@@ -572,6 +617,11 @@ impl Crawler {
                     }
                     "keep" | "unkeep" => command(&mut self.session, Command::LibraryKeep { dir, id: id()?, keep: action == "keep" }),
                     "delete" => command(&mut self.session, Command::LibraryDelete { dir, id: id()? }),
+                    "purge" => {
+                        let days = args.get("days").and_then(Value::as_u64).and_then(|d| u32::try_from(d).ok()).filter(|d| *d > 0);
+                        let days = days.ok_or("`purge` needs `days`, 1 or more")?;
+                        command(&mut self.session, Command::LibraryPurge { dir, days, except: None })
+                    }
                     other => Err(format!("There is no library action `{other}`")),
                 }
             }
@@ -645,10 +695,7 @@ impl Crawler {
                 }))
             }
             "segments" => {
-                let view = match str_arg(args, "view") {
-                    Some(v) => View::from_id(v).ok_or_else(|| format!("There is no view `{v}`"))?,
-                    None => View::default(),
-                };
+                let view = view_arg(args)?;
                 let config = s.config();
                 let a = s.analysis();
                 if a.segments.is_empty() {
@@ -759,13 +806,30 @@ impl Crawler {
                 let path = self.path(args, Access::Write)?;
                 command(&mut self.session, Command::ExportCsv { tab, filter, path })
             }
+            "export_rows" => {
+                let tab = tab_arg(args)?;
+                let filter = filter_arg(args, tab, &s.analysis(), &s.config().thresholds)?;
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportRows { tab, filter, urls: urls_arg(args), path })
+            }
+            "export_list" => {
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportList(path))
+            }
+            "export_segments" => {
+                let view = view_arg(args)?;
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportSegments(view, path))
+            }
+            "export_language_errors" => {
+                let urls = urls_or_all(s, args);
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportLanguageErrors { urls, path })
+            }
             "export_links" => {
                 let id = str_arg(args, "table").unwrap_or_default();
                 let table = LinkTable::ALL.into_iter().find(|t| t.id() == id).ok_or_else(|| format!("There is no link table `{id}`"))?;
-                let mut urls = urls_arg(args);
-                if urls.is_empty() {
-                    urls = s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect());
-                }
+                let urls = urls_or_all(s, args);
                 let path = self.path(args, Access::Write)?;
                 command(
                     &mut self.session,

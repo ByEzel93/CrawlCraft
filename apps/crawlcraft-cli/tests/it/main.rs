@@ -149,6 +149,38 @@ fn the_agent_server_reads_only_inside_its_read_root() {
 }
 
 #[test]
+fn the_agent_server_exports_every_table_only_inside_its_write_root() {
+    let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-exports-{}", std::process::id()));
+    let (read, write) = (dir.join("read"), dir.join("write"));
+    std::fs::create_dir_all(&read).expect("read root");
+    std::fs::create_dir_all(write.join("library")).expect("library");
+    let to = |name: &str| write.join(name).display().to_string();
+    let replies = mcp(
+        &read,
+        &write,
+        &[
+            ("crawl_list", serde_json::json!({"urls": ["http://127.0.0.1:1/a", "http://127.0.0.1:1/b"]})),
+            ("crawl_wait", serde_json::json!({})),
+            ("export_list", serde_json::json!({"path": to("list.csv")})),
+            ("export_rows", serde_json::json!({"tab": "internal", "urls": ["http://127.0.0.1:1/b"], "path": to("rows.csv")})),
+            ("export_language_errors", serde_json::json!({"path": to("errors.csv")})),
+            ("export_list", serde_json::json!({"path": dir.join("list.csv").display().to_string()})),
+            ("export_segments", serde_json::json!({"path": dir.join("segments.csv").display().to_string()})),
+            ("crawl_library", serde_json::json!({"action": "purge", "folder": to("library"), "days": 30})),
+            ("crawl_library", serde_json::json!({"action": "purge", "folder": to("library")})),
+        ],
+    );
+    assert_eq!(replies.len(), 9, "every call is answered: {replies:?}");
+    assert!(replies[..5].iter().all(|r| !r.0), "{replies:?}");
+    let lines = |name: &str| std::fs::read_to_string(write.join(name)).expect(name).lines().count();
+    assert_eq!((lines("list.csv"), lines("rows.csv")), (3, 2), "the headings and a line for each URL");
+    assert!(write.join("errors.csv").exists());
+    assert!(replies[5].0 && replies[6].0 && !dir.join("list.csv").exists(), "outside the write root is refused: {replies:?}");
+    assert!(!replies[7].0 && replies[8].0, "a purge needs its age: {replies:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_agent_server_does_not_start_without_both_roots() {
     let status = Command::new(env!("CARGO_BIN_EXE_crawlcraft-cli"))
         .args(["mcp", "--automation-read-root", "."])

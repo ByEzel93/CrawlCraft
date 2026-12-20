@@ -184,7 +184,7 @@ impl Tools for Crawler {
             tool(
                 "crawl_library",
                 "Use a crawl library folder",
-                "A crawl library is a folder of saved crawls with an index (the CrawlCraft window keeps one; Settings › Storage Mode shows where). `list` shows its crawls; `save` saves the current crawl under `id` (a new id when left out); `open` replaces the results with crawl `id`; `rename`, `keep`, `unkeep` and `delete` change crawl `id`. The folder must be inside the allowed folders.",
+                "A crawl library is a folder of saved crawls with an index (the CrawlCraft window keeps one; Settings › Storage Mode shows where). `list` shows its crawls; `save` saves the current crawl under `id` (a new id when left out); `open` replaces the results with crawl `id`; `rename`, `keep`, `unkeep` and `delete` change crawl `id`; `purge` deletes the crawls last saved more than `days` days ago, except those kept. The folder must be inside the allowed folders.",
                 object(
                     json!({
                         "action": {"type": "string", "enum": ["list", "save", "open", "rename", "keep", "unkeep", "delete"], "description": "What to do."},

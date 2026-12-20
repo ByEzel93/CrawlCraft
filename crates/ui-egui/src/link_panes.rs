@@ -31,7 +31,7 @@ pub struct State {
 
 impl State {
     pub fn view(&self, table: LinkTable) -> LinkView {
-        self.views[table as usize]
+        self.views.get(table as usize).copied().unwrap_or_default()
     }
 }
 
@@ -98,11 +98,15 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui, table: LinkTable) {
     let label = format!("{} ({shown}/{})", tr("Show Links"), v.hidden.len());
     let button = ui.button(label);
     let items: Vec<(String, bool)> = LinkGroup::ALL.iter().zip(v.hidden).map(|(g, hidden)| (tr(g.label()), !hidden)).collect();
-    if let Some(i) = widgets::check_menu(&button, &items) {
-        v.hidden[i] = !v.hidden[i];
+    if let Some(i) = widgets::check_menu(&button, &items)
+        && let Some(hidden) = v.hidden.get_mut(i)
+    {
+        *hidden = !*hidden;
     }
     if v != before {
-        shell.links.views[table as usize] = v;
+        if let Some(slot) = shell.links.views.get_mut(table as usize) {
+            *slot = v;
+        }
         shell.detail_selection.clear();
         shell.links.below.1.clear();
     }
@@ -180,8 +184,12 @@ fn anchors(shell: &mut Shell, table: LinkTable, urls: &[String]) -> Arc<TextRows
     let found = shell.session.with_data(|d| links::anchors(d, table, urls, &view, &phrases));
     let text = |row: &links::AnchorRow| {
         let mut cells = row.cells();
-        cells[3] = format!("{}%", crate::i18n::decimal(row.share, 2));
-        cells[7] = tr(&cells[7]);
+        if let Some(share) = cells.get_mut(3) {
+            *share = format!("{}%", crate::i18n::decimal(row.share, 2));
+        }
+        if let Some(kind) = cells.get_mut(7) {
+            *kind = tr(kind.as_str());
+        }
         cells
     };
     let rows = Arc::new(arranged(found.iter().map(text).collect(), &shell.lower_searched(place), key.6));
@@ -214,7 +222,7 @@ pub fn body(shell: &mut Shell, ui: &mut Ui, table: LinkTable) -> usize {
     let n = table_of(shell, &mut top, &Rows::Anchors(found.clone()), true);
 
     let bar = Rect::from_min_max(pos2(full.left(), middle), pos2(full.right(), middle + 24.0));
-    let chosen = shell.detail_selection.focus.and_then(|i| found.get(i)).map(|r| r[0].clone());
+    let chosen = shell.detail_selection.focus.and_then(|i| found.get(i)).and_then(|r| r.first().cloned());
     let title = match &chosen {
         Some(text) if text.is_empty() => tr("Links without anchor text"),
         Some(text) => format!("{}: {text}", tr("Links with this anchor text")),

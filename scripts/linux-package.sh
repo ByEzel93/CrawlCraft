@@ -108,7 +108,7 @@ License: MIT OR Apache-2.0
 URL: https://github.com/ByEzel93/CrawlCraft
 Recommends: libxkbcommon.so.0()(64bit), libxkbcommon-x11.so.0()(64bit), libEGL.so.1()(64bit), libwayland-client.so.0()(64bit)
 AutoReqProv: no
-Requires: libc.so.6()(64bit)
+Requires: libc.so.6()(64bit), libgcc_s.so.1()(64bit)
 
 %description
 CrawlCraft follows a site's links and reports response codes, titles, meta

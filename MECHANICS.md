@@ -627,16 +627,12 @@ and writes one CSV per supported tab, then prints the issues.
     after the other, repeats kept. The lower window's Export writes all those rows, whatever is
     selected inside it. The main table's Export writes the whole filter, not the selection.
   - A right-click on the main table offers copying, opening in a browser, crawling again,
-    removing, exporting the selected URLs' lower-window tables, and links to outside services
-    (index checks, validators, archived copies, page speed). On the inlinks and outlinks tabs it
-    offers copying, opening the source or the target in a browser and crawling either again.
+    removing, exporting the selected URLs' lower-window tables, and links to outside services.
   - Response Codes has a second list, only on that tab, that picks internal and external URLs,
     internal only or external only; the filter list then shows the same checks for that side.
     In the Overview tree the tab holds three groups: both, internal, external.
 - What we do (ours or estimated):
-  - Our menu wording is our own; the outside services are public pages opened with the URL
-    (a `site:` search on four search engines, the W3C HTML checker, the Schema.org and rich
-    results validators, the Wayback Machine, PageSpeed Insights). At most 20 tabs open at once.
+  - Our menu wording is our own; the outside services are public pages opened with the URL.
   - A right-click outside the selection selects that row alone; inside it, the menu acts on the
     whole selection. Remove works when the crawl is paused or stopped; removed URLs keep their
     "seen" mark, so the crawl doesn't fetch them again. Crawling again replaces a URL's row and
@@ -652,6 +648,25 @@ and writes one CSV per supported tab, then prints the issues.
     again at most once a second (on a 1,389-URL test crawl one recount took about 18 ms). They
     used to be worked out every frame, which made the window lag on bigger sites.
 
+### Right-click menus (jar: the context menu classes; the wording is ours)
+
+- The entries and their order are the original's, also what makes an entry appear. `crates/ui-egui/src/url_menu.rs`.
+  - A URL of the old AJAX scheme is copied and opened in either of its two forms.
+  - Request API Data lists the APIs that are set up, and isn't there without one.
+  - Opening takes 50 URLs at most and asks from 10 on. Remove always asks.
+  - Check Index searches Google for `site:` and Yahoo, Bing and Yandex for `url:`. Other Domains on This IP looks
+    up the site's address and searches Bing for it.
+  - In the tree view, a line with others below it opens or closes them all; a site's line also to a level.
+- Open Archived Page in Browser opens the saved file. Only a copy whose name ends in `.html` or `.htm` is offered
+  (ours): the site chooses the other endings, and the system could run such a file.
+- Export > Crawl Path: the links that lead to the URL from pages one level above, then the links to those, up to
+  where the crawl began, with an empty row between two levels. What a redirect leads to has the depth of the URL
+  that redirected here, so that link is followed on the same level (ours). A URL no page one level above links to
+  is listed as an orphan: with every page that leads there, at any depth.
+- Links show their place in a browser window or in View Source. The element is the one with the link's path and
+  target, else the first with its target, else the first at its path (estimated).
+- With several links selected the original offers Copy alone; opening and crawling them again stay (ours).
+
 ### Columns of the main tabs (jar: the column lists and column classes)
 
 - A tab's columns stand in the original's order (`crates/core/src/columns.rs`). Response Codes, Content and JavaScript
@@ -663,6 +678,7 @@ and writes one CSV per supported tab, then prints the issues.
 - Filters for duplicates open sorted, so that equal ones stand together: by the first title, description, keywords, H1
   or H2, by the card's title or description, Exact Duplicates by hash and Near Duplicates by the closest match, the
   highest first (jar). A sort the user picked stays instead while its column does.
+- Numbers stand on the right, and so does Readability, which sorts from Very Easy to Very Hard (jar).
 - % of Total: the unique inlinks over the site's HTML pages that answered 200. Folder Depth: the folders in the path.
   Text Ratio: the body text's characters over all of the HTML's. The unique JS counts are links only the rendered page has.
 - Redirect URL and Redirect Type are of what sends the visitor on first: HTTP, HSTS, an HTTP refresh or a meta refresh.
@@ -1101,7 +1117,7 @@ own words, unless marked as our choice.
 - Configuration › Content › Markdown: Save Pages as Markdown (off) with a folder, and what to keep:
   links, images and tables (all on). Each internal HTML page answered with a 2xx that has content
   is saved as it's crawled, under the same host and path as Archive Website would use, with the
-  extension `.md`; in JavaScript mode, as rendered. Two URLs that come to one name get their own
+  extension `.md` (in place of `.html`, after any other: `docs/1.0.md`); in JavaScript mode, as rendered. Two URLs that come to one name get their own
   files, as in Archive Website (`about.md`, `about~2.md`).
 - A file starts with a front matter block holding the page's title and address. Then comes the text
   of the Content Area as CommonMark: headings, paragraphs, lists, quotes, code blocks, rules,

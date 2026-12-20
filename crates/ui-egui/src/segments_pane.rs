@@ -101,11 +101,11 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     state.ensure(&widths);
     let mut order: Vec<usize> = (0..rows.len()).collect();
     if let Some((col, asc)) = state.sort {
-        let number = |i: usize| rows[i].cells(view).get(col).and_then(|c| c.parse::<f64>().ok()).unwrap_or(0.0);
+        let number = |i: usize| rows.get(i).and_then(|r| r.cells(view).get(col)?.parse::<f64>().ok()).unwrap_or(0.0);
         // Each name is lowercased once, not once per comparison.
         let lower: Vec<String> = if col == 0 { rows.iter().map(|r| name(r).to_lowercase()).collect() } else { Vec::new() };
         order.sort_by(|&x, &y| {
-            let o = if col == 0 { lower[x].cmp(&lower[y]) } else { number(x).total_cmp(&number(y)) };
+            let o = if col == 0 { lower.get(x).cmp(&lower.get(y)) } else { number(x).total_cmp(&number(y)) };
             if asc { o } else { o.reverse() }
         });
     }
@@ -132,7 +132,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         marks: None,
     }
     .show(&mut table, &mut state, |r, c| {
-        let Some(row) = order.get(r).map(|&i| &rows[i]) else { return String::new() };
+        let Some(row) = order.get(r).and_then(|&i| rows.get(i)) else { return String::new() };
         match c {
             0 => name(row),
             2 if view == View::Overview => crate::i18n::decimal(row.percent, 2),
@@ -199,7 +199,7 @@ pub fn graph(ui: &mut Ui, rect: Rect, rows: &[Row], view: View) {
     if !colours.is_empty() {
         top += 22.0;
     }
-    let shown = &rows[1..];
+    let shown = rows.get(1..).unwrap_or_default();
     let values: Vec<Vec<usize>> =
         shown.iter().map(|r| if colours.is_empty() { vec![r.urls] } else { r.counts(view).into_iter().take(colours.len()).collect() }).collect();
     let max = values.iter().map(|v| v.iter().sum::<usize>()).max().unwrap_or(0).max(1);

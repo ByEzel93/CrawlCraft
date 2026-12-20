@@ -20,8 +20,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let titles: Vec<String> = shown.iter().map(|t| tr(t.title())).collect();
     let specs: Vec<TabSpec<'_>> = shown.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.overview_tab }).collect();
     let (clicked, rest) = tab_strip(ui, "overview_tabs", &specs, true, 28.0);
-    if let Some(i) = clicked {
-        shell.overview_tab = shown[i];
+    if let Some(&tab) = clicked.and_then(|i| shown.get(i)) {
+        shell.overview_tab = tab;
     }
     let more_resp = overflow_button(ui, rest, true, "more_overview");
     crate::widgets::dropdown(&more_resp, |ui| {
@@ -179,7 +179,9 @@ fn in_tree(lines: &[(usize, bool)]) -> Vec<bool> {
         if !matches {
             continue;
         }
-        keep[i] = true;
+        if let Some(k) = keep.get_mut(i) {
+            *k = true;
+        }
         keep.iter_mut().zip(lines).skip(i + 1).take_while(|(_, l)| l.0 > depth).for_each(|(k, _)| *k = true);
         let mut above = depth;
         for (k, l) in keep.iter_mut().zip(lines).take(i).rev() {
@@ -379,7 +381,7 @@ pub(crate) fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
     if matches!(tab, TabId::Internal | TabId::External | TabId::ResponseCodes) {
         // These filters split the URLs without overlap, so the graph is a ring of shares.
         let clicked = if tab == TabId::ResponseCodes {
-            donut_with(ui, rect, &bars, &|i| Theme::RESPONSE_COLOURS[i % Theme::RESPONSE_COLOURS.len()])
+            donut_with(ui, rect, &bars, &|i| Theme::RESPONSE_COLOURS.get(i % Theme::RESPONSE_COLOURS.len()).copied().unwrap_or(egui::Color32::TRANSPARENT))
         } else {
             donut(ui, rect, &bars)
         };
@@ -425,7 +427,7 @@ pub(crate) fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
 /// non-empty shares are listed). A slice or legend line under the pointer stands out and shows
 /// its count; returns the index (in `parts`) of the one clicked.
 pub(crate) fn donut(ui: &mut Ui, rect: Rect, parts: &[(String, usize)]) -> Option<usize> {
-    donut_with(ui, rect, parts, &|i| Theme::CHART_SERIES[i % Theme::CHART_SERIES.len()])
+    donut_with(ui, rect, parts, &|i| Theme::CHART_SERIES.get(i % Theme::CHART_SERIES.len()).copied().unwrap_or(egui::Color32::TRANSPARENT))
 }
 
 /// [`donut`] with the colour of each part given.

@@ -60,8 +60,8 @@ pub fn flatten(snapshot: &Value, shadow: bool, iframes: bool) -> Option<String> 
     let own = |d: &Document| d.url.starts_with("about:") || Url::parse(&d.url).is_ok_and(|u| u.origin() == origin);
     let mut flattened = false;
     let mut out = String::new();
-    let root = docs[0].nodes.first()?;
-    let mut steps: Vec<Step> = root.children.iter().filter(|&&c| docs[0].nodes[c].kind == 1).map(|&c| Step::Node(0, c)).collect();
+    let root = docs.first()?.nodes.first()?;
+    let mut steps: Vec<Step> = root.children.iter().filter(|&&c| node_of(&docs, 0, c).is_some_and(|n| n.kind == 1)).map(|&c| Step::Node(0, c)).collect();
     while let Some(step) = steps.pop() {
         let (d, n) = match step {
             Step::Text(t) => {
@@ -70,8 +70,9 @@ pub fn flatten(snapshot: &Value, shadow: bool, iframes: bool) -> Option<String> 
             }
             Step::Node(d, n) => (d, n),
         };
-        let node = &docs[d].nodes[n];
-        let children = |d: usize, n: usize| docs[d].nodes[n].children.iter().rev().map(move |&c| Step::Node(d, c));
+        let Some(node) = node_of(&docs, d, n) else { continue };
+        let children =
+            |d: usize, n: usize| node_of(&docs, d, n).map(|n| n.children.as_slice()).unwrap_or_default().iter().rev().map(move |&c| Step::Node(d, c));
         // A shadow root's nodes left out, or its slots: only what they hold from outside is written.
         if node.shadow && (!shadow || node.name == "slot") {
             steps.extend(children(d, n));
@@ -85,7 +86,7 @@ pub fn flatten(snapshot: &Value, shadow: bool, iframes: bool) -> Option<String> 
         if node.kind != 1 || ((node.shadow || d != 0) && DOCUMENT_WIDE.contains(&node.name.as_str())) || (d != 0 && node.name == "link") {
             continue;
         }
-        let base = docs[d].base.as_ref().filter(|_| d != 0);
+        let base = docs.get(d).and_then(|doc| doc.base.as_ref()).filter(|_| d != 0);
         out.push('<');
         out.push_str(&node.name);
         for (name, value) in &node.attrs {
@@ -101,9 +102,9 @@ pub fn flatten(snapshot: &Value, shadow: bool, iframes: bool) -> Option<String> 
         }
         let end = format!("</{}>", node.name);
         if RAW_TEXT.contains(&node.name.as_str()) {
-            node.children.iter().for_each(|&c| out.push_str(&docs[d].nodes[c].text));
+            node.children.iter().for_each(|&c| out.push_str(node_of(&docs, d, c).map_or("", |n| n.text.as_str())));
             out.push_str(&end);
-            let body = node.content.filter(|&c| iframes && c < docs.len() && own(&docs[c])).and_then(|c| Some((c, body(&docs[c])?)));
+            let body = node.content.filter(|&c| iframes && docs.get(c).is_some_and(&own)).and_then(|c| Some((c, body(docs.get(c)?)?)));
             if let Some((c, body)) = body {
                 flattened = true;
                 out.push_str("<div>");
@@ -120,8 +121,14 @@ pub fn flatten(snapshot: &Value, shadow: bool, iframes: bool) -> Option<String> 
 
 /// The `<body>` of a document.
 fn body(doc: &Document) -> Option<usize> {
-    let html = doc.nodes.first()?.children.iter().copied().find(|&c| doc.nodes[c].name == "html")?;
-    doc.nodes[html].children.iter().copied().find(|&c| doc.nodes[c].name == "body")
+    let is = |c: usize, name: &str| doc.nodes.get(c).is_some_and(|n| n.name == name);
+    let html = doc.nodes.first()?.children.iter().copied().find(|&c| is(c, "html"))?;
+    doc.nodes.get(html)?.children.iter().copied().find(|&c| is(c, "body"))
+}
+
+/// The node `n` of document `d`, if both are there.
+fn node_of(docs: &[Document], d: usize, n: usize) -> Option<&Node> {
+    docs.get(d)?.nodes.get(n)
 }
 
 /// An iframe's attribute as its page would have to write it: addresses in full.
@@ -179,10 +186,13 @@ fn documents(snapshot: &Value) -> Option<Vec<Document>> {
             // Parents come before their children, so nothing can be inside itself.
             let Some(p) = parent.as_u64().map(|p| p as usize).filter(|&p| p < i && i < nodes.len()) else { continue };
             // `::marker` and the like are drawn by a style.
-            if !nodes[i].name.starts_with("::") {
-                nodes[p].children.push(i);
+            let drawn = nodes.get(i).is_some_and(|n| !n.name.starts_with("::"));
+            if drawn && let Some(holder) = nodes.get_mut(p) {
+                holder.children.push(i);
             }
-            nodes[i].shadow = roots.contains_key(&i);
+            if let Some(n) = nodes.get_mut(i) {
+                n.shadow = roots.contains_key(&i);
+            }
         }
         for (i, shown) in some(&tree["contentDocumentIndex"]) {
             if let (Some(n), Some(shown)) = (nodes.get_mut(i), shown.as_u64()) {

@@ -2,17 +2,17 @@
 //! and beside them where on the pages the picked one found it.
 
 use std::collections::HashSet;
-use std::sync::mpsc::Receiver;
 
 use crawlcraft_core::a11y::{self, Outcome, RULES};
+use crawlcraft_core::dom::Sought;
 use crawlcraft_core::extraction::Item;
-use crawlcraft_engine::locate::ShownPage;
 use egui::{Stroke, Ui, vec2};
 
+use crate::Shell;
 use crate::i18n::{tr, tr_args};
+use crate::show_element::{self, Show};
 use crate::theme::Theme;
 use crate::widgets::{self, DataTable, TableState, TreeCell, placeholder};
-use crate::{DetailTab, Shell};
 
 /// The most places listed on screen; an export has them all.
 const SHOWN: usize = 1000;
@@ -39,9 +39,6 @@ pub struct State {
     place: Option<usize>,
     tree: TableState,
     table: TableState,
-    opening: Option<Receiver<Result<ShownPage, String>>>,
-    /// The browser window opened last.
-    shown: Option<ShownPage>,
 }
 
 impl Default for State {
@@ -56,16 +53,8 @@ impl Default for State {
             place: None,
             tree: TableState::default(),
             table: TableState::default(),
-            opening: None,
-            shown: None,
         }
     }
-}
-
-/// What is chosen from the places' menu.
-enum Show {
-    InBrowser(String, String),
-    InHtml(String, String),
 }
 
 /// Draws the tree and the places; returns how many rules the tree shows.
@@ -112,9 +101,15 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
         s.places = Some((key, line, found));
     }
     if let Some(chosen) = places(&mut side, rule, s) {
-        act(shell, ui.ctx(), chosen);
+        show_element::act(shell, ui.ctx(), chosen);
     }
     count
+}
+
+/// The rule a table index names. Every index comes from `RULES` itself, so it is in range.
+#[allow(clippy::indexing_slicing, reason = "every rule index is built from RULES by this module, so it is in range")]
+fn rule_at(i: u16) -> &'static a11y::Rule {
+    &RULES[usize::from(i)]
 }
 
 /// The rows on screen.
@@ -135,7 +130,7 @@ fn lines(rules: &[(Outcome, Vec<u16>)], open: &HashSet<Outcome>, sort: Option<(u
 }
 
 fn rule_cell(i: u16, col: usize) -> String {
-    let r = &RULES[usize::from(i)];
+    let r = rule_at(i);
     tr(match col {
         0 => r.label,
         1 => r.level.label(),
@@ -196,7 +191,7 @@ fn tree(ui: &mut Ui, lines: &[Line], s: &mut State) {
         if let Some(i) = line.1
             && ui.button(tr("Open the Rule's Help in Browser")).clicked()
         {
-            widgets::open_in_browser(ui.ctx(), &[RULES[usize::from(i)].help()]);
+            widgets::open_in_browser(ui.ctx(), &[rule_at(i).help()]);
         }
     });
 }
@@ -224,7 +219,7 @@ fn place_cell(p: &a11y::Place, col: usize) -> String {
 }
 
 fn places(ui: &mut Ui, rule: u16, s: &mut State) -> Option<Show> {
-    header(ui, &RULES[usize::from(rule)]);
+    header(ui, rule_at(rule));
     let found = s.places.as_ref().map(|(_, _, p)| p.as_slice()).unwrap_or_default();
     s.table.ensure(&[230.0, 420.0]);
     let ev = DataTable {
@@ -241,7 +236,7 @@ fn places(ui: &mut Ui, rule: u16, s: &mut State) -> Option<Show> {
         tree: None,
         marks: None,
     }
-    .show(ui, &mut s.table, |row, col| place_cell(&found[row], col));
+    .show(ui, &mut s.table, |row, col| found.get(row).map_or_else(String::new, |p| place_cell(p, col)));
     s.place = ev.clicked_row.or(ev.moved_to).or(ev.secondary_row).or(s.place.filter(|_| ev.sort_column.is_none()));
     let menu_cell = s.table.menu_cell;
     let mut chosen = None;
@@ -252,43 +247,9 @@ fn places(ui: &mut Ui, rule: u16, s: &mut State) -> Option<Show> {
         }
         let Some(selector) = &p.selector else { return };
         ui.separator();
-        if ui.button(tr("Show Element in Browser")).clicked() {
-            chosen = Some(Show::InBrowser(p.address.clone(), selector.clone()));
-        }
-        if ui.button(tr("Show Element in View Source")).clicked() {
-            chosen = Some(Show::InHtml(p.address.clone(), selector.clone()));
-        }
+        chosen = show_element::buttons(ui, ["Show Element in Browser", "Show Element in View Source"], &p.address, || Sought::Selector(selector.clone()));
     });
     chosen
-}
-
-fn act(shell: &mut Shell, ctx: &egui::Context, chosen: Show) {
-    match chosen {
-        Show::InBrowser(url, selector) => {
-            let config = shell.session.config();
-            shell.accessibility.shown = None;
-            shell.accessibility.opening = Some(crate::login_panes::start(ctx, move || ShownPage::open(&url, &selector, &config)));
-            shell.message = Some(("Opening the page in a browser...".into(), false));
-        }
-        Show::InHtml(url, selector) => {
-            shell.selection = std::iter::once(url.clone()).collect();
-            shell.selected_url = Some(url.clone());
-            shell.source.point_at(url, selector);
-            shell.detail_tab = DetailTab::ViewSource;
-        }
-    }
-}
-
-/// Takes the browser window that was being opened, whichever tab is shown.
-pub fn arrive(shell: &mut Shell, ctx: &egui::Context) {
-    let Some(result) = shell.accessibility.opening.as_ref().and_then(|from| crate::login_panes::arrived(from, ctx)) else { return };
-    shell.accessibility.opening = None;
-    shell.message = Some(match &result {
-        Ok(page) if page.found => ("The element has a frame around it in the browser".into(), false),
-        Ok(_) => ("The element can't be seen on the page as it is now".into(), true),
-        Err(e) => (e.clone(), true),
-    });
-    shell.accessibility.shown = result.ok();
 }
 
 #[cfg(test)]

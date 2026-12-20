@@ -432,8 +432,8 @@ impl<T: Clone> NamedList<T> {
             let at = picked.filter(|i| *i < n);
             if ui.add_enabled(n < self.max && at.is_some(), egui::Button::new(tr("Make a Copy"))).clicked()
                 && let Some(i) = at
+                && let Some(mut copy) = items.get(i).cloned()
             {
-                let mut copy = items[i].clone();
                 self.rename(items, &mut copy);
                 items.insert(i + 1, copy);
                 picked = Some(i + 1);
@@ -457,7 +457,7 @@ impl<T: Clone> NamedList<T> {
                 picked = Some(i + 1);
             }
             if ui.add_enabled(n > 1, egui::Button::new(tr("Sort by Name"))).clicked() {
-                let name = at.map(|i| (self.name)(&mut items[i]).clone());
+                let name = at.and_then(|i| items.get_mut(i)).map(|t| (self.name)(t).clone());
                 items.sort_by_cached_key(|t| (self.name)(&mut t.clone()).to_lowercase());
                 picked = name.and_then(|name| items.iter_mut().position(|t| *(self.name)(t) == name));
             }

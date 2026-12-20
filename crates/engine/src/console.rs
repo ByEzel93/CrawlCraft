@@ -1,6 +1,7 @@
 //! The browser's console: its events as the entries a page keeps.
 
 use crawlcraft_core::ConsoleEntry;
+use crawlcraft_core::json::Field;
 use serde_json::Value;
 
 /// What the browser says about a file the crawl itself kept from loading.
@@ -34,7 +35,7 @@ fn entry(e: &Value) -> Option<ConsoleEntry> {
         }
         "Runtime.exceptionThrown" => {
             let d = &p["exceptionDetails"];
-            let text = d["exception"]["description"].as_str().or_else(|| d["text"].as_str()).unwrap_or_default();
+            let text = d.field("exception").field("description").as_str().or_else(|| d.field("text").as_str()).unwrap_or_default();
             let (stack, url) = origin(&d["stackTrace"]);
             // A script that can't be read has no frames, only its place.
             let place = if stack.is_empty() { place("", d) } else { stack };

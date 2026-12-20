@@ -1,5 +1,11 @@
 //! `crawlcraft-cli` from the outside: the MCP server's file roots.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test helpers: a failed setup step should panic and fail the test, and a reply's JSON is read by key"
+)]
+
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};

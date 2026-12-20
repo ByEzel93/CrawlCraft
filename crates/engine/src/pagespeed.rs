@@ -3,6 +3,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crawlcraft_core::json::Field;
 use crawlcraft_core::pagespeed::{Failure, PageSpeed, PageSpeedConfig};
 use crawlcraft_core::{CrawlConfig, PageRecord};
 use serde_json::Value;
@@ -145,10 +146,10 @@ fn verdict(f: &Fetched, page: &str, settings: &PageSpeedConfig) -> Verdict {
             None => Verdict::Done(Box::new(read)),
         };
     }
-    let error = serde_json::from_str::<Value>(&text).map(|v| v["error"].clone()).unwrap_or_default();
+    let error = serde_json::from_str::<Value>(&text).map(|v| v.field("error").clone()).unwrap_or_default();
     let (says, about_key) = requests::google_error(&error);
     let says = says.unwrap_or_else(|| format!("{} {}", f.status, f.reason));
-    let detail = |key: &str| error["details"].as_array().into_iter().flatten().find_map(|d| d["metadata"][key].as_str().map(str::to_string));
+    let detail = |key: &str| error.field("details").as_array().into_iter().flatten().find_map(|d| d.field("metadata")[key].as_str().map(str::to_string));
     match f.status {
         // Quotas are counted a minute and a day; only the first one comes back while we wait.
         429 if detail("quota_unit").is_some_and(|u| u.contains("/d/")) => Verdict::Halt(OUT_OF_QUOTA.into()),

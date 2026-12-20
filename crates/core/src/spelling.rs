@@ -340,7 +340,7 @@ fn paragraphs_of(dom: &Dom, area: &ContentArea, language: &str) -> Vec<Paragraph
                 continue;
             }
         };
-        let node = &dom.nodes[n];
+        let node = dom.node(n);
         let tag = node.tag.as_str();
         if n != 0 && tag.is_empty() {
             if included > 0 {
@@ -377,7 +377,7 @@ fn paragraphs_of(dom: &Dom, area: &ContentArea, language: &str) -> Vec<Paragraph
             out.push(std::mem::take(&mut now));
             steps.push(Step::Break);
         }
-        let is_link = |c: Option<&usize>| c.is_some_and(|&c| dom.nodes[c].tag == "a");
+        let is_link = |c: Option<&usize>| c.is_some_and(|&c| dom.node(c).tag == "a");
         for (i, &c) in node.children.iter().enumerate().rev() {
             steps.push(Step::Enter(c, skipped));
             if is_link(Some(&c)) && is_link(i.checked_sub(1).and_then(|b| node.children.get(b))) {

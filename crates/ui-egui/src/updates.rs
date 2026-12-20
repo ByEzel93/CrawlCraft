@@ -20,6 +20,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crawlcraft_core::json::Field;
 use sha2::{Digest, Sha256};
 
 /// The GitHub repository releases come from, and the only one downloads are taken from.
@@ -94,18 +95,19 @@ pub fn is_newer(remote: &str, local: &str) -> bool {
 /// Reads GitHub's answer for one release.
 pub fn parse_release(json: &str) -> Result<Release, String> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let tag = v["tag_name"].as_str().ok_or("The release has no tag.")?.to_string();
+    let tag = v.field("tag_name").as_str().ok_or("The release has no tag.")?.to_string();
     let version = tag.trim_start_matches(['v', 'V']).to_string();
     parse_version(&version).ok_or("The release's tag isn't a version.")?;
-    let assets = v["assets"]
+    let assets = v
+        .field("assets")
         .as_array()
         .map(|a| {
             a.iter()
                 .filter_map(|x| {
                     Some(Asset {
-                        name: x["name"].as_str()?.to_string(),
-                        url: x["browser_download_url"].as_str()?.to_string(),
-                        size: x["size"].as_u64().unwrap_or(0),
+                        name: x.field("name").as_str()?.to_string(),
+                        url: x.field("browser_download_url").as_str()?.to_string(),
+                        size: x.field("size").as_u64().unwrap_or(0),
                     })
                 })
                 .collect()
@@ -113,8 +115,8 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
         .unwrap_or_default();
     Ok(Release {
         version,
-        notes: v["body"].as_str().unwrap_or_default().to_string(),
-        page: v["html_url"].as_str().map_or_else(|| format!("https://github.com/{REPO}/releases/tag/{tag}"), str::to_string),
+        notes: v.field("body").as_str().unwrap_or_default().to_string(),
+        page: v.field("html_url").as_str().map_or_else(|| format!("https://github.com/{REPO}/releases/tag/{tag}"), str::to_string),
         tag,
         assets,
     })
@@ -232,8 +234,9 @@ fn download(url: &str, to: &Path, status: &Mutex<Status>, cancel: &AtomicBool) -
         if n == 0 {
             break;
         }
-        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        hasher.update(&buf[..n]);
+        let chunk = buf.get(..n).unwrap_or_default();
+        file.write_all(chunk).map_err(|e| e.to_string())?;
+        hasher.update(chunk);
         got += n as u64;
         set(status, Status::Downloading { got, total });
     }
@@ -501,7 +504,7 @@ impl Prefs {
     pub fn load() -> Prefs {
         let Some(path) = crate::i18n::settings_file("updates.json") else { return Prefs::default() };
         let (v, _): (serde_json::Value, _) = crate::saved_file::load_json(&path);
-        Prefs { auto: v["auto_check"].as_bool().unwrap_or(true), skipped: v["skipped"].as_str().map(str::to_string) }
+        Prefs { auto: v.field("auto_check").as_bool().unwrap_or(true), skipped: v.field("skipped").as_str().map(str::to_string) }
     }
 
     pub fn save(&self) {

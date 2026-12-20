@@ -1,5 +1,11 @@
 //! Engine integration tests against a small local HTTP server.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test helpers: a failed setup step should panic and fail the test, and a reply's JSON is read by key"
+)]
+
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 
@@ -2130,13 +2136,13 @@ fn prompts_run_on_every_page_before_the_crawl_ends() {
 
     c.apis.ai_keys.insert(Provider::OpenAi, Secret("good".into()));
     s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
-    s.dispatch(Command::RequestAi(Vec::new())).expect("request");
+    s.dispatch(Command::RequestAi(Vec::new(), None)).expect("request");
     s.wait(|_| {});
     let of = |path: &str, prompt: &str| s.with_data(|d| d.get(&format!("{base}{path}")).and_then(|r| r.ai.get(prompt).cloned()));
     assert_eq!(of("/", "Title"), Some(Answer::Text("SAY\n\nHOME".into())));
     assert_eq!(of("/", "Place"), Some(Answer::Embedding(vec![4.0, 1.0])));
     assert_eq!(of("/broken", "Title"), Some(Answer::Failed("I can't".into())));
-    assert_eq!(s.dispatch(Command::RequestAi(Vec::new())).expect("again"), "AI requests to send: 1", "only what failed is asked again");
+    assert_eq!(s.dispatch(Command::RequestAi(Vec::new(), None)).expect("again"), "AI requests to send: 1", "only what failed is asked again");
     s.wait(|_| {});
 
     let trial = crawlcraft_engine::ai::try_prompt(&c, &title, &format!("{base}/")).expect("a trial");

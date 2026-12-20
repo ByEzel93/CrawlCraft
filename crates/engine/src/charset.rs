@@ -31,7 +31,7 @@ fn header_charset(content_type: &str) -> Option<&'static Encoding> {
 /// The charset that the XML declaration or a `<meta>` tag in the first kilobyte names, when it names one this knows. UTF-16 doesn't
 /// count: a `<meta>` tag can't be read in it.
 fn prescan(body: &[u8]) -> Option<&'static Encoding> {
-    let head = String::from_utf8_lossy(&body[..body.len().min(PRESCAN_BYTES)]).to_ascii_lowercase();
+    let head = String::from_utf8_lossy(body.get(..body.len().min(PRESCAN_BYTES)).unwrap_or_default()).to_ascii_lowercase();
     let tag_at = |at: usize| head[at..].split('>').next().unwrap_or_default();
     let declared = head.trim_start().starts_with("<?xml").then(|| value_of(tag_at(0), "encoding")).flatten();
     let in_meta = head.match_indices("<meta").filter_map(|(at, _)| value_of(tag_at(at), "charset"));

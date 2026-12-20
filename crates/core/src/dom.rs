@@ -7,6 +7,8 @@
 
 use std::collections::HashMap;
 
+use url::Url;
+
 use crate::html::{attributes, decode_entities, find_ci, tag_body, tag_end, tag_name};
 
 /// Elements that never hold others.
@@ -55,6 +57,9 @@ pub struct Dom {
     pub structure: Structure,
 }
 
+/// What [`Dom::node`] gives for an id the arena does not hold: an element with no tag or text.
+static NO_NODE: Node = Node { tag: String::new(), attrs: Vec::new(), parent: 0, children: Vec::new(), at: 0, text: String::new() };
+
 impl Dom {
     pub fn parse(html: &str) -> Dom {
         let mut dom = Dom { nodes: vec![Node { tag: "#document".into(), ..Node::default() }], structure: Structure::default() };
@@ -69,7 +74,7 @@ impl Dom {
         let b = html.as_bytes();
         let (mut i, mut text_start) = (0, 0);
         while i < b.len() {
-            if b[i] != b'<' {
+            if b.get(i) != Some(&b'<') {
                 i += 1;
                 continue;
             }
@@ -88,13 +93,13 @@ impl Dom {
                     in_head = false;
                 }
                 if open.get(&name).is_some_and(|&n| n > 0)
-                    && let Some(p) = stack.iter().rposition(|&n| dom.nodes[n].tag == name)
+                    && let Some(p) = stack.iter().rposition(|&n| dom.node(n).tag == name)
                     && p > 0
                 {
                     close_to(&dom, &mut stack, &mut open, p);
                 }
                 i = end;
-            } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
+            } else if rest.as_bytes().get(1).is_some_and(|c| c.is_ascii_alphabetic()) {
                 let end = tag_end(b, i + 1);
                 let inner = tag_body(&html[i + 1..end]);
                 let name = tag_name(inner);
@@ -135,7 +140,9 @@ impl Dom {
                     let body_end = find_ci(html, i, &format!("</{name}")).unwrap_or(b.len());
                     let raw = &html[i..body_end];
                     if name == "script" || name == "style" {
-                        dom.nodes[id].text = raw.to_string();
+                        if let Some(node) = dom.nodes.get_mut(id) {
+                            node.text = raw.to_string();
+                        }
                     } else {
                         dom.text(id, raw);
                     }
@@ -166,7 +173,9 @@ impl Dom {
     fn push(&mut self, parent: usize, node: Node) -> usize {
         let id = self.nodes.len();
         self.nodes.push(node);
-        self.nodes[parent].children.push(id);
+        if let Some(p) = self.nodes.get_mut(parent) {
+            p.children.push(id);
+        }
         id
     }
 
@@ -177,12 +186,17 @@ impl Dom {
         self.push(parent, Node { text: decode_entities(raw), parent, ..Node::default() });
     }
 
+    /// The node with this id. An id the arena does not hold gives an empty element.
+    pub fn node(&self, id: usize) -> &Node {
+        self.nodes.get(id).unwrap_or(&NO_NODE)
+    }
+
     pub fn attr(&self, id: usize, name: &str) -> Option<&str> {
-        self.nodes[id].attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+        self.node(id).attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
     }
 
     pub fn is_element(&self, id: usize) -> bool {
-        id != 0 && !self.nodes[id].tag.is_empty()
+        id != 0 && !self.node(id).tag.is_empty()
     }
 
     /// Every element in document order.
@@ -191,16 +205,16 @@ impl Dom {
     }
 
     pub fn by_tag<'a>(&'a self, tag: &'a str) -> impl Iterator<Item = usize> + 'a {
-        self.elements().filter(move |&i| self.nodes[i].tag == tag)
+        self.elements().filter(move |&i| self.node(i).tag == tag)
     }
 
     /// Descendants of `id` in document order (not `id` itself).
     pub fn descendants(&self, id: usize) -> Vec<usize> {
         let mut out = Vec::new();
-        let mut stack: Vec<usize> = self.nodes[id].children.iter().rev().copied().collect();
+        let mut stack: Vec<usize> = self.node(id).children.iter().rev().copied().collect();
         while let Some(n) = stack.pop() {
             out.push(n);
-            stack.extend(self.nodes[n].children.iter().rev());
+            stack.extend(self.node(n).children.iter().rev());
         }
         out
     }
@@ -211,7 +225,7 @@ impl Dom {
             if cur == 0 {
                 return None;
             }
-            cur = self.nodes[cur].parent;
+            cur = self.node(cur).parent;
             Some(cur).filter(|&p| p != 0)
         })
     }
@@ -220,7 +234,7 @@ impl Dom {
     pub fn text_of(&self, id: usize) -> String {
         let mut s = String::new();
         let mut stack = vec![id];
-        while let Some(n) = stack.pop().map(|n| &self.nodes[n]) {
+        while let Some(n) = stack.pop().map(|n| self.node(n)) {
             if matches!(n.tag.as_str(), "script" | "style") {
                 continue;
             }
@@ -237,7 +251,7 @@ impl Dom {
 
     pub fn inner_html(&self, id: usize) -> String {
         let mut s = String::new();
-        for &c in &self.nodes[id].children {
+        for &c in &self.node(id).children {
             self.write(c, &mut s);
         }
         s
@@ -261,12 +275,12 @@ impl Dom {
                 Step::Open(id) => id,
                 Step::Close(id) => {
                     s.push_str("</");
-                    s.push_str(&self.nodes[id].tag);
+                    s.push_str(&self.node(id).tag);
                     s.push('>');
                     continue;
                 }
             };
-            let n = &self.nodes[id];
+            let n = self.node(id);
             if n.tag.is_empty() {
                 s.push_str(&escape(&n.text, false));
                 continue;
@@ -313,16 +327,75 @@ impl Dom {
         self.elements().filter(move |&e| selector.0.iter().any(|g| css::matches(&m, e, g)))
     }
 
-    /// Where the first element matching `selector` has its tag in `html`, which this was read from.
-    pub fn tag_of(&self, html: &str, selector: &str) -> Option<std::ops::Range<usize>> {
-        let at = self.nodes[*self.select(selector)?.first()?].at;
+    /// Where the element looked for has its tag in `html`, which this was read from. `base` is what
+    /// the page's relative addresses are resolved against.
+    pub fn tag_of(&self, html: &str, sought: &Sought, base: Option<&Url>) -> Option<std::ops::Range<usize>> {
+        let found = match sought {
+            Sought::Selector(selector) => *self.select(selector)?.first()?,
+            Sought::Link { path, to } => self.link(path, to, base)?,
+        };
+        let at = self.node(found).at;
         Some(at..tag_end(html.as_bytes(), at + 1))
+    }
+
+    /// The element of a link: the one at `path` leading to `to`, else the first leading there, else
+    /// the first at `path`.
+    fn link(&self, path: &str, to: &str, base: Option<&Url>) -> Option<usize> {
+        let tag = link_tag(path);
+        let without_fragment = |u: &str| u.split('#').next().unwrap_or_default().to_string();
+        let wanted = without_fragment(to);
+        let leads = |value: &str| {
+            let there = |v: &str| v == to || base.and_then(|b| crate::urls::resolve(b, v)).is_some_and(|u| without_fragment(u.as_str()) == wanted);
+            // A `srcset` lists several addresses, each with a size after it.
+            there(value.trim()) || (value.contains(',') && value.split(',').filter_map(|part| part.split_whitespace().next()).any(there))
+        };
+        let (mut leading, mut placed) = (None, None);
+        for e in self.elements().filter(|&e| tag.is_empty() || self.node(e).tag == tag) {
+            let there = self.node(e).attrs.iter().any(|(_, v)| leads(v));
+            if !there && placed.is_some() {
+                continue;
+            }
+            match (there, self.link_path(e) == path) {
+                (true, true) => return Some(e),
+                (true, false) => leading = leading.or(Some(e)),
+                (false, true) => placed = Some(e),
+                (false, false) => {}
+            }
+        }
+        leading.or(placed)
+    }
+
+    /// The path a link on `element` is kept with ([`crate::page::LinkRecord::path`]).
+    fn link_path(&self, element: usize) -> String {
+        let mut steps: Vec<String> = std::iter::once(element)
+            .chain(self.ancestors(element))
+            .filter(|&e| self.is_element(e))
+            .map(|e| crate::html::element_label(&self.node(e).tag, &self.node(e).attrs))
+            .collect();
+        steps.push(String::new());
+        steps.reverse();
+        steps.join("/")
     }
 
     /// Evaluates an XPath expression (a subset; see [`xpath`]). `None` when it can't be read.
     pub fn xpath(&self, expr: &str) -> Option<Vec<XValue>> {
         xpath::eval(self, expr)
     }
+}
+
+/// An element to find on a page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sought {
+    /// The first one a CSS selector finds.
+    Selector(String),
+    /// A link's: its [path](crate::page::LinkRecord::path), and where it leads.
+    Link { path: String, to: String },
+}
+
+/// The tag of the element a link path ends with. An `id` or `class` in it can hold a `/` too.
+pub fn link_tag(path: &str) -> String {
+    let steps: String = path.split('\'').step_by(2).collect();
+    steps.rsplit('/').next().and_then(|step| step.split('[').next()).unwrap_or_default().to_string()
 }
 
 /// A CSS selector, read once for many elements ([`Dom::select`] says what it may hold).
@@ -361,7 +434,7 @@ fn implicit_close(dom: &Dom, stack: &mut Vec<usize>, open: &mut HashMap<String, 
     if !ended_by(name).iter().any(|t| open.get(*t).is_some_and(|&n| n > 0)) {
         return;
     }
-    if let Some(i) = implied_end(stack.iter().map(|&n| dom.nodes[n].tag.as_str()), name) {
+    if let Some(i) = implied_end(stack.iter().map(|&n| dom.node(n).tag.as_str()), name) {
         close_to(dom, stack, open, i);
     }
 }
@@ -369,7 +442,7 @@ fn implicit_close(dom: &Dom, stack: &mut Vec<usize>, open: &mut HashMap<String, 
 /// Pops the open elements from stack index `at` up, and takes them out of the per-name counts.
 fn close_to(dom: &Dom, stack: &mut Vec<usize>, open: &mut HashMap<String, usize>, at: usize) {
     for n in stack.drain(at..) {
-        if let Some(c) = open.get_mut(&dom.nodes[n].tag) {
+        if let Some(c) = open.get_mut(&dom.node(n).tag) {
             *c -= 1;
         }
     }
@@ -582,27 +655,29 @@ mod css {
                     let kids: Vec<usize> = node.children.iter().copied().filter(|&s| dom.is_element(s)).collect();
                     let mut totals: HashMap<&str, usize> = HashMap::new();
                     for &s in &kids {
-                        *totals.entry(dom.nodes[s].tag.as_str()).or_insert(0) += 1;
+                        *totals.entry(dom.node(s).tag.as_str()).or_insert(0) += 1;
                     }
                     let mut seen: HashMap<&str, usize> = HashMap::new();
                     let mut prev = 0;
                     for (at, &s) in kids.iter().enumerate() {
-                        let tag = dom.nodes[s].tag.as_str();
+                        let tag = dom.node(s).tag.as_str();
                         let typed = seen.entry(tag).or_insert(0);
-                        out[s] = Place { prev, at, of: kids.len(), typed_at: *typed, typed_of: totals.get(tag).copied().unwrap_or(0) };
+                        if let Some(place) = out.get_mut(s) {
+                            *place = Place { prev, at, of: kids.len(), typed_at: *typed, typed_of: totals.get(tag).copied().unwrap_or(0) };
+                        }
                         *typed += 1;
                         prev = s;
                     }
                 }
                 out
             });
-            places[e]
+            places.get(e).copied().unwrap_or_default()
         }
     }
 
     fn matches_compound(m: &Matcher<'_>, e: usize, c: &Compound) -> bool {
         let dom = m.dom;
-        let n = &dom.nodes[e];
+        let n = dom.node(e);
         if c.tag.as_ref().is_some_and(|t| *t != n.tag) {
             return false;
         }
@@ -650,16 +725,17 @@ mod css {
 
     fn matches_from(m: &Matcher<'_>, e: usize, chain: &Complex, k: usize, tried: &mut HashSet<(usize, usize)>) -> bool {
         let dom = m.dom;
-        if !tried.insert((e, k)) || !matches_compound(m, e, &chain[k].1) {
+        let Some((combinator, compound)) = chain.get(k) else { return false };
+        if !tried.insert((e, k)) || !matches_compound(m, e, compound) {
             return false;
         }
         if k + 1 == chain.len() {
             return true;
         }
         let next = k + 1;
-        match chain[k].0 {
+        match *combinator {
             '>' => {
-                let p = dom.nodes[e].parent;
+                let p = dom.node(e).parent;
                 dom.is_element(p) && matches_from(m, p, chain, next, tried)
             }
             '+' => {
@@ -764,8 +840,7 @@ pub mod xpath {
                 out.push((desc, &expr[from..to]));
             }
         };
-        while i < b.len() {
-            let c = b[i];
+        while let Some(&c) = b.get(i) {
             match (quote, c) {
                 (Some(q), c) if c == q => quote = None,
                 (Some(_), _) => {}
@@ -813,14 +888,14 @@ pub mod xpath {
                 for base in pool {
                     if let Some(attr) = test.strip_prefix('@') {
                         let vals: Vec<XValue> =
-                            dom.nodes[base].attrs.iter().filter(|(n, _)| attr == "*" || n == attr).map(|(_, v)| XValue::Str(v.clone())).collect();
+                            dom.node(base).attrs.iter().filter(|(n, _)| attr == "*" || n == attr).map(|(_, v)| XValue::Str(v.clone())).collect();
                         strings.get_or_insert_with(Vec::new).extend(vals);
                         continue;
                     }
                     let candidates: Vec<usize> = match test {
                         "." => vec![base],
-                        ".." => vec![dom.nodes[base].parent],
-                        _ => dom.nodes[base].children.iter().copied().filter(|&c| node_test(dom, c, test)).collect(),
+                        ".." => vec![dom.node(base).parent],
+                        _ => dom.node(base).children.iter().copied().filter(|&c| node_test(dom, c, test)).collect(),
                     };
                     let kept = apply_preds(dom, candidates, &preds)?;
                     for n in kept {
@@ -842,11 +917,11 @@ pub mod xpath {
     }
 
     fn next_values(dom: &Dom, set: Vec<usize>) -> Option<Vec<XValue>> {
-        Some(set.into_iter().map(|n| if dom.nodes[n].tag.is_empty() { XValue::Str(dom.nodes[n].text.clone()) } else { XValue::Node(n) }).collect())
+        Some(set.into_iter().map(|n| if dom.node(n).tag.is_empty() { XValue::Str(dom.node(n).text.clone()) } else { XValue::Node(n) }).collect())
     }
 
     fn node_test(dom: &Dom, n: usize, test: &str) -> bool {
-        let node = &dom.nodes[n];
+        let node = dom.node(n);
         match test {
             "text()" => node.tag.is_empty(),
             "node()" => true,
@@ -927,7 +1002,7 @@ pub mod xpath {
     }
 
     fn direct_text(dom: &Dom, n: usize) -> String {
-        dom.nodes[n].children.iter().filter(|&&c| dom.nodes[c].tag.is_empty()).map(|&c| dom.nodes[c].text.as_str()).collect()
+        dom.node(n).children.iter().filter(|&&c| dom.node(c).tag.is_empty()).map(|&c| dom.node(c).text.as_str()).collect()
     }
 
     fn test_pred(dom: &Dom, n: usize, p: &str) -> Option<bool> {
@@ -960,8 +1035,8 @@ pub mod xpath {
         }
         for op in ["!=", "="] {
             let sides = split_word(p, op);
-            if sides.len() == 2 {
-                let (l, r) = (operand(dom, n, sides[0])?, operand(dom, n, sides[1])?);
+            if let [left, right] = sides.as_slice() {
+                let (l, r) = (operand(dom, n, left)?, operand(dom, n, right)?);
                 let eq = l.is_some() && l == r;
                 return Some(if op == "=" { eq } else { l.is_some() && !eq });
             }
@@ -1010,6 +1085,30 @@ mod tests {
         <ul><li class="p">One<li class="p sale">Two</ul>
         <p>Price <span itemprop="price">9.99</span><p>Second
         <a href="/a" rel="next">A</a><img src="x.png" alt="X"></div></body></html>"#;
+
+    #[test]
+    fn a_link_is_found_by_its_place_and_where_it_leads() {
+        let html = r#"<html><body><nav class="w-1/2  main"><a href="/a">1</a><a href="/b#x">2</a></nav>
+            <p><a href="/b">3</a></p><img srcset="/s.png 1x, /l.png 2x"></body></html>"#;
+        let (dom, base) = (Dom::parse(html), Url::parse("https://a.test/dir/").expect("url"));
+        let tag = |path: &str, to: &str| {
+            let sought = Sought::Link { path: path.into(), to: to.into() };
+            dom.tag_of(html, &sought, Some(&base)).and_then(|at| html.get(at))
+        };
+        let nav = "/html/body/nav[@class='w-1/2 main']/a";
+        assert_eq!(tag(nav, "https://a.test/b"), Some(r#"<a href="/b#x">"#));
+        assert_eq!(tag("/html/body/p/a", "https://a.test/b"), Some(r#"<a href="/b">"#));
+        assert_eq!(tag("/html/body/div/a", "https://a.test/a"), Some(r#"<a href="/a">"#), "the page changed around it");
+        assert_eq!(tag("/html/body/p/a", "https://a.test/gone"), Some(r#"<a href="/b">"#), "it leads elsewhere now");
+        assert_eq!(tag("/html/body/img", "https://a.test/l.png"), Some(r#"<img srcset="/s.png 1x, /l.png 2x">"#));
+        assert_eq!(tag("/html/body/form", "https://a.test/gone"), None);
+    }
+
+    #[test]
+    fn a_link_paths_tag_is_read_past_its_names() {
+        assert_eq!(link_tag("/html/body/div[@class='w-1/2 p-[3px]']/a[@id='x/y']"), "a");
+        assert_eq!(link_tag(""), "");
+    }
 
     #[test]
     fn css_selectors_find_the_same_elements_as_their_meaning() {

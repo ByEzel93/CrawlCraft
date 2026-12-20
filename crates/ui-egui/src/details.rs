@@ -2,12 +2,14 @@
 
 use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
+use crate::show_element;
 use crate::table_search::{Place, RowSearch};
 use crate::theme::Theme;
 use crate::widgets::{DataTable, Glyph, TabSpec, TableState, light_button, overflow_button, placeholder, search_field, tab_strip};
 use crate::{DetailTab, Shell};
 use crawlcraft_core::TabId;
+use crawlcraft_core::dom::Sought;
 use crawlcraft_core::extraction::Item;
 use crawlcraft_engine::proofing::OnPage;
 use crawlcraft_engine::reports::{self, DetailTable, Report};
@@ -53,8 +55,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let titles: Vec<String> = shown.iter().map(|t| tr(t.title())).collect();
     let specs: Vec<TabSpec<'_>> = shown.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.detail_tab }).collect();
     let (clicked, rest) = tab_strip(&mut child, "detail_tabs", &specs, false, 28.0);
-    if let Some(i) = clicked {
-        shell.detail_tab = shown[i];
+    if let Some(&tab) = clicked.and_then(|i| shown.get(i)) {
+        shell.detail_tab = tab;
     }
     let more = overflow_button(&mut child, rest, false, "more_detail_tabs");
     crate::widgets::dropdown(&more, |ui| {
@@ -71,7 +73,6 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
 fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     let urls = shell.selected_urls();
     let table = link_table(shell.detail_tab);
-    let details = detail_table(shell.detail_tab);
     let language = shell.detail_tab == DetailTab::SpellingDetails;
     if shell.detail_tab == DetailTab::RenderedPage {
         crate::rendered_pane::toolbar(shell, ui, &urls);
@@ -85,7 +86,7 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
         crate::ngram_pane::toolbar(shell, ui, &urls);
         return search(shell, ui);
     }
-    let exportable = !urls.is_empty() && (table.is_some() || language || details.is_some() || shell.detail_tab == DetailTab::UrlDetails);
+    let exportable = !urls.is_empty() && exportable(shell.detail_tab);
     let tip = if urls.is_empty() {
         tr("No URL selected")
     } else if exportable {
@@ -94,25 +95,7 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
         tr("Exporting this table isn't available in this version yet.")
     };
     if light_button(ui, &tr("Export"), 94.5, Glyph::Upload, exportable).on_hover_text(tip).clicked() {
-        match table {
-            Some(table) => {
-                let path = shell.export_path(table.id(), "csv");
-                let view = shell.links.view(table);
-                shell.run(Command::ExportLinks { table, urls: urls.clone(), view, path });
-            }
-            None if language => {
-                let path = shell.export_path(Report::LanguageErrors.id(), "csv");
-                shell.run(Command::ExportLanguageErrors { urls: urls.clone(), path });
-            }
-            None if let Some(table) = details => {
-                let path = shell.export_path(table.id(), "csv");
-                shell.run(Command::ExportDetails { table, urls: urls.clone(), path });
-            }
-            None => {
-                let path = shell.export_path("url_details", "csv");
-                shell.run(Command::ExportRows { tab: TabId::Internal, filter: crawlcraft_core::FilterId::All, urls: urls.clone(), path });
-            }
-        }
+        export(shell, shell.detail_tab, &urls);
     }
     if language {
         crate::proofing_panes::toolbar(shell, ui, &urls);
@@ -121,6 +104,30 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
         crate::link_panes::toolbar(shell, ui, table);
     }
     search(shell, ui);
+}
+
+/// Whether the tab's table can be exported for the selected URLs.
+pub(crate) fn exportable(tab: DetailTab) -> bool {
+    matches!(tab, DetailTab::UrlDetails | DetailTab::SpellingDetails) || link_table(tab).is_some() || detail_table(tab).is_some()
+}
+
+/// Writes what the tab lists for `urls` to a CSV file.
+pub(crate) fn export(shell: &mut Shell, tab: DetailTab, urls: &[String]) {
+    let urls = urls.to_vec();
+    if let Some(table) = link_table(tab) {
+        let path = shell.export_path(table.id(), "csv");
+        let view = shell.links.view(table);
+        shell.run(Command::ExportLinks { table, urls, view, path });
+    } else if let Some(table) = detail_table(tab) {
+        let path = shell.export_path(table.id(), "csv");
+        shell.run(Command::ExportDetails { table, urls, path });
+    } else if tab == DetailTab::SpellingDetails {
+        let path = shell.export_path(Report::LanguageErrors.id(), "csv");
+        shell.run(Command::ExportLanguageErrors { urls, path });
+    } else {
+        let path = shell.export_path("url_details", "csv");
+        shell.run(Command::ExportRows { tab: TabId::Internal, filter: crawlcraft_core::FilterId::All, urls, path });
+    }
 }
 
 /// The columns of a lower table, and the one a text is looked for in.
@@ -441,52 +448,82 @@ fn console_missing(shell: &Shell, urls: &[String]) -> String {
     })
 }
 
-/// The lower table's context menu: Copy for every table; for link tables also opening and
-/// crawling again the source or the target of the selected links.
+/// The lower table's context menu: Copy for every table, a cookie's parts, the pages of a duplicate,
+/// and for links their two ends and, of a single one, its place on the page.
 fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, usize)>) {
+    let picked = shell.detail_selection.rows.clone();
+    if let (DetailTab::Cookies, Rows::Shared(found), 1, Some((row, _))) = (shell.detail_tab, rows, picked.len(), cell) {
+        let parts = ["Cookie Name", "Cookie Value", "Domain", "Path"];
+        for (part, text) in parts.iter().filter_map(|p| Some((p, found.get(row)?.get(reports::COOKIE_HEADERS.iter().position(|h| h == p)?)?))) {
+            if ui.button(tr_args("Copy {0}", &[&tr(part)])).clicked() {
+                ui.ctx().copy_text(text.clone());
+            }
+        }
+        return;
+    }
     if ui.button(tr("Copy")).clicked() {
         ui.ctx().copy_text(cell.map(|(r, c)| rows.cell(r, c)).unwrap_or_default());
     }
     if let Rows::Language(errors) = rows {
-        let picked: Vec<OnPage> = shell.detail_selection.rows.iter().filter_map(|&r| errors.get(r)).cloned().collect();
+        let picked: Vec<OnPage> = picked.iter().filter_map(|&r| errors.get(r)).cloned().collect();
         return crate::proofing_panes::menu(shell, ui, &picked);
     }
     if let (DetailTab::DuplicateDetails, Rows::Shared(found)) = (shell.detail_tab, rows) {
         for (col, label) in [(0, "Open Address in Browser"), (1, "Open Duplicate Address in Browser")] {
             if ui.button(tr(label)).clicked() {
-                let mut urls: Vec<&str> = shell.detail_selection.rows.iter().filter_map(|&r| found.get(r)).map(|r| r[col].as_str()).collect();
-                urls.dedup();
-                crate::widgets::open_in_browser(ui.ctx(), &urls);
+                let urls = picked.iter().filter_map(|&r| found.get(r)?.get(col).cloned());
+                shell.open_pages(ui.ctx(), distinct(urls));
             }
         }
         return;
     }
     let Rows::Links(links) = rows else { return };
-    let picked: Vec<&LinkRow> = shell.detail_selection.rows.iter().filter_map(|&r| links.get(r)).collect();
-    let ends = |to: bool| -> Vec<String> {
-        let mut seen = std::collections::HashSet::new();
-        picked.iter().map(|l| if to { l.link.to.clone() } else { l.link.from.clone() }).filter(|u| seen.insert(u.clone())).collect()
-    };
-    let (sources, targets) = (ends(false), ends(true));
-    if ui.button(tr("Open Source in Browser")).clicked() {
-        crate::widgets::open_in_browser(ui.ctx(), &sources);
+    let picked: Vec<&LinkRow> = picked.iter().filter_map(|&r| links.get(r)).collect();
+    let (from, to) = (distinct(picked.iter().map(|l| l.link.from.clone())), distinct(picked.iter().map(|l| l.link.to.clone())));
+    ui.separator();
+    for (urls, label) in [(&from, "Open Source in Browser"), (&to, "Open Target in Browser")] {
+        if ui.button(tr(label)).clicked() {
+            shell.open_pages(ui.ctx(), urls.clone());
+        }
     }
-    if ui.button(tr("Open Target in Browser")).clicked() {
-        crate::widgets::open_in_browser(ui.ctx(), &targets);
+    // An image's table has no entries for its place; a redirect has no element on a page.
+    if let [l] = picked.as_slice()
+        && shell.detail_tab != DetailTab::ImageDetails
+        && !l.link.path.is_empty()
+    {
+        ui.separator();
+        let sought = || Sought::Link { path: l.link.path.to_string(), to: l.link.to.clone() };
+        if let Some(chosen) = show_element::buttons(ui, ["Show Link in Browser", "Show Link in View Source"], &l.link.from, sought) {
+            show_element::act(shell, ui.ctx(), chosen);
+        }
     }
-    if ui.button(tr("Crawl Source Again")).clicked() {
-        shell.run(Command::Respider(sources));
+    let known = |urls: Vec<String>| shell.session.with_data(|d| urls.into_iter().filter(|u| d.crawled(u).is_some()).collect::<Vec<_>>());
+    let again = [(known(from), "Crawl Source Again"), (known(to), "Crawl Target Again")];
+    if again.iter().any(|(urls, _)| !urls.is_empty()) {
+        ui.separator();
     }
-    if ui.button(tr("Crawl Target Again")).clicked() {
-        shell.run(Command::Respider(targets));
+    for (urls, label) in again {
+        if !urls.is_empty() && ui.button(tr(label)).clicked() {
+            shell.run(Command::Respider(urls));
+        }
     }
+}
+
+/// Each address once, in the order given.
+fn distinct(urls: impl Iterator<Item = String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    urls.filter(|u| seen.insert(u.clone())).collect()
 }
 
 /// What the browser's console said on these pages.
 fn console(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
     shell.detail_rows(urls, |d, _| {
         let mut rows = reports::console_of(urls.iter().filter_map(|u| d.get(u)), false).rows;
-        rows.iter_mut().for_each(|row| row[0] = tr(&row[0]));
+        rows.iter_mut().for_each(|row| {
+            if let Some(cell) = row.first_mut() {
+                *cell = tr(cell.as_str());
+            }
+        });
         rows
     })
 }
@@ -495,7 +532,7 @@ fn console(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
 fn cookies(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
     shell.detail_rows(urls, |d, _| {
         let mut rows = reports::cookies_of(urls.iter().filter_map(|u| d.get(u))).rows;
-        rows.iter_mut().flat_map(|row| &mut row[5..8]).for_each(|text| *text = tr(text));
+        rows.iter_mut().flat_map(|row| row.get_mut(5..8).into_iter().flatten()).for_each(|text| *text = tr(text));
         rows
     })
 }

@@ -631,6 +631,21 @@ impl Session {
         }
     }
 
+    /// The page's saved copy in the website archive, when archiving is on. Only one a browser opens:
+    /// a name the site chose (`/setup.command`) can make the system run the file.
+    pub fn archived(&self, url: &str) -> Option<std::path::PathBuf> {
+        let s = self.lock();
+        let r = &s.config.render;
+        if !r.archive || r.archive_folder.trim().is_empty() || !s.data.get(url)?.is_html() {
+            return None;
+        }
+        // A crawl opened from a file doesn't have the paths it was saved under.
+        let path = s.archive_paths.of(url).map(Into::into).or_else(|| Some(crawlcraft_core::archive::path_for(&Url::parse(url).ok()?, true)))?;
+        let opens = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
+        let file = std::path::Path::new(&r.archive_folder).join(path);
+        (opens && file.is_file()).then_some(file)
+    }
+
     /// Archive Website and Markdown: how many files couldn't be saved in this crawl, and the first
     /// reason.
     pub fn save_problem(&self) -> Option<(usize, String)> {
@@ -1610,7 +1625,7 @@ fn tree_checks(r: &mut PageRecord, text: &str, base: &Url, config: &CrawlConfig)
         ["shockwave", ".swf", "silverlight", "x-java", ".jar", "flash"].iter().any(|k| v.contains(k))
     };
     r.audit.plugins =
-        dom.elements().filter(|&n| dom.nodes[n].tag == "applet" || (matches!(dom.nodes[n].tag.as_str(), "object" | "embed") && plugin(n))).count() as u32;
+        dom.elements().filter(|&n| dom.node(n).tag == "applet" || (matches!(dom.node(n).tag.as_str(), "object" | "embed") && plugin(n))).count() as u32;
     r.audit.mobile_alt = dom
         .by_tag("link")
         .find(|&n| {
@@ -1690,7 +1705,7 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
         h1_non_sequential: first_h1.is_some_and(|i| i > 0),
         h2_non_sequential: levels.contains(&2)
             && (levels.iter().position(|&l| l == 2).is_some_and(|i2| first_h1.is_none_or(|i1| i2 < i1))
-                || first_h1.and_then(|i1| levels[i1 + 1..].iter().find(|&&l| l != 1)).is_some_and(|&l| l > 2)),
+                || first_h1.and_then(|i1| levels.get(i1 + 1..).unwrap_or_default().iter().find(|&&l| l != 1)).is_some_and(|&l| l > 2)),
         unsafe_cross_origin: s
             .links
             .iter()

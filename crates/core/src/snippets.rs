@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::json::Field;
+
 /// What a snippet is for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SnippetKind {
@@ -144,8 +146,9 @@ pub fn read(answer: &Value, code: &str) -> Outcome {
     if let Some(e) = failure(answer, code) {
         return Outcome::Failed(e);
     }
-    let value = &answer["result"]["value"];
-    if answer["result"]["type"] == "undefined" {
+    let result = &answer["result"];
+    let value = result.field("value");
+    if result.field("type").as_str() == Some("undefined") {
         return Outcome::Failed("The snippet gave no result; end it with `return`.".into());
     }
     let text = |k: &str| value[k].as_str().unwrap_or_default().to_string();

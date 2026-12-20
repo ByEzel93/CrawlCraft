@@ -16,7 +16,7 @@ use crate::widgets::{
 use crawlcraft_core::segments::Pick;
 use crawlcraft_core::url_tree;
 use crawlcraft_core::{FilterId, Side, TabId};
-use crawlcraft_engine::{Command, LinkTable, Session};
+use crawlcraft_engine::{Command, Session};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::c().background);
@@ -25,16 +25,15 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let titles: Vec<String> = shown.iter().map(|t| tr(t.title())).collect();
     let specs: Vec<TabSpec<'_>> = shown.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.tab }).collect();
     let (clicked, rest) = tab_strip(ui, "main_tabs", &specs, true, 28.0);
-    if let Some(i) = clicked {
-        shell.tab = shown[i];
+    if let Some(&tab) = clicked.and_then(|i| shown.get(i)) {
+        shell.tab = tab;
     }
     // Overflow: every tab with a tick; unticking one takes it out of the strip.
     let more_resp = overflow_button(ui, rest, true, "more_tabs");
     let config = shell.session.config();
     let listed: Vec<TabId> = TabId::ALL.into_iter().filter(|t| !shell.app.focus_mode || t.in_use(&config)).collect();
     let items: Vec<(String, bool)> = listed.iter().map(|t| (tr(t.title()), !shell.hidden_tabs.contains(t))).collect();
-    if let Some(i) = check_menu(&more_resp, &items) {
-        let t = listed[i];
+    if let Some(t) = check_menu(&more_resp, &items).and_then(|i| listed.get(i).copied()) {
         // The last ticked tab stays: the strip is never empty.
         if !shell.hidden_tabs.remove(&t) && shown.len() > 1 {
             shell.hidden_tabs.insert(t);
@@ -267,6 +266,11 @@ impl Lines {
         self.selected = None;
     }
 
+    /// The depth of the line identified by `key`, when it's one that opens and closes.
+    pub fn branch(&self, key: &str) -> Option<usize> {
+        self.tree.as_ref()?.iter().find(|l| l.branch && l.key == key).map(|l| l.depth)
+    }
+
     /// The row of the focus URL, looked for again only when the URL or the lines change.
     fn selected_row(&mut self, url: Option<&str>) -> Option<usize> {
         if let Some((u, row)) = &self.selected
@@ -286,7 +290,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let view = View { tab, filter: shell.filter(), tree: shell.tree_view };
     let places = view.places(&a);
     let shown = shell.columns.shown(&view.name(), &places);
-    let cols: Vec<crawlcraft_core::Column> = shown.iter().map(|s| places[s.place].column).collect();
+    let cols: Vec<crawlcraft_core::Column> = shown.iter().filter_map(|s| places.get(s.place)).map(|p| p.column).collect();
     let headers: Vec<String> = cols.iter().map(|c| tr(&c.header_in(&a))).collect();
     let numeric: Vec<bool> = cols.iter().map(|c| c.numeric()).collect();
     let widths: Vec<f32> = shown.iter().map(|s| s.width).collect();
@@ -381,14 +385,14 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
         })
     };
     let menu_cell = state.menu_cell;
-    let ids = TREE_COLUMNS.iter().map(|c| c.0).take(lead_cols).chain(shown.iter().map(|s| places[s.place].id.as_str()));
+    let ids = TREE_COLUMNS.iter().map(|c| c.0).take(lead_cols).chain(shown.iter().filter_map(|s| places.get(s.place)).map(|p| p.id.as_str()));
     for (id, (now, before)) in ids.zip(state.widths.iter().zip(&widths)) {
         if now != before {
             shell.columns.set_width(&view.name(), &places, id, *now);
         }
     }
     if let Some((from, to)) = ev.moved_column.filter(|(from, _)| *from >= lead_cols) {
-        let mut order: Vec<String> = shown.iter().map(|s| places[s.place].id.clone()).collect();
+        let mut order: Vec<String> = shown.iter().filter_map(|s| places.get(s.place)).map(|p| p.id.clone()).collect();
         let (from, to) = (from - lead_cols, to.max(lead_cols) - lead_cols);
         let moved = order.remove(from);
         order.insert(if to > from { to - 1 } else { to }, moved);
@@ -419,7 +423,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     }
     if let Some(resp) = &ev.response {
         let cell = menu_cell.map(|(r, c)| shell.session.with_data(|d| value(d, r, c))).unwrap_or_default();
-        resp.context_menu(|ui| row_menu(shell, ui, &cell));
+        resp.context_menu(|ui| crate::url_menu::show(shell, ui, &cell));
     }
     // Table status line.
     let line = Rect::from_min_max(pos2(area.left(), frame.bottom()), pos2(area.right(), frame.bottom() + status_h));
@@ -466,103 +470,6 @@ fn pick_rows(shell: &mut Shell, ev: &TableEvents, keys: &[Option<String>], focus
     shell.selection = sel.rows.iter().filter_map(|&r| address(r).cloned()).collect();
     shell.selected_url = sel.focus.and_then(|r| address(r).cloned());
     shell.anchor_url = sel.anchor.and_then(|r| address(r).cloned());
-}
-
-/// The context menu of the main table's rows: it acts on every selected URL; Copy takes the cell
-/// that was right-clicked.
-fn row_menu(shell: &mut Shell, ui: &mut Ui, cell: &str) {
-    let urls = shell.selected_urls();
-    let Some(first) = urls.first().cloned() else {
-        ui.close();
-        return;
-    };
-    let crawling = shell.state() == crawlcraft_engine::SpiderState::Active;
-    if ui.button(tr("Copy")).clicked() {
-        ui.ctx().copy_text(cell.to_string());
-    }
-    if ui.button(tr("Open in Browser")).clicked() {
-        crate::widgets::open_in_browser(ui.ctx(), &urls);
-    }
-    if ui.button(tr("Request API Data")).clicked() {
-        shell.request_api(urls.clone());
-        ui.close();
-    }
-    if ui.button(tr("Crawl Again")).clicked() {
-        shell.run(Command::Respider(urls.clone()));
-    }
-    if ui.add_enabled(!crawling, egui::Button::new(tr("Remove"))).on_disabled_hover_text(tr("Pause or stop the crawl first")).clicked() {
-        shell.run(Command::Remove(urls.clone()));
-        shell.selection.clear();
-        shell.selected_url = None;
-    }
-    ui.separator();
-    ui.menu_button(tr("Export"), |ui| {
-        if ui.button(tr("URL Details")).clicked() {
-            let path = shell.export_path(&format!("{}_selected", shell.tab.id()), "csv");
-            shell.run(Command::ExportRows { tab: shell.tab, filter: shell.filter(), urls: urls.clone(), path });
-        }
-        for (table, label) in LINK_TABLES {
-            if ui.button(tr(label)).clicked() {
-                let path = shell.export_path(table.id(), "csv");
-                shell.run(Command::ExportLinks { table, urls: urls.clone(), view: Default::default(), path });
-            }
-        }
-    });
-    ui.separator();
-    ui.menu_button(tr("Check Index"), |ui| {
-        for (name, base) in INDEX_CHECKS {
-            if ui.button(name).clicked() {
-                open_each(ui, &urls, |u| format!("{base}{}", encode(&format!("site:{u}"))));
-            }
-        }
-    });
-    ui.menu_button(tr("Validate"), |ui| {
-        for (label, base) in VALIDATORS {
-            if ui.button(tr(label)).clicked() {
-                open_each(ui, &urls, |u| format!("{base}{}", encode(u)));
-            }
-        }
-    });
-    if ui.button(tr("Archived Copies")).clicked() {
-        open_each(ui, &urls, |u| format!("https://web.archive.org/web/*/{u}"));
-    }
-    if ui.button(tr("Page Speed Test")).clicked() {
-        open_each(ui, &urls, |u| format!("https://pagespeed.web.dev/report?url={}", encode(u)));
-    }
-    if ui.button(tr("Open robots.txt")).clicked()
-        && let Ok(u) = url::Url::parse(&first)
-    {
-        crate::widgets::open_in_browser(ui.ctx(), &[format!("{}/robots.txt", u.origin().ascii_serialization())]);
-    }
-}
-
-/// The lower window's link tables, as the Export submenu lists them.
-pub const LINK_TABLES: [(LinkTable, &str); 4] =
-    [(LinkTable::Inlinks, "Inlinks"), (LinkTable::Outlinks, "Outlinks"), (LinkTable::Images, "Image Details"), (LinkTable::Resources, "Resources")];
-
-/// Search engines asked which of a site's pages they hold (a `site:` search).
-const INDEX_CHECKS: [(&str, &str); 4] = [
-    ("Google", "https://www.google.com/search?q="),
-    ("Bing", "https://www.bing.com/search?q="),
-    ("Yahoo", "https://search.yahoo.com/search?p="),
-    ("Yandex", "https://yandex.com/search/?text="),
-];
-
-/// Public checkers that take a page address.
-const VALIDATORS: [(&str, &str); 3] = [
-    ("HTML (W3C)", "https://validator.w3.org/nu/?doc="),
-    ("Structured Data (Schema.org)", "https://validator.schema.org/#url="),
-    ("Rich Results (Google)", "https://search.google.com/test/rich-results?url="),
-];
-
-fn open_each(ui: &Ui, urls: &[String], to: impl Fn(&str) -> String) {
-    let built: Vec<String> = urls.iter().take(crate::widgets::MAX_TABS).map(|u| to(u)).collect();
-    crate::widgets::open_in_browser(ui.ctx(), &built);
-}
-
-/// Percent-encodes text for a query string.
-pub fn encode(text: &str) -> String {
-    url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
 }
 
 #[cfg(test)]

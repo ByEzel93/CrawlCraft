@@ -210,7 +210,9 @@ fn footer(ui: &mut Ui, w: &MultiWindow) -> Option<Done> {
                 ui.add(egui::ProgressBar::new(part).text(text).desired_width(280.0).fill(Theme::accent()));
             }
             // Nothing chosen yet is how the window opens, not a mistake.
-            None if w.draft.is_empty() && errors.len() == 1 => _ = ui.label(RichText::new(&errors[0]).color(Theme::c().text_muted)),
+            None if w.draft.is_empty() && errors.len() == 1 => {
+                _ = ui.label(RichText::new(errors.first().map_or("", String::as_str)).color(Theme::c().text_muted))
+            }
             None => pages_dialog::status(ui, &errors),
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

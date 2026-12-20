@@ -73,6 +73,35 @@ fn crawling_a_url_again_replaces_its_row() {
 }
 
 #[test]
+fn a_crawl_again_stopped_early_keeps_the_old_rows() {
+    let base = serve();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let (home, linked) = (format!("{base}/"), format!("{base}/linked"));
+    s.respider(&[home.clone(), linked.clone()]).expect("respider");
+    s.stop();
+    let kept = s.with_data(|d| d.crawled(&home).is_some() && d.crawled(&linked).is_some());
+    assert!(kept, "the rows stay until their new ones are read");
+}
+
+#[test]
+fn a_crawl_again_that_cannot_start_its_browser_keeps_the_old_rows() {
+    let base = serve();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let urls = |s: &Session| s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect::<Vec<_>>());
+    let before = urls(&s);
+    let mut c = s.config();
+    c.render.mode = crawlcraft_core::Rendering::JavaScript;
+    c.system.browser = Some(format!("{base}/no-such-browser"));
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    assert!(s.respider(&[format!("{base}/linked")]).is_err(), "the browser can't be started");
+    assert_eq!(urls(&s), before, "and the results stay");
+}
+
+#[test]
 fn a_saved_crawl_opens_with_the_same_results_and_can_be_crawled_on() {
     let base = serve();
     let mut s = Session::default();

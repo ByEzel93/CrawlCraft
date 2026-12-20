@@ -222,6 +222,8 @@ pub(crate) struct Shared {
     passwords_asked: HashSet<String>,
     /// The Crawl Analysis steps that ran on these results; `None` before it has run.
     pub(crate) analysed: Option<BTreeSet<Step>>,
+    /// URLs queued to be crawled again. Their old rows stay until the new ones are read.
+    replacing: HashSet<String>,
 }
 
 /// How often a site in trouble is asked for its robots.txt before the crawl goes on without one.
@@ -277,6 +279,7 @@ impl Shared {
             passwords_wanted: VecDeque::new(),
             passwords_asked: HashSet::new(),
             analysed: None,
+            replacing: HashSet::new(),
         }
     }
 
@@ -346,6 +349,7 @@ impl Shared {
             self.end();
             self.pagespeed.dismiss();
             self.ai.all().for_each(crate::requests::Queue::dismiss);
+            self.replacing.clear();
             self.state = SpiderState::Idle;
         }
         self.state == SpiderState::Idle
@@ -657,6 +661,7 @@ impl Session {
                     let mut s = self.lock();
                     s.state = SpiderState::Idle;
                     s.queue.clear();
+                    s.replacing.clear();
                     s.ended = Some(Instant::now());
                     return Err(e);
                 }
@@ -746,6 +751,7 @@ impl Session {
         }
         s.state = SpiderState::Idle;
         s.queue.clear();
+        s.replacing.clear();
         s.in_flight = 0;
     }
 
@@ -818,15 +824,19 @@ impl Session {
                 return Err("There is no crawl to crawl URLs again in".into());
             }
             s.take_settings()?;
-            let jobs: Vec<Job> = addresses
-                .iter()
-                .filter_map(|a| s.data.crawled(a))
+            let mut jobs: Vec<Job> = Vec::new();
+            for a in addresses {
+                let Some(r) = s.data.crawled(a) else { continue };
                 // A malformed address can't be requested; its row (and the reason) stays as is.
-                .filter(|r| Url::parse(&r.address).is_ok())
-                .map(|r| Job { url: r.address.clone(), role: Role::Page, depth: r.crawl_depth, internal: r.internal, explore: true, hops: 0, tries: 0 })
-                .collect();
-            let gone: HashSet<&str> = jobs.iter().map(|j| j.url.as_str()).collect();
-            take_out(&mut s.data, &gone);
+                // One already queued to be crawled again is left to that crawl.
+                if Url::parse(&r.address).is_err() || s.replacing.contains(&r.address) {
+                    continue;
+                }
+                let job = Job { url: r.address.clone(), role: Role::Page, depth: r.crawl_depth, internal: r.internal, explore: true, hops: 0, tries: 0 };
+                // The old rows stay until the new ones are read, so a stop or a browser that won't start loses nothing.
+                s.replacing.insert(job.url.clone());
+                jobs.push(job);
+            }
             for j in &jobs {
                 s.throttle.forget(Some(host_of(&j.url)));
             }
@@ -1724,6 +1734,10 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
 
 /// Folds one fetched URL into the crawl and queues what it links to.
 fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start: &Url) {
+    if s.replacing.remove(&job.url) {
+        // The new row has been read, so the old one and its links go now.
+        take_out(&mut s.data, &HashSet::from([job.url.as_str()]));
+    }
     let Outcome { mut record, scanned, sitemap } = outcome;
     let rules = s.rules.clone();
     let from = record.address.clone();

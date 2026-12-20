@@ -130,6 +130,8 @@ struct Reader<'a> {
 impl Reader<'_> {
     /// The n-grams of a text. None goes over the end of a sentence or a line.
     fn ngrams(&self, text: &str) -> Vec<String> {
+        // A constant pattern: it compiles, and the unit tests below run it.
+        #[allow(clippy::expect_used, reason = "constant pattern, checked by the unit tests")]
         static END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n|[.?!]\s").expect("a valid pattern"));
         let mut out = Vec::new();
         for sentence in END.split(text) {
@@ -145,6 +147,8 @@ impl Reader<'_> {
 
     /// The words of a sentence in lower case, without the marks around them.
     fn words_of(&self, sentence: &str) -> Vec<String> {
+        // A constant pattern: it compiles, and the unit tests below run it.
+        #[allow(clippy::expect_used, reason = "constant pattern, checked by the unit tests")]
         static MARKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[\[\](){}<>:;,"“”‘?!]|\B['’]|['’]\B"#).expect("a valid pattern"));
         let plain = MARKS.replace_all(sentence, " ");
         let ends = |c: char| c.is_whitespace() || "•-'‘’.".contains(c);

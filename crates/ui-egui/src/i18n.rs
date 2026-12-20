@@ -243,9 +243,27 @@ pub fn message(msg: &str) -> String {
     }
 }
 
-/// [`tr`], with `{0}`, `{1}`... in the translation filled in from `args`.
+/// [`tr`], with `{0}`, `{1}`... in the translation filled in from `args`. Each argument is put in
+/// during one pass over the translation, so a value that contains a placeholder is shown as it is.
 pub fn tr_args(english: &str, args: &[&str]) -> String {
-    args.iter().enumerate().fold(tr(english), |s, (i, a)| s.replace(&format!("{{{i}}}"), a))
+    let t = tr(english);
+    let mut out = String::with_capacity(t.len());
+    let mut rest = t.as_str();
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        match after[..close].parse::<usize>().ok().and_then(|i| args.get(i)) {
+            Some(a) => out.push_str(a),
+            None => out.push_str(&rest[open..open + close + 2]),
+        }
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A number with `places` decimals, written with the interface language's decimal mark
@@ -297,6 +315,12 @@ mod tests {
         let out = tr_in(Lang::Turkish, "Over 61 Characters");
         assert_ne!(out, "Over 61 Characters");
         assert!(out.contains("61"));
+    }
+
+    #[test]
+    fn an_argument_is_not_filled_in_again() {
+        // The first argument looks like the second placeholder; it must be shown as it is.
+        assert_eq!(tr_args("{0} of {1}", &["{1}", "x"]), "{1} of x");
     }
 
     #[test]

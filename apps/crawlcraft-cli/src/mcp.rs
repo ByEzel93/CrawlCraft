@@ -668,10 +668,7 @@ impl Crawler {
                 }))
             }
             "segments" => {
-                let view = match str_arg(args, "view") {
-                    Some(v) => View::from_id(v).ok_or_else(|| format!("There is no view `{v}`"))?,
-                    None => View::default(),
-                };
+                let view = view_arg(args)?;
                 let config = s.config();
                 let a = s.analysis();
                 if a.segments.is_empty() {

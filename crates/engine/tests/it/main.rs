@@ -1706,7 +1706,8 @@ fn repeated_x_robots_tag_and_refresh_lines_are_all_read() {
     let mut s = Session::default();
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
     s.wait(|_| {});
-    let status = |s: &Session, address: &str| s.with_data(|d| d.records.iter().find(|r| r.address == address).map(|r| r.indexability_status.clone())).expect("record");
+    let status =
+        |s: &Session, address: &str| s.with_data(|d| d.records.iter().find(|r| r.address == address).map(|r| r.indexability_status.clone())).expect("record");
     let robots = status(&s, &format!("{base}/"));
     assert!(robots.contains("noindex"), "the second X-Robots-Tag line counts: {robots:?}");
     let refresh = status(&s, &format!("{base}/refresh"));

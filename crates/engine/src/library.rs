@@ -193,6 +193,11 @@ pub fn list(dir: &Path) -> Vec<(String, Entry)> {
     v
 }
 
+/// What the index says about crawl `id`.
+pub(crate) fn entry(dir: &Path, id: &str) -> Option<Entry> {
+    read_index(dir).ok()?.remove(id)
+}
+
 /// The projects in the library, by name.
 pub fn projects(dir: &Path) -> Projects {
     read(dir, PROJECTS).unwrap_or_default()
@@ -207,6 +212,13 @@ pub fn free_space(dir: &Path) -> Option<u64> {
 /// A name for a crawl from its start URL: the host, or "Crawl" for a list.
 fn default_name(start: Option<&str>) -> String {
     start.and_then(|s| url::Url::parse(s).ok()).and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| "Crawl".into())
+}
+
+impl Entry {
+    /// Whether somebody gave the crawl a name, rather than it having the one it was first saved with.
+    pub(crate) fn is_named(&self) -> bool {
+        self.name != default_name(self.start.as_deref())
+    }
 }
 
 impl Session {
@@ -245,6 +257,7 @@ impl Session {
             index.insert(id.to_string(), entry);
             Ok(())
         })?;
+        self.lock().in_library = Some((dir.to_path_buf(), id.to_string()));
         Ok(urls)
     }
 

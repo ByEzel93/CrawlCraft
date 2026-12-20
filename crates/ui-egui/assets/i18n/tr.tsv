@@ -1250,6 +1250,7 @@ Example:	Örnek:
 Date	Tarih
 Date and Time	Tarih ve Saat
 Report Name	Rapor Adı
+Project	Proje
 Exports are written to the Downloads folder. A file with the same name is replaced.	Dışa aktarılan dosyalar İndirilenler klasörüne yazılır. Aynı adlı bir dosya varsa yerine yazılır.
 Memory	Bellek
 Database	Veritabanı

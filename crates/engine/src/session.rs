@@ -29,6 +29,7 @@ use url::Url;
 use crate::auth;
 use crate::cdp::{Gate, Pass};
 use crate::charset;
+use crate::export_name::CrawlNames;
 use crate::fetch::{self, Failure, Fetched};
 use crate::frontier::{Frontier, host_of};
 use crate::overview::FilterCounts;
@@ -43,6 +44,9 @@ pub enum CrawlMode {
     Spider,
     List,
 }
+
+/// How [`Shared::started_at`] is written.
+const STARTED_AT: &str = "%Y-%m-%d %H:%M:%S";
 
 impl CrawlMode {
     pub const ALL: [CrawlMode; 2] = [CrawlMode::Spider, CrawlMode::List];
@@ -220,6 +224,8 @@ pub(crate) struct Shared {
     pub(crate) started: Option<Instant>,
     /// Wall-clock start of the crawl, "YYYY-MM-DD HH:MM:SS".
     pub(crate) started_at: Option<String>,
+    /// The library folder and id the crawl is saved as, once it is in the library.
+    pub(crate) in_library: Option<(std::path::PathBuf, String)>,
     /// When the crawl stopped or ran out of URLs; the clock stops there.
     pub(crate) ended: Option<Instant>,
     paused_for: Duration,
@@ -294,6 +300,7 @@ impl Shared {
             cookies: crawlcraft_core::cookies::Jar::default(),
             started: None,
             started_at: None,
+            in_library: None,
             ended: None,
             paused_for: Duration::ZERO,
             paused_at: None,
@@ -499,12 +506,31 @@ impl Session {
         self.lock().start.as_ref().map(|u| u.to_string())
     }
 
-    /// Reads the crawl data under the lock.
     /// When the crawl started ("YYYY-MM-DD HH:MM:SS"), if one has.
     pub fn started_at(&self) -> Option<String> {
         self.lock().started_at.clone()
     }
 
+    /// What an export's file name can say about the crawl.
+    pub fn names(&self) -> CrawlNames {
+        let (start, mode, started, saved) = {
+            let s = self.lock();
+            (s.start.clone(), s.mode, s.started_at.clone(), s.in_library.clone())
+        };
+        let entry = saved.and_then(|(dir, id)| crate::library::entry(&dir, &id));
+        let given = entry.as_ref().filter(|e| e.is_named()).map(|e| e.name.clone());
+        CrawlNames {
+            domain: match (mode, &start) {
+                (CrawlMode::List, Some(_)) => mode.label().to_lowercase(),
+                (_, start) => start.as_ref().and_then(Url::host_str).unwrap_or_default().to_string(),
+            },
+            name: given.or_else(|| start.map(|u| crate::export_name::crawl_name(u.as_str()))).unwrap_or_default(),
+            project: entry.and_then(|e| e.project).unwrap_or_default(),
+            started: started.and_then(|t| chrono::NaiveDateTime::parse_from_str(&t, STARTED_AT).ok()).unwrap_or_else(|| chrono::Local::now().naive_local()),
+        }
+    }
+
+    /// Reads the crawl data under the lock.
     pub fn with_data<R>(&self, f: impl FnOnce(&CrawlData) -> R) -> R {
         f(&self.lock().data)
     }
@@ -1071,7 +1097,8 @@ fn begin(s: &mut Shared, mode: CrawlMode, start: &Url) -> Result<(), String> {
     s.stop = false;
     s.state = SpiderState::Active;
     s.started = Some(Instant::now());
-    s.started_at = Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
+    s.started_at = Some(chrono::Local::now().format(STARTED_AT).to_string());
+    s.in_library = None;
     Ok(())
 }
 

@@ -196,6 +196,41 @@ fn the_library_knows_how_far_a_crawl_got() {
 }
 
 #[test]
+fn export_names_follow_the_crawl_in_the_library() {
+    use crawlcraft_engine::library;
+    let base = serve();
+    let dir = std::env::temp_dir().join(format!("crawlcraft-names-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let of = |s: &Session| {
+        let n = s.names();
+        (n.domain, n.name, n.project)
+    };
+    let made = crawlcraft_engine::export_name::crawl_name(&format!("{base}/"));
+    let host = "127.0.0.1".to_string();
+    assert_eq!(of(&s), (host.clone(), made.clone(), String::new()));
+    s.save_to_library(&dir, "a", false).expect("save");
+    assert_eq!(of(&s), (host.clone(), made.clone(), String::new()), "nobody named it yet");
+    library::rename(&dir, "a", "Spring").expect("rename");
+    library::new_project(&dir, "Shop", &["a".into()]).expect("project");
+    assert_eq!(of(&s), (host.clone(), "Spring".into(), "Shop".into()));
+
+    let mut opened = Session::default();
+    opened.dispatch(Command::LibraryOpen { dir: dir.clone(), id: "a".into() }).expect("open");
+    assert_eq!(of(&opened), (host, "Spring".into(), "Shop".into()));
+    assert_eq!(opened.names().started, s.names().started, "the crawl's own time, not now");
+
+    opened.dispatch(Command::StartList(format!("{base}/linked"))).expect("list");
+    opened.wait(|_| {});
+    let (domain, name, project) = of(&opened);
+    assert_eq!((domain.as_str(), project.as_str()), ("list", ""), "a new crawl isn't the one in the library");
+    assert_ne!(name, "Spring");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn removed_urls_leave_the_results_with_their_links() {
     let base = serve();
     let mut s = Session::default();

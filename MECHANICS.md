@@ -556,7 +556,7 @@ and writes one CSV per supported tab, then prints the issues.
       Reset to default; Focus mode, see below), Language (System follows the
       computer's language, or a fixed one), Network (an HTTP proxy with address, port and optional
       user name and password, for the crawl and the browser alike; Use IPv4 only, on by default), Export Filename (a pattern with the
-      tokens Date, Date and Time, Domain, Crawl Name and Report Name, an example line and Reset),
+      tokens Date, Date and Time, Domain, Crawl Name, Project and Report Name, an example line and Reset),
       Storage Mode (two options: Crawl library, the default, which saves each crawl to a folder you choose, or Memory only) and Embedded Browser (find Chrome or
       Chromium, or use a chosen file; used for JavaScript rendering) and Trusted Certificates
       (add PEM or DER files, one or more certificates each; each is listed with who it was issued
@@ -1047,8 +1047,9 @@ when a Retry-After is over two minutes (on).
 - Several tabs' filters, bulk exports and reports, the two sitemaps and the crawl are written in one go: sitemaps
   first, then tabs, bulk exports, reports and the crawl. One that fails doesn't hold up the others.
 - By default they go to a new folder named after the date and time; or over the files of the folder itself.
-- File names follow a pattern, as every export's do: the tokens date, datetime, domain, crawlname and report, in any
-  letter case. An unknown token stays as written; one with nothing to say takes a `-`, `_` or `.` beside it along.
+- File names follow a pattern, as every export's do: the tokens date, datetime, domain, crawlname, project and report, in
+  any letter case. The date is when the crawl started; the name and the project are those of File › Crawls (a crawl that was
+  never renamed is named after its start address); for a list the domain is `list`. An unknown token stays as written; one with nothing to say takes a `-`, `_` or `.` beside it along.
   Here the pattern must hold the report's name.
 - "All" issues includes the files of each kind, so those aren't written twice.
 - Our choices: presets are kept in `export_presets.json` in the settings folder, and one saved to a file is what

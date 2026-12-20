@@ -8,7 +8,7 @@ use crawlcraft_core::{Analysis, FilterId, TabId, Thresholds};
 use serde::{Deserialize, Serialize};
 
 use crate::bulk::Bulk;
-use crate::export_name::{self, NameParts};
+use crate::export_name::{self, CrawlNames, NameParts};
 use crate::reports::Report;
 use crate::session::Session;
 
@@ -183,8 +183,7 @@ pub struct Run {
     pattern: String,
     overwrite: bool,
     skip_empty: bool,
-    start: Option<String>,
-    now: chrono::DateTime<chrono::Local>,
+    crawl: CrawlNames,
     pub total: usize,
     pub written: usize,
     /// Exports without a row, left out.
@@ -214,8 +213,7 @@ impl Run {
             pattern: m.pattern.clone(),
             overwrite: m.overwrite,
             skip_empty: m.skip_empty,
-            start: s.start_url(),
-            now,
+            crawl: s.names(),
             written: 0,
             empty: 0,
             failed,
@@ -231,7 +229,7 @@ impl Run {
     pub fn step(&mut self, s: &mut Session) -> bool {
         let Some(step) = self.steps.pop_front() else { return false };
         let (report, ext) = step.file();
-        let parts = NameParts { report: &report, start: self.start.as_deref(), now: self.now };
+        let parts = NameParts { report: &report, crawl: &self.crawl };
         let path = self.folder.join(export_name::file_name(&self.pattern, &parts, ext));
         match step.write(s, &path, self.overwrite) {
             Ok(0) if self.skip_empty => {

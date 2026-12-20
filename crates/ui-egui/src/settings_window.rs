@@ -436,10 +436,9 @@ fn network(shell: &mut Shell, ui: &mut Ui) {
 }
 
 fn export_name(shell: &mut Shell, ui: &mut Ui) {
-    let start = shell.session.start_url();
     let d = &mut shell.settings.draft;
     card(ui, "", None, |ui| {
-        crate::multi_window::pattern(ui, &mut d.export_name, start.as_deref());
+        crate::multi_window::pattern(ui, &mut d.export_name);
     });
     note(ui, Note::Info, &tr("Exports are written to the Downloads folder. A file with the same name is replaced."), |_| {});
 }

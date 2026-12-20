@@ -94,7 +94,7 @@ impl Renderer {
 
     fn open(&self, url: &str, content_type: &str, config: &CrawlConfig, gate: Option<Gate<'_>>, read: bool) -> Result<Rendered, String> {
         let r = &config.render;
-        let timeout = Duration::from_secs(config.response_timeout_secs.max(5) + r.ajax_timeout_secs.ceil() as u64);
+        let timeout = render_timeout(config);
         let mut tab = self.browser.new_page(timeout)?;
         let fail = |e: String| format!("JavaScript rendering failed: {e}");
         let mut out = (|| {
@@ -259,6 +259,14 @@ fn metrics(tab: &mut Page, r: &crawlcraft_core::RenderConfig, width: u32, height
 
 fn string(tab: &mut Page, js: &str) -> Result<String, String> {
     Ok(tab.evaluate(js)?.as_str().map(str::to_string).unwrap_or_default())
+}
+
+/// How long a page may take: the response timeout, plus the AJAX wait. The wait is held to the
+/// five minutes the UI allows (and [`wait`] keeps to), and the sum saturates, so a profile's huge
+/// value can't wrap or panic.
+fn render_timeout(config: &CrawlConfig) -> Duration {
+    let ajax = config.render.ajax_timeout_secs.clamp(0.0, 300.0).ceil() as u64;
+    Duration::from_secs(config.response_timeout_secs.max(5).saturating_add(ajax))
 }
 
 fn wait(tab: &mut Page, how: RenderWait, timeout_secs: f32) {
@@ -440,5 +448,13 @@ mod tests {
             ]
         );
         assert_eq!((found[0].size, found[0].transferred, found[0].content_type.as_str()), (1800, 900, "text/css"));
+    }
+
+    #[test]
+    fn a_huge_ajax_wait_from_a_profile_is_held_to_five_minutes() {
+        let c = CrawlConfig::from_json(r#"{"render": {"ajax_timeout_secs": 1e30}}"#).expect("reads");
+        assert_eq!(render_timeout(&c), Duration::from_secs(20 + 300));
+        let c = CrawlConfig { response_timeout_secs: u64::MAX, ..c };
+        assert_eq!(render_timeout(&c), Duration::from_secs(u64::MAX));
     }
 }

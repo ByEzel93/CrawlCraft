@@ -40,6 +40,15 @@ pub fn path_for(u: &Url, html: bool) -> PathBuf {
     out
 }
 
+/// Where a page's Markdown goes: the archive's path with `.md` in place of a closing `.html` or
+/// added after any other ending, so `/docs/1.0` and `/docs/1.1`
+/// (or `/post.php` and `/post.asp`) don't come to one name.
+pub fn markdown_path_for(u: &Url) -> PathBuf {
+    let path = path_for(u, true);
+    let text = path.to_string_lossy();
+    PathBuf::from(format!("{}.md", text.strip_suffix(".html").unwrap_or(&text)))
+}
+
 /// Which address owns each saved path, for one crawl (or one export). Two addresses can come to
 /// one name (`/about` and `/about.html`, `/a+b` and `/a_b`, names cut at 120 characters, `/About`
 /// and `/about` where file names ignore case); the first keeps it and a later one gets a marked
@@ -116,6 +125,15 @@ mod tests {
         assert_ne!(p("https://a.test/list?page=2", true), p("https://a.test/list?page=3", true), "each query gets its own file");
         let odd = p("https://a.test/%2e%2e/%2E%2E/a%20b/..%2fetc", true);
         assert!(!odd.split('/').any(|s| s == ".." || s == "."), "nothing climbs out: {odd}");
+    }
+
+    #[test]
+    fn markdown_paths_keep_dotted_last_parts_apart() {
+        let m = |u: &str| markdown_path_for(&Url::parse(u).expect("url"));
+        assert_ne!(m("https://a.test/docs/1.0"), m("https://a.test/docs/1.1"));
+        assert_ne!(m("https://a.test/post.php"), m("https://a.test/post.asp"));
+        assert_eq!(m("https://a.test/docs/1.0").to_string_lossy().replace('\\', "/"), "a.test/docs/1.0.md");
+        assert_eq!(m("https://a.test/about").to_string_lossy().replace('\\', "/"), "a.test/about.md");
     }
 
     #[test]

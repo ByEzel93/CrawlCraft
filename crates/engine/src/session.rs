@@ -2011,7 +2011,7 @@ fn save_markdown(shared: &Mutex<Shared>, config: &CrawlConfig, area: &crawlcraft
     }
     let title = r.titles.first().map(String::as_str).unwrap_or_default();
     if let Some(text) = crawlcraft_core::markdown::page(html, title, &r.address, base, area, options) {
-        let path = lock(shared).markdown_paths.claim(url.as_str(), crawlcraft_core::archive::path_for(url, true).with_extension("md"));
+        let path = lock(shared).markdown_paths.claim(url.as_str(), crawlcraft_core::archive::markdown_path_for(url));
         save_response(shared, &options.folder, &path, url, Ok(text.as_bytes()));
     }
 }

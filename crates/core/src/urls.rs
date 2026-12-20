@@ -171,15 +171,15 @@ fn percent_decode(s: &str) -> Vec<u8> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
-    while i < b.len() {
+    while let Some(&byte) = b.get(i) {
         let hex = b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (b[i], hex) {
+        match (byte, hex) {
             (b'%', Some(v)) => {
                 out.push(v);
                 i += 3;
             }
             _ => {
-                out.push(b[i]);
+                out.push(byte);
                 i += 1;
             }
         }
@@ -245,7 +245,7 @@ pub fn has_parameters(s: &str) -> bool {
 pub fn has_repetitive_path(s: &str) -> bool {
     let Ok(u) = Url::parse(s) else { return false };
     let segs: Vec<&str> = u.path().split('/').filter(|p| !p.is_empty()).collect();
-    segs.iter().enumerate().any(|(i, a)| segs[i + 1..].contains(a))
+    segs.iter().enumerate().any(|(i, a)| segs.iter().skip(i + 1).any(|b| b == a))
 }
 
 /// A space in the address, written raw or as `%20` or `+` in the path.
@@ -284,8 +284,9 @@ fn percent_decoded_has_non_ascii(s: &str) -> bool {
     let b = s.as_bytes();
     let mut i = 0;
     while i + 2 < b.len() {
-        if b[i] == b'%' {
-            if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("00"), 16)
+        if b.get(i) == Some(&b'%') {
+            let hex = b.get(i + 1..i + 3).and_then(|digits| std::str::from_utf8(digits).ok()).unwrap_or("00");
+            if let Ok(v) = u8::from_str_radix(hex, 16)
                 && v >= 0x80
             {
                 return true;

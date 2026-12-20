@@ -213,13 +213,13 @@ impl SitemapExport {
                 let old = modified(r).is_some_and(|d| now.signed_duration_since(d) >= chrono::Duration::days(1));
                 Some(if old { Frequency::Monthly } else { Frequency::Daily })
             }
-            ChangeFrequency::Depth => Some(self.frequencies[level(r)]),
+            ChangeFrequency::Depth => self.frequencies.get(level(r)).copied(),
         }
     }
 
     /// The `<priority>` of `r`, within [`PRIORITIES`].
     pub fn priority_of(&self, r: &PageRecord) -> Option<f32> {
-        self.priority.then(|| self.priorities[level(r)].clamp(*PRIORITIES.start(), *PRIORITIES.end()))
+        self.priority.then(|| self.priorities.get(level(r)).copied()).flatten().map(|p| p.clamp(*PRIORITIES.start(), *PRIORITIES.end()))
     }
 }
 

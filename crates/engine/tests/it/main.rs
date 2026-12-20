@@ -1,5 +1,11 @@
 //! Engine integration tests against a small local HTTP server.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test helpers: a failed setup step should panic and fail the test, and a reply's JSON is read by key"
+)]
+
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 
@@ -1767,8 +1773,8 @@ fn a_respected_noindex_page_is_followed_but_left_out_of_the_results() {
     again.stop();
 }
 
-/// A page whose origin sends one X-Robots-Tag and Refresh line, and a CDN adds a second of each.
-fn serve_repeated_headers() -> String {
+/// A site whose every page is `body`, with the headers `extra` gives for its path.
+fn serve_headers(body: &'static str, extra: fn(&str) -> &'static str) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
     std::thread::spawn(move || {
@@ -1781,22 +1787,50 @@ fn serve_repeated_headers() -> String {
                 line.clear();
             }
             let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
-            let extra = match path.as_str() {
-                "/" => "X-Robots-Tag: noarchive\r\nX-Robots-Tag: noindex\r\n",
-                "/refresh" => "Refresh: 5\r\nRefresh: 0; url=/after\r\n",
-                _ => "",
-            };
-            let body = "<html><body><a href=\"/refresh\">page</a></body></html>";
+            let extra = extra(&path);
+            let kind = if path.ends_with(".pdf") { "application/pdf" } else { "text/html" };
             let mut s = &stream;
-            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}", body.len());
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}", body.len());
         }
     });
     format!("http://{addr}")
 }
 
 #[test]
+fn the_link_header_names_canonicals_pagination_and_hreflang() {
+    const BODY: &str = "<head><link rel=\"canonical\" href=\"/html\"></head><body><a href=\"/a.pdf\">pdf</a></body>";
+    let base = serve_headers(BODY, |path| match path {
+        "/" => "Link: </http>; rel=canonical, </second>; rel=canonical\r\nLink: </2>; rel=\"next\", </0>; rel=previous, </de>; rel=alternate; hreflang=de\r\n",
+        "/a.pdf" => "Link: </a>; rel=\"canonical\"\r\n",
+        "/html" => "Link: </b>; rel=canonical; media=print\r\n",
+        _ => "",
+    });
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    s.with_data(|d| {
+        let page = |path: &str| d.get(&format!("{base}{path}")).expect("the page was crawled");
+        let home = page("/");
+        assert_eq!(home.canonicals, [format!("{base}/html"), format!("{base}/http")], "the header's first comes after the HTML's");
+        assert_eq!((&home.rel_next, &home.rel_prev), (&vec![format!("{base}/2")], &vec![format!("{base}/0")]));
+        assert_eq!(home.hreflang.first().map(|h| h.code.as_str()), Some("de"));
+        assert_eq!(page("/a.pdf").canonicals, [format!("{base}/a")], "a PDF has only the header");
+        let invalid = page("/html");
+        assert!(invalid.audit.canonical_invalid_attr && invalid.canonicals.len() == 1, "a canonical for print isn't one");
+        let mut types: Vec<&str> = d.links.iter().filter(|l| l.from == home.address).map(|l| l.type_label()).collect();
+        types.sort_unstable();
+        assert_eq!(types, ["HTML Canonical", "HTTP Canonical", "HTTP Hreflang", "HTTP Rel Next", "HTTP Rel Prev", "Hyperlink"]);
+    });
+}
+
+#[test]
 fn repeated_x_robots_tag_and_refresh_lines_are_all_read() {
-    let base = serve_repeated_headers();
+    let base = serve_headers("<html><body><a href=\"/refresh\">page</a></body></html>", |path| match path {
+        // The origin sends one line of each, and a CDN adds a second.
+        "/" => "X-Robots-Tag: noarchive\r\nX-Robots-Tag: noindex\r\n",
+        "/refresh" => "Refresh: 5\r\nRefresh: 0; url=/after\r\n",
+        _ => "",
+    });
     let mut s = Session::default();
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
     s.wait(|_| {});

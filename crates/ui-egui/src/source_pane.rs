@@ -68,7 +68,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, record: Option<&PageRecord>) {
     if both && shell.source.differences {
         let s = &mut shell.source;
         let html = s.kind == PageFile::Source;
-        let text = |i: usize| s.sides[i].as_ref().map(CodeText::text).unwrap_or_default();
+        let text = |i: usize| s.sides.get(i).and_then(Option::as_ref).map(CodeText::text).unwrap_or_default();
         let shown = s.comparison.get_or_insert_with(|| Comparison::new(text(0), text(1), html));
         if shown.is_empty() {
             return placeholder(&mut body, &tr("Rendering changed nothing here"));
@@ -158,13 +158,13 @@ fn side(shell: &mut Shell, ui: &mut Ui, r: &PageRecord, i: usize, kept: bool) {
     let kind = shell.source.kind;
     let mut export = false;
     let mut controls = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.5, Theme::BAR_INSET))).layout(Layout::left_to_right(Align::Center)));
-    controls.label(egui::RichText::new(tr(["Original", "Rendered"][i])).font(Theme::bold(Theme::FONT)));
+    controls.label(egui::RichText::new(tr(["Original", "Rendered"].get(i).copied().unwrap_or_default())).font(Theme::bold(Theme::FONT)));
     controls.with_layout(Layout::right_to_left(Align::Center), |ui| {
         let s = &mut shell.source;
-        let Some(code) = s.sides[i].as_mut() else { return };
+        let Some(code) = s.sides.get_mut(i).and_then(Option::as_mut) else { return };
         export = light_button(ui, &tr("Export"), 94.5, Glyph::Upload, true).on_hover_text(tr("Save this text to a file in Downloads")).clicked();
         separator(ui, Theme::CONTROL_HEIGHT);
-        let reading = kind == PageFile::Markdown && s.preview[i];
+        let reading = kind == PageFile::Markdown && s.preview.get(i).copied().unwrap_or(false);
         if !reading {
             let (hit, n) = code.found();
             if toggle_button(ui, "›", false).on_hover_text(tr("Next")).clicked() {
@@ -176,7 +176,7 @@ fn side(shell: &mut Shell, ui: &mut Ui, r: &PageRecord, i: usize, kept: bool) {
             // Room for the count, and for the preview's button.
             let beside = if kind == PageFile::Markdown { 160.0 } else { 70.0 };
             let width = (ui.available_width() - beside).clamp(60.0, 200.0);
-            let field = search_field(ui, &mut code.search, width, ["source_search", "rendered_search"][i], &tr("Search..."));
+            let field = search_field(ui, &mut code.search, width, ["source_search", "rendered_search"].get(i).copied().unwrap_or_default(), &tr("Search..."));
             code.find();
             if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                 code.step(!ui.input(|i| i.modifiers.shift));
@@ -187,13 +187,16 @@ fn side(shell: &mut Shell, ui: &mut Ui, r: &PageRecord, i: usize, kept: bool) {
                 ui.label(egui::RichText::new(format!("{hit}/{n}")).color(Theme::c().text_muted));
             }
         }
-        if kind == PageFile::Markdown && toggle_button(ui, &tr("Preview"), reading).clicked() {
-            s.preview[i] = !reading;
+        if kind == PageFile::Markdown
+            && toggle_button(ui, &tr("Preview"), reading).clicked()
+            && let Some(preview) = s.preview.get_mut(i)
+        {
+            *preview = !reading;
         }
     });
     ui.painter().hline(full.x_range(), bar.bottom(), Stroke::new(1.0, Theme::c().border_faint));
     if export {
-        let name = ["view_source_original", "view_source_rendered"][i];
+        let name = ["view_source_original", "view_source_rendered"].get(i).copied().unwrap_or_default();
         let ext = match kind {
             PageFile::Text => "txt",
             PageFile::Markdown => "md",
@@ -204,16 +207,19 @@ fn side(shell: &mut Shell, ui: &mut Ui, r: &PageRecord, i: usize, kept: bool) {
     }
     let mut body = ui.new_child(egui::UiBuilder::new().max_rect(full.with_min_y(bar.bottom() + 1.0)));
     let s = &mut shell.source;
-    let Some(code) = s.sides[i].as_mut() else {
+    let Some(code) = s.sides.get_mut(i).and_then(Option::as_mut) else {
         let why = match (kept, kind) {
-            (false, _) => ["The original HTML isn't kept with this configuration", "The rendered HTML isn't kept with this configuration"][i],
+            (false, _) => ["The original HTML isn't kept with this configuration", "The rendered HTML isn't kept with this configuration"]
+                .get(i)
+                .copied()
+                .unwrap_or_default(),
             (true, PageFile::Source) => "No HTML was kept for this URL.",
             _ => "The page has no visible content",
         };
         return placeholder(&mut body, &tr(why));
     };
     body.painter().rect_filled(body.max_rect(), 0.0, Theme::c().surface);
-    if kind == PageFile::Markdown && s.preview[i] {
+    if kind == PageFile::Markdown && s.preview.get(i).copied().unwrap_or(false) {
         egui::ScrollArea::vertical().id_salt(("markdown", i)).auto_shrink(false).show(&mut body, |ui| {
             egui::Frame::new().inner_margin(10.0).show(ui, |ui| crate::markdown::show(ui, code.text()));
         });

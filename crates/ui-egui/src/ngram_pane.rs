@@ -132,21 +132,26 @@ impl Rows {
         if self.made.as_ref() == Some(&now) {
             return false;
         }
-        let fits = |(cells, counts): &(Vec<String>, Counts)| (source.is_none() || counts.uses(source) > 0) && search.wants(|c| cells[c].clone());
-        self.shown = (0..self.all.len()).filter(|&i| fits(&self.all[i])).collect();
+        let fits = |(cells, counts): &(Vec<String>, Counts)| {
+            (source.is_none() || counts.uses(source) > 0) && search.wants(|c| cells.get(c).cloned().unwrap_or_default())
+        };
+        self.shown = (0..self.all.len()).filter(|&i| self.all.get(i).is_some_and(fits)).collect();
         // Equal rows follow the first column.
-        self.shown.sort_by(|&a, &b| self.all[a].0.cmp(&self.all[b].0));
-        widgets::sort_by_column(&mut self.shown, sort, |&i, col| self.all[i].0.get(col).cloned().unwrap_or_default());
+        self.shown.sort_by(|&a, &b| self.all.get(a).map(|row| &row.0).cmp(&self.all.get(b).map(|row| &row.0)));
+        widgets::sort_by_column(&mut self.shown, sort, |&i, col| self.all.get(i).and_then(|row| row.0.get(col)).cloned().unwrap_or_default());
         self.made = Some(now);
         true
     }
 
     fn cell(&self, row: usize, col: usize) -> String {
-        self.shown.get(row).and_then(|&i| self.all[i].0.get(col)).cloned().unwrap_or_default()
+        self.shown.get(row).and_then(|&i| self.all.get(i)).and_then(|row| row.0.get(col)).cloned().unwrap_or_default()
     }
 
     fn export(&self, headers: &[&str]) -> Table {
-        Table { headers: headers.iter().map(|h| (*h).to_string()).collect(), rows: self.shown.iter().map(|&i| self.all[i].0.clone()).collect() }
+        Table {
+            headers: headers.iter().map(|h| (*h).to_string()).collect(),
+            rows: self.shown.iter().filter_map(|&i| self.all.get(i)).map(|row| row.0.clone()).collect(),
+        }
     }
 }
 
@@ -342,8 +347,14 @@ fn list_pages(shell: &mut Shell, ctx: &egui::Context, urls: &[String]) {
 }
 
 fn show_cloud(s: &mut State, ui: &mut Ui) {
-    let mut words: Vec<(usize, &str, u32)> =
-        s.grams.shown.iter().enumerate().map(|(row, &i)| (row, s.grams.all[i].0[0].as_str(), s.grams.all[i].1.uses(s.source))).filter(|w| w.2 > 0).collect();
+    let mut words: Vec<(usize, &str, u32)> = s
+        .grams
+        .shown
+        .iter()
+        .enumerate()
+        .filter_map(|(row, &i)| s.grams.all.get(i).map(|(cells, counts)| (row, cells.first().map_or("", String::as_str), counts.uses(s.source))))
+        .filter(|w| w.2 > 0)
+        .collect();
     words.sort_by(|a, b| b.2.cmp(&a.2).then(a.1.cmp(b.1)));
     words.truncate(word_cloud::WORDS);
     let given: Vec<(&str, u32)> = words.iter().map(|w| (w.1, w.2)).collect();

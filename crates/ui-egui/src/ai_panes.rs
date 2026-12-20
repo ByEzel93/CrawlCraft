@@ -172,7 +172,7 @@ fn prompts_part(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
     }
     let Some(i) = st.open.filter(|i| c.ai.prompts.get(*i).is_some_and(|x| x.provider == p)) else { return };
     let segments: Vec<String> = c.segments.iter().map(|s| s.name.trim().to_string()).collect();
-    let mut x = c.ai.prompts[i].clone();
+    let Some(mut x) = c.ai.prompts.get(i).cloned() else { return };
     section(ui, &x.name.clone(), None, |ui| {
         ui.push_id(("ai_prompt", i), |ui| {
             what_to_send(ui, &mut x, &known);
@@ -182,7 +182,9 @@ fn prompts_part(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
             trial(ui, st, c, &x, i);
         });
     });
-    c.ai.prompts[i] = x;
+    if let Some(slot) = c.ai.prompts.get_mut(i) {
+        *slot = x;
+    }
 }
 
 /// One line a prompt, as a table; returns the prompt to remove.
@@ -199,10 +201,11 @@ fn list(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider, known: &[
         }
     });
     for i in 0..c.ai.prompts.len() {
-        if c.ai.prompts[i].provider != p {
+        let Some(current) = c.ai.prompts.get(i) else { continue };
+        if current.provider != p {
             continue;
         }
-        let mut x = c.ai.prompts[i].clone();
+        let mut x = current.clone();
         ui.push_id(("ai_row", i), |ui| {
             ui.horizontal(|ui| {
                 text(ui, &mut x.name, NAME, "Name", &tr("Enter name"));
@@ -227,7 +230,9 @@ fn list(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider, known: &[
                 }
             });
         });
-        c.ai.prompts[i] = x;
+        if let Some(slot) = c.ai.prompts.get_mut(i) {
+            *slot = x;
+        }
     }
     remove
 }

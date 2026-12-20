@@ -511,13 +511,14 @@ impl TabId {
             | TabId::H1
             | TabId::H2
             | TabId::Content
-            | TabId::Canonicals
             | TabId::Directives
             | TabId::Pagination
             | TabId::Hreflang
             | TabId::Links
             | TabId::Social
             | TabId::StructuredData => crawled_html && r.status_code < 300,
+            // A PDF names its canonical in the `Link` header.
+            TabId::Canonicals => r.internal && (r.is_html() || r.kind == ContentKind::Pdf) && (200..300).contains(&r.status_code),
             TabId::Amp => r.internal && r.status_code > 0,
             TabId::Validation => r.internal && (200..300).contains(&r.status_code),
             TabId::Mobile | TabId::Accessibility | TabId::JavaScript | TabId::CustomSearch | TabId::CustomExtraction => {
@@ -1370,8 +1371,10 @@ impl Analysis {
                     }
                 }
             }
-            if !seen.is_empty() {
-                self.outlinks.insert(page[0].from.clone(), n);
+            if !seen.is_empty()
+                && let Some(first) = page.first()
+            {
+                self.outlinks.insert(first.from.clone(), n);
             }
         }
     }
@@ -1855,6 +1858,7 @@ fn javascript(f: FilterId, r: &PageRecord) -> bool {
             let first = |v: &[String]| v.first().map(|s| s.trim().to_string());
             let only = |raw: &[String], now: &[String]| raw.is_empty() && !now.is_empty();
             let updated = |raw: &[String], now: &[String]| matches!((first(raw), first(now)), (Some(a), Some(b)) if a != b);
+            let html_canonicals = crate::page::by_origin(&r.canonicals, r.from_header.canonicals).0;
             let robots = |v: &[String], word: &str| v.iter().any(|m| m.to_ascii_lowercase().split([',', ' ']).any(|t| t == word || t == "none"));
             match f {
                 F::TitleJsOnly => only(&j.raw_titles, &r.titles),
@@ -1863,8 +1867,8 @@ fn javascript(f: FilterId, r: &PageRecord) -> bool {
                 F::H1JsUpdated => updated(&j.raw_h1, &r.h1),
                 F::MetaJsOnly => only(&j.raw_metas, &r.meta_descriptions),
                 F::MetaJsUpdated => updated(&j.raw_metas, &r.meta_descriptions),
-                F::CanonicalJsOnly => only(&j.raw_canonicals, &r.canonicals),
-                F::CanonicalMismatch => updated(&j.raw_canonicals, &r.canonicals),
+                F::CanonicalJsOnly => only(&j.raw_canonicals, html_canonicals) && r.from_header.canonicals == 0,
+                F::CanonicalMismatch => updated(&j.raw_canonicals, html_canonicals),
                 F::NoindexOnlyHtml => robots(&j.raw_meta_robots, "noindex") && !robots(&r.meta_robots, "noindex"),
                 F::NofollowOnlyHtml => robots(&j.raw_meta_robots, "nofollow") && !robots(&r.meta_robots, "nofollow"),
                 F::ContainsJsLinks => !j.js_outlinks.is_empty(),
@@ -2037,7 +2041,9 @@ fn widen(widths: &mut Vec<usize>, lens: impl Iterator<Item = usize>) {
         if widths.len() <= i {
             widths.resize(i + 1, 0);
         }
-        widths[i] = widths[i].max(n);
+        if let Some(width) = widths.get_mut(i) {
+            *width = (*width).max(n);
+        }
     }
 }
 
@@ -2081,12 +2087,13 @@ pub fn near_pairs<'a>(records: &'a [PageRecord], options: &AnalysisOptions, mut 
         for band in p.audit.minhash.chunks(rows).enumerate() {
             let Some(group) = buckets.get(&band).filter(|g| g.len() < 500) else { continue };
             for &j in group.iter().filter(|&&j| j > i) {
-                if std::mem::replace(&mut compared[j], i) == i {
+                if compared.get_mut(j).is_some_and(|last| std::mem::replace(last, i) == i) {
                     continue;
                 }
                 // Exact duplicates are listed under their own filter.
-                if let Some(Duplicate::Near(alike)) = options.duplicate(p, pages[j]) {
-                    found(p, pages[j], alike);
+                let Some(&other) = pages.get(j) else { continue };
+                if let Some(Duplicate::Near(alike)) = options.duplicate(p, other) {
+                    found(p, other, alike);
                 }
             }
         }
@@ -2095,16 +2102,16 @@ pub fn near_pairs<'a>(records: &'a [PageRecord], options: &AnalysisOptions, mut 
 
 /// The Flesch band of a reading-ease score.
 pub fn readability_band(score: f32) -> &'static str {
-    match score {
-        s if s >= 90.0 => "Very Easy",
-        s if s >= 80.0 => "Easy",
-        s if s >= 70.0 => "Fairly Easy",
-        s if s >= 60.0 => "Normal",
-        s if s >= 50.0 => "Fairly Hard",
-        s if s >= 30.0 => "Hard",
-        _ => "Very Hard",
-    }
+    READABILITY.get(readability_rank(score)).map_or("Very Hard", |b| b.1)
 }
+
+/// The place of a score's band from the easiest to the hardest, the order the column sorts in.
+pub fn readability_rank(score: f32) -> usize {
+    READABILITY.iter().take_while(|b| score < b.0).count()
+}
+
+/// Each readability band but the hardest, Very Hard, with the lowest score in it.
+const READABILITY: [(f32, &str); 6] = [(90.0, "Very Easy"), (80.0, "Easy"), (70.0, "Fairly Easy"), (60.0, "Normal"), (50.0, "Fairly Hard"), (30.0, "Hard")];
 
 /// Every reason an Indexability Status can give. Canonicalised, noindex and Unavailable After can
 /// apply together; the status then names each, with a comma between.

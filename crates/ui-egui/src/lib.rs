@@ -531,7 +531,7 @@ impl Shell {
             if let Some((_, asc)) = sort
                 && let Some(col) = cols.iter().copied().find(|c| heading.as_ref().is_some_and(|h| *h == i18n::tr(&c.header_in(&a))))
             {
-                widgets::sort_by_column(&mut v, Some((0, asc)), |&i, _| col.value(&d.records[i], &a));
+                widgets::sort_by_column(&mut v, Some((0, asc)), |&i, _| d.records.get(i).map(|r| col.sort_value(r, &a)).unwrap_or_default());
             }
             v
         });

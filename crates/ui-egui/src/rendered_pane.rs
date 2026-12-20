@@ -49,7 +49,7 @@ const KINDS: [(bool, &str); 2] = [(false, "Blocked Resources"), (true, "All Reso
 /// The choice of files and their export.
 pub fn toolbar(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     let all = shell.rendered.all;
-    egui::ComboBox::from_id_salt("rendered_files").width(170.0).selected_text(tr(KINDS[usize::from(all)].1)).show_ui(ui, |ui| {
+    egui::ComboBox::from_id_salt("rendered_files").width(170.0).selected_text(tr(KINDS.get(usize::from(all)).map_or("", |kind| kind.1))).show_ui(ui, |ui| {
         for (kind, label) in KINDS {
             if dropdown_item(ui, kind == all, &tr(label), None).clicked() && kind != all {
                 shell.rendered.all = kind;
@@ -72,7 +72,9 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
 fn files(r: &PageRecord, all: bool) -> TextRows {
     let mut rows = page_resources(r, all).rows;
     for row in &mut rows {
-        row[2] = tr(&row[2]);
+        if let Some(cell) = row.get_mut(2) {
+            *cell = tr(cell.as_str());
+        }
     }
     rows
 }

@@ -131,7 +131,7 @@ cross-page filter decides is ours, written from the filter names, except where a
 | Tab | Filters and rules | Source |
 |---|---|---|
 | Pagination | Contains Pagination; First Page (next, no prev); Paginated 2+ Pages (has prev); Not in Anchor Tag (a next/prev URL the page doesn't also link with `<a>`); Non-200 (a next/prev URL that was crawled and didn't answer 200); Unlinked (no `<a>` anywhere links to it); Non-Indexable; Multiple (more than one next or prev); Loop (points at itself, or next's next points back); Sequence Error (next's prev, or prev's next, isn't this page) | names: jar; rules estimated |
-| Hreflang | Contains hreflang; Non-200 and Unlinked hreflang URLs; Missing Return Links (a crawled 200 alternate doesn't list this page back); Inconsistent Language & Region Return Links (the code it lists this page under differs from this page's own); Non-Canonical and Noindex Return Links (the alternate is canonicalised / noindex); Incorrect Language & Region Codes (not ISO 639-1, optional four-letter script, optional ISO 3166-1 alpha-2 region, joined by `-`, or `x-default`); Multiple Entries (a code twice); Missing Self Reference; Self Reference Only; Mismatch with HTML Lang Attribute; Not Using Canonical (the page's canonical isn't among its hreflang URLs); Missing X-Default; Missing; Outside `<head>`. Read from `<link>` tags only, not HTTP headers or sitemaps. | names: jar; rules estimated |
+| Hreflang | Contains hreflang; Non-200 and Unlinked hreflang URLs; Missing Return Links (a crawled 200 alternate doesn't list this page back); Inconsistent Language & Region Return Links (the code it lists this page under differs from this page's own); Non-Canonical and Noindex Return Links (the alternate is canonicalised / noindex); Incorrect Language & Region Codes (not ISO 639-1, optional four-letter script, optional ISO 3166-1 alpha-2 region, joined by `-`, or `x-default`); Multiple Entries (a code twice); Missing Self Reference; Self Reference Only; Mismatch with HTML Lang Attribute; Not Using Canonical (the page's canonical isn't among its hreflang URLs); Missing X-Default; Missing; Outside `<head>`. Read from `<link>` tags and the `Link` header, not from sitemaps. | names: jar; rules estimated |
 | Links | Pages Without Internal Outlinks; Internal Nofollow Outlinks; Internal Outlinks With No Anchor Text (alt text counts as anchor text); Non-Descriptive Anchor Text (the whole anchor, ignoring case, surrounding spaces and `" ' ! .`, equals one of: click here, click this, find out more, go, here, learn more, more, over here, read here, read more, right here, start, this; internal outlinks only, self links skipped); High External / Internal Outlinks; Follow & Nofollow Internal Inlinks; Internal Nofollow Inlinks Only; High Crawl Depth; Outlinks To Localhost; Non-Indexable Page Inlinks Only; Uncrawlable Internal Outlinks (`javascript:` links); Empty Anchor Tags (`href=""`) | word list and matching rule: `seo.spider.config.LinksFilterConfig.<clinit>`; others estimated |
 | Structured Data | Contains Structured Data; Missing; Validation Errors; Validation Warnings; Parse Errors; Microdata URLs (`itemscope`); JSON-LD URLs; RDFa URLs (`typeof`). Rich Result Validation Errors; Rich Result Validation Warnings; Rich Result Feature Detected. See Structured data. | names: jar; rules estimated |
 | Sitemaps | URLs in Sitemap; URLs not in Sitemap (indexable 200 pages no sitemap lists); Orphan URLs (listed, crawled, no internal hyperlink to them); Non-Indexable URLs in Sitemap; URLs in Multiple Sitemaps; XML Sitemap with over 50k URLs; XML Sitemap over 50MB (52,428,800 bytes). Empty until a sitemap has been read. | names: jar; rules estimated |
@@ -663,12 +663,17 @@ and writes one CSV per supported tab, then prints the issues.
 - Filters for duplicates open sorted, so that equal ones stand together: by the first title, description, keywords, H1
   or H2, by the card's title or description, Exact Duplicates by hash and Near Duplicates by the closest match, the
   highest first (jar). A sort the user picked stays instead while its column does.
+- Numbers stand on the right, and so does Readability, which sorts from Very Easy to Very Hard (jar).
 - % of Total: the unique inlinks over the site's HTML pages that answered 200. Folder Depth: the folders in the path.
   Text Ratio: the body text's characters over all of the HTML's. The unique JS counts are links only the rendered page has.
 - Redirect URL and Redirect Type are of what sends the visitor on first: HTTP, HSTS, an HTTP refresh or a meta refresh.
 - **Our extras**, after the original's: status and alt text in Images, sitemap counts in Sitemaps, the formats and
   parse errors in Structured Data, the viewport in Mobile.
-- **Not yet:** canonical, pagination and hreflang links of the HTTP `Link` header, hreflang of XML sitemaps, PDF details,
+- The `Link` response header of the site's own 2xx answers (jar): its canonical, `next`, `prev`/`previous` and `alternate`
+  links with a `hreflang` have columns and link types of their own ("HTTP Canonical") and count in the filters after those
+  of the HTML. Only the first canonical counts; with `hreflang`, `lang`, `media` or `type` it is an invalid one instead.
+  The Canonicals tab holds PDFs too.
+- **Not yet:** hreflang of XML sitemaps, PDF details,
   response header columns, image dimensions, choosing columns with the "+".
 
 ## App identity on macOS
@@ -1101,7 +1106,7 @@ own words, unless marked as our choice.
 - Configuration › Content › Markdown: Save Pages as Markdown (off) with a folder, and what to keep:
   links, images and tables (all on). Each internal HTML page answered with a 2xx that has content
   is saved as it's crawled, under the same host and path as Archive Website would use, with the
-  extension `.md`; in JavaScript mode, as rendered. Two URLs that come to one name get their own
+  extension `.md` (in place of `.html`, after any other: `docs/1.0.md`); in JavaScript mode, as rendered. Two URLs that come to one name get their own
   files, as in Archive Website (`about.md`, `about~2.md`).
 - A file starts with a front matter block holding the page's title and address. Then comes the text
   of the Content Area as CommonMark: headings, paragraphs, lists, quotes, code blocks, rules,

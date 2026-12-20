@@ -226,6 +226,7 @@ Meta Keywords {} Length	Meta Anahtar Kelimeler {} Uzunluğu
 H{}-{} Length	H{}-{} Uzunluğu
 Meta Refresh {}	Meta Yenileme {}
 Canonical Link Element {}	Kanonik Bağlantı Öğesi {}
+HTTP Canonical	HTTP Kanonik
 Rendered HTML Meta Robots {}	İşlenmiş HTML Meta Robots {}
 Type-{}	Tür {}
 Feature-{}	Özellik {}
@@ -1963,6 +1964,9 @@ Transferred (Bytes)	Aktarılan (Bayt)
 HTML Rel Next	HTML Rel Next
 HTML Rel Prev	HTML Rel Prev
 HTML Hreflang	HTML Hreflang
+HTTP Rel Next	HTTP Rel Next
+HTTP Rel Prev	HTTP Rel Prev
+HTTP Hreflang	HTTP Hreflang
 Meta Refresh Redirect	Meta Yenileme Yönlendirmesi
 HTTP Refresh Redirect	HTTP Yenileme Yönlendirmesi
 AMPHTML	AMPHTML
@@ -2912,3 +2916,7 @@ Your dictionary couldn't be read, so changes to it aren't saved:	Sözlüğünüz
 {0} couldn't be read, so its defaults are used.	{0} okunamadı, bu yüzden varsayılanları kullanılıyor.
 {0} couldn't be read, so its defaults are used. A copy is kept as {1}.	{0} okunamadı, bu yüzden varsayılanları kullanılıyor. Bir kopyası {1} olarak saklandı.
 {0} couldn't be read, so its defaults are used, and no copy could be kept.	{0} okunamadı, bu yüzden varsayılanları kullanılıyor. Kopyası da saklanamadı.
+Nothing to pause: the crawl is idle	Duraklatılacak bir şey yok: tarama boşta
+Nothing to pause: the crawl is paused	Duraklatılacak bir şey yok: tarama zaten duraklatılmış
+Nothing to resume: the crawl is idle	Sürdürülecek bir şey yok: tarama boşta
+Nothing to resume: the crawl is active	Sürdürülecek bir şey yok: tarama zaten sürüyor

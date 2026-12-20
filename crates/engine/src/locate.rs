@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use crawlcraft_core::CrawlConfig;
+use crawlcraft_core::json::Field;
 use serde_json::json;
 
 use crate::cdp::Browser;
@@ -27,7 +28,7 @@ impl ShownPage {
         page.call("Page.enable", json!({}))?;
         page.forget("Page.loadEventFired");
         let nav = page.call("Page.navigate", json!({ "url": url.as_str() }))?;
-        if let Some(e) = nav["errorText"].as_str().filter(|e| !e.is_empty()) {
+        if let Some(e) = nav.field("errorText").as_str().filter(|e| !e.is_empty()) {
             return Err(e.to_string());
         }
         page.wait_for("Page.loadEventFired", TIMEOUT)?;

@@ -7,26 +7,51 @@ pub const DEFAULT: &str = "{report}";
 pub const REPORT: &str = "{report}";
 
 /// The tokens a pattern can hold, with what they stand for (in English, for `tr`).
-pub const TOKENS: [(&str, &str); 5] =
-    [("{date}", "Date"), ("{datetime}", "Date and Time"), ("{domain}", "Domain"), ("{crawlname}", "Crawl Name"), (REPORT, "Report Name")];
+pub const TOKENS: [(&str, &str); 6] = [
+    ("{date}", "Date"),
+    ("{datetime}", "Date and Time"),
+    ("{domain}", "Domain"),
+    ("{crawlname}", "Crawl Name"),
+    ("{project}", "Project"),
+    (REPORT, "Report Name"),
+];
+
+/// What the tokens say about the crawl whose results are written; empty where there is nothing to say.
+#[derive(Clone, Debug)]
+pub struct CrawlNames {
+    /// The start address's host, or the mode when a crawl has no one site (a list).
+    pub domain: String,
+    /// The name the crawl was given in the library, or one made from its start address.
+    pub name: String,
+    /// The library project it is in.
+    pub project: String,
+    /// When the crawl started; now without a crawl.
+    pub started: chrono::NaiveDateTime,
+}
+
+impl CrawlNames {
+    /// What a pattern's example line is filled with.
+    pub fn example() -> CrawlNames {
+        CrawlNames { domain: "example.com".into(), name: "my_crawl".into(), project: "my_project".into(), started: chrono::Local::now().naive_local() }
+    }
+}
 
 /// What the tokens are filled with.
 pub struct NameParts<'a> {
     pub report: &'a str,
-    /// The crawl's start address, if there is a crawl.
-    pub start: Option<&'a str>,
-    pub now: chrono::DateTime<chrono::Local>,
+    pub crawl: &'a CrawlNames,
 }
 
 impl NameParts<'_> {
     /// What a token, without its braces, stands for; `None` when there is no such token.
     fn value(&self, token: &str) -> Option<String> {
         Some(match token.to_ascii_lowercase().as_str() {
-            "date" => self.now.format("%Y-%m-%d").to_string(),
-            "datetime" => self.now.format("%Y-%m-%d_%H-%M-%S").to_string(),
-            "domain" => self.start.and_then(|s| url::Url::parse(s).ok()).and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default(),
+            "date" => self.crawl.started.format("%Y-%m-%d").to_string(),
+            "datetime" => self.crawl.started.format("%Y-%m-%d_%H-%M-%S").to_string(),
+            "domain" => self.crawl.domain.clone(),
             // `crawl` is what patterns saved by 0.1.7 and before say.
-            "crawlname" | "crawl" => self.start.map(crawl_name).unwrap_or_default(),
+            "crawlname" | "crawl" => self.crawl.name.clone(),
+            "project" => self.crawl.project.clone(),
             "report" => self.report.to_string(),
             _ => return None,
         })
@@ -92,26 +117,34 @@ pub fn file_name(pattern: &str, parts: &NameParts<'_>, ext: &str) -> String {
 mod tests {
     use super::*;
 
-    fn named(pattern: &str, start: Option<&str>) -> String {
-        file_name(pattern, &NameParts { report: "internal_all", start, now: chrono::Local::now() }, "csv")
+    fn named(pattern: &str, crawl: &CrawlNames) -> String {
+        file_name(pattern, &NameParts { report: "internal_all", crawl }, "csv")
+    }
+
+    fn nothing() -> CrawlNames {
+        CrawlNames { domain: String::new(), name: String::new(), project: String::new(), ..CrawlNames::example() }
     }
 
     #[test]
     fn tokens_are_filled_and_the_report_is_the_default() {
-        let start = Some("https://www.example.com/blog/");
-        assert_eq!(named("{domain}_{report}", start), "www_example_com_internal_all.csv");
-        assert_eq!(named("{CrawlName}{report}", start), "https-www-example-com-blog-internal_all.csv");
-        assert_eq!(named("{crawl}{report}", start), named("{crawlname}{report}", start), "the token's old name still works");
-        assert_eq!(named(" ", start), "internal_all.csv");
-        assert!(!named("{date} {datetime}", start).contains('{'));
+        let mut crawl = CrawlNames::example();
+        crawl.name = "Shop: spring/summer".into();
+        crawl.started = chrono::NaiveDate::from_ymd_opt(2026, 3, 9).and_then(|d| d.and_hms_opt(7, 5, 2)).expect("a date");
+        assert_eq!(named("{domain}_{report}", &crawl), "example_com_internal_all.csv");
+        assert_eq!(named("{CrawlName}-{report}", &crawl), "Shop_ spring_summer-internal_all.csv");
+        assert_eq!(named("{crawl}{report}", &crawl), named("{crawlname}{report}", &crawl), "the token's old name still works");
+        assert_eq!(named("{project}_{report}", &crawl), "my_project_internal_all.csv");
+        assert_eq!(named("{date} {datetime}", &crawl), "2026-03-09 2026-03-09_07-05-02.csv", "when the crawl started");
+        assert_eq!(named(" ", &crawl), "internal_all.csv");
     }
 
     #[test]
     fn an_unknown_token_stays_and_an_empty_one_takes_a_separator_along() {
-        assert_eq!(named("{what}_{report}", None), "{what}_internal_all.csv");
-        assert_eq!(named("{domain}_{report}", None), "internal_all.csv");
-        assert_eq!(named("{report}_{domain}", None), "internal_all.csv");
-        assert_eq!(named("a/b:{report", None), "a_b_{report.csv");
-        assert_eq!(named("{domain}", None), "internal_all.csv", "never an empty name");
+        let none = nothing();
+        assert_eq!(named("{what}_{report}", &none), "{what}_internal_all.csv");
+        assert_eq!(named("{domain}_{report}", &none), "internal_all.csv");
+        assert_eq!(named("{report}_{project}", &none), "internal_all.csv");
+        assert_eq!(named("a/b:{report", &none), "a_b_{report.csv");
+        assert_eq!(named("{domain}", &none), "internal_all.csv", "never an empty name");
     }
 }

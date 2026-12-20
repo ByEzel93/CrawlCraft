@@ -436,7 +436,9 @@ impl Session {
                     .find(|(i, _)| *i == id)
                     .map(|(_, e)| e.name)
                     .ok_or_else(|| format!("There is no crawl `{id}` in the library"))?;
-                self.open_crawl(&crate::library::file(&dir, &id)).map(|n| format!("Opened {name} ({n} URLs)"))
+                let n = self.open_crawl(&crate::library::file(&dir, &id))?;
+                self.lock().in_library = Some((dir, id));
+                Ok(format!("Opened {name} ({n} URLs)"))
             }
             Command::LibraryRename { dir, id, name } => crate::library::rename(&dir, &id, &name).map(|()| format!("Renamed to {}", name.trim())),
             Command::LibraryKeep { dir, id, keep } => crate::library::keep(&dir, &id, keep).map(|()| kept(keep)),

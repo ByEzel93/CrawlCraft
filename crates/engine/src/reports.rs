@@ -15,7 +15,7 @@ use crawlcraft_core::{Analysis, AnalysisOptions, CrawlConfig, Duplicate, FilterI
 
 use crate::export::{field, shown};
 use crate::overview::FilterCounts;
-use crate::session::CrawlData;
+use crate::session::{CrawlData, replace_file};
 
 /// One report of the Reports menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -463,15 +463,15 @@ pub fn csv(t: &Table, path: &Path) -> std::io::Result<usize> {
 
 /// [`csv`] of rows made one at a time, so a long export needn't fit in memory.
 pub(crate) fn csv_rows<H: AsRef<str>, R: AsRef<[String]>>(headers: &[H], rows: impl Iterator<Item = R>, path: &Path) -> std::io::Result<usize> {
-    let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(f, "{}", headers.iter().map(|h| field(h.as_ref())).collect::<Vec<_>>().join(","))?;
-    let mut n = 0;
-    for r in rows {
-        writeln!(f, "{}", r.as_ref().iter().map(|c| field(c)).collect::<Vec<_>>().join(","))?;
-        n += 1;
-    }
-    f.flush()?;
-    Ok(n)
+    replace_file(path, |f| {
+        writeln!(f, "{}", headers.iter().map(|h| field(h.as_ref())).collect::<Vec<_>>().join(","))?;
+        let mut n = 0;
+        for r in rows {
+            writeln!(f, "{}", r.as_ref().iter().map(|c| field(c)).collect::<Vec<_>>().join(","))?;
+            n += 1;
+        }
+        Ok(n)
+    })
 }
 
 fn status_text(r: Option<&PageRecord>) -> (String, String) {

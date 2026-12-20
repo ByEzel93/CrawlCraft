@@ -7,7 +7,7 @@ use crawlcraft_core::tabs::matches;
 use crawlcraft_core::{Analysis, Column, FilterId, PageRecord, TabId, Thresholds};
 
 use crate::overview::FilterCounts;
-use crate::session::CrawlData;
+use crate::session::{CrawlData, replace_file};
 
 /// A cell of a CSV line. Crawled text that a spreadsheet would run as a formula gets a `'` before it.
 pub(crate) fn field(s: &str) -> String {
@@ -38,15 +38,15 @@ pub fn shown<'a>(data: &'a CrawlData, a: &'a Analysis, th: &'a Thresholds, tab: 
 /// Writes the headings and then a row for each record to `path`; returns how many rows.
 fn write_rows<'a>(columns: &[Column], a: &Analysis, records: impl Iterator<Item = &'a PageRecord>, path: &Path) -> std::io::Result<usize> {
     let line = |cells: Vec<String>| cells.iter().map(|c| field(c)).collect::<Vec<_>>().join(",");
-    let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(f, "{}", line(headers(columns, a)))?;
-    let mut n = 0;
-    for r in records {
-        writeln!(f, "{}", line(cells(r, columns, a)))?;
-        n += 1;
-    }
-    f.flush()?;
-    Ok(n)
+    replace_file(path, |f| {
+        writeln!(f, "{}", line(headers(columns, a)))?;
+        let mut n = 0;
+        for r in records {
+            writeln!(f, "{}", line(cells(r, columns, a)))?;
+            n += 1;
+        }
+        Ok(n)
+    })
 }
 
 /// Writes the rows of `tab`/`filter` to `path` and returns how many were written.
@@ -65,23 +65,23 @@ pub fn rows_csv(data: &CrawlData, a: &Analysis, columns: &[Column], urls: &[Stri
 /// Respect switches left out of the results still gets its row.
 pub fn list_csv(data: &CrawlData, a: &Analysis, path: &Path) -> std::io::Result<usize> {
     let cols = TabId::Internal.columns_in(FilterId::All, a);
-    let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(f, "{}", headers(&cols, a).iter().map(|h| field(h)).collect::<Vec<_>>().join(","))?;
-    for url in &data.list_order {
-        let line = match data.crawled(url) {
-            Some(r) => cols.iter().map(|c| field(&c.value(r, a))).collect::<Vec<_>>(),
-            None => {
-                let mut cells = vec![String::new(); cols.len()];
-                if let Some(c) = cells.first_mut() {
-                    *c = field(url);
+    replace_file(path, |f| {
+        writeln!(f, "{}", headers(&cols, a).iter().map(|h| field(h)).collect::<Vec<_>>().join(","))?;
+        for url in &data.list_order {
+            let line = match data.crawled(url) {
+                Some(r) => cols.iter().map(|c| field(&c.value(r, a))).collect::<Vec<_>>(),
+                None => {
+                    let mut cells = vec![String::new(); cols.len()];
+                    if let Some(c) = cells.first_mut() {
+                        *c = field(url);
+                    }
+                    cells
                 }
-                cells
-            }
-        };
-        writeln!(f, "{}", line.join(","))?;
-    }
-    f.flush()?;
-    Ok(data.list_order.len())
+            };
+            writeln!(f, "{}", line.join(","))?;
+        }
+        Ok(data.list_order.len())
+    })
 }
 
 /// One line of the crawl overview: a tab's filter, its label and how many URLs it shows.
@@ -110,19 +110,19 @@ pub fn overview(counts: &FilterCounts, a: &Analysis, th: &Thresholds) -> Vec<Ove
 
 /// Writes every tab and filter with its URL count and share of the tab.
 pub fn overview_csv(counts: &FilterCounts, a: &Analysis, th: &Thresholds, path: &Path) -> std::io::Result<usize> {
-    let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(f, "Tab,Filter,URLs,% of Total")?;
-    writeln!(f, "Summary,Total URLs Encountered,{},", counts.total)?;
-    writeln!(f, "Summary,Total Internal URLs,{},", counts.internal)?;
-    writeln!(f, "Summary,Total External URLs,{},", counts.external)?;
-    writeln!(f, "Summary,Total Internal Indexable URLs,{},", counts.internal_indexable)?;
-    writeln!(f, "Summary,Total Internal Non-Indexable URLs,{},", counts.internal_non_indexable)?;
-    let lines = overview(counts, a, th);
-    for l in &lines {
-        writeln!(f, "{},{},{},{:.2}", field(l.tab.title()), field(&l.label), l.urls, l.percent)?;
-    }
-    f.flush()?;
-    Ok(5 + lines.len())
+    replace_file(path, |f| {
+        writeln!(f, "Tab,Filter,URLs,% of Total")?;
+        writeln!(f, "Summary,Total URLs Encountered,{},", counts.total)?;
+        writeln!(f, "Summary,Total Internal URLs,{},", counts.internal)?;
+        writeln!(f, "Summary,Total External URLs,{},", counts.external)?;
+        writeln!(f, "Summary,Total Internal Indexable URLs,{},", counts.internal_indexable)?;
+        writeln!(f, "Summary,Total Internal Non-Indexable URLs,{},", counts.internal_non_indexable)?;
+        let lines = overview(counts, a, th);
+        for l in &lines {
+            writeln!(f, "{},{},{},{:.2}", field(l.tab.title()), field(&l.label), l.urls, l.percent)?;
+        }
+        Ok(5 + lines.len())
+    })
 }
 
 #[cfg(test)]

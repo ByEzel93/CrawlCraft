@@ -3,7 +3,7 @@
 //! written (the configuration skips them).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, Read};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -13,7 +13,7 @@ use crawlcraft_core::crosspage::SitemapInfo;
 use crawlcraft_core::{CrawlConfig, LinkRecord, PageRecord};
 use serde::{Deserialize, Serialize};
 
-use crate::session::{CrawlData, CrawlMode, Session, SpiderState};
+use crate::session::{CrawlData, CrawlMode, Session, SpiderState, replace_file};
 
 /// The file extension of a saved crawl.
 pub const EXTENSION: &str = "crawlcraft";
@@ -84,18 +84,13 @@ impl Session {
         };
         let n = saved.records.len();
         // Written next to the target and moved over it, so a failed save leaves the old file whole.
-        let tmp = path.with_extension(format!("{EXTENSION}.part"));
-        let written = (|| -> std::io::Result<()> {
-            let file = std::fs::File::create(&tmp)?;
-            let mut gz = flate2::write::GzEncoder::new(BufWriter::new(file), flate2::Compression::default());
+        replace_file(path, |f| {
+            let mut gz = flate2::write::GzEncoder::new(f, flate2::Compression::default());
             serde_json::to_writer(&mut gz, &saved).map_err(std::io::Error::other)?;
-            gz.finish()?.flush()?;
-            std::fs::rename(&tmp, path)
-        })();
-        written.map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            format!("Couldn't write {}: {e}", path.display())
-        })?;
+            gz.finish()?;
+            Ok(())
+        })
+        .map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
         Ok(n)
     }
 

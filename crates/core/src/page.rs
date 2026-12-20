@@ -591,6 +591,7 @@ pub struct PageAudit {
     pub title_outside_head: bool,
     pub meta_outside_head: bool,
     pub canonical_outside_head: bool,
+    pub robots_outside_head: bool,
     pub canonical_invalid_attr: bool,
     /// Canonical hrefs as written were relative.
     pub canonical_relative: bool,

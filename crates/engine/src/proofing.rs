@@ -216,7 +216,7 @@ impl Session {
             }
         };
         if everywhere {
-            let mut d = spelling::dictionary();
+            let mut d = spelling::dictionary()?;
             add(d.entry(language.clone()).or_default());
             spelling::save_dictionary(&d)?;
         }

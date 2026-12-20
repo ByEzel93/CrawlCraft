@@ -694,9 +694,12 @@ impl Session {
         if s.state == SpiderState::Paused {
             s.state = SpiderState::Active;
             s.forget_analysis();
-            // Every host gets a fresh start, with the speed set meanwhile.
-            s.unavailable.clear();
-            s.throttle.forget(None);
+            // After a pause the crawl made itself (it had nothing left but hosts given up on), every host
+            // gets a fresh start. After a manual pause the holds stay, so a host that asked for a wait still gets it.
+            if !s.unavailable.is_empty() {
+                s.unavailable.clear();
+                s.throttle.forget(None);
+            }
             let mut run = (*s.run).clone();
             run.take_speed(&s.config);
             s.run = Arc::new(run);
@@ -2141,5 +2144,18 @@ mod tests {
         s.set_config(c);
         assert_eq!(over(&mut s), 1);
         assert_ne!(s.view_generation(), before, "so the tables filter again too");
+    }
+
+    #[test]
+    fn resuming_after_a_manual_pause_keeps_the_holds() {
+        let (s, host, now) = (Session::default(), "a.test", Instant::now());
+        s.lock().throttle.note(host, Answer::RateLimited(Some(Duration::from_secs(60))), &CrawlConfig::default(), 0.0, now);
+        s.lock().state = SpiderState::Paused;
+        s.resume();
+        assert!(!s.lock().throttle.lets(host, now), "a manual pause keeps the wait the host asked for");
+        s.lock().state = SpiderState::Paused;
+        s.lock().unavailable = vec![(host.to_string(), GaveUp::Silent)];
+        s.resume();
+        assert!(s.lock().throttle.lets(host, now), "after a pause the crawl made itself, every host is tried again");
     }
 }

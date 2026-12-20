@@ -1036,6 +1036,41 @@ impl DataTable<'_> {
         });
     }
 
+    /// Draws the column headings and their resize handles, the first column's top left at `start`.
+    /// Returns the column being dragged, with where the pointer is and the column it would go before.
+    fn header_cells(&self, ui: &Ui, state: &mut TableState, widths: &[f32], resp: &Response, start: Pos2, ev: &mut TableEvents) -> Option<(usize, f32, usize)> {
+        let painter = ui.painter();
+        let hh = Theme::HEADER_HEIGHT;
+        let mut x = start.x;
+        let mut dragged = None;
+        for (c, w) in widths.iter().enumerate() {
+            let hr = Rect::from_min_size(pos2(x, start.y), vec2(*w, hh));
+            let label = self.headers.get(c).map(String::as_str).unwrap_or("");
+            let numeric = self.numeric.get(c).copied().unwrap_or(false);
+            header_cell(painter, hr, label, numeric, state.sort.is_some_and(|(sc, _)| sc == c));
+            if let Some((_, up)) = state.sort.filter(|(sorted, _)| *sorted == c) {
+                sort_arrow(&painter.with_clip_rect(hr), hr, numeric, up);
+            }
+            if self.chooser {
+                let dragged_to = self.heading(ui, hr, c, resp, widths, ev);
+                dragged = dragged.or(dragged_to.map(|(at, to)| (c, at, to)));
+            }
+            // Resize handle.
+            let handle = Rect::from_center_size(pos2(hr.right(), hr.center().y), vec2(6.0, hh));
+            let h = ui.interact(handle, ui.scope_id().with(self.id).with("resize").with(c), Sense::drag());
+            if h.hovered() || h.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeColumn);
+            }
+            if h.dragged()
+                && let Some(width) = state.widths.get_mut(c)
+            {
+                *width = (*width + h.drag_delta().x).max(30.0);
+            }
+            x += w;
+        }
+        dragged
+    }
+
     pub fn show(self, ui: &mut Ui, state: &mut TableState, cell: impl Fn(usize, usize) -> String) -> TableEvents {
         let mut ev = TableEvents::default();
         let widths = state.widths.clone();
@@ -1129,33 +1164,7 @@ impl DataTable<'_> {
                 let hy = origin.y + viewport.min.y;
                 let header_rect = Rect::from_min_size(pos2(origin.x, hy), vec2(content.x, hh));
                 header_background(&painter, header_rect);
-                let mut x = origin.x + lead;
-                let mut dragged = None;
-                for (c, w) in widths.iter().enumerate() {
-                    let hr = Rect::from_min_size(pos2(x, hy), vec2(*w, hh));
-                    let label = self.headers.get(c).map(String::as_str).unwrap_or("");
-                    let numeric = self.numeric.get(c).copied().unwrap_or(false);
-                    header_cell(&painter, hr, label, numeric, state.sort.is_some_and(|(sc, _)| sc == c));
-                    if let Some((_, up)) = state.sort.filter(|(sorted, _)| *sorted == c) {
-                        sort_arrow(&painter.with_clip_rect(hr), hr, numeric, up);
-                    }
-                    if self.chooser {
-                        let dragged_to = self.heading(ui, hr, c, &resp, &widths, &mut ev);
-                        dragged = dragged.or(dragged_to.map(|(at, to)| (c, at, to)));
-                    }
-                    // Resize handle.
-                    let handle = Rect::from_center_size(pos2(hr.right(), hr.center().y), vec2(6.0, hh));
-                    let h = ui.interact(handle, ui.scope_id().with(self.id).with("resize").with(c), Sense::drag());
-                    if h.hovered() || h.dragged() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeColumn);
-                    }
-                    if h.dragged()
-                        && let Some(width) = state.widths.get_mut(c)
-                    {
-                        *width = (*width + h.drag_delta().x).max(30.0);
-                    }
-                    x += w;
-                }
+                let dragged = self.header_cells(ui, state, &widths, &resp, pos2(origin.x + lead, hy), &mut ev);
                 if let Some((c, at, to)) = dragged {
                     let end = (hh + rh * self.rows as f32).min(viewport.height());
                     self.drop_mark(ui, Rect::from_min_size(pos2(origin.x + lead, hy), vec2(0.0, end)), &widths, (c, at, to));

@@ -103,6 +103,34 @@ fn the_agent_server_saves_pages_only_inside_its_write_root() {
 }
 
 #[test]
+fn the_agent_server_keeps_the_other_settings_of_a_nested_object() {
+    let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-nested-{}", std::process::id()));
+    let (read, write) = (dir.join("read"), dir.join("write"));
+    std::fs::create_dir_all(&read).expect("read root");
+    std::fs::create_dir_all(&write).expect("write root");
+    let site = write.join("site").display().to_string();
+    let replies = mcp(
+        &read,
+        &write,
+        &[
+            ("config_set", serde_json::json!({"settings": {"thresholds": {"title_over_chars": 70, "high_crawl_depth": 5}}})),
+            ("config_set", serde_json::json!({"settings": {"thresholds": {"title_over_chars": 75}}})),
+            ("config_set", serde_json::json!({"settings": {"render": {"archive": true, "archive_folder": site}}})),
+            ("config_set", serde_json::json!({"settings": {"render": {"mode": serde_json::to_value(crawlcraft_core::Rendering::JavaScript).expect("mode")}}})),
+            ("config_get", serde_json::json!({})),
+        ],
+    );
+    assert_eq!(replies.len(), 5, "every call is answered: {replies:?}");
+    assert!(replies[..4].iter().all(|r| !r.0), "each change is taken: {replies:?}");
+    let now: serde_json::Value = serde_json::from_str(&replies[4].1).expect("settings");
+    assert_eq!(now["thresholds"]["title_over_chars"], 75, "the changed threshold takes the new value: {now}");
+    assert_eq!(now["thresholds"]["high_crawl_depth"], 5, "a threshold left out keeps its value: {now}");
+    assert_eq!(now["render"]["archive"].as_bool(), Some(true), "a render setting left out keeps its value: {now}");
+    assert_eq!(now["render"]["archive_folder"], site, "a render setting left out keeps its value: {now}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_agent_server_reads_only_inside_its_read_root() {
     let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-read-{}", std::process::id()));
     let (read, write) = (dir.join("read"), dir.join("write"));

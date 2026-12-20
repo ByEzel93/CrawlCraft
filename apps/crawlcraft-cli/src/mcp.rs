@@ -239,7 +239,7 @@ impl Tools for Crawler {
             tool(
                 "config_set",
                 "Change the configuration",
-                "Change crawl settings: give the keys to change, with the names and shapes `config_get` shows. Crawl settings take effect on the next crawl; report settings (thresholds, the ignore switches, the non-descriptive anchor list, the duplicate checks, the segments) re-run the analysis of the loaded results at once.",
+                "Change crawl settings: give the keys to change, with the names and shapes `config_get` shows. Keys left out of an object keep their values; `issue_changes` is the exception and is replaced whole. Crawl settings take effect on the next crawl; report settings (thresholds, the ignore switches, the non-descriptive anchor list, the duplicate checks, the segments) re-run the analysis of the loaded results at once.",
                 object(json!({"settings": {"type": "object", "description": "The settings to change."}}), &["settings"]),
                 Effect::Edits,
             ),
@@ -467,6 +467,23 @@ impl Tools for Crawler {
     }
 }
 
+/// Writes `changes` into `target`: objects merge key by key, and any other value replaces.
+fn merge_settings(target: &mut Value, changes: &Value) {
+    match (target, changes) {
+        (Value::Object(t), Value::Object(c)) => {
+            for (k, v) in c {
+                match t.get_mut(k) {
+                    Some(slot) => merge_settings(slot, v),
+                    None => {
+                        t.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+        }
+        (target, changes) => *target = changes.clone(),
+    }
+}
+
 fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str)
 }
@@ -613,7 +630,12 @@ impl Crawler {
                     if current.get(k).is_none() {
                         return Err(format!("There is no setting `{k}`; `config_get` lists them."));
                     }
-                    current[k] = v.clone();
+                    // `issue_changes` is a set of keys, so it is given whole; the other settings merge.
+                    if k == "issue_changes" {
+                        current[k] = v.clone();
+                    } else {
+                        merge_settings(&mut current[k], v);
+                    }
                 }
                 let c = CrawlConfig::from_json(&current.to_string()).map_err(|e| format!("Those settings don't fit: {e}"))?;
                 // Passwords and the app's own settings never come through here.

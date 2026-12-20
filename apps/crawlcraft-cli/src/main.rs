@@ -23,6 +23,13 @@ struct Cli {
     command: Cmd,
 }
 
+/// What to sign in to Google for.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Google {
+    Analytics,
+    SearchConsole,
+}
+
 #[derive(Subcommand)]
 enum Cmd {
     /// Crawl a site and write one CSV per supported tab into a folder.
@@ -33,9 +40,12 @@ enum Cmd {
     Languages(LanguageArgs),
     /// Show the certificates an HTTPS site presents, to trust a private authority with `crawl --trust-cert`.
     Certificates(CertificateArgs),
-    /// Sign in to Google in a browser and print the permission that `crawl --analytics` needs. Keep it
-    /// secret: with the app's client ID it reads your Google Analytics.
-    GoogleSignIn,
+    /// Sign in to Google in a browser and print the permission that `crawl --analytics` or `crawl
+    /// --search-console` needs. Keep it secret: with the app's client ID it reads your data.
+    GoogleSignIn {
+        #[arg(value_enum, default_value = "analytics")]
+        service: Google,
+    },
     /// Serve the crawler to an AI agent over MCP (stdio). Files are read only inside the read
     /// roots and written only inside the write roots; both are required.
     Mcp(McpArgs),
@@ -175,6 +185,11 @@ struct CrawlArgs {
     /// the Analytics tab). Needs a permission in the environment variable CRAWLCRAFT_ANALYTICS_TOKEN.
     #[arg(long, value_name = "PROPERTY")]
     analytics: Option<String>,
+    /// Get how the pages did in Google's results from this Search Console property, by its address or
+    /// its domain (fills the Search Console tab). Needs a permission in the environment variable
+    /// CRAWLCRAFT_SEARCH_CONSOLE_TOKEN.
+    #[arg(long, value_name = "PROPERTY")]
+    search_console: Option<String>,
     /// Also write every URL's links: `all_inlinks.csv`, `all_outlinks.csv`, `all_images.csv` and
     /// `all_resources.csv`.
     #[arg(long)]
@@ -220,7 +235,7 @@ fn main() -> ExitCode {
         }
         Cmd::Languages(a) => ended(languages(&a)),
         Cmd::Certificates(a) => ended(certificates(&a)),
-        Cmd::GoogleSignIn => ended(google_sign_in()),
+        Cmd::GoogleSignIn { service } => ended(google_sign_in(service)),
         Cmd::Crawl(args) => {
             let CrawlArgs {
                 url,
@@ -253,6 +268,7 @@ fn main() -> ExitCode {
                 javascript,
                 pagespeed,
                 analytics,
+                search_console,
                 links,
                 reports,
                 bulk,
@@ -346,6 +362,7 @@ fn main() -> ExitCode {
                 javascript,
                 pagespeed,
                 analytics,
+                search_console,
                 links,
                 reports,
                 bulk,
@@ -375,14 +392,19 @@ fn ended(r: Result<(), String>) -> ExitCode {
 }
 
 /// The lasting permission goes to the standard output alone, so that it can be kept in a variable.
-fn google_sign_in() -> Result<(), String> {
-    use crawlcraft_engine::analytics::{KEY_VARIABLE, sign_in};
-    use crawlcraft_engine::google::{CLIENT_ID_VARIABLE, CLIENT_SECRET_VARIABLE, NO_CLIENT};
+fn google_sign_in(service: Google) -> Result<(), String> {
+    use crawlcraft_core::config::GoogleService;
+    use crawlcraft_engine::google::{CLIENT_ID_VARIABLE, CLIENT_SECRET_VARIABLE, NO_CLIENT, SignIn, variable};
+    let service = match service {
+        Google::Analytics => GoogleService::Analytics,
+        Google::SearchConsole => GoogleService::SearchConsole,
+    };
     let config = crawlcraft_core::CrawlConfig::default();
-    let wait = sign_in(&config).map_err(|e| if e == NO_CLIENT { format!("{e}: set {CLIENT_ID_VARIABLE} and {CLIENT_SECRET_VARIABLE}") } else { e })?;
+    let wait =
+        SignIn::new(&config, service).map_err(|e| if e == NO_CLIENT { format!("{e}: set {CLIENT_ID_VARIABLE} and {CLIENT_SECRET_VARIABLE}") } else { e })?;
     eprintln!("Open this address in a browser on this computer:\n\n{}\n", wait.url);
     let lasting = wait.wait(&config, "CrawlCraft is signed in. You can close this page.", &Default::default())?;
-    eprintln!("Set this as {KEY_VARIABLE}:");
+    eprintln!("Set this as {}:", variable(service));
     println!("{lasting}");
     Ok(())
 }
@@ -457,6 +479,7 @@ struct Options {
     javascript: bool,
     pagespeed: Option<String>,
     analytics: Option<String>,
+    search_console: Option<String>,
     links: bool,
     reports: Vec<Report>,
     bulk: Vec<Bulk>,
@@ -565,8 +588,8 @@ fn scope_arg(text: &str) -> Result<Scope, String> {
     Scope::ALL.into_iter().find(|s| name(*s) == text).ok_or_else(|| format!("use one of: {}", Scope::ALL.map(name).join(", ")))
 }
 
-/// Says what stopped the crawl early, and what the AI, PageSpeed, Analytics and spelling checks left
-/// undone. Returns whether it got to every URL, PageSpeed result and Analytics number.
+/// Says what stopped the crawl early, and what the AI, PageSpeed, Google and spelling checks left
+/// undone. Returns whether it got to every URL, PageSpeed result and number of Google's.
 fn report_stops(s: &mut Session) -> bool {
     let unavailable = s.unavailable();
     for (host, why) in &unavailable {
@@ -585,16 +608,31 @@ fn report_stops(s: &mut Session) -> bool {
     if let Some(why) = &pagespeed_halted {
         eprintln!("PageSpeed requests stopped: {why}");
     }
-    let analytics = s.analytics_progress();
-    let analytics_stopped = analytics.halted.or_else(|| analytics.last_error.filter(|_| analytics.failed > 0));
-    if let Some(why) = &analytics_stopped {
-        eprintln!("Google Analytics requests stopped: {why}");
+    let mut google_stopped = false;
+    for (name, p) in [("Google Analytics", s.analytics_progress()), ("Search Console", s.search_console_progress())] {
+        if let Some(why) = p.halted.or_else(|| p.last_error.filter(|_| p.failed > 0)) {
+            google_stopped = true;
+            eprintln!("{name} requests stopped: {why}");
+        }
     }
     for (tag, pages, download) in s.with_data(|d| spelling::missing(&d.records)) {
         let how = download.map(|d| format!("; download it with `crawlcraft-cli languages --install {d}`")).unwrap_or_default();
         eprintln!("The spelling of {pages} page(s) wasn't checked: there's no dictionary for \"{tag}\"{how}");
     }
-    unavailable.is_empty() && pagespeed_halted.is_none() && analytics_stopped.is_none()
+    unavailable.is_empty() && pagespeed_halted.is_none() && !google_stopped
+}
+
+/// Switches on the services of Google's that the options name a property of.
+fn google_services(c: &mut crawlcraft_core::CrawlConfig, analytics: Option<&String>, search_console: Option<&String>) -> Result<(), String> {
+    if let Some(property) = analytics {
+        c.analytics.property = crawlcraft_engine::analytics::find(c, property)?;
+        c.analytics.enabled = true;
+    }
+    if let Some(property) = search_console {
+        c.search_console.property = crawlcraft_engine::search_console::find(c, property)?;
+        c.search_console.enabled = true;
+    }
+    Ok(())
 }
 
 fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, String> {
@@ -661,10 +699,7 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
             return Err(format!("--pagespeed needs an API key in the environment variable {}", crawlcraft_engine::pagespeed::KEY_VARIABLE));
         }
     }
-    if let Some(property) = &o.analytics {
-        c.analytics.property = crawlcraft_engine::analytics::find(&c, property)?;
-        c.analytics.enabled = true;
-    }
+    google_services(&mut c, o.analytics.as_ref(), o.search_console.as_ref())?;
     c.green_hosting |= o.green_hosting;
     if o.javascript {
         c.render.mode = crawlcraft_core::Rendering::JavaScript;

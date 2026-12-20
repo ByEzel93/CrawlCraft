@@ -1,11 +1,12 @@
 //! Google Analytics 4: which numbers are asked for, how, and which crawled page they belong to.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
-use chrono::{Datelike, Days, Months, NaiveDate};
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::google::{Matching, Numbers, Period, short, without_scheme};
 use crate::json::Field;
 
 /// The group a metric is listed under.
@@ -297,77 +298,6 @@ impl FilterBy {
     }
 }
 
-/// The days the numbers cover. All but [`Range::Custom`] are worked out anew for each request.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Range {
-    Custom,
-    Yesterday,
-    LastWeek,
-    LastMonth,
-    Past7Days,
-    #[default]
-    Past30Days,
-    Past3Months,
-    Past6Months,
-    Past12Months,
-    Past16Months,
-}
-
-impl Range {
-    pub const ALL: [Range; 10] = [
-        Range::Custom,
-        Range::Yesterday,
-        Range::LastWeek,
-        Range::LastMonth,
-        Range::Past7Days,
-        Range::Past30Days,
-        Range::Past3Months,
-        Range::Past6Months,
-        Range::Past12Months,
-        Range::Past16Months,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Range::Custom => "Custom",
-            Range::Yesterday => "Yesterday",
-            Range::LastWeek => "Last week",
-            Range::LastMonth => "Last month",
-            Range::Past7Days => "Past 7 days",
-            Range::Past30Days => "Past 30 days",
-            Range::Past3Months => "Past 3 months",
-            Range::Past6Months => "Past 6 months",
-            Range::Past12Months => "Past 12 months",
-            Range::Past16Months => "Past 16 months",
-        }
-    }
-
-    /// The first and the last day, seen from `today`; none for [`Range::Custom`].
-    pub fn days(self, today: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
-        let yesterday = today.checked_sub_days(Days::new(1))?;
-        let months = |n| today.checked_sub_months(Months::new(n));
-        let first = match self {
-            Range::Custom => return None,
-            Range::Yesterday => yesterday,
-            Range::LastWeek => {
-                let monday = today.checked_sub_days(Days::new(7 + u64::from(today.weekday().num_days_from_monday())))?;
-                return Some((monday, monday.checked_add_days(Days::new(6))?));
-            }
-            Range::LastMonth => {
-                let this = today.with_day(1)?;
-                return Some((this.checked_sub_months(Months::new(1))?, this.checked_sub_days(Days::new(1))?));
-            }
-            Range::Past7Days => today.checked_sub_days(Days::new(7))?,
-            Range::Past30Days => today.checked_sub_days(Days::new(30))?,
-            Range::Past3Months => months(3)?,
-            Range::Past6Months => months(6)?,
-            Range::Past12Months => months(12)?,
-            Range::Past16Months => months(16)?,
-        };
-        Some((first, yesterday))
-    }
-}
-
 /// The Analytics property the numbers come from, by Google's names ("properties/123") and their
 /// titles.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -380,10 +310,8 @@ pub struct Property {
     pub stream_title: String,
 }
 
-/// The most rows that can be asked for.
-pub const MOST_ROWS: u32 = 1_000_000;
-/// The most Google gives in one answer.
-const PAGE_ROWS: u32 = 100_000;
+/// The most Analytics gives in one answer.
+pub const PAGE_ROWS: u32 = 100_000;
 /// Google takes ten metrics at once; sessions may have to join.
 const AT_ONCE: usize = 9;
 
@@ -393,10 +321,8 @@ const AT_ONCE: usize = 9;
 pub struct AnalyticsConfig {
     pub enabled: bool,
     pub property: Property,
-    pub range: Range,
-    /// The days of [`Range::Custom`].
-    pub first_day: Option<NaiveDate>,
-    pub last_day: Option<NaiveDate>,
+    #[serde(flatten)]
+    pub period: Period,
     #[serde(deserialize_with = "known_metrics")]
     pub metrics: Vec<Metric>,
     /// The metrics not counted by the first dimension.
@@ -404,14 +330,8 @@ pub struct AnalyticsConfig {
     pub dimensions: BTreeMap<Metric, Dimension>,
     pub filter: FilterBy,
     pub filter_value: String,
-    /// An address with and one without a trailing slash are the same page.
-    pub any_slash: bool,
-    /// Capital letters don't matter.
-    pub any_case: bool,
-    pub limited: bool,
-    pub most_rows: u32,
-    /// Crawls the addresses only Analytics knows.
-    pub crawl_new: bool,
+    #[serde(flatten)]
+    pub matching: Matching,
 }
 
 impl Default for AnalyticsConfig {
@@ -420,18 +340,12 @@ impl Default for AnalyticsConfig {
         AnalyticsConfig {
             enabled: false,
             property: Property::default(),
-            range: Range::default(),
-            first_day: None,
-            last_day: None,
+            period: Period::default(),
             metrics: chosen.into_iter().filter_map(Metric::from_id).collect(),
             dimensions: BTreeMap::new(),
             filter: FilterBy::Nothing,
             filter_value: String::new(),
-            any_slash: true,
-            any_case: false,
-            limited: true,
-            most_rows: PAGE_ROWS,
-            crawl_new: false,
+            matching: Matching::default(),
         }
     }
 }
@@ -456,16 +370,6 @@ impl AnalyticsConfig {
         self.dimensions.get(&m).copied().filter(|d| m.dimensions().contains(d)).unwrap_or_default()
     }
 
-    /// The first and the last day asked for, or what is wrong with them.
-    pub fn days(&self, today: NaiveDate) -> Result<(NaiveDate, NaiveDate), &'static str> {
-        if self.range != Range::Custom {
-            return self.range.days(today).ok_or("The date range can't be worked out");
-        }
-        let first = self.first_day.ok_or("Start date is invalid")?;
-        let last = self.last_day.ok_or("End date is invalid")?;
-        if last < first { Err("End date is before the start date") } else { Ok((first, last)) }
-    }
-
     /// The requests that bring every chosen metric: one for each dimension, with items apart, and
     /// more when they don't fit.
     pub fn requests(&self) -> Vec<Request> {
@@ -486,16 +390,6 @@ impl AnalyticsConfig {
         };
         groups.into_iter().flat_map(fit).collect()
     }
-
-    /// How many more rows to ask for after `had`, of `there` Analytics has; none when that's enough.
-    pub fn next_rows(&self, had: u32, there: u32) -> Option<u32> {
-        let wanted = if self.limited { there.min(self.most_rows.clamp(1, MOST_ROWS)) } else { there };
-        Some(wanted.saturating_sub(had).min(PAGE_ROWS)).filter(|n| *n > 0)
-    }
-}
-
-fn without_scheme(address: &str) -> &str {
-    ["https://", "http://"].iter().find_map(|s| address.strip_prefix(s)).unwrap_or(address)
 }
 
 /// One set of metrics counted by one dimension.
@@ -538,11 +432,6 @@ fn path(address: &str) -> String {
     url::Url::parse(address).map(|u| u[url::Position::BeforePath..url::Position::AfterQuery].to_string()).unwrap_or_default()
 }
 
-/// An address or a path without the slash that may or may not end it.
-fn short(address: &str) -> &str {
-    address.strip_suffix('/').filter(|s| !s.is_empty()).unwrap_or(address)
-}
-
 /// What is left of the property's daily and hourly allowance.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Quota {
@@ -557,7 +446,8 @@ pub struct Report {
     pub there: u32,
     pub came: u32,
     pub quota: Option<Quota>,
-    rows: Vec<(String, PageNumbers)>,
+    /// An address without a scheme, and its numbers.
+    pub rows: Vec<(String, PageNumbers)>,
 }
 
 impl Report {
@@ -628,83 +518,24 @@ impl PageNumbers {
     }
 }
 
-/// Every page Analytics gave numbers for, and which spellings of an address count as one.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Visits {
-    any_slash: bool,
-    any_case: bool,
-    pages: HashMap<String, Visited>,
-}
+impl Numbers for PageNumbers {
+    const SCHEME: bool = false;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-struct Visited {
-    /// The address as Analytics writes it: without a scheme.
-    address: String,
-    numbers: PageNumbers,
-}
-
-impl Visits {
-    pub fn new(c: &AnalyticsConfig) -> Visits {
-        Visits { any_slash: c.any_slash, any_case: c.any_case, pages: HashMap::new() }
-    }
-
-    /// The same text for every way to write a page's address that counts as the same.
-    fn key(&self, address: &str) -> String {
-        let bare = without_scheme(address);
-        let bare = if self.any_slash { bare.strip_suffix('/').unwrap_or(bare) } else { bare };
-        if self.any_case { bare.to_lowercase() } else { bare.to_string() }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.pages.is_empty()
-    }
-
-    pub fn len(&self) -> usize {
-        self.pages.len()
-    }
-
-    /// Takes an answer's rows; returns the addresses that are new, as Analytics writes them: without
-    /// a scheme. Of rows for the same page the first number of each metric stays, as the rows come
-    /// with the most visited first.
-    pub fn take(&mut self, report: Report) -> Vec<String> {
-        let mut new = Vec::new();
-        for (address, numbers) in report.rows {
-            let page = self.pages.entry(self.key(&address)).or_insert_with(|| {
-                new.push(address.clone());
-                Visited { address, numbers: PageNumbers::default() }
-            });
-            for (m, v) in numbers.0 {
-                page.numbers.0.entry(m).or_insert(v);
-            }
+    fn fill(&mut self, more: PageNumbers) {
+        for (m, v) in more.0 {
+            self.0.entry(m).or_insert(v);
         }
-        new
     }
 
-    /// Drops a page's numbers, to be asked for anew.
-    pub fn forget(&mut self, address: &str) {
-        self.pages.remove(&self.key(address));
-    }
-
-    /// Those that are none of `pages`.
-    pub fn besides<'a>(&self, pages: impl Iterator<Item = &'a str>) -> Visits {
-        let mut rest = self.clone();
-        pages.for_each(|p| rest.forget(p));
-        rest
-    }
-
-    /// The addresses, as Analytics writes them.
-    pub fn addresses(&self) -> impl Iterator<Item = &str> {
-        self.pages.values().map(|p| p.address.as_str())
-    }
-
-    pub fn of(&self, address: &str) -> Option<&PageNumbers> {
-        self.pages.get(&self.key(address)).map(|p| &p.numbers)
+    fn place(r: &mut crate::PageRecord) -> &mut Option<Box<PageNumbers>> {
+        &mut r.analytics
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::google::Known;
 
     fn m(id: &str) -> Metric {
         Metric::from_id(id).unwrap()
@@ -718,23 +549,6 @@ mod tests {
         let cells = |all: &[&str]| all.iter().map(|v| json!({"value": v})).collect::<Vec<_>>();
         let rows: Vec<Value> = rows.iter().map(|(d, v)| json!({"dimensionValues": cells(d), "metricValues": cells(v)})).collect();
         json!({"rowCount": rows.len(), "rows": rows, "propertyQuota": {"tokensPerDay": {"consumed": 3, "remaining": 199_997}, "tokensPerProjectPerHour": {"remaining": 13_997}}})
-    }
-
-    #[test]
-    fn ranges_end_yesterday_and_whole_weeks_and_months_stay_whole() {
-        let on = |r: Range, today: &str| r.days(day(today)).map(|(a, b)| format!("{a} {b}")).unwrap();
-        assert_eq!(on(Range::Yesterday, "2026-03-01"), "2026-02-28 2026-02-28");
-        assert_eq!(on(Range::Past30Days, "2026-12-20"), "2026-11-20 2026-12-19");
-        assert_eq!(on(Range::Past16Months, "2026-12-31"), "2025-08-31 2026-12-30");
-        // 2026-12-20 is a Sunday, the 21st a Monday.
-        assert_eq!(on(Range::LastWeek, "2026-12-20"), "2026-12-07 2026-12-13");
-        assert_eq!(on(Range::LastWeek, "2026-12-21"), "2026-12-14 2026-12-20");
-        assert_eq!(on(Range::LastMonth, "2026-03-31"), "2026-02-01 2026-02-28");
-
-        let mut c = AnalyticsConfig { range: Range::Custom, ..Default::default() };
-        assert_eq!(c.days(day("2026-12-20")), Err("Start date is invalid"));
-        (c.first_day, c.last_day) = (Some(day("2026-02-02")), Some(day("2026-02-01")));
-        assert_eq!(c.days(day("2026-12-20")), Err("End date is before the start date"));
     }
 
     #[test]
@@ -791,8 +605,8 @@ mod tests {
         ]);
         let read = Report::read(&answer, &r);
         assert_eq!((read.there, read.came, read.quota), (4, 4, Some(Quota { day: 199_997, hour: 13_997 })));
-        let mut v = Visits::new(&c);
-        assert_eq!(v.take(read), ["a.test/shoes", "a.test/twice"]);
+        let mut v = Known::new(&c.matching);
+        assert_eq!(v.take(read.rows), ["a.test/shoes", "a.test/twice"]);
         assert_eq!(v.len(), 2);
         let shoes = v.of("https://a.test/shoes/").unwrap();
         assert_eq!(shoes.value(m("sessions")), Some(12.0), "the most visited row stays");
@@ -801,20 +615,10 @@ mod tests {
         let twice = v.of("http://a.test/twice").unwrap();
         assert!(!twice.visited() && twice.bounces());
         assert!(v.of("https://a.test/Shoes").is_none());
-        c.any_case = true;
-        let mut v = Visits::new(&c);
-        v.take(Report::read(&answer, &r));
+        c.matching.any_case = true;
+        let mut v = Known::new(&c.matching);
+        v.take(Report::read(&answer, &r).rows);
         assert!(v.of("https://a.test/Shoes").is_some());
-    }
-
-    #[test]
-    fn rows_are_fetched_until_the_limit() {
-        let mut c = AnalyticsConfig { most_rows: 150_000, ..Default::default() };
-        assert_eq!(c.next_rows(100_000, 900_000), Some(50_000));
-        assert_eq!(c.next_rows(150_000, 900_000), None);
-        c.limited = false;
-        assert_eq!(c.next_rows(150_000, 900_000), Some(100_000));
-        assert_eq!(c.next_rows(5, 5), None);
     }
 
     #[test]

@@ -2438,6 +2438,25 @@ fn serve_google(host: String, asked: std::sync::Arc<std::sync::Mutex<Vec<serde_j
                     "200 OK",
                     json!({"rowCount": pages.len(), "rows": rows, "propertyQuota": {"tokensPerDay": {"remaining": 100}, "tokensPerProjectPerHour": {"remaining": 10}}}),
                 )
+            } else if path == "/searchconsole.googleapis.com/webmasters/v3/sites" {
+                let site = |url: String, level: &str| json!({"siteUrl": url, "permissionLevel": level});
+                let all = [
+                    site("sc-domain:a.test".into(), "siteOwner"),
+                    site(format!("http://{host}/"), "siteFullUser"),
+                    site("https://b.test/".into(), "siteUnverifiedUser"),
+                ];
+                ("200 OK", json!({"siteEntry": all}))
+            } else if path.starts_with("/searchconsole.googleapis.com/webmasters/v3/sites/http%3A%2F%2F127.0.0.1%3A")
+                && path.ends_with("%2F/searchAnalytics/query")
+            {
+                let ask: Value = serde_json::from_slice(&body).unwrap_or_default();
+                let page = |path: &str, clicks: f64| json!({"keys": [format!("http://{host}{path}")], "clicks": clicks, "impressions": 100.0, "ctr": clicks / 100.0, "position": 2.5});
+                let rows = match ask["dimensionFilterGroups"][0]["filters"][0]["expression"].as_str() {
+                    Some(one) if one.contains("/unlinked") => vec![page("/unlinked", 6.0)],
+                    _ => vec![page("", 7.0), page("/unlinked", 0.0), json!({"keys": ["https://elsewhere.test/x"], "clicks": 1.0})],
+                };
+                asked.lock().expect("lock").push(ask);
+                ("200 OK", json!({"rows": rows}))
             } else {
                 ("404 Not Found", json!({"error": {"message": path}}))
             };
@@ -2451,9 +2470,10 @@ fn serve_google(host: String, asked: std::sync::Arc<std::sync::Mutex<Vec<serde_j
 #[test]
 fn analytics_numbers_join_the_crawl_and_bring_pages_no_link_leads_to() {
     use crawlcraft_core::analytics::Metric;
-    use crawlcraft_core::config::Secret;
+    use crawlcraft_core::config::{GoogleService, Secret};
     use crawlcraft_core::{FilterId, TabId};
     use crawlcraft_engine::analytics;
+    use crawlcraft_engine::google::{SignIn, not_signed_in};
     let base = serve_with(|path| match path {
         "/" => r#"<html><head><title>Home</title></head><body><a href="/quiet">q</a></body></html>"#.into(),
         _ => "<html><head><title>Other</title></head><body>x</body></html>".into(),
@@ -2461,11 +2481,12 @@ fn analytics_numbers_join_the_crawl_and_bring_pages_no_link_leads_to() {
     let asked = std::sync::Arc::default();
     let mut s = Session::default();
     let mut c = s.config();
-    (c.apis.google.client_id, c.apis.google.analytics) = ("app".into(), Secret("gone".into()));
+    c.apis.google.client_id = "app".into();
+    c.apis.google.permissions.insert(GoogleService::Analytics, Secret("gone".into()));
     c.apis.google.endpoint = Some(serve_google(base.replace("http://", ""), std::sync::Arc::clone(&asked)));
     assert_eq!(analytics::owners(&c), Err(crawlcraft_engine::google::SIGNED_OUT.into()));
     // The browser comes back with a code, which buys the lasting permission.
-    let sign_in = analytics::sign_in(&c).expect("sign in");
+    let sign_in = SignIn::new(&c, GoogleService::Analytics).expect("sign in");
     let given =
         |name: &str| url::Url::parse(&sign_in.url).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned())).expect("parameter");
     assert!(given("scope").ends_with("analytics.readonly"));
@@ -2480,7 +2501,7 @@ fn analytics_numbers_join_the_crawl_and_bring_pages_no_link_leads_to() {
     });
     let lasting = sign_in.wait(&c, "You can close this page.", &std::sync::atomic::AtomicBool::new(false)).expect("permission");
     assert!(browser.join().expect("browser").contains("You can close this page."));
-    c.apis.google.analytics = Secret(lasting);
+    c.apis.google.permissions.insert(GoogleService::Analytics, Secret(lasting));
     let owners = analytics::owners(&c).expect("owners");
     assert_eq!(owners.iter().map(|o| o.title.as_str()).collect::<Vec<_>>(), ["First", "Second"], "both pages of the list");
     let web = analytics::Stream { id: "properties/6/dataStreams/1".into(), title: "Web".into(), address: "https://a.test".into() };
@@ -2489,7 +2510,7 @@ fn analytics_numbers_join_the_crawl_and_bring_pages_no_link_leads_to() {
     assert!(analytics::find(&c, "7").is_err());
     c.analytics.property = analytics::find(&c, "Second site").expect("property");
 
-    (c.analytics.enabled, c.analytics.crawl_new) = (true, true);
+    (c.analytics.enabled, c.analytics.matching.crawl_new) = (true, true);
     c.analytics.metrics.push(Metric::from_id("bounceRate").expect("metric"));
     s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
@@ -2538,11 +2559,68 @@ fn analytics_numbers_join_the_crawl_and_bring_pages_no_link_leads_to() {
     let _ = std::fs::remove_file(&file);
     assert_eq!(sessions(&again, "/"), Some(Some(9.0)));
     assert_eq!(orphans(&mut again), rows);
-    assert_eq!(again.dispatch(Command::RequestAnalytics(vec![])), Err(analytics::NOT_SIGNED_IN.into()), "a sign-in isn't saved");
+    assert_eq!(again.dispatch(Command::RequestAnalytics(vec![])), Err(not_signed_in(GoogleService::Analytics).into()), "a sign-in isn't saved");
     let before = asked.lock().expect("lock").len();
     s.dispatch(Command::RequestAnalytics(vec![format!("{base}/unlinked")])).expect("request");
     s.wait(|_| {});
     let last = asked.lock().expect("lock").get(before).cloned().expect("asked again");
     assert!(last["dimensionFilter"].to_string().contains("/unlinked"), "{last}");
     assert_eq!(sessions(&s, "/unlinked"), Some(Some(4.0)));
+}
+
+#[test]
+fn search_console_numbers_join_the_crawl() {
+    use crawlcraft_core::config::{GoogleService, Secret};
+    use crawlcraft_core::search_console::Measure;
+    use crawlcraft_core::{FilterId, TabId};
+    use crawlcraft_engine::search_console;
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><title>Home</title></head><body><a href="/quiet">q</a></body></html>"#.into(),
+        _ => "<html><head><title>Other</title></head><body>x</body></html>".into(),
+    });
+    let asked = std::sync::Arc::default();
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.apis.google.client_id = "app".into();
+    c.apis.google.permissions.insert(GoogleService::SearchConsole, Secret("lasting".into()));
+    c.apis.google.endpoint = Some(serve_google(base.replace("http://", ""), std::sync::Arc::clone(&asked)));
+    let own = format!("{base}/");
+    assert_eq!(search_console::properties(&c), Ok(vec![own.clone(), "sc-domain:a.test".into()]), "only verified ones");
+    assert_eq!(search_console::find(&c, "a.test"), Ok("sc-domain:a.test".into()));
+    assert!(search_console::find(&c, "b.test").is_err());
+    assert_eq!(search_console::not_ready(&c), Some(search_console::NO_PROPERTY.into()));
+    c.search_console.property = search_console::find(&c, &base).expect("property");
+    assert_eq!(search_console::check(&c), Ok(()));
+
+    (c.search_console.enabled, c.search_console.matching.crawl_new) = (true, true);
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(own.clone())).expect("start");
+    s.wait(|_| {});
+    let progress = s.search_console_progress();
+    assert_eq!((progress.done, progress.failed, progress.halted), (1, 0, None));
+    let numbers = |s: &Session, path: &str| {
+        s.with_data(|d| d.get(&format!("{base}{path}")).map(|r| r.search.as_ref().map(|n| Measure::ALL.map(|m| m.text(n)).join(" "))))
+    };
+    assert_eq!(numbers(&s, "/"), Some(Some("7 100 0.0700 2.50".into())));
+    assert_eq!((numbers(&s, "/quiet"), numbers(&s, "/unlinked")), (Some(None), Some(Some("0 100 0.0000 2.50".into()))));
+    s.dispatch(Command::Analyse).expect("analyse");
+    let a = s.analysis();
+    let shown = |filter| {
+        let test = |r: &&crawlcraft_core::PageRecord| crawlcraft_core::tabs::matches(TabId::SearchConsole, filter, r, &a, &c.thresholds);
+        s.with_data(|d| d.records.iter().filter(test).map(|r| r.address.replace(&base, "")).collect::<Vec<_>>())
+    };
+    assert_eq!(shown(FilterId::Clicked), ["/"]);
+    assert_eq!(shown(FilterId::NoSearchData), ["/quiet"]);
+    assert_eq!(shown(FilterId::OrphanUrls), ["/unlinked"]);
+    let report = std::env::temp_dir().join(format!("crawlcraft-search-orphans-{}.csv", std::process::id()));
+    s.dispatch(Command::ExportReport(crawlcraft_engine::reports::Report::OrphanPages, report.clone())).expect("report");
+    let rows = std::fs::read_to_string(&report).expect("read");
+    let _ = std::fs::remove_file(&report);
+    assert!(rows.contains(&format!("{base}/unlinked,GSC")) && rows.contains("https://elsewhere.test/x,GSC"), "{rows}");
+
+    s.dispatch(Command::RequestSearchConsole(vec![format!("{base}/unlinked")])).expect("request");
+    s.wait(|_| {});
+    assert_eq!(numbers(&s, "/unlinked"), Some(Some("6 100 0.0600 2.50".into())), "one page is asked about anew");
+    assert_eq!(numbers(&s, "/"), Some(Some("7 100 0.0700 2.50".into())));
+    assert_eq!(asked.lock().expect("lock").len(), 3, "the check, the crawl and the one page");
 }

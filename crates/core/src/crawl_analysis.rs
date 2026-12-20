@@ -19,12 +19,13 @@ pub enum Step {
     Content,
     Sitemaps,
     Analytics,
+    SearchConsole,
     Amp,
     Social,
 }
 
 impl Step {
-    pub const ALL: [Step; 11] = [
+    pub const ALL: [Step; 12] = [
         Step::LinkScore,
         Step::ResponseCodes,
         Step::Canonicals,
@@ -34,6 +35,7 @@ impl Step {
         Step::Content,
         Step::Sitemaps,
         Step::Analytics,
+        Step::SearchConsole,
         Step::Amp,
         Step::Social,
     ];
@@ -50,6 +52,7 @@ impl Step {
             Step::Content => TabId::Content.title(),
             Step::Sitemaps => TabId::Sitemaps.title(),
             Step::Analytics => TabId::Analytics.title(),
+            Step::SearchConsole => TabId::SearchConsole.title(),
             Step::Amp => TabId::Amp.title(),
             Step::Social => TabId::Social.title(),
         }
@@ -66,6 +69,7 @@ impl Step {
             Step::Content => "Finds pages with nearly the same content, and compares their embeddings.",
             Step::Sitemaps => "Compares the XML sitemaps with the crawl: orphan pages, missing pages and non-indexable ones.",
             Step::Analytics => "Finds visited pages no page links to.",
+            Step::SearchConsole => "Finds pages in Google's results that no page links to.",
             Step::Amp => "Finds AMP pages that fail, or that their main page doesn't name.",
             Step::Social => "Finds Open Graph and X Card images that fail or are too large.",
         }
@@ -83,6 +87,7 @@ impl Step {
             (TabId::Content, F::NearDuplicates | F::SemanticallySimilar | F::LowRelevance) => Step::Content,
             (TabId::Sitemaps, F::InSitemap | F::NotInSitemap | F::OrphanUrls | F::NonIndexableInSitemap | F::InMultipleSitemaps) => Step::Sitemaps,
             (TabId::Analytics, F::OrphanUrls) => Step::Analytics,
+            (TabId::SearchConsole, F::OrphanUrls) => Step::SearchConsole,
             (TabId::Amp, F::AmpNonOk | F::AmpMissingReturn) => Step::Amp,
             (TabId::Social, F::NonOkOgImage | F::OgImageOver5Mb | F::NonOkXImage | F::XImageOver5Mb) => Step::Social,
             _ => return None,

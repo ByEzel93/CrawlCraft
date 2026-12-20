@@ -53,8 +53,12 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         placeholder(ui, &tr("This tab isn't available in this version yet."));
         return;
     }
-    if shell.tab == TabId::Analytics && !shell.session.config().analytics.enabled && !shell.session.with_data(|d| d.visits_read) {
+    if shell.tab == TabId::Analytics && !shell.session.config().analytics.enabled && !shell.session.with_data(|d| d.visits.read) {
         placeholder(ui, &tr("Connect to Google in Configuration › API Access › Google Analytics 4 to fill this tab."));
+        return;
+    }
+    if shell.tab == TabId::SearchConsole && !shell.session.config().search_console.enabled && !shell.session.with_data(|d| d.searches.read) {
+        placeholder(ui, &tr("Connect to Google in Configuration › API Access › Google Search Console to fill this tab."));
         return;
     }
     if shell.tab == TabId::PageSpeed && !shell.session.config().pagespeed.enabled && shell.counts().get(TabId::PageSpeed, FilterId::All) == 0 {

@@ -76,6 +76,7 @@ impl TabId {
             TabId::StructuredData => c.structured.on(),
             TabId::Sitemaps => c.crawl_sitemaps,
             TabId::Analytics => c.analytics.enabled,
+            TabId::SearchConsole => c.search_console.enabled,
             TabId::PageSpeed => c.pagespeed.enabled,
             TabId::Ai => !c.ai.prompts.is_empty(),
             TabId::CustomSearch => !c.custom_searches.is_empty(),
@@ -209,7 +210,7 @@ impl TabId {
 
     /// Tabs this version doesn't analyse yet: they say so instead of showing an empty table.
     pub fn supported(self) -> bool {
-        !matches!(self, TabId::Dashboard | TabId::SearchConsole | TabId::LinkMetrics)
+        !matches!(self, TabId::Dashboard | TabId::LinkMetrics)
     }
 
     pub fn filters(self) -> Vec<FilterId> {
@@ -399,6 +400,7 @@ impl TabId {
                 F::ChromeIssues,
             ],
             TabId::Analytics => vec![F::All, F::Visited, F::HighBounceRate, F::NoAnalytics, F::NonIndexableVisited, F::OrphanUrls],
+            TabId::SearchConsole => vec![F::All, F::Clicked, F::NoSearchData, F::NonIndexableSearched, F::OrphanUrls],
             TabId::PageSpeed => std::iter::once(F::All).chain(Audit::ALL.into_iter().map(F::PageSpeed)).collect(),
             TabId::Accessibility => {
                 let mut v = vec![F::All];
@@ -530,6 +532,7 @@ impl TabId {
                 crawled_html && (200..300).contains(&r.status_code)
             }
             TabId::Analytics => crawled_html,
+            TabId::SearchConsole => r.internal && (r.blocked_by_robots || ((r.is_html() || r.kind == ContentKind::Pdf) && r.status_code > 0)),
             TabId::PageSpeed => r.pagespeed.is_some(),
             TabId::Sitemaps => r.internal && ((r.is_html() && r.status_code > 0) || r.sitemap_entries.is_some()),
             _ => false,
@@ -657,6 +660,10 @@ pub enum FilterId {
     HighBounceRate,
     NoAnalytics,
     NonIndexableVisited,
+    /// What Search Console says of a page.
+    Clicked,
+    NoSearchData,
+    NonIndexableSearched,
     InMultipleSitemaps,
     SitemapOver50k,
     SitemapOver50Mb,
@@ -987,6 +994,9 @@ impl FilterId {
             F::HighBounceRate => "Bounce Rate Above 70%".into(),
             F::NoAnalytics => "No GA Data".into(),
             F::NonIndexableVisited => "Non-Indexable with GA Data".into(),
+            F::Clicked => "Clicks Above 0".into(),
+            F::NoSearchData => "No Search Analytics Data".into(),
+            F::NonIndexableSearched => "Non-Indexable with Search Analytics Data".into(),
             F::NonIndexableInSitemap => "Non-Indexable URLs in Sitemap".into(),
             F::InMultipleSitemaps => "URLs in Multiple Sitemaps".into(),
             F::SitemapOver50k => "XML Sitemap with over 50k URLs".into(),
@@ -1170,6 +1180,8 @@ pub struct Analysis {
     pub(crate) speed_read: bool,
     /// Google Analytics gave numbers for some page.
     pub visits_read: bool,
+    /// Search Console did.
+    pub searches_read: bool,
     /// What the crawl asked the on-page checks to leave out (see [`AnalysisOptions`]).
     pub options: AnalysisOptions,
 }
@@ -1574,6 +1586,7 @@ pub fn holds(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thr
         TabId::Links => links_filter(filter, r, &a.flags_of(&r.address), t),
         TabId::StructuredData => structured(filter, r),
         TabId::Analytics => analytics(filter, r, a),
+        TabId::SearchConsole => search_console(filter, r, a),
         TabId::PageSpeed => matches!(filter, FilterId::PageSpeed(x) if r.pagespeed.as_ref().is_some_and(|p| p.failed.contains(&x))),
         TabId::Sitemaps => sitemap_filter(filter, r, a),
         _ => false,
@@ -1678,7 +1691,25 @@ fn analytics(f: FilterId, r: &PageRecord, a: &Analysis) -> bool {
         F::Visited => n.visited(),
         F::HighBounceRate => n.bounces(),
         F::NonIndexableVisited => r.indexability == Indexability::NonIndexable,
-        F::OrphanUrls => a.flags_of(&r.address).hyperlink_inlinks == 0 && r.crawl_depth > 0,
+        F::OrphanUrls => orphan(r, a),
+        _ => false,
+    }
+}
+
+/// A page the crawl didn't start on that no crawled hyperlink points to.
+fn orphan(r: &PageRecord, a: &Analysis) -> bool {
+    a.flags_of(&r.address).hyperlink_inlinks == 0 && r.crawl_depth > 0
+}
+
+fn search_console(f: FilterId, r: &PageRecord, a: &Analysis) -> bool {
+    use FilterId as F;
+    let Some(n) = &r.search else {
+        return f == F::NoSearchData && a.searches_read;
+    };
+    match f {
+        F::Clicked => n.clicks.is_some_and(|n| n > 0),
+        F::NonIndexableSearched => r.indexability == Indexability::NonIndexable,
+        F::OrphanUrls => orphan(r, a),
         _ => false,
     }
 }
@@ -1693,7 +1724,7 @@ fn sitemap_filter(f: FilterId, r: &PageRecord, a: &Analysis) -> bool {
     match f {
         F::InSitemap => page && x.in_sitemaps > 0,
         F::NotInSitemap => page && x.in_sitemaps == 0 && r.status_code == 200 && r.indexability == Indexability::Indexable,
-        F::OrphanUrls => page && x.in_sitemaps > 0 && x.hyperlink_inlinks == 0 && r.crawl_depth > 0,
+        F::OrphanUrls => page && x.in_sitemaps > 0 && orphan(r, a),
         F::NonIndexableInSitemap => page && x.in_sitemaps > 0 && r.indexability == Indexability::NonIndexable,
         F::InMultipleSitemaps => page && x.in_sitemaps > 1,
         F::SitemapOver50k => r.sitemap_entries.is_some_and(|n| n > 50_000),

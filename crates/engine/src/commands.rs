@@ -29,6 +29,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "crawl.remove", description: "Take the given URLs out of the results" },
     CommandInfo { id: "pagespeed.request", description: "Ask the PageSpeed API about crawled pages" },
     CommandInfo { id: "analytics.request", description: "Ask Google Analytics about the crawled site" },
+    CommandInfo { id: "search_console.request", description: "Ask Google Search Console about the crawled site" },
     CommandInfo { id: "ai.request", description: "Run the AI prompts on crawled pages" },
     CommandInfo { id: "spelling.check", description: "Check the spelling and grammar of crawled pages again, with the settings as they are now" },
     CommandInfo { id: "spelling.accept", description: "Accept a word, with this configuration or in every crawl, and take it off the errors found" },
@@ -98,6 +99,8 @@ pub enum Command {
     RequestPageSpeed(Vec<String>),
     /// Asks Google Analytics again about these crawled pages; none means the whole site.
     RequestAnalytics(Vec<String>),
+    /// Asks Search Console again about these crawled pages; none means the whole site.
+    RequestSearchConsole(Vec<String>),
     /// Runs the AI prompts, or one provider's, on these crawled pages; none means every one without an answer.
     RequestAi(Vec<String>, Option<crawlcraft_core::ai::Provider>),
     /// Checks the spelling and grammar of these crawled pages again; none means every page.
@@ -266,6 +269,7 @@ impl Command {
             Command::SetSnippet { .. } => "crawl.snippet",
             Command::RequestPageSpeed(_) => "pagespeed.request",
             Command::RequestAnalytics(_) => "analytics.request",
+            Command::RequestSearchConsole(_) => "search_console.request",
             Command::RequestAi(..) => "ai.request",
             Command::CheckLanguage(_) => "spelling.check",
             Command::AcceptWord { .. } => "spelling.accept",
@@ -370,6 +374,7 @@ impl Session {
                 Ok("Title and description changed".into())
             }
             Command::RequestAnalytics(urls) => self.request_analytics(&urls).map(|n| format!("Asking Google Analytics: {n}")),
+            Command::RequestSearchConsole(urls) => self.request_search_console(&urls).map(|n| format!("Asking Search Console: {n}")),
             Command::RequestAi(urls, only) => self.request_ai(&urls, only).map(|n| format!("AI requests to send: {n}")),
             Command::RequestPageSpeed(urls) => self.request_pagespeed(&urls).map(|n| format!("Asking the PageSpeed API: {n}")),
             Command::CheckLanguage(urls) => self.check_language(&urls).map(|n| format!("Checking pages again: {n}")),
@@ -540,7 +545,8 @@ impl Session {
         let config = self.config();
         // A report is about the whole crawl: a chain or a missing link back can cross segments.
         let (a, counts) = self.whole();
-        if report == crate::reports::Report::OrphanPages && [TabId::Sitemaps, TabId::Analytics].iter().all(|t| a.waits_for(*t, FilterId::OrphanUrls).is_some())
+        if report == crate::reports::Report::OrphanPages
+            && [TabId::Sitemaps, TabId::Analytics, TabId::SearchConsole].iter().all(|t| a.waits_for(*t, FilterId::OrphanUrls).is_some())
         {
             return Err("This report needs Crawl Analysis: run it first".into());
         }

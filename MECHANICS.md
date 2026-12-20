@@ -728,7 +728,7 @@ and writes one CSV per supported tab, then prints the issues.
 
 - Our choice: each report is written straight to a CSV file in the downloads folder (named by
   the export file name setting), like Crawl Overview; the status bar says how many rows.
-- Orphan Pages lists each URL with what knows it, GA4 or SITEMAP (jar). Addresses only Google Analytics
+- Orphan Pages lists each URL with what knows it, GA4, GSC or SITEMAP (jar). Addresses only Google Analytics
   knows, that weren't crawled, are listed without a scheme.
 - Our choice: a chain starts at a URL that no other crawled URL redirects (or canonicalises) to;
   a loop starts at its first URL in crawl order. A chain is cut after 64 steps. "All Redirects"
@@ -1446,6 +1446,26 @@ OAuth client of the type Desktop app. Enter its ID and secret on the settings pa
 `CRAWLCRAFT_GOOGLE_CLIENT_ID` and `CRAWLCRAFT_GOOGLE_CLIENT_SECRET` (set while building, they become part
 of the app). For the command line, `crawlcraft-cli google-sign-in` prints a permission for
 `CRAWLCRAFT_ANALYTICS_TOKEN`, and `crawl --analytics PROPERTY` uses it.
+
+## Google Search Console
+
+Configuration › API Access › Google Search Console, from the jar unless noted. Like Analytics only tried
+with a stand-in for Google yet.
+
+- The property is one of the account's verified sites. The whole site's numbers are asked for as the crawl
+  starts, by page, 25,000 rows at a time up to Max Results; Google puts the most clicked first.
+- Filters sent along: device, country, the kind of results (Web unless changed) and the search query.
+- A row belongs to the page with the same address, scheme included. Slashes, capitals, the date range and
+  Crawl New URLs work as for Analytics.
+- The tab lists internal HTML pages, PDF files and pages robots.txt blocks. CTR is a part of 1 with four
+  decimals, Position has two.
+- Filters: Clicks Above 0; No Search Analytics Data (once some data came); Non-Indexable with Search
+  Analytics Data; Orphan URLs (needs Crawl Analysis).
+
+Ours: asking about one page again from its menu filters by that page. Signing in works as for Analytics,
+with its own permission, so it can be another account's; enable the Google Search Console API in the Google
+Cloud project. For the command line, `crawlcraft-cli google-sign-in search-console` prints a permission for
+`CRAWLCRAFT_SEARCH_CONSOLE_TOKEN`, and `crawl --search-console PROPERTY` uses it.
 
 ## AI
 

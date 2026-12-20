@@ -211,8 +211,7 @@ fn list(ui: &mut Ui, shell: &mut Shell) {
     let searched = pages_dialog::search(ui, &mut shell.settings.search);
     let q = shell.settings.search.trim().to_string();
     let matches = |p: SettingsPage| {
-        q.is_empty()
-            || std::iter::once(p.label()).chain(p.keywords().iter().copied()).any(|w| search_matches(w, &q) || search_matches(&tr(w), &q))
+        q.is_empty() || std::iter::once(p.label()).chain(p.keywords().iter().copied()).any(|w| search_matches(w, &q) || search_matches(&tr(w), &q))
     };
     let shown: Vec<SettingsPage> = SettingsPage::ALL.into_iter().filter(|&p| matches(p)).collect();
     if searched && let Some(&first) = shown.first() {

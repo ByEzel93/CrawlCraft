@@ -156,7 +156,7 @@ impl CodeText {
         for w in cuts.windows(2) {
             let ink = self.inks[..self.inks.partition_point(|i| i.0 <= w[0])].last().map_or(Ink::Text, |i| i.1);
             let (color, background) = match hits().find(|(_, h)| h.contains(&w[0])) {
-                Some((i, _)) if from + i == self.hit => (Theme::c().text_on_accent, Theme::accent()),
+                Some((i, _)) if from + i == self.hit => (Theme::on_accent(), Theme::accent()),
                 Some(_) => (ink.colour(), Theme::selection()),
                 None => (ink.colour(), Color32::TRANSPARENT),
             };

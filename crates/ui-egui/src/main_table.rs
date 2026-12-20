@@ -132,7 +132,7 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
             ui.painter().rect_filled(r, Theme::radius(), fill);
             ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), egui::StrokeKind::Inside);
         }
-        glyph(ui.painter(), g, r.center(), if on { Theme::c().text_on_accent } else { Theme::c().text });
+        glyph(ui.painter(), g, r.center(), if on { Theme::on_accent() } else { Theme::c().text });
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, tr(label)));
         if resp.on_hover_text(tr(label)).clicked() {
             shell.tree_view = tree;

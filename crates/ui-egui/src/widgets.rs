@@ -221,7 +221,7 @@ pub fn check_menu_with(button: &Response, actions: &[String], items: &[(String, 
                 if *on {
                     ui.painter().rect_filled(b, Theme::radius(), Theme::accent());
                     let tick = [b.left_top() + vec2(3.5, 8.5), b.left_top() + vec2(6.5, 12.0), b.left_top() + vec2(13.0, 4.0)];
-                    ui.painter().line(tick.to_vec(), Stroke::new(1.6, Theme::c().text_on_accent));
+                    ui.painter().line(tick.to_vec(), Stroke::new(1.6, Theme::on_accent()));
                 } else {
                     ui.painter().rect_filled(b, Theme::radius(), Theme::c().surface);
                     ui.painter().rect_stroke(b, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), StrokeKind::Inside);
@@ -313,9 +313,9 @@ pub fn announce(text: &Response, urgent: bool) {
     text.ctx.accesskit_node_builder(text.id, |n| n.set_live(live));
 }
 
-/// A dialog's main button: white text on the accent.
+/// A dialog's main button: text on the accent, black or white.
 pub fn primary_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> Response {
-    let b = egui::Button::new(egui::RichText::new(text).color(Theme::c().text_on_accent)).fill(Theme::accent()).min_size(vec2(Theme::DIALOG_BUTTON, 0.0));
+    let b = egui::Button::new(egui::RichText::new(text).color(Theme::on_accent())).fill(Theme::accent()).min_size(vec2(Theme::DIALOG_BUTTON, 0.0));
     ui.add_enabled(enabled, b)
 }
 
@@ -1424,7 +1424,7 @@ pub fn toggle_button(ui: &mut Ui, label: &str, on: bool) -> Response {
         p.rect_filled(rect, Theme::radius(), if resp.hovered() { Theme::c().control_hover } else { Theme::c().control });
         p.rect_stroke(rect, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), StrokeKind::Inside);
     }
-    let text = if on { Theme::c().text_on_accent } else { Theme::c().text };
+    let text = if on { Theme::on_accent() } else { Theme::c().text };
     p.text(rect.center(), Align2::CENTER_CENTER, label, Theme::font(Theme::FONT), text);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, label));
     resp
@@ -1531,7 +1531,8 @@ fn search_mark(p: &egui::Painter, mark: SearchMark, c: Pos2) {
     let line = |color: Color32, points: &[(f32, f32)]| {
         p.add(egui::Shape::line(points.iter().map(|(x, y)| c + vec2(*x, *y)).collect(), Stroke::new(1.6, color)));
     };
-    let white = Theme::c().text_on_accent;
+    let white = Color32::WHITE;
+    let on_accent = Theme::on_accent();
     match mark {
         SearchMark::Empty => _ = p.circle_stroke(c, 5.5, Stroke::new(1.3, Theme::c().text_prompt)),
         SearchMark::Text => {
@@ -1540,7 +1541,7 @@ fn search_mark(p: &egui::Painter, mark: SearchMark, c: Pos2) {
         }
         SearchMark::Rules => {
             p.circle_filled(c, 6.5, Theme::accent());
-            line(white, &[(-3.0, 0.2), (-0.8, 2.4), (3.2, -2.2)]);
+            line(on_accent, &[(-3.0, 0.2), (-0.8, 2.4), (3.2, -2.2)]);
         }
         SearchMark::Wrong => {
             p.circle_filled(c, 6.5, Theme::c().danger);

@@ -257,6 +257,26 @@ impl Theme {
         egui::ecolor::Hsva::new(degrees.rem_euclid(360.0) / 360.0, d.s, d.v, 1.0).into()
     }
 
+    /// The relative luminance of a colour (WCAG): 0 for black, 1 for white.
+    fn luminance(c: Color32) -> f32 {
+        let ch = |v: u8| {
+            let s = v as f32 / 255.0;
+            if s <= 0.039_28 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+    }
+
+    /// The text colour on `fill`: black or white, whichever contrasts more with it.
+    pub fn text_on(fill: Color32) -> Color32 {
+        let l = Self::luminance(fill) + 0.05;
+        if 1.05 / l >= l / 0.05 { Color32::WHITE } else { Color32::BLACK }
+    }
+
+    /// The text colour on the accent.
+    pub fn on_accent() -> Color32 {
+        Self::text_on(Self::accent())
+    }
+
     /// The hue of the default accent, in degrees.
     pub fn default_hue() -> f32 {
         egui::ecolor::Hsva::from(Self::DEFAULT_ACCENT).h * 360.0
@@ -288,7 +308,7 @@ impl Theme {
         v.faint_bg_color = Self::c().inner_alt;
         v.override_text_color = Some(Self::c().text);
         v.selection.bg_fill = Self::accent();
-        v.selection.stroke = Stroke::new(1.0, Self::c().text_on_accent);
+        v.selection.stroke = Stroke::new(1.0, Self::on_accent());
         v.hyperlink_color = Self::accent();
         v.window_corner_radius = Self::radius();
         v.menu_corner_radius = Self::radius();
@@ -393,7 +413,6 @@ pub struct Palette {
     pub text_muted: Color32,
     pub text_prompt: Color32,
     pub text_disabled: Color32,
-    pub text_on_accent: Color32,
     pub link_blue: Color32,
     pub serp_green: Color32,
     pub toolbar: Color32,
@@ -465,7 +484,6 @@ impl Palette {
         text_muted: Color32::from_rgb(0x66, 0x66, 0x66),
         text_prompt: Color32::from_rgb(0x7a, 0x7a, 0x7a),
         text_disabled: Color32::from_rgb(0xa2, 0xa2, 0xa2),
-        text_on_accent: Color32::WHITE,
         link_blue: Color32::from_rgb(0x1a, 0x0d, 0xab),
         serp_green: Color32::from_rgb(0x00, 0x66, 0x21),
         toolbar: Color32::from_rgb(0x47, 0x47, 0x47),
@@ -536,7 +554,6 @@ impl Palette {
         text_muted: Color32::from_rgb(0x9e, 0x9e, 0xa2),
         text_prompt: Color32::from_rgb(0x8c, 0x8c, 0x90),
         text_disabled: Color32::from_rgb(0x6c, 0x6c, 0x70),
-        text_on_accent: Color32::WHITE,
         link_blue: Color32::from_rgb(0x8a, 0xb4, 0xf8),
         serp_green: Color32::from_rgb(0x5c, 0xb8, 0x6c),
         toolbar: Color32::from_rgb(0x2d, 0x2d, 0x30),
@@ -557,14 +574,7 @@ mod tests {
 
     /// WCAG contrast ratio of two colours.
     fn contrast(a: Color32, b: Color32) -> f32 {
-        let lum = |c: Color32| {
-            let ch = |v: u8| {
-                let s = v as f32 / 255.0;
-                if s <= 0.039_28 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
-            };
-            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
-        };
-        let (x, y) = (lum(a), lum(b));
+        let (x, y) = (Theme::luminance(a), Theme::luminance(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
 
@@ -592,6 +602,15 @@ mod tests {
                     assert!(contrast(p.text, chosen) >= 4.5, "{name}: text on a chosen {what} row, hue {hue}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn text_on_the_accent_stays_readable_at_every_hue() {
+        assert!(contrast(Theme::text_on(Theme::DEFAULT_ACCENT), Theme::DEFAULT_ACCENT) >= 4.5, "default accent");
+        for hue in (0..360).step_by(15) {
+            let accent = Theme::accent_at(hue as f32);
+            assert!(contrast(Theme::text_on(accent), accent) >= 4.5, "text on the accent, hue {hue}");
         }
     }
 

@@ -38,7 +38,9 @@ impl CertInfo {
 /// Reads one certificate's details from its DER bytes.
 pub fn describe(der: &[u8]) -> Result<CertInfo, String> {
     let (_, cert) = X509Certificate::from_der(der).map_err(|e| format!("Not an X.509 certificate: {e}"))?;
-    let name = |n: &x509_parser::x509::X509Name<'_>| printable(&n.iter_common_name().next().and_then(|c| c.as_str().ok()).map_or_else(|| n.to_string(), str::to_string));
+    let name = |n: &x509_parser::x509::X509Name<'_>| {
+        printable(&n.iter_common_name().next().and_then(|c| c.as_str().ok()).map_or_else(|| n.to_string(), str::to_string))
+    };
     let expires = DateTime::<Utc>::from_timestamp(cert.validity().not_after.timestamp(), 0);
     Ok(CertInfo { der: der.to_vec(), subject: name(cert.subject()), issuer: name(cert.issuer()), self_signed: cert.subject() == cert.issuer(), expires })
 }

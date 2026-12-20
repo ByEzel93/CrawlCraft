@@ -74,7 +74,7 @@ size=$(du -sk "$deb/usr" | cut -f1)
 mkdir -p "$deb/DEBIAN"
 cat > "$deb/DEBIAN/control" <<EOF
 Package: crawlcraft
-Version: $version
+Version: $(echo "$version" | tr '-' '~')
 Architecture: $deb_arch
 Maintainer: CrawlCraft contributors <https://github.com/ByEzel93/CrawlCraft/issues>
 Installed-Size: $size

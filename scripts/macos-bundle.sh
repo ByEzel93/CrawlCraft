@@ -21,5 +21,5 @@ if [ -n "$version" ]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" -c "Set :CFBundleVersion $version" "$app/Contents/Info.plist"
 fi
 # An ad-hoc signature: Apple silicon runs only signed code, and the bundle's resources join it.
-codesign --force --sign - "$app" >/dev/null 2>&1 || true
+codesign --force --sign - "$app" >/dev/null || { echo "macos-bundle.sh: codesign failed for $app" >&2; exit 1; }
 echo "$app"

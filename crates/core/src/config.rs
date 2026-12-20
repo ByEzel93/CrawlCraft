@@ -1203,7 +1203,7 @@ pub struct Thresholds {
     pub h2_over_chars: usize,
     pub url_over_chars: usize,
     pub image_over_kb: u64,
-    /// HTML documents and other resources over this many megabytes (MiB) are flagged by the
+    /// HTML documents and other resources over this many megabytes (1,000,000 bytes each) are flagged by the
     /// Validation tab (the main search engine's crawler reads only the first 15).
     pub max_document_mb: u64,
     pub max_resource_mb: u64,

@@ -9,6 +9,9 @@ use crawlcraft_core::{Analysis, Column, FilterId, PageRecord, TabId, Thresholds}
 use crate::overview::FilterCounts;
 use crate::session::{CrawlData, replace_file};
 
+/// The byte order mark that opens every CSV file, so Excel reads the UTF-8 text as UTF-8 and not as the local code page.
+pub(crate) const BOM: &[u8] = b"\xEF\xBB\xBF";
+
 /// A cell of a CSV line. Crawled text that a spreadsheet would run as a formula gets a `'` before it.
 pub(crate) fn field(s: &str) -> String {
     let mark = if is_formula(s) { "'" } else { "" };
@@ -39,6 +42,7 @@ pub fn shown<'a>(data: &'a CrawlData, a: &'a Analysis, th: &'a Thresholds, tab: 
 fn write_rows<'a>(columns: &[Column], a: &Analysis, records: impl Iterator<Item = &'a PageRecord>, path: &Path) -> std::io::Result<usize> {
     let line = |cells: Vec<String>| cells.iter().map(|c| field(c)).collect::<Vec<_>>().join(",");
     replace_file(path, |f| {
+        f.write_all(BOM)?;
         writeln!(f, "{}", line(headers(columns, a)))?;
         let mut n = 0;
         for r in records {
@@ -66,6 +70,7 @@ pub fn rows_csv(data: &CrawlData, a: &Analysis, columns: &[Column], urls: &[Stri
 pub fn list_csv(data: &CrawlData, a: &Analysis, path: &Path) -> std::io::Result<usize> {
     let cols = TabId::Internal.columns_in(FilterId::All, a);
     replace_file(path, |f| {
+        f.write_all(BOM)?;
         writeln!(f, "{}", headers(&cols, a).iter().map(|h| field(h)).collect::<Vec<_>>().join(","))?;
         for url in &data.list_order {
             let line = match data.crawled(url) {
@@ -111,6 +116,7 @@ pub fn overview(counts: &FilterCounts, a: &Analysis, th: &Thresholds) -> Vec<Ove
 /// Writes every tab and filter with its URL count and share of the tab.
 pub fn overview_csv(counts: &FilterCounts, a: &Analysis, th: &Thresholds, path: &Path) -> std::io::Result<usize> {
     replace_file(path, |f| {
+        f.write_all(BOM)?;
         writeln!(f, "Tab,Filter,URLs,% of Total")?;
         writeln!(f, "Summary,Total URLs Encountered,{},", counts.total)?;
         writeln!(f, "Summary,Total Internal URLs,{},", counts.internal)?;

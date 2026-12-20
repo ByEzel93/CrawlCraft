@@ -150,7 +150,7 @@ impl Tools for Crawler {
                     }),
                     &["url", "code"],
                 ),
-                Effect::Edits,
+                Effect::ReadOnly,
             ),
             tool("crawl_clear", "Clear the crawl", "Stop the crawl and forget its results.", none(), Effect::Replaces),
             tool(
@@ -194,7 +194,7 @@ impl Tools for Crawler {
                     }),
                     &["action", "folder"],
                 ),
-                Effect::Files,
+                Effect::Replaces,
             ),
             tool(
                 "structured_data",
@@ -711,7 +711,8 @@ impl Crawler {
             "language_errors" => language_errors(s, args),
             "language_check" => {
                 let msg = command(s, Command::CheckLanguage(urls_arg(args)))?;
-                while s.language_progress().is_some() {
+                let deadline = Instant::now() + Duration::from_secs(MAX_WAIT);
+                while s.language_progress().is_some() && Instant::now() < deadline {
                     std::thread::sleep(Duration::from_millis(50));
                 }
                 Ok(msg)

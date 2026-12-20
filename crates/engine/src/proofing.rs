@@ -288,7 +288,8 @@ fn check_again(shared: &Mutex<Shared>, checker: &Checker, state: &Recheck, url: 
         };
         (page, r.rendered_source.clone().or_else(|| r.source.clone()).unwrap_or_default())
     });
-    let found = page.and_then(|(page, html)| checker.check(&page, &html));
+    // A page whose check panics counts as checked with nothing found, so the count still ends.
+    let found = page.and_then(|(page, html)| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| checker.check(&page, &html))).ok().flatten());
     let mut s = lock(shared);
     // The results may be another crawl's by now.
     if state.cancelled.load(Ordering::Relaxed) {

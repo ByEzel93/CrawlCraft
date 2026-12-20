@@ -114,16 +114,24 @@ impl Row {
             Indexability::Unknown => {}
         }
         for i in reasons(r) {
-            self.statuses[i] += 1;
+            if let Some(n) = self.statuses.get_mut(i) {
+                *n += 1;
+            }
         }
-        if let Some(i) = response(r) {
-            self.responses[i] += 1;
+        if let Some(i) = response(r)
+            && let Some(n) = self.responses.get_mut(i)
+        {
+            *n += 1;
         }
-        self.depths[depth(r)] += 1;
+        if let Some(n) = self.depths.get_mut(depth(r)) {
+            *n += 1;
+        }
         let mut has = [false; 6];
         for (kind, priority) in found.iter().filter_map(|&i| rules.get(i)) {
             for i in slots(*kind, *priority) {
-                has[i] = true;
+                if let Some(slot) = has.get_mut(i) {
+                    *slot = true;
+                }
             }
         }
         for (n, _) in self.affected.iter_mut().zip(has).filter(|(_, h)| *h) {
@@ -134,7 +142,7 @@ impl Row {
 
 /// The [`NON_INDEXABLE_REASONS`] of a URL, by position.
 pub(crate) fn reasons(r: &PageRecord) -> impl Iterator<Item = usize> + '_ {
-    (0..NON_INDEXABLE_REASONS.len()).filter(|&i| r.indexability_status.split(',').any(|s| s == NON_INDEXABLE_REASONS[i]))
+    (0..NON_INDEXABLE_REASONS.len()).filter(|&i| NON_INDEXABLE_REASONS.get(i).is_some_and(|reason| r.indexability_status.split(',').any(|s| s == *reason)))
 }
 
 /// Where a URL counts among [`RESPONSES`].
@@ -184,22 +192,28 @@ pub fn rows(records: &[PageRecord], a: &Analysis, config: &CrawlConfig) -> Vec<R
     rows.extend(a.segments.iter().map(|s| Row { colour: Some(s.colour), ..named(&s.name) }));
     let mut seen = vec![vec![false; rules.len()]; rows.len()];
     for r in records.iter().filter(|r| r.internal) {
-        let found: Vec<usize> = (0..rules.len()).filter(|&i| holds(rules[i].0, rules[i].1, r, a, th)).collect();
+        let found: Vec<usize> = rules.iter().enumerate().filter(|(_, rule)| holds(rule.0, rule.1, r, a, th)).map(|(i, _)| i).collect();
         let of = a.segments_of(&r.address);
         let own = if of.is_empty() { vec![1] } else { of.iter().map(|&i| usize::from(i) + 2).collect() };
         for i in std::iter::once(0).chain(own) {
-            rows[i].add(r, &found, &kinds);
+            if let Some(row) = rows.get_mut(i) {
+                row.add(r, &found, &kinds);
+            }
             for &f in &found {
-                seen[i][f] = true;
+                if let Some(cell) = seen.get_mut(i).and_then(|cells| cells.get_mut(f)) {
+                    *cell = true;
+                }
             }
         }
     }
-    let total = rows[0].urls;
+    let total = rows.first().map_or(0, |row| row.urls);
     for (row, seen) in rows.iter_mut().zip(seen) {
         row.percent = if total == 0 { 0.0 } else { row.urls as f64 * 100.0 / total as f64 };
         for ((kind, priority), _) in kinds.iter().zip(seen).filter(|(_, s)| *s) {
             for i in slots(*kind, *priority) {
-                row.kinds[i] += 1;
+                if let Some(n) = row.kinds.get_mut(i) {
+                    *n += 1;
+                }
             }
         }
     }

@@ -39,7 +39,7 @@ impl LoginWindow {
         let mut page = self.browser.current_page(TIMEOUT)?;
         let cookies = page.call("Network.getAllCookies", json!({}))?;
         let shown = page.evaluate(STORAGES)?;
-        Ok(read(&cookies["cookies"], &serde_json::from_str(shown.as_str().unwrap_or_default()).unwrap_or_default()))
+        Ok(read(cookies.field("cookies"), &serde_json::from_str(shown.as_str().unwrap_or_default()).unwrap_or_default()))
     }
 }
 
@@ -88,11 +88,13 @@ pub(crate) fn give_cookies(page: &mut Page, auth: &Authentication) -> Result<(),
 fn param(c: &Kept) -> Value {
     let scheme = if c.secure { "https" } else { "http" };
     let mut p = json!({ "name": c.name, "value": c.value, "url": format!("{scheme}://{}{}", c.domain, c.path), "path": c.path, "secure": c.secure, "httpOnly": c.http_only });
-    if !c.host_only {
-        p["domain"] = format!(".{}", c.domain).into();
-    }
-    if !c.same_site.is_empty() {
-        p["sameSite"] = c.same_site.as_str().into();
+    if let Some(map) = p.as_object_mut() {
+        if !c.host_only {
+            map.insert("domain".into(), format!(".{}", c.domain).into());
+        }
+        if !c.same_site.is_empty() {
+            map.insert("sameSite".into(), c.same_site.as_str().into());
+        }
     }
     p
 }

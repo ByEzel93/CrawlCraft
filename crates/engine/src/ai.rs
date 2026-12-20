@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use crawlcraft_core::ai::{Answer, Connection, Kind, Prompt, Provider};
 use crawlcraft_core::config::ContentArea;
+use crawlcraft_core::json::Field;
 use crawlcraft_core::{CrawlConfig, PageRecord, segments};
 use serde_json::{Value, json};
 
@@ -43,7 +44,13 @@ impl Queues {
     }
 
     fn of(&mut self, p: Provider) -> &mut Queue<Job> {
-        &mut self.0[p as usize]
+        let [openai, gemini, anthropic, ollama] = &mut self.0;
+        match p {
+            Provider::OpenAi => openai,
+            Provider::Gemini => gemini,
+            Provider::Anthropic => anthropic,
+            Provider::Ollama => ollama,
+        }
     }
 }
 
@@ -179,7 +186,7 @@ impl Asker {
                 } else {
                     let mut body = json!({"contents": [content]});
                     if let Some(s) = system {
-                        body["system_instruction"] = json!({"parts": [{"text": s}]});
+                        set(&mut body, "system_instruction", json!({"parts": [{"text": s}]}));
                     }
                     (self.url(&format!("{named}:generateContent"), ""), body, "generationConfig")
                 }
@@ -187,7 +194,7 @@ impl Asker {
             (Provider::Anthropic, _) => {
                 let mut body = json!({"model": model, "max_tokens": self.settings.max_tokens, "messages": [{"role": "user", "content": message}]});
                 if let Some(s) = system {
-                    body["system"] = s.into();
+                    set(&mut body, "system", s.into());
                 }
                 (self.url("v1/messages", ""), body, "")
             }
@@ -195,16 +202,16 @@ impl Asker {
             (Provider::Ollama, _) => {
                 let mut body = json!({"model": model, "prompt": message, "stream": false});
                 if let Some(s) = system {
-                    body["system"] = s.into();
+                    set(&mut body, "system", s.into());
                 }
                 (self.url("api/generate", &paths.text), body, "options")
             }
         };
         for (name, value) in p.extra.iter().filter_map(|e| Some((e.name.trim(), e.json()?))) {
             if extras.is_empty() {
-                body[name] = value;
-            } else {
-                body[extras][name] = value;
+                set(&mut body, name, value);
+            } else if let Some(section) = body.as_object_mut().map(|map| map.entry(extras).or_insert_with(|| json!({}))).and_then(Value::as_object_mut) {
+                section.insert(name.to_string(), value);
             }
         }
         (url, body)
@@ -245,7 +252,7 @@ impl Asker {
         if f.status != 200 {
             return Err(explain(&f, &v, self.provider).0);
         }
-        let list = [&v["data"], &v["models"]].into_iter().find_map(Value::as_array).ok_or("The answer holds no list of models")?;
+        let list = [v.field("data"), v.field("models")].into_iter().find_map(Value::as_array).ok_or("The answer holds no list of models")?;
         let name = |m: &Value| Some(m["id"].as_str().or_else(|| m["name"].as_str())?.trim_start_matches("models/").to_string());
         let mut names: Vec<String> = list.iter().filter_map(name).collect();
         names.sort();
@@ -325,9 +332,16 @@ fn verdict(f: &Fetched, provider: Provider, kind: Kind) -> Verdict {
     }
 }
 
+/// Sets a key of a request body. A body that is not an object is left as it is.
+fn set(body: &mut Value, key: &str, value: Value) {
+    if let Some(map) = body.as_object_mut() {
+        map.insert(key.to_string(), value);
+    }
+}
+
 /// How long to hold off: as the header says, or Gemini's answer (`"retryDelay": "37s"`).
 fn pause(f: &Fetched, v: &Value) -> Duration {
-    let told = v["error"]["details"].as_array().into_iter().flatten().find_map(|d| d["retryDelay"].as_str());
+    let told = v.field("error").field("details").as_array().into_iter().flatten().find_map(|d| d.field("retryDelay").as_str());
     let secs = header(f, "retry-after").or(told).and_then(|s| s.trim_end_matches('s').parse::<f64>().ok()).filter(|s| *s > 0.0);
     secs.and_then(|s| Duration::try_from_secs_f64(s).ok()).unwrap_or(PAUSE).min(LONGEST_PAUSE)
 }
@@ -335,12 +349,12 @@ fn pause(f: &Fetched, v: &Value) -> Duration {
 fn read(v: &Value, provider: Provider, kind: Kind) -> Result<Answer, String> {
     match kind {
         Kind::Embeddings => {
-            let list = [&v["data"][0]["embedding"], &v["embedding"]["values"], &v["embedding"]].into_iter().find_map(Value::as_array);
+            let list = [v.field("data").field(0).field("embedding"), v.field("embedding").field("values"), v.field("embedding")].into_iter().find_map(Value::as_array);
             let numbers: Vec<f32> = list.into_iter().flatten().filter_map(Value::as_f64).map(|n| n as f32).collect();
             if numbers.is_empty() { Err("The answer holds no embedding".into()) } else { Ok(Answer::Embedding(numbers)) }
         }
         Kind::Moderation => {
-            let found = v["results"][0]["categories"].as_object().ok_or("The answer holds no result")?;
+            let found = v.field("results").field(0).field("categories").as_object().ok_or("The answer holds no result")?;
             let named: Vec<&str> = found.iter().filter(|(_, on)| on.as_bool() == Some(true)).map(|(name, _)| name.as_str()).collect();
             Ok(Answer::Text(if named.is_empty() { "Not flagged".into() } else { named.join(", ") }))
         }
@@ -355,16 +369,16 @@ fn text(v: &Value, provider: Provider) -> Result<Answer, String> {
     };
     let (text, end, refused) = match provider {
         Provider::OpenAi => {
-            let c = &v["choices"][0];
-            (c["message"]["content"].as_str().unwrap_or_default().to_string(), &c["finish_reason"], c["message"]["refusal"].as_str())
+            let c = v.field("choices").field(0);
+            (c.field("message").field("content").as_str().unwrap_or_default().to_string(), c.field("finish_reason"), c.field("message").field("refusal").as_str())
         }
         Provider::Gemini => {
-            let c = &v["candidates"][0];
+            let c = v.field("candidates").field(0);
             // Its thoughts come as parts too, when asked for.
-            (parts(&c["content"]["parts"], |p| p["thought"] != true), &c["finishReason"], v["promptFeedback"]["blockReason"].as_str())
+            (parts(c.field("content").field("parts"), |p| p.field("thought") != true), c.field("finishReason"), v.field("promptFeedback").field("blockReason").as_str())
         }
         Provider::Anthropic => {
-            let why = v["stop_details"]["explanation"].as_str().or_else(|| v["stop_details"]["category"].as_str()).unwrap_or("no reason given");
+            let why = v.field("stop_details").field("explanation").as_str().or_else(|| v.field("stop_details").field("category").as_str()).unwrap_or("no reason given");
             (parts(&v["content"], |p| p["type"] == "text"), &v["stop_reason"], (v["stop_reason"] == "refusal").then_some(why))
         }
         Provider::Ollama => (v["response"].as_str().unwrap_or_default().to_string(), &v["done_reason"], None),

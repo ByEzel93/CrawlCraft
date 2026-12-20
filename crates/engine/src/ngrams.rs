@@ -33,7 +33,9 @@ impl Count {
                 && l.follow
                 && let Some(&page) = at.get(l.to.as_str())
             {
-                links[page].push(i);
+                if let Some(list) = links.get_mut(page) {
+                    list.push(i);
+                }
             }
         }
         Count { counter: Counter::new(words, area), urls, links, next: 0, wanted: None, found: HashMap::new(), by_page: Vec::new() }
@@ -52,7 +54,7 @@ impl Count {
     /// Reads pages until `end`, at least one; tells whether all are read.
     pub fn go_on(&mut self, d: &CrawlData, end: Instant) -> bool {
         while let Some(url) = self.urls.get(self.next) {
-            let links = || self.links[self.next].iter().filter_map(|&i| d.links.get(i)).filter(|l| l.to == *url);
+            let links = || self.links.get(self.next).into_iter().flatten().filter_map(|&i| d.links.get(i)).filter(|l| l.to == *url);
             let anchors: Vec<&str> = links().map(|l| l.anchor.as_str()).filter(|a| !a.is_empty()).collect();
             let alts: Vec<&str> = links().filter_map(|l| l.alt.as_deref()).filter(|a| !a.is_empty()).collect();
             let found = d.get(url).and_then(|r| self.counter.count(r, &anchors, &alts)).unwrap_or_default();

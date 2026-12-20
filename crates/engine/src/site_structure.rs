@@ -53,8 +53,12 @@ pub type Counts = [u32; 11];
 pub fn tree(records: &[PageRecord], a: &Analysis, view: View) -> Tree<Counts> {
     let urls = records.iter().enumerate().filter(|(_, r)| r.internal && a.picked(r)).map(|(i, r)| (i, r.address.as_str()));
     Tree::new(urls, |counts: &mut Counts, i| {
-        let r = &records[i];
-        let mut hit = |at: usize| counts[at] += 1;
+        let Some(r) = records.get(i) else { return };
+        let mut hit = |at: usize| {
+            if let Some(n) = counts.get_mut(at) {
+                *n += 1;
+            }
+        };
         match view {
             View::Indexability => match r.indexability {
                 Indexability::Indexable => hit(0),
@@ -90,7 +94,9 @@ pub fn depths(records: &[PageRecord], a: &Analysis) -> [[usize; RESPONSES.len()]
         if let Some(i) = segments::response(r)
             && (i != 0 || r.is_html())
         {
-            out[segments::depth(r)][i] += 1;
+            if let Some(n) = out.get_mut(segments::depth(r)).and_then(|row| row.get_mut(i)) {
+                *n += 1;
+            }
         }
     }
     out
@@ -107,7 +113,9 @@ impl ResponseTimes {
     pub fn of(records: &[PageRecord], a: &Analysis) -> ResponseTimes {
         let mut t = ResponseTimes::default();
         for r in records.iter().filter(|r| r.internal && r.status_code > 0 && r.has(Item::ResponseTime) && a.picked(r)) {
-            t.urls[((r.response_time_ms / 1000) as usize).min(10)] += 1;
+            if let Some(n) = t.urls.get_mut(((r.response_time_ms / 1000) as usize).min(10)) {
+                *n += 1;
+            }
             t.total_ms += r.response_time_ms;
         }
         t

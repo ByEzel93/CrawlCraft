@@ -290,7 +290,7 @@ fn accessibility_of(pages: &[&PageRecord]) -> Table {
     let mut t = Table::new(&["Address", "Result", "Issue", "Guidelines", "Impact", "Location on Page", "Elements Not Listed", "Help"]);
     for (outcome, rules) in a11y::outcomes(pages.iter().copied()).into_iter().filter(|(o, _)| matches!(o, Outcome::Fail | Outcome::Incomplete)) {
         for i in rules {
-            let rule = &a11y::RULES[usize::from(i)];
+            let Some(rule) = a11y::RULES.get(usize::from(i)) else { continue };
             t.rows.extend(a11y::places(pages.iter().copied(), outcome, i, usize::MAX).into_iter().map(|p| {
                 let more = if p.more > 0 { p.more.to_string() } else { String::new() };
                 let [label, level, impact] = [rule.label, rule.level.label(), rule.impact.label()].map(str::to_string);
@@ -392,7 +392,7 @@ pub fn duplicates(d: &CrawlData, options: &AnalysisOptions, urls: &[String], mos
             by_hash.entry(r.hash).or_default().push(r);
         }
         let alike = |a: &PageRecord, b: &PageRecord| a.address != b.address && options.duplicate(a, b) == Some(Duplicate::Exact);
-        let pairs = chosen.iter().filter(|a| a.hash != 0).flat_map(|a| by_hash[&a.hash].iter().filter(|b| alike(a, b)).map(|b| [*a, *b]));
+        let pairs = chosen.iter().filter(|a| a.hash != 0).flat_map(|a| by_hash.get(&a.hash).into_iter().flatten().filter(|b| alike(a, b)).map(|b| [*a, *b]));
         same.extend(pairs.take(most));
         let chosen: HashSet<&str> = chosen.iter().map(|r| r.address.as_str()).collect();
         near_pairs(&d.records, options, |a, b, alike| {
@@ -780,7 +780,9 @@ fn structured_summary(d: &CrawlData) -> Table {
                 found.push((f, 0, &r.address));
                 found.len() - 1
             });
-            found[i].1 += 1;
+            if let Some(entry) = found.get_mut(i) {
+                entry.1 += 1;
+            }
         }
     }
     found.sort_by_key(|(_, urls, _)| std::cmp::Reverse(*urls));
@@ -891,9 +893,9 @@ fn console(d: &CrawlData) -> Table {
         }
     }
     let mut t = Table::new(&["Type", "Message", "Pages", "First Found At"]);
-    order.sort_by_key(|k| std::cmp::Reverse(seen[k].0));
+    order.sort_by_key(|k| std::cmp::Reverse(seen.get(k).map_or(0, |e| e.0)));
     for k in order {
-        let (n, first) = seen[&k];
+        let Some(&(n, first)) = seen.get(&k) else { continue };
         t.rows.push(vec![k.0.into(), k.1.into(), n.to_string(), first.into()]);
     }
     t
@@ -1061,7 +1063,7 @@ fn cookies(d: &CrawlData) -> Table {
     let yes_no = |b: bool| if b { "True" } else { "False" }.to_string();
     let mut t = Table::new(&["Cookie Name", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite", "URLs", "First Found At"]);
     for key in order {
-        let (c, n, first) = &seen[&key];
+        let Some((c, n, first)) = seen.get(&key) else { continue };
         t.rows.push(vec![
             key.0.clone(),
             key.1.clone(),

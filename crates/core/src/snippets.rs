@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::json::Field;
+
 /// What a snippet is for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SnippetKind {
@@ -139,17 +141,14 @@ pub fn script(code: &str) -> String {
     format!("{BEFORE}{code}\n}})();\n}})()")
 }
 
-/// Null, what an answer gives for a key it lacks.
-static NULL: Value = Value::Null;
-
 /// Reads the browser's answer to `Runtime.evaluate` for an extraction that runs `code`.
 pub fn read(answer: &Value, code: &str) -> Outcome {
     if let Some(e) = failure(answer, code) {
         return Outcome::Failed(e);
     }
     let result = &answer["result"];
-    let value = result.get("value").unwrap_or(&NULL);
-    if result.get("type").and_then(Value::as_str) == Some("undefined") {
+    let value = result.field("value");
+    if result.field("type").as_str() == Some("undefined") {
         return Outcome::Failed("The snippet gave no result; end it with `return`.".into());
     }
     let text = |k: &str| value[k].as_str().unwrap_or_default().to_string();

@@ -62,7 +62,9 @@ impl Robots {
                     }
                     let name = v.to_ascii_lowercase();
                     if let Some(at) = wanted.iter().position(|w| *w == name) {
-                        groups[at].get_or_insert_default();
+                        if let Some(group) = groups.get_mut(at) {
+                            group.get_or_insert_default();
+                        }
                         if !current.contains(&at) {
                             current.push(at);
                         }
@@ -80,7 +82,7 @@ impl Robots {
                         text: format!("{k}: {v}"),
                     };
                     for g in &current {
-                        if let Some(rules) = &mut groups[*g] {
+                        if let Some(Some(rules)) = groups.get_mut(*g) {
                             rules.push(rule.clone());
                         }
                     }
@@ -141,7 +143,7 @@ pub fn download(agent: &fetch::Client, origin: &str, config: &CrawlConfig) -> Re
                 if let Some(e) = f.body_error {
                     return Err(NoFile { why: e, passing: !f.too_large });
                 }
-                return Ok(charset::decode_answer(&f.headers, &f.body[..f.body.len().min(MAX_BYTES)]));
+                return Ok(charset::decode_answer(&f.headers, f.body.get(..f.body.len().min(MAX_BYTES)).unwrap_or_default()));
             }
             300..=399 => {
                 let to = f.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location")).and_then(|(_, v)| at.join(v).ok());

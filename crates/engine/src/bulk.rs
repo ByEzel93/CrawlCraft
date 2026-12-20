@@ -498,10 +498,12 @@ fn headers(d: &CrawlData) -> Table {
                 names.len()
             });
             row.resize(row.len().max(i + 1), String::new());
-            if !row[i].is_empty() {
-                row[i].push_str(", ");
+            if let Some(cell) = row.get_mut(i) {
+                if !cell.is_empty() {
+                    cell.push_str(", ");
+                }
+                cell.push_str(value);
             }
-            row[i].push_str(value);
         }
         rows.push(row);
     }

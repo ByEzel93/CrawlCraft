@@ -1732,7 +1732,7 @@ fn response_kind(k: Resp, r: &PageRecord, a: &Analysis) -> bool {
     match k {
         Resp::All => true,
         Resp::Blocked => r.blocked_by_robots || r.robots_disallowed,
-        Resp::BlockedResource => r.blocked_by_robots && !r.is_html(),
+        Resp::BlockedResource => (r.blocked_by_robots || r.robots_disallowed) && !r.is_html(),
         Resp::NoResponse => no_response,
         Resp::Success => (200..300).contains(&r.status_code),
         Resp::Redirection => (300..400).contains(&r.status_code),

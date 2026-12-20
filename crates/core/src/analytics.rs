@@ -473,13 +473,10 @@ impl AnalyticsConfig {
         let wanted = if self.limited { there.min(self.most_rows.clamp(1, MOST_ROWS)) } else { there };
         Some(wanted.saturating_sub(had).min(PAGE_ROWS)).filter(|n| *n > 0)
     }
+}
 
-    /// The same text for every way to write a page's address that counts as the same.
-    fn key(&self, address: &str) -> String {
-        let bare = ["https://", "http://"].iter().find_map(|s| address.strip_prefix(s)).unwrap_or(address);
-        let bare = if self.any_slash { bare.strip_suffix('/').unwrap_or(bare) } else { bare };
-        if self.any_case { bare.to_lowercase() } else { bare.to_string() }
-    }
+fn without_scheme(address: &str) -> &str {
+    ["https://", "http://"].iter().find_map(|s| address.strip_prefix(s)).unwrap_or(address)
 }
 
 /// One set of metrics counted by one dimension.
@@ -501,7 +498,7 @@ impl Request {
             all.push(is("streamId", stream));
         }
         if let Some(page) = only {
-            let part = if self.by == Dimension::FullUrl { c.key(page) } else { path(page) };
+            let part = if self.by == Dimension::FullUrl { short(without_scheme(page)).to_string() } else { short(&path(page)).to_string() };
             all.push(json!({"filter": {"fieldName": self.by.id(), "stringFilter": {"value": part, "matchType": "CONTAINS", "caseSensitive": false}}}));
         }
         json!({
@@ -517,13 +514,14 @@ impl Request {
     }
 }
 
-/// The path of an address, with its query but without the slash that may or may not end it.
+/// The path of an address, with its query.
 fn path(address: &str) -> String {
-    let path = url::Url::parse(address).map(|u| u[url::Position::BeforePath..url::Position::AfterQuery].to_string()).unwrap_or_default();
-    match path.strip_suffix('/') {
-        Some("") | None => path,
-        Some(short) => short.to_string(),
-    }
+    url::Url::parse(address).map(|u| u[url::Position::BeforePath..url::Position::AfterQuery].to_string()).unwrap_or_default()
+}
+
+/// An address or a path without the slash that may or may not end it.
+fn short(address: &str) -> &str {
+    address.strip_suffix('/').filter(|s| !s.is_empty()).unwrap_or(address)
 }
 
 /// What is left of the property's daily and hourly allowance.
@@ -611,13 +609,26 @@ impl PageNumbers {
     }
 }
 
-/// Every page Analytics gave numbers for.
+/// Every page Analytics gave numbers for, and which spellings of an address count as one.
 #[derive(Clone, Debug, Default)]
 pub struct Visits {
-    pages: HashMap<String, (String, PageNumbers)>,
+    any_slash: bool,
+    any_case: bool,
+    pages: HashMap<String, PageNumbers>,
 }
 
 impl Visits {
+    pub fn new(c: &AnalyticsConfig) -> Visits {
+        Visits { any_slash: c.any_slash, any_case: c.any_case, pages: HashMap::new() }
+    }
+
+    /// The same text for every way to write a page's address that counts as the same.
+    fn key(&self, address: &str) -> String {
+        let bare = without_scheme(address);
+        let bare = if self.any_slash { bare.strip_suffix('/').unwrap_or(bare) } else { bare };
+        if self.any_case { bare.to_lowercase() } else { bare.to_string() }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.pages.is_empty()
     }
@@ -626,24 +637,25 @@ impl Visits {
         self.pages.len()
     }
 
-    /// Takes an answer's rows. Of rows for the same page the first number of each metric stays: the
-    /// rows come with the most visited first.
-    pub fn take(&mut self, report: Report, c: &AnalyticsConfig) {
+    /// Takes an answer's rows; returns the addresses that are new, as Analytics writes them: without
+    /// a scheme. Of rows for the same page the first number of each metric stays, as the rows come
+    /// with the most visited first.
+    pub fn take(&mut self, report: Report) -> Vec<String> {
+        let mut new = Vec::new();
         for (address, numbers) in report.rows {
-            let page = self.pages.entry(c.key(&address)).or_insert_with(|| (address, PageNumbers::default()));
+            let page = self.pages.entry(self.key(&address)).or_insert_with(|| {
+                new.push(address);
+                PageNumbers::default()
+            });
             for (m, v) in numbers.0 {
-                page.1.0.entry(m).or_insert(v);
+                page.0.entry(m).or_insert(v);
             }
         }
+        new
     }
 
-    pub fn of(&self, address: &str, c: &AnalyticsConfig) -> Option<&PageNumbers> {
-        self.pages.get(&c.key(address)).map(|(_, n)| n)
-    }
-
-    /// The pages' addresses, as Analytics writes them: without a scheme.
-    pub fn addresses(&self) -> impl Iterator<Item = &str> {
-        self.pages.values().map(|(a, _)| a.as_str())
+    pub fn of(&self, address: &str) -> Option<&PageNumbers> {
+        self.pages.get(&self.key(address))
     }
 }
 
@@ -736,18 +748,20 @@ mod tests {
         ]);
         let read = Report::read(&answer, &r);
         assert_eq!((read.there, read.came, read.quota), (4, 4, Some(Quota { day: 199_997, hour: 13_997 })));
-        let mut v = Visits::default();
-        v.take(read, &c);
+        let mut v = Visits::new(&c);
+        assert_eq!(v.take(read), ["a.test/shoes", "a.test/twice"]);
         assert_eq!(v.len(), 2);
-        let shoes = v.of("https://a.test/shoes/", &c).unwrap();
+        let shoes = v.of("https://a.test/shoes/").unwrap();
         assert_eq!(shoes.value(m("sessions")), Some(12.0), "the most visited row stays");
         assert_eq!(m("averageSessionDuration").text(shoes.value(m("averageSessionDuration")).unwrap()), "01:02:05");
         assert!(shoes.visited() && !shoes.bounces());
-        let twice = v.of("http://a.test/twice", &c).unwrap();
+        let twice = v.of("http://a.test/twice").unwrap();
         assert!(!twice.visited() && twice.bounces());
-        assert!(v.of("https://a.test/Shoes", &c).is_none());
+        assert!(v.of("https://a.test/Shoes").is_none());
         c.any_case = true;
-        assert!(v.of("https://a.test/Shoes", &c).is_some());
+        let mut v = Visits::new(&c);
+        v.take(Report::read(&answer, &r));
+        assert!(v.of("https://a.test/Shoes").is_some());
     }
 
     #[test]

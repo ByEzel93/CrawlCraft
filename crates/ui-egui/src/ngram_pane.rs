@@ -301,7 +301,8 @@ fn side(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     if s.pages.arrange(s.page_source, &search, s.page_table.sort) {
         s.page_selection.clear();
     }
-    table(ui, "URLs", &PAGE_HEADERS, (&s.pages, &mut s.page_selection, &mut s.page_table), 1);
+    let opened = table(ui, "URLs", &PAGE_HEADERS, (&s.pages, &mut s.page_selection, &mut s.page_table), 1);
+    shell.open_pages(ui.ctx(), opened);
 }
 
 /// Finds the pages that use the picked n-grams, again only when those change.
@@ -366,7 +367,8 @@ fn show_cloud(s: &mut State, ui: &mut Ui) {
 }
 
 /// Draws one of the two tables with its menu. The columns up to `texts` hold no numbers.
-fn table(ui: &mut Ui, title: &str, headers: &[&str], (rows, selection, state): (&Rows, &mut RowSelection, &mut TableState), texts: usize) {
+/// Returns the pages to open in the browser.
+fn table(ui: &mut Ui, title: &str, headers: &[&str], (rows, selection, state): (&Rows, &mut RowSelection, &mut TableState), texts: usize) -> Vec<String> {
     let shown: Vec<String> = headers.iter().map(|h| tr(h)).collect();
     let numeric: Vec<bool> = (0..headers.len()).map(|c| c > texts).collect();
     let picked = selection.clone();
@@ -388,16 +390,18 @@ fn table(ui: &mut Ui, title: &str, headers: &[&str], (rows, selection, state): (
     .show(ui, state, |r, c| rows.cell(r, c));
     selection.apply(&ev, rows.shown.len());
     let at = state.menu_cell;
-    let Some(resp) = &ev.response else { return };
-    resp.context_menu(|ui| {
-        if ui.button(tr("Copy")).clicked() {
-            ui.ctx().copy_text(at.map(|(r, c)| rows.cell(r, c)).unwrap_or_default());
-        }
-        if texts > 0 && ui.button(tr("Open in Browser")).clicked() {
-            let urls: Vec<String> = selection.rows.iter().map(|&r| rows.cell(r, 0)).collect();
-            widgets::open_in_browser(ui.ctx(), &urls);
-        }
-    });
+    let mut opened = Vec::new();
+    if let Some(resp) = &ev.response {
+        resp.context_menu(|ui| {
+            if ui.button(tr("Copy")).clicked() {
+                ui.ctx().copy_text(at.map(|(r, c)| rows.cell(r, c)).unwrap_or_default());
+            }
+            if texts > 0 && ui.button(tr("Open in Browser")).clicked() {
+                opened = selection.rows.iter().map(|&r| rows.cell(r, 0)).collect();
+            }
+        });
+    }
+    opened
 }
 
 #[cfg(test)]

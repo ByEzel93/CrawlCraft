@@ -7,6 +7,8 @@
 
 use std::collections::HashMap;
 
+use url::Url;
+
 use crate::html::{attributes, decode_entities, find_ci, tag_body, tag_end, tag_name};
 
 /// Elements that never hold others.
@@ -325,16 +327,75 @@ impl Dom {
         self.elements().filter(move |&e| selector.0.iter().any(|g| css::matches(&m, e, g)))
     }
 
-    /// Where the first element matching `selector` has its tag in `html`, which this was read from.
-    pub fn tag_of(&self, html: &str, selector: &str) -> Option<std::ops::Range<usize>> {
-        let at = self.node(*self.select(selector)?.first()?).at;
+    /// Where the element looked for has its tag in `html`, which this was read from. `base` is what
+    /// the page's relative addresses are resolved against.
+    pub fn tag_of(&self, html: &str, sought: &Sought, base: Option<&Url>) -> Option<std::ops::Range<usize>> {
+        let found = match sought {
+            Sought::Selector(selector) => *self.select(selector)?.first()?,
+            Sought::Link { path, to } => self.link(path, to, base)?,
+        };
+        let at = self.node(found).at;
         Some(at..tag_end(html.as_bytes(), at + 1))
+    }
+
+    /// The element of a link: the one at `path` leading to `to`, else the first leading there, else
+    /// the first at `path`.
+    fn link(&self, path: &str, to: &str, base: Option<&Url>) -> Option<usize> {
+        let tag = link_tag(path);
+        let without_fragment = |u: &str| u.split('#').next().unwrap_or_default().to_string();
+        let wanted = without_fragment(to);
+        let leads = |value: &str| {
+            let there = |v: &str| v == to || base.and_then(|b| crate::urls::resolve(b, v)).is_some_and(|u| without_fragment(u.as_str()) == wanted);
+            // A `srcset` lists several addresses, each with a size after it.
+            there(value.trim()) || (value.contains(',') && value.split(',').filter_map(|part| part.split_whitespace().next()).any(there))
+        };
+        let (mut leading, mut placed) = (None, None);
+        for e in self.elements().filter(|&e| tag.is_empty() || self.node(e).tag == tag) {
+            let there = self.node(e).attrs.iter().any(|(_, v)| leads(v));
+            if !there && placed.is_some() {
+                continue;
+            }
+            match (there, self.link_path(e) == path) {
+                (true, true) => return Some(e),
+                (true, false) => leading = leading.or(Some(e)),
+                (false, true) => placed = Some(e),
+                (false, false) => {}
+            }
+        }
+        leading.or(placed)
+    }
+
+    /// The path a link on `element` is kept with ([`crate::page::LinkRecord::path`]).
+    fn link_path(&self, element: usize) -> String {
+        let mut steps: Vec<String> = std::iter::once(element)
+            .chain(self.ancestors(element))
+            .filter(|&e| self.is_element(e))
+            .map(|e| crate::html::element_label(&self.node(e).tag, &self.node(e).attrs))
+            .collect();
+        steps.push(String::new());
+        steps.reverse();
+        steps.join("/")
     }
 
     /// Evaluates an XPath expression (a subset; see [`xpath`]). `None` when it can't be read.
     pub fn xpath(&self, expr: &str) -> Option<Vec<XValue>> {
         xpath::eval(self, expr)
     }
+}
+
+/// An element to find on a page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sought {
+    /// The first one a CSS selector finds.
+    Selector(String),
+    /// A link's: its [path](crate::page::LinkRecord::path), and where it leads.
+    Link { path: String, to: String },
+}
+
+/// The tag of the element a link path ends with. An `id` or `class` in it can hold a `/` too.
+pub fn link_tag(path: &str) -> String {
+    let steps: String = path.split('\'').step_by(2).collect();
+    steps.rsplit('/').next().and_then(|step| step.split('[').next()).unwrap_or_default().to_string()
 }
 
 /// A CSS selector, read once for many elements ([`Dom::select`] says what it may hold).
@@ -1024,6 +1085,30 @@ mod tests {
         <ul><li class="p">One<li class="p sale">Two</ul>
         <p>Price <span itemprop="price">9.99</span><p>Second
         <a href="/a" rel="next">A</a><img src="x.png" alt="X"></div></body></html>"#;
+
+    #[test]
+    fn a_link_is_found_by_its_place_and_where_it_leads() {
+        let html = r#"<html><body><nav class="w-1/2  main"><a href="/a">1</a><a href="/b#x">2</a></nav>
+            <p><a href="/b">3</a></p><img srcset="/s.png 1x, /l.png 2x"></body></html>"#;
+        let (dom, base) = (Dom::parse(html), Url::parse("https://a.test/dir/").expect("url"));
+        let tag = |path: &str, to: &str| {
+            let sought = Sought::Link { path: path.into(), to: to.into() };
+            dom.tag_of(html, &sought, Some(&base)).and_then(|at| html.get(at))
+        };
+        let nav = "/html/body/nav[@class='w-1/2 main']/a";
+        assert_eq!(tag(nav, "https://a.test/b"), Some(r#"<a href="/b#x">"#));
+        assert_eq!(tag("/html/body/p/a", "https://a.test/b"), Some(r#"<a href="/b">"#));
+        assert_eq!(tag("/html/body/div/a", "https://a.test/a"), Some(r#"<a href="/a">"#), "the page changed around it");
+        assert_eq!(tag("/html/body/p/a", "https://a.test/gone"), Some(r#"<a href="/b">"#), "it leads elsewhere now");
+        assert_eq!(tag("/html/body/img", "https://a.test/l.png"), Some(r#"<img srcset="/s.png 1x, /l.png 2x">"#));
+        assert_eq!(tag("/html/body/form", "https://a.test/gone"), None);
+    }
+
+    #[test]
+    fn a_link_paths_tag_is_read_past_its_names() {
+        assert_eq!(link_tag("/html/body/div[@class='w-1/2 p-[3px]']/a[@id='x/y']"), "a");
+        assert_eq!(link_tag(""), "");
+    }
 
     #[test]
     fn css_selectors_find_the_same_elements_as_their_meaning() {

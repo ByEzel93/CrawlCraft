@@ -627,16 +627,12 @@ and writes one CSV per supported tab, then prints the issues.
     after the other, repeats kept. The lower window's Export writes all those rows, whatever is
     selected inside it. The main table's Export writes the whole filter, not the selection.
   - A right-click on the main table offers copying, opening in a browser, crawling again,
-    removing, exporting the selected URLs' lower-window tables, and links to outside services
-    (index checks, validators, archived copies, page speed). On the inlinks and outlinks tabs it
-    offers copying, opening the source or the target in a browser and crawling either again.
+    removing, exporting the selected URLs' lower-window tables, and links to outside services.
   - Response Codes has a second list, only on that tab, that picks internal and external URLs,
     internal only or external only; the filter list then shows the same checks for that side.
     In the Overview tree the tab holds three groups: both, internal, external.
 - What we do (ours or estimated):
-  - Our menu wording is our own; the outside services are public pages opened with the URL
-    (a `site:` search on four search engines, the W3C HTML checker, the Schema.org and rich
-    results validators, the Wayback Machine, PageSpeed Insights). At most 20 tabs open at once.
+  - Our menu wording is our own; the outside services are public pages opened with the URL.
   - A right-click outside the selection selects that row alone; inside it, the menu acts on the
     whole selection. Remove works when the crawl is paused or stopped; removed URLs keep their
     "seen" mark, so the crawl doesn't fetch them again. Crawling again replaces a URL's row and
@@ -651,6 +647,25 @@ and writes one CSV per supported tab, then prints the issues.
   - During a crawl the cross-page analysis, the filter counts and the table rows are worked out
     again at most once a second (on a 1,389-URL test crawl one recount took about 18 ms). They
     used to be worked out every frame, which made the window lag on bigger sites.
+
+### Right-click menus (jar: the context menu classes; the wording is ours)
+
+- The entries and their order are the original's, also what makes an entry appear. `crates/ui-egui/src/url_menu.rs`.
+  - A URL of the old AJAX scheme is copied and opened in either of its two forms.
+  - Request API Data lists the APIs that are set up, and isn't there without one.
+  - Opening takes 50 URLs at most and asks from 10 on. Remove always asks.
+  - Check Index searches Google for `site:` and Yahoo, Bing and Yandex for `url:`. Other Domains on This IP looks
+    up the site's address and searches Bing for it.
+  - In the tree view, a line with others below it opens or closes them all; a site's line also to a level.
+- Open Archived Page in Browser opens the saved file. Only a copy whose name ends in `.html` or `.htm` is offered
+  (ours): the site chooses the other endings, and the system could run such a file.
+- Export > Crawl Path: the links that lead to the URL from pages one level above, then the links to those, up to
+  where the crawl began, with an empty row between two levels. What a redirect leads to has the depth of the URL
+  that redirected here, so that link is followed on the same level (ours). A URL no page one level above links to
+  is listed as an orphan: with every page that leads there, at any depth.
+- Links show their place in a browser window or in View Source. The element is the one with the link's path and
+  target, else the first with its target, else the first at its path (estimated).
+- With several links selected the original offers Copy alone; opening and crawling them again stay (ours).
 
 ### Columns of the main tabs (jar: the column lists and column classes)
 

@@ -11,8 +11,9 @@ use crawlcraft_core::crosspage::{HreflangCheck, hreflang_checks};
 use crawlcraft_core::pagespeed::{Audit, PageSpeed, Row, Saved};
 use crawlcraft_core::structured::{Finding, Problem, Severity};
 use crawlcraft_core::tabs::{Column, near_pairs};
-use crawlcraft_core::{Analysis, AnalysisOptions, CrawlConfig, Duplicate, FilterId, Indexability, LinkKind, PageRecord, TabId, Thresholds};
+use crawlcraft_core::{Analysis, AnalysisOptions, CrawlConfig, Duplicate, FilterId, Indexability, LinkKind, LinkRecord, PageRecord, TabId, Thresholds};
 
+use crate::LinkRow;
 use crate::export::{BOM, field, shown};
 use crate::overview::FilterCounts;
 use crate::session::{CrawlData, replace_file};
@@ -363,6 +364,59 @@ pub fn page_resources(r: &PageRecord, all: bool) -> Table {
     // A crawl saved by an earlier version only has the addresses.
     let old = r.js.iter().flat_map(|j| &j.failed_urls).map(|u| [vec![u.clone()], vec![String::new(); 5]].concat());
     Table { rows: js.map(row).chain(old).collect(), ..Table::new(&RESOURCE_HEADERS) }
+}
+
+/// How the crawl came to `url`: the links to it from the pages a level above, then the links to
+/// those, and so on up to a page the crawl began with. There's an empty row between two levels.
+/// A page no such link leads to (one from a sitemap, say) has the links of every page that leads
+/// there, whatever their depth.
+pub fn crawl_path(d: &CrawlData, url: &str) -> Table {
+    let mut inlinks: HashMap<&str, Vec<&LinkRecord>> = HashMap::new();
+    for l in d.links.iter().filter(|l| l.crawlable()) {
+        inlinks.entry(&l.to).or_default().push(l);
+    }
+    let to = |page: &str| inlinks.get(page).into_iter().flatten().copied();
+    // What a redirect leads to is at the depth of the URL that redirected.
+    let above = |l: &LinkRecord| {
+        let (Some(from), Some(to)) = (d.crawled(&l.from), d.crawled(&l.to)) else { return false };
+        let redirects = matches!(l.kind, LinkKind::Redirect | LinkKind::MetaRefresh | LinkKind::HttpRefresh);
+        from.crawl_depth + u32::from(!redirects) == to.crawl_depth
+    };
+    let orphan = d.crawled(url).is_some_and(|r| r.crawl_depth > 0) && !to(url).any(above);
+    let (mut seen, mut pages) = (HashSet::from([url]), vec![url]);
+    let mut levels: Vec<Vec<&LinkRecord>> = Vec::new();
+    while !pages.is_empty() {
+        let links: Vec<&LinkRecord> = pages.iter().flat_map(|page| to(page)).filter(|l| !seen.contains(l.from.as_str()) && (orphan || above(l))).collect();
+        pages = links.iter().map(|l| l.from.as_str()).filter(|from| seen.insert(from)).collect();
+        if !links.is_empty() {
+            levels.push(links);
+        }
+    }
+    let mut table = Table::new(&[
+        if orphan { "Orphan Depth" } else { "Crawl Depth" },
+        "Type",
+        "Source",
+        "Destination",
+        "Alt Text",
+        "Anchor",
+        "Status Code",
+        "Status",
+        "Follow",
+    ]);
+    let last = levels.len();
+    for (i, links) in levels.iter().enumerate() {
+        if i > 0 {
+            table.rows.push(Vec::new());
+        }
+        table.rows.extend(links.iter().map(|l| {
+            let depth = if orphan { (last - i - 1).to_string() } else { d.crawled(&l.from).map(|r| r.crawl_depth.to_string()).unwrap_or_default() };
+            let mut row = vec![depth];
+            let shown = LinkRow::new(d, l);
+            row.extend(["Type", "From", "To", "Alt Text", "Anchor Text", "Status Code", "Status", "Follow"].map(|c| shown.named(c).to_string()));
+            row
+        }));
+    }
+    table
 }
 
 /// The column names of [`duplicates`], in English.
@@ -1119,6 +1173,39 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert!(bytes.starts_with(BOM), "{bytes:?}");
         assert_eq!(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').lines().collect::<Vec<_>>(), ["Title", "Şehir rehberi"]);
+    }
+
+    #[test]
+    fn the_crawl_path_goes_up_one_level_at_a_time() {
+        let at = |address: &str, depth: u32| PageRecord { crawl_depth: depth, ..page(address, 200, None, None) };
+        let link = |from: &str, to: &str, kind: LinkKind| LinkRecord::declared(from, to, kind);
+        let mut d = data(vec![at("/", 0), at("/a", 1), at("/b", 1), at("/old", 2), at("/new", 2), at("/lost", 1), at("/leads", 3)]);
+        d.links = vec![
+            link("/", "/a", LinkKind::Hyperlink),
+            link("/", "/b", LinkKind::Hyperlink),
+            link("/a", "/old", LinkKind::Hyperlink),
+            link("/b", "/old", LinkKind::Uncrawlable),
+            link("/old", "/new", LinkKind::Redirect),
+            link("/leads", "/new", LinkKind::Hyperlink),
+            link("/new", "/leads", LinkKind::Hyperlink),
+            link("/leads", "/lost", LinkKind::Hyperlink),
+        ]
+        .into();
+        let path = |url: &str| {
+            let t = crawl_path(&d, url);
+            let rows: Vec<String> = t.rows.iter().map(|r| r.iter().take(4).map(String::as_str).collect::<Vec<_>>().join(" ")).collect();
+            (t.headers.first().cloned().unwrap_or_default(), rows)
+        };
+        let (head, rows) = path("/new");
+        assert_eq!(
+            (head.as_str(), rows.as_slice()),
+            ("Crawl Depth", ["2 HTTP Redirect /old /new", "", "1 Hyperlink /a /old", "", "0 Hyperlink / /a"].map(String::from).as_slice())
+        );
+        let (head, rows) = path("/lost");
+        assert_eq!(head, "Orphan Depth", "no page a level above it links to it");
+        assert_eq!(rows.first().map(String::as_str), Some("4 Hyperlink /leads /lost"));
+        assert_eq!(rows.last().map(String::as_str), Some("0 Hyperlink / /a"));
+        assert!(path("/").1.is_empty(), "the crawl began there");
     }
 
     #[test]

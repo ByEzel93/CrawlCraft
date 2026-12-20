@@ -288,6 +288,21 @@ fn grapheme_ends(text: &str) -> Vec<usize> {
 }
 
 /// A dialog window that opens in the middle of the app window.
+/// Asks a question over the window. Returns `Some(true)` for OK, `Some(false)` for Cancel.
+pub fn confirm(ctx: &egui::Context, title: Option<&str>, text: &str) -> Option<bool> {
+    let mut answer = None;
+    egui::Modal::new(egui::Id::unique(("confirm", text))).show(ctx, |ui| {
+        ui.set_max_width(380.0);
+        if let Some(title) = title {
+            ui.label(egui::RichText::new(title).strong());
+        }
+        ui.label(text);
+        ui.add_space(10.0);
+        answer = ok_cancel(ui, true);
+    });
+    answer
+}
+
 /// A dialog's OK and Cancel buttons, right-aligned with OK last; OK is off unless `ok_enabled`.
 /// Returns `Some(true)` for OK, `Some(false)` for Cancel.
 pub fn ok_cancel(ui: &mut egui::Ui, ok_enabled: bool) -> Option<bool> {
@@ -347,7 +362,7 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
 }
 
 /// The most browser tabs one action opens, so a big selection doesn't flood the browser.
-pub const MAX_TABS: usize = 20;
+pub const MAX_TABS: usize = 50;
 
 /// Whether `url` is a web address. The system would open any other kind with whatever program claims it.
 fn is_web(url: &str) -> bool {

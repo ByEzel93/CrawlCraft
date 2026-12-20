@@ -188,7 +188,7 @@ fn folders(shell: &mut Shell, ui: &mut Ui, rect: Rect, tree: &Tree<Counts>) {
     if let Some(l) = ev.clicked_row.or(ev.moved_to).or(ev.secondary_row).and_then(|r| lines.get(r)) {
         shell.site_view.selected = Some(l.key.clone());
         if let Some(url) = l.record.and_then(|i| shell.session.with_data(|d| d.records.get(i).map(|r| r.address.clone()))) {
-            select(shell, &url);
+            shell.select_url(&url);
         }
     }
     if let Some(resp) = &ev.response {
@@ -204,18 +204,11 @@ fn folders(shell: &mut Shell, ui: &mut Ui, rect: Rect, tree: &Tree<Counts>) {
                 shell.tree_view = true;
                 // The folder and those it sits in are opened.
                 shell.tree_collapsed.retain(|closed| !key.starts_with(closed.as_str()));
-                select(shell, &key);
+                shell.select_url(&key);
                 ui.close();
             }
         });
     }
-}
-
-/// Selects one URL, or a folder of the tree view, in the main table.
-fn select(shell: &mut Shell, key: &str) {
-    shell.selection = [key.to_string()].into();
-    shell.anchor_url = Some(key.to_string());
-    shell.selected_url = Some(key.to_string());
 }
 
 /// How many URLs sit at each depth, each bar split by how they answered.

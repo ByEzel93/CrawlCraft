@@ -1,7 +1,7 @@
 //! The lower window's View Source tab: a page's HTML, visible content or Markdown, as served and as
 //! rendered, each with a search and an export, or the differences between them.
 
-use crawlcraft_core::dom::Dom;
+use crawlcraft_core::dom::{Dom, Sought};
 use crawlcraft_core::extraction::Item;
 use crawlcraft_core::{PageRecord, Rendering};
 use crawlcraft_engine::Command;
@@ -26,7 +26,7 @@ pub struct State {
     sides: [Option<CodeText>; 2],
     comparison: Option<Comparison>,
     /// An element to show: the page's address and a selector.
-    wanted: Option<(String, String)>,
+    wanted: Option<(String, Sought)>,
 }
 
 impl Default for State {
@@ -36,9 +36,9 @@ impl Default for State {
 }
 
 impl State {
-    /// Shows the HTML of `address` at the element `selector` finds, the next time the tab is drawn.
-    pub fn point_at(&mut self, address: String, selector: String) {
-        (self.kind, self.differences, self.wanted) = (PageFile::Source, false, Some((address, selector)));
+    /// Shows the HTML of `address` at an element, the next time the tab is drawn.
+    pub fn point_at(&mut self, address: String, sought: Sought) {
+        (self.kind, self.differences, self.wanted) = (PageFile::Source, false, Some((address, sought)));
     }
 }
 
@@ -90,10 +90,10 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, record: Option<&PageRecord>) {
 
 /// Marks the element asked for, in the rendered HTML if there is one: that is what was checked.
 fn point(shell: &mut Shell, r: &PageRecord) {
-    let Some((_, selector)) = shell.source.wanted.take_if(|w| w.0 == r.address) else { return };
+    let Some((_, sought)) = shell.source.wanted.take_if(|w| w.0 == r.address) else { return };
     let code = shell.source.sides.iter_mut().rev().flatten().next();
     let shown = code.is_some_and(|c| {
-        let at = Dom::parse(c.text()).tag_of(c.text(), &selector);
+        let at = Dom::parse(c.text()).tag_of(c.text(), &sought, r.base().as_ref());
         at.is_some_and(|at| {
             c.mark(at);
             true

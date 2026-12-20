@@ -719,7 +719,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::Report(r) => shell.run(Command::ExportReport(r, shell.export_path(r.id(), "csv"))),
         A::XmlSitemap => crate::sitemap_window::open(shell, false, Default::default()),
         A::Analyse => shell.run(Command::Analyse),
-        A::RequestApiData => shell.request_api(Vec::new()),
+        A::RequestApiData => shell.request_api(),
         A::ImagesSitemap => crate::sitemap_window::open(shell, true, Default::default()),
         A::About => shell.show_about = true,
         A::Debug => crate::debug_window::open(shell),

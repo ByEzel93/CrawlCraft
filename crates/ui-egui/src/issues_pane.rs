@@ -325,14 +325,8 @@ fn confirm_reset(shell: &mut Shell, ctx: &egui::Context) {
     if !shell.issues_view.ask_reset {
         return;
     }
-    let mut answer = None;
-    egui::Modal::new(egui::Id::unique("issues_reset")).show(ctx, |ui| {
-        ui.set_max_width(380.0);
-        ui.label(egui::RichText::new(tr("Reset Issues")).strong());
-        ui.label(tr("Every issue goes back to its own type and priority, and disabled issues are enabled again."));
-        ui.add_space(10.0);
-        answer = crate::widgets::ok_cancel(ui, true);
-    });
+    let text = tr("Every issue goes back to its own type and priority, and disabled issues are enabled again.");
+    let answer = crate::widgets::confirm(ctx, Some(&tr("Reset Issues")), &text);
     if answer == Some(true) {
         let mut config = shell.session.config();
         config.issue_changes = IssueChanges::default();

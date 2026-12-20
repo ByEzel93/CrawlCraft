@@ -589,7 +589,7 @@ impl Crawler {
             "crawl_resume" => command(s, Command::Resume),
             "crawl_stop" => command(s, Command::Stop),
             "crawl_analyse" => command(s, Command::Analyse),
-            "ai_request" => command(s, Command::RequestAi(urls_arg(args))),
+            "ai_request" => command(s, Command::RequestAi(urls_arg(args), None)),
             "pagespeed_request" => command(s, Command::RequestPageSpeed(urls_arg(args))),
             "snippet_try" => {
                 let text = |k: &str| str_arg(args, k).unwrap_or_default();

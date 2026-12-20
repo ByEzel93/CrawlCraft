@@ -92,7 +92,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
             let colors = BarColors { fill, hover: Theme::accent().gamma_multiply(0.9), text: Theme::c().text_on_accent };
             let button = crate::widgets::bar_button(ui, &tr("Request API Data"), 0.0, colors, Some(Glyph::CloudDown), ready);
             if button.on_hover_text(tr("Asks the connected APIs about every crawled page that has no answer yet.")).clicked() {
-                shell.request_api(Vec::new());
+                shell.request_api();
             }
         });
     });
@@ -248,17 +248,17 @@ pub fn in_use(shell: &Shell) -> Vec<(&'static str, Progress)> {
 }
 
 impl Shell {
-    /// Asks the connected APIs about these crawled pages; none means all without an answer.
-    pub fn request_api(&mut self, urls: Vec<String>) {
+    /// Asks the connected APIs about every crawled page without an answer.
+    pub fn request_api(&mut self) {
         let config = self.session.config();
         let ai = !config.ai.prompts.is_empty();
         // With nothing set up, PageSpeed says what is missing.
         if config.pagespeed.enabled || !ai {
-            self.run(Command::RequestPageSpeed(urls.clone()));
+            self.run(Command::RequestPageSpeed(Vec::new()));
         }
         if ai {
             let before = self.message.take();
-            self.run(Command::RequestAi(urls));
+            self.run(Command::RequestAi(Vec::new(), None));
             // A failure of the first isn't hidden by the second.
             if let Some((why, true)) = before {
                 self.message = Some((why, true));

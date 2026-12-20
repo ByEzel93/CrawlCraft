@@ -584,7 +584,10 @@ and writes one CSV per supported tab, then prints the issues.
   - Scheduling is the only File item that is disabled. Saved crawls (Crawls…, Close, Rename, Delete, Import, Export) are enabled.
   - Start, Pause, Stop and Clear are no longer in File (the original has them only on the toolbar).
   - The old Scope menu is gone: Crawl Outside of Start Folder on the Crawl page sets it.
-  - Mode items are disabled while a crawl runs.
+  - What can be picked when (jar): exports, reports, Crawl Analysis and Close need a crawl that stands still; New, Crawls,
+    Rename, Delete and the sitemaps wait until a running one pauses; modes, imports, recent crawls and loading a
+    profile until it ends. Ours: New Window and Exit always work (the original turns the whole File menu off).
+  - Crawl Analysis has the original's Stop, always off: our analysis runs in one go (#100).
   - Bulk Export keeps our per-tab exports; its structure doesn't follow the original yet.
 - The desktop app takes `--config-page ID` and `--settings-page ID` to open those dialogs at a page (for screenshots).
 

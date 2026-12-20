@@ -5,7 +5,8 @@
 //! sizes, font sizes, sideways scrolling and text contrast.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -51,6 +52,8 @@ pub struct Renderer {
     /// The bytes each URL took when it was loaded. Pages share the browser's cache, and a file that
     /// comes from there still belongs to the page's weight.
     sizes: Mutex<HashMap<String, u64>>,
+    /// Set when the crawl is stopped, which ends the pages' waits.
+    cancel: Arc<AtomicBool>,
 }
 
 /// The Chrome or Chromium JavaScript rendering finds by itself (the `CRAWLCRAFT_CHROME` or `CHROME`
@@ -78,7 +81,12 @@ impl Renderer {
         if !config.auth.logins.is_empty() {
             crate::login::give_cookies(&mut browser.new_page(Duration::from_secs(10))?, &config.auth)?;
         }
-        Ok(Renderer { browser, sizes: Mutex::default() })
+        Ok(Renderer { browser, sizes: Mutex::default(), cancel: Arc::default() })
+    }
+
+    /// Ends the waits of the pages being rendered, so that stopping a crawl doesn't sit out their sleeps.
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
     }
 
     /// Opens `url`, waits as configured, runs the snippets for `content_type`, and reads the rendered
@@ -94,8 +102,9 @@ impl Renderer {
 
     fn open(&self, url: &str, content_type: &str, config: &CrawlConfig, gate: Option<Gate<'_>>, read: bool) -> Result<Rendered, String> {
         let r = &config.render;
-        let timeout = Duration::from_secs(config.response_timeout_secs.max(5) + r.ajax_timeout_secs.ceil() as u64);
+        let timeout = render_timeout(config);
         let mut tab = self.browser.new_page(timeout)?;
+        tab.stop_on(self.cancel.clone());
         let fail = |e: String| format!("JavaScript rendering failed: {e}");
         let mut out = (|| {
             tab.call("Network.enable", json!({}))?;
@@ -173,7 +182,7 @@ impl Renderer {
             } else {
                 None
             };
-            let (resources, weight) = resources(tab.events(), &tab.refused, &mut self.sizes.lock().unwrap_or_else(PoisonError::into_inner));
+            let (resources, weight) = resources(tab.events(), tab.received(), &tab.refused, &mut self.sizes.lock().unwrap_or_else(PoisonError::into_inner));
             // Last, so that a snippet can't change what was read.
             let snippets = crate::snippets::extract(&mut tab, content_type, config);
             Ok::<_, String>(Rendered { html, weight, resources, console: Vec::new(), probe, screenshot, snippets, failed_actions })
@@ -189,10 +198,14 @@ impl Renderer {
 /// The most files kept for a page; one that goes on asking isn't followed for ever.
 const MAX_RESOURCES: usize = 2000;
 
+/// The most URLs whose size is remembered for a crawl; when there are more, one is forgotten.
+const MAX_SIZES: usize = 5_000;
+
 /// The files a tab's page asked for, and the bytes it took over the network with them, from the
-/// tab's events. What came from the browser's cache counts as much as when it was loaded, which
-/// `sizes` remembers. `refused` are the addresses robots.txt didn't let it load.
-fn resources(events: &[Value], refused: &HashSet<String>, sizes: &mut HashMap<String, u64>) -> (Vec<Resource>, u64) {
+/// tab's events and the bytes each request received. What came from the browser's cache counts as
+/// much as when it was loaded, which `sizes` remembers. `refused` are the addresses robots.txt
+/// didn't let it load.
+fn resources(events: &[Value], received: &HashMap<String, u64>, refused: &HashSet<String>, sizes: &mut HashMap<String, u64>) -> (Vec<Resource>, u64) {
     let mut all: Vec<Resource> = Vec::new();
     let mut known: HashMap<&str, usize> = HashMap::new();
     // The page's own request, and where its last entry ends: it is no file of its own.
@@ -224,10 +237,15 @@ fn resources(events: &[Value], refused: &HashSet<String>, sizes: &mut HashMap<St
         }
         let Some(r) = known.get(id).map(|&i| &mut all[i]).filter(|r| r.url.starts_with("http")) else { continue };
         match method {
-            "Network.dataReceived" => r.size += p["dataLength"].as_u64().unwrap_or(0),
             "Network.loadingFinished" => {
                 let bytes = p["encodedDataLength"].as_f64().unwrap_or(0.0) as u64;
                 if bytes > 0 {
+                    if sizes.len() >= MAX_SIZES && !sizes.contains_key(&r.url) {
+                        // Room is made by forgetting one URL, which may be one that comes from the cache later.
+                        if let Some(url) = sizes.keys().next().cloned() {
+                            sizes.remove(&url);
+                        }
+                    }
                     sizes.insert(r.url.clone(), bytes);
                 }
                 r.transferred = if bytes > 0 { bytes } else { sizes.get(&r.url).copied().unwrap_or(0) };
@@ -239,6 +257,9 @@ fn resources(events: &[Value], refused: &HashSet<String>, sizes: &mut HashMap<St
             "Network.loadingFailed" if r.status_code == 0 => r.status = p["errorText"].as_str().unwrap_or("Failed").to_string(),
             _ => {}
         }
+    }
+    for (id, &i) in &known {
+        all[i].size = received.get(*id).copied().unwrap_or(0);
     }
     all.drain(..own);
     let mut seen = HashSet::new();
@@ -261,6 +282,14 @@ fn string(tab: &mut Page, js: &str) -> Result<String, String> {
     Ok(tab.evaluate(js)?.as_str().map(str::to_string).unwrap_or_default())
 }
 
+/// How long a page may take: the response timeout, plus the AJAX wait. The wait is held to the
+/// five minutes the UI allows (and [`wait`] keeps to), and the sum saturates, so a profile's huge
+/// value can't wrap or panic.
+fn render_timeout(config: &CrawlConfig) -> Duration {
+    let ajax = config.render.ajax_timeout_secs.clamp(0.0, 300.0).ceil() as u64;
+    Duration::from_secs(config.response_timeout_secs.max(5).saturating_add(ajax))
+}
+
 fn wait(tab: &mut Page, how: RenderWait, timeout_secs: f32) {
     let limit = Duration::from_secs_f32(timeout_secs.clamp(0.0, 300.0));
     match how {
@@ -270,7 +299,7 @@ fn wait(tab: &mut Page, how: RenderWait, timeout_secs: f32) {
             // Idle: no new resource requests for half a second.
             let start = Instant::now();
             let mut last = (usize::MAX, Instant::now());
-            while start.elapsed() < limit {
+            while start.elapsed() < limit && !tab.cancelled() {
                 let n = tab.evaluate("performance.getEntriesByType('resource').length").ok().and_then(|v| v.as_u64()).unwrap_or(0) as usize;
                 if n != last.0 {
                     last = (n, Instant::now());
@@ -390,13 +419,42 @@ mod tests {
         ]
     }
 
+    /// The events a tab keeps from these, and the bytes each request received.
+    fn kept_events(events: &[Value]) -> (Vec<Value>, HashMap<String, u64>) {
+        let (mut kept, mut received) = (Vec::new(), HashMap::new());
+        for e in events {
+            crate::cdp::keep_event(&mut kept, &mut received, e.clone());
+        }
+        (kept, received)
+    }
+
+    #[test]
+    fn a_big_downloads_chunks_are_added_up_not_kept() {
+        let chunks: Vec<Value> = (0..10_000).map(|_| ev("Network.dataReceived", json!({ "requestId": "1", "dataLength": 3 }))).collect();
+        let (kept, received) = kept_events(&chunks);
+        assert!(kept.is_empty());
+        assert_eq!(received["1"], 30_000);
+    }
+
+    #[test]
+    fn the_sizes_remembered_stay_within_their_cap() {
+        let events: Vec<Value> = (0..10_000).flat_map(|i| load(&i.to_string(), &format!("https://a.com/{i}.js"), 200, 10)).collect();
+        let (kept, received) = kept_events(&events);
+        let mut sizes = HashMap::new();
+        resources(&kept, &received, &HashSet::new(), &mut sizes);
+        assert!(sizes.len() <= MAX_SIZES);
+    }
+
     #[test]
     fn a_file_from_the_browsers_cache_counts_in_every_page_that_uses_it() {
         let css = "https://a.com/s.css";
         let first = [load("1", "https://a.com/", 200, 100), load("2", css, 200, 900)].concat();
         let second = [load("3", "https://a.com/b", 200, 50), load("4", css, 200, 0), load("5", "data:image/png;base64,AA", 200, 70)].concat();
         let mut sizes = HashMap::new();
-        let mut weigh = |events: &[Value]| resources(events, &HashSet::new(), &mut sizes).1;
+        let mut weigh = |events: &[Value]| {
+            let (kept, got) = kept_events(events);
+            resources(&kept, &got, &HashSet::new(), &mut sizes).1
+        };
         assert_eq!((weigh(&first), weigh(&second)), (1000, 950));
     }
 
@@ -427,7 +485,8 @@ mod tests {
         ]
         .concat();
         let refused = HashSet::from(["https://a.com/private/y.js".to_string()]);
-        let (found, _) = resources(&events, &refused, &mut HashMap::new());
+        let (kept, got) = kept_events(&events);
+        let (found, _) = resources(&kept, &got, &refused, &mut HashMap::new());
         let short: Vec<_> = found.iter().map(|r| (r.url.rsplit('/').next().unwrap(), r.status_code, r.status.as_str(), r.blocked())).collect();
         assert_eq!(
             short,
@@ -440,5 +499,13 @@ mod tests {
             ]
         );
         assert_eq!((found[0].size, found[0].transferred, found[0].content_type.as_str()), (1800, 900, "text/css"));
+    }
+
+    #[test]
+    fn a_huge_ajax_wait_from_a_profile_is_held_to_five_minutes() {
+        let c = CrawlConfig::from_json(r#"{"render": {"ajax_timeout_secs": 1e30}}"#).expect("reads");
+        assert_eq!(render_timeout(&c), Duration::from_secs(20 + 300));
+        let c = CrawlConfig { response_timeout_secs: u64::MAX, ..c };
+        assert_eq!(render_timeout(&c), Duration::from_secs(u64::MAX));
     }
 }

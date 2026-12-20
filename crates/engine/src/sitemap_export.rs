@@ -201,7 +201,7 @@ fn page_images<'a>(data: &'a CrawlData, o: &SitemapExport) -> Result<HashMap<&'a
     Ok(out)
 }
 
-fn escape(s: &str) -> String {
+pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 

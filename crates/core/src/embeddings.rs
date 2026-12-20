@@ -232,7 +232,13 @@ fn vector<'a>(r: &'a PageRecord, prompt: &str) -> Option<&'a [f32]> {
 }
 
 /// The pages with numbers from `prompt` that `keep` lets through.
-fn pages<'a>(records: &'a [PageRecord], prompt: &str, indexable_only: bool, ignore_paginated: bool, keep: impl Fn(&PageRecord) -> bool) -> Vec<Page<'a>> {
+pub(crate) fn pages<'a>(
+    records: &'a [PageRecord],
+    prompt: &str,
+    indexable_only: bool,
+    ignore_paginated: bool,
+    keep: impl Fn(&PageRecord) -> bool,
+) -> Vec<Page<'a>> {
     let left_out = |r: &PageRecord| indexable_only && r.indexability == Indexability::NonIndexable || ignore_paginated && !r.rel_prev.is_empty();
     records.iter().filter(|r| !left_out(r) && keep(r)).filter_map(|r| Some(Page::new(r, vector(r, prompt)?))).collect()
 }
@@ -348,21 +354,21 @@ struct Found {
 }
 
 /// A page with its numbers and what makes them one long.
-struct Page<'a> {
-    record: &'a PageRecord,
-    numbers: &'a [f32],
+pub(crate) struct Page<'a> {
+    pub record: &'a PageRecord,
+    pub numbers: &'a [f32],
     scale: f32,
 }
 
 impl<'a> Page<'a> {
-    fn new(record: &'a PageRecord, numbers: &'a [f32]) -> Self {
+    pub fn new(record: &'a PageRecord, numbers: &'a [f32]) -> Self {
         let length = dot(numbers, numbers).sqrt();
         Page { record, numbers, scale: if length > 0.0 { 1.0 / length } else { 0.0 } }
     }
 
     /// The cosine of the angle between two pages' numbers: 1 for the same meaning. 0 when they
     /// can't be compared.
-    fn quick_score(&self, other: &Page<'_>) -> f32 {
+    pub fn quick_score(&self, other: &Page<'_>) -> f32 {
         if self.numbers.len() != other.numbers.len() { 0.0 } else { dot(self.numbers, other.numbers) * self.scale * other.scale }
     }
 
@@ -372,7 +378,7 @@ impl<'a> Page<'a> {
         self.score_to(&other)
     }
 
-    fn score_to(&self, other: &[f64]) -> f64 {
+    pub fn score_to(&self, other: &[f64]) -> f64 {
         self.score_from(None, other)
     }
 
@@ -393,7 +399,7 @@ impl<'a> Page<'a> {
 }
 
 /// The sum of the products, in steps the processor does several of at a time.
-fn dot(a: &[f32], b: &[f32]) -> f32 {
+pub(crate) fn dot(a: &[f32], b: &[f32]) -> f32 {
     const WIDE: usize = 32;
     let (a, a_rest) = a.as_chunks::<WIDE>();
     let (b, b_rest) = b.as_chunks::<WIDE>();
@@ -449,7 +455,7 @@ impl Semantic {
 }
 
 /// The average of the pages' numbers, when all have as many.
-fn average(pages: &[Page<'_>]) -> Option<Vec<f64>> {
+pub(crate) fn average(pages: &[Page<'_>]) -> Option<Vec<f64>> {
     let long = pages.first()?.numbers.len();
     let mut sums = vec![0.0; long];
     for p in pages {

@@ -1418,11 +1418,31 @@ pub enum Glyph {
     /// A box with a plus or a minus in it (opening and folding a whole tree).
     Plus,
     Minus,
+    /// An i in a circle.
+    Info,
+    /// A floppy disk.
+    Save,
+    Up,
+    Down,
 }
 
 pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
     let s = Stroke::new(1.3, color);
     match g {
+        Glyph::Info => {
+            p.circle_filled(c, 7.5, color);
+            let cut = if Theme::is_dark() { Color32::BLACK } else { Color32::WHITE };
+            p.circle_filled(c - vec2(0.0, 3.7), 1.2, cut);
+            p.rect_filled(Rect::from_center_size(c + vec2(0.0, 1.8), vec2(2.0, 6.0)), 0.0, cut);
+        }
+        Glyph::Save => {
+            let (l, t, r, b) = (c.x - 6.0, c.y - 6.0, c.x + 6.0, c.y + 6.0);
+            p.add(egui::Shape::closed_line(vec![pos2(l, t), pos2(r - 3.0, t), pos2(r, t + 3.0), pos2(r, b), pos2(l, b)], s));
+            p.rect_filled(Rect::from_min_max(pos2(l + 2.5, t), pos2(r - 4.0, t + 4.0)), 0.0, color);
+            p.rect_stroke(Rect::from_min_max(pos2(l + 2.5, b - 5.0), pos2(r - 2.5, b)), 0.0, s, StrokeKind::Middle);
+        }
+        Glyph::Up => triangle_up(p, c, 5.0, color),
+        Glyph::Down => triangle_down(p, c, 5.0, color),
         Glyph::Plus | Glyph::Minus => {
             p.rect_stroke(Rect::from_center_size(c, vec2(12.0, 12.0)), 1.5, s, StrokeKind::Middle);
             p.line_segment([c - vec2(3.0, 0.0), c + vec2(3.0, 0.0)], s);

@@ -25,7 +25,7 @@ those are left out for now.
 | Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
 
 Not available yet: the Analytics, Search Console, Link Metrics and AI tabs;
-SERP, Compare and API modes; Visualisations. Each shows a plain note or a
+SERP, Compare and API modes; every visualisation but the Content Cluster Diagram. Each shows a plain note or a
 greyed-out item saying it isn't available.
 
 ## Theme
@@ -1187,6 +1187,25 @@ of them. The rules, ranges and defaults are the original's (jar); everything is 
   furthest whose score is above 0. The charts have ten bars, as narrow as the scores allow: 0.001 to 0.2.
 - Only a run that takes longer than 0.4 seconds opens a window to cancel it, and a cancelled run lists nothing
   (ours; the original lists what it had found).
+
+**Content Cluster Diagram** (Visualisations) draws the pages with numbers from the prompt as points, alike
+ones near each other. Steps, ranges and defaults are the original's (jar), unless marked as ours.
+
+1. Sampling: at most 1,000 pages (500 to 10,000) of the segment shown. First-n; Most Representative and Low
+   Relevance, nearest to and furthest from the average; Reservoir, where the first ten pages start ten groups
+   and, once the list is full, a page comes in with a chance of (1 − likeness to its group) × (1 − the group's
+   share). It takes the place of any page of its group; in the original always the first one's.
+2. Clusters: K-Means (5; 2 to 20), X-Means (splits a group of 25 or more while that improves the Bayesian
+   information criterion, up to 50) or a page's first segment. Before the reduction, or by the places after it.
+3. PCA, when on, to 50 numbers (2 to 1,000). Then t-SNE to two: perplexity 20 (5 to 50), learning rate 200
+   (10 to 1,000), 1,000 rounds (100 to 2,000). PCA to 2 leaves t-SNE out.
+- The same pages and settings always give the same diagram, and clusters are numbered from the largest (ours).
+- A changed setting counts from the next Redraw; colours and the legend change at once. The settings are kept
+  in `visualisations.json`.
+- The wheel enlarges up to 100 times, dragging moves, the legend hides a cluster. Right click shows a page's
+  links to the other points. Find goes to the URLs holding a text, the shortest first. Saves as HTML or SVG.
+- Work and memory grow with the square of the pages: 0.2 seconds for 1,000 pages of 1,536 numbers, 20
+  seconds and 400 MB for 10,000 on an Apple M3.
 
 ## Crawl Analysis
 

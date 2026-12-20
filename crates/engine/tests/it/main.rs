@@ -2253,7 +2253,9 @@ fn prompts_run_on_every_page_before_the_crawl_ends() {
 #[test]
 fn pages_alike_in_meaning_are_found_once_the_crawl_ends() {
     use crawlcraft_core::ai::{Kind, Prompt, Provider, Target};
+    use crawlcraft_core::clusters::{ClusterSettings, Halt};
     use crawlcraft_core::{FilterId, TabId, embeddings::SearchChoices};
+    use crawlcraft_engine::LinkTable;
     use crawlcraft_engine::{bulk::Bulk, reports, semantic_search::Listed};
     // The stand-in places a text by its length: the first two are nearly alike, the empty one is far off.
     let base = serve_with(|path| match path {
@@ -2299,6 +2301,16 @@ fn pages_alike_in_meaning_are_found_once_the_crawl_ends() {
     let written = std::fs::read_to_string(&path).expect("written");
     let _ = std::fs::remove_file(&path);
     assert!(written.contains("Rank") && written.contains("Shoes for running"), "{written}");
+
+    // The Content Cluster Diagram puts the same two pages on a plane, with the links between them.
+    let plotted = s.plot_clusters("Place".into(), ClusterSettings::default(), Default::default()).recv().expect("an answer").expect("points");
+    let mut drawn: Vec<&str> = plotted.iter().map(|p| p.address.as_str()).collect();
+    drawn.sort_unstable();
+    assert_eq!(drawn, [format!("{base}/"), format!("{base}/b")]);
+    assert!(s.linked_pages(&format!("{base}/"), LinkTable::Outlinks).contains(&format!("{base}/b")));
+    assert!(s.linked_pages(&format!("{base}/b"), LinkTable::Inlinks).contains(&format!("{base}/")));
+    let nobody = s.plot_clusters("Another".into(), ClusterSettings::default(), Default::default()).recv().expect("an answer");
+    assert_eq!(nobody, Err(Halt::Empty));
 
     // The window goes on while they are compared, and hears of the result by itself.
     s.compare_beside();

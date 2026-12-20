@@ -60,7 +60,7 @@ fn every_step() -> Option<BTreeSet<Step>> {
 fn unpack(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("Couldn't open {}: {e}", path.display()))?;
     let mut text = Vec::new();
-    let mut packed = flate2::read::GzDecoder::new(BufReader::new(file));
+    let packed = flate2::read::GzDecoder::new(BufReader::new(file));
     if packed.header().is_none() {
         return Err(format!("{} isn't a saved crawl", path.display()));
     }

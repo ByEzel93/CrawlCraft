@@ -1523,11 +1523,39 @@ fn fill(
         }
     }
     r.audit.snippets = snippets;
+    from_link_headers(&mut r, url);
     r.leave_out(&config.not_extracted);
     let (i, s) = indexability_of(&r, config);
     r.indexability = i;
     r.indexability_status = s;
     Outcome { record: r, scanned, sitemap: None }
+}
+
+/// Adds the canonicals, pagination and hreflang a `Link` response header declares, after those of the HTML.
+fn from_link_headers(r: &mut PageRecord, url: &Url) {
+    if r.status_code >= 300 {
+        return;
+    }
+    let links: Vec<_> = r.header_lines("link").flat_map(crawlcraft_core::link_header::parse).collect();
+    for l in links {
+        let Some(u) = urls::resolve(url, &l.target) else { continue };
+        for rel in &l.rels {
+            match rel.as_str() {
+                "canonical" if !r.canonicals.contains(&u.to_string()) => r.canonicals.push(u.to_string()),
+                "next" if !r.rel_next.contains(&urls::key(&u)) => r.rel_next.push(urls::key(&u)),
+                "prev" | "previous" if !r.rel_prev.contains(&urls::key(&u)) => r.rel_prev.push(urls::key(&u)),
+                "alternate" => {
+                    if let Some(code) = &l.hreflang {
+                        let h = Hreflang { code: code.clone(), url: urls::key(&u) };
+                        if !r.hreflang.contains(&h) {
+                            r.hreflang.push(h);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// Reads a page, without the links Exclude Link Paths leaves out, with each link's position and the text of the content area.

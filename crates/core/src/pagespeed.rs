@@ -457,6 +457,7 @@ impl Metric {
 
     pub fn info(self) -> &'static MetricInfo {
         // Only `all` makes a Metric, so it is always in the table; anything else reads the first row, not a panic.
+        #[allow(clippy::indexing_slicing, reason = "the table is never empty, so its first row always exists")]
         METRICS.get(usize::from(self.0)).unwrap_or(&METRICS[0])
     }
 

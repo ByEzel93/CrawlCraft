@@ -598,6 +598,8 @@ mod css {
 /// and `concat(...)` at the top level.
 pub mod xpath {
     use super::{Dom, XValue, css::split_top};
+    use std::collections::HashSet;
+---ENDPATCH===
 
     pub fn eval(dom: &Dom, expr: &str) -> Option<Vec<XValue>> {
         let expr = expr.trim();
@@ -710,6 +712,8 @@ pub mod xpath {
             }
             let (test, preds) = split_preds(step)?;
             let mut next: Vec<usize> = Vec::new();
+            let mut seen: HashSet<usize> = HashSet::new();
+---ENDPATCH===
             for &ctx in &set {
                 let pool: Vec<usize> = if *desc {
                     let mut v = vec![ctx];
@@ -732,10 +736,11 @@ pub mod xpath {
                     };
                     let kept = apply_preds(dom, candidates, &preds)?;
                     for n in kept {
-                        if !next.contains(&n) {
+                        if seen.insert(n) {
                             next.push(n);
                         }
                     }
+---ENDPATCH===
                 }
             }
             if strings.is_none() {
@@ -970,6 +975,25 @@ mod tests {
         assert_eq!(strings("//h1 | //title"), vec!["Red shoes", "Shop"]);
         assert!(d.xpath("//li[").is_none());
     }
+
+    #[test]
+    fn a_descendant_path_lists_each_node_once() {
+        let html = format!("<div>{}</div>", "<i></i>".repeat(50_000));
+        let d = Dom::parse(&html);
+        let started = std::time::Instant::now();
+        let all = d.xpath("//*").unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "//* on 50,000 elements should not take quadratic time");
+        let distinct: std::collections::HashSet<usize> = all
+            .iter()
+            .filter_map(|v| match v {
+                XValue::Node(n) => Some(*n),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(distinct.len(), all.len(), "no node appears twice");
+        assert_eq!(d.xpath("//i").unwrap().len(), 50_000);
+    }
+---ENDPATCH===
 
     #[test]
     fn structure_notes_heads_bodies_and_misplaced_elements() {

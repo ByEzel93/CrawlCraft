@@ -254,6 +254,8 @@ pub(crate) struct Shared {
     passwords_asked: HashSet<String>,
     /// The Crawl Analysis steps that ran on these results; `None` before it has run.
     pub(crate) analysed: Option<BTreeSet<Step>>,
+    /// URLs found and not crawled when the crawl was stopped; none when a file doesn't say.
+    pub(crate) uncrawled: Option<usize>,
     /// URLs queued to be crawled again. Their old rows stay until the new ones are read.
     replacing: HashSet<String>,
 }
@@ -273,6 +275,7 @@ impl Shared {
         Shared {
             data: CrawlData::default(),
             queue: Frontier::default(),
+            uncrawled: Some(0),
             seen: HashSet::new(),
             in_flight: 0,
             state: SpiderState::Idle,
@@ -611,6 +614,13 @@ impl Session {
         self.counts.1.clone()
     }
 
+    /// How many URLs were found and not crawled when the crawl stopped or paused; unknown for a
+    /// crawl opened from a file that doesn't say.
+    pub fn uncrawled(&self) -> Option<usize> {
+        let s = self.lock();
+        s.uncrawled.map(|n| n + s.queue.jobs().count() + s.in_flight)
+    }
+
     pub fn progress(&self) -> Progress {
         let mut s = self.lock();
         let clock = s.ended.unwrap_or_else(Instant::now);
@@ -876,6 +886,8 @@ impl Session {
             s.paused_for += ended.duration_since(p);
         }
         s.state = SpiderState::Idle;
+        let left = s.queue.jobs().count() + s.in_flight;
+        s.uncrawled = s.uncrawled.map(|n| n + left);
         s.queue.clear();
         s.replacing.clear();
         s.in_flight = 0;
@@ -1145,7 +1157,8 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
                 let mut s = lock(&shared);
                 s.done(&job);
                 match outcome {
-                    _ if s.stop => {}
+                    // Not crawled: stop() counts it with what is left.
+                    _ if s.stop => s.queue.push_back(job),
                     Some(outcome) => apply(&mut s, job, outcome, &config, &start),
                     None => {
                         job.tries += 1;

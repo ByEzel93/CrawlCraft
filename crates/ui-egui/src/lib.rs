@@ -13,6 +13,7 @@ pub mod config_more;
 pub mod config_pages;
 pub mod config_window;
 pub mod crawls;
+pub mod crawls_window;
 pub mod custom_window;
 pub mod dashboard;
 pub mod dashboard_model;

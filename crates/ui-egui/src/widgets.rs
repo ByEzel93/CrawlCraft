@@ -217,15 +217,7 @@ pub fn check_menu_with(button: &Response, actions: &[String], items: &[(String, 
                 if resp.hovered() {
                     ui.painter().rect_filled(r, Theme::radius(), Theme::c().control_hover);
                 }
-                let b = Rect::from_center_size(pos2(r.left() + 18.0, r.center().y), vec2(16.0, 16.0));
-                if *on {
-                    ui.painter().rect_filled(b, Theme::radius(), Theme::accent());
-                    let tick = [b.left_top() + vec2(3.5, 8.5), b.left_top() + vec2(6.5, 12.0), b.left_top() + vec2(13.0, 4.0)];
-                    ui.painter().line(tick.to_vec(), Stroke::new(1.6, Theme::c().text_on_accent));
-                } else {
-                    ui.painter().rect_filled(b, Theme::radius(), Theme::c().surface);
-                    ui.painter().rect_stroke(b, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), StrokeKind::Inside);
-                }
+                check_box(ui.painter(), pos2(r.left() + 18.0, r.center().y), *on, Theme::accent());
                 ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font.clone(), Theme::c().text);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, label));
                 if resp.clicked() {
@@ -614,6 +606,10 @@ pub struct TableEvents {
     pub moved_column: Option<(usize, usize)>,
     /// The header's "+", to open the column menu under.
     pub chooser: Option<egui::Response>,
+    /// The cell under the pointer (row, column).
+    pub hovered: Option<(usize, usize)>,
+    /// A row dropped on another (with [`TableState::drags`]): the one dragged, and the one under it.
+    pub dropped: Option<(usize, usize)>,
     /// A tree folder opened or closed (its arrow, a double-click, or Left and Right).
     pub toggled_row: Option<usize>,
     /// The table's response, for a context menu.
@@ -631,6 +627,10 @@ pub struct TableState {
     pub menu_cell: Option<(usize, usize)>,
     /// A row to bring into view next frame (after a keyboard move).
     pub scroll_to: Option<usize>,
+    /// Rows can be dragged onto others.
+    pub drags: bool,
+    /// The row being dragged.
+    pub dragged: Option<usize>,
     /// The headings the widths and the sort are for ([`TableState::follow`]).
     pub headings: Vec<String>,
 }
@@ -652,6 +652,14 @@ impl TableState {
         if self.usual || self.sort.is_none() {
             self.sort = sort;
             self.usual = sort.is_some();
+        }
+    }
+
+    /// Makes the columns fill `width`, each keeping its share of it.
+    pub fn fill(&mut self, width: f32) {
+        let now: f32 = self.widths.iter().sum();
+        if now > 0.0 && width > 0.0 {
+            self.widths.iter_mut().for_each(|w| *w = (*w * width / now).max(30.0));
         }
     }
 
@@ -872,6 +880,17 @@ pub enum CellMark {
     High,
     Medium,
     Low,
+    /// A filled circle with a tick: this version.
+    Current,
+    /// A filled circle with a chevron up: an older version.
+    Older,
+    /// A filled circle with "?".
+    Question,
+    /// A tick box, in the middle of its cell.
+    Tick {
+        on: bool,
+        enabled: bool,
+    },
 }
 
 impl CellMark {
@@ -881,9 +900,12 @@ impl CellMark {
     pub fn colour(self) -> Color32 {
         match self {
             CellMark::Issue | CellMark::High => Theme::c().danger,
-            CellMark::Warning | CellMark::Inside | CellMark::Medium => Theme::MARK_AMBER,
+            CellMark::Warning | CellMark::Inside | CellMark::Medium | CellMark::Older => Theme::MARK_AMBER,
             CellMark::Opportunity => Theme::MARK_BLUE,
-            CellMark::Low => Theme::MARK_GREEN,
+            CellMark::Low | CellMark::Current => Theme::MARK_GREEN,
+            CellMark::Question => Theme::c().text_muted,
+            CellMark::Tick { enabled: true, .. } => Theme::accent(),
+            CellMark::Tick { enabled: false, .. } => Theme::c().text_disabled,
         }
     }
 
@@ -912,6 +934,19 @@ impl CellMark {
                 p.circle_filled(c + vec2(0.0, -3.6), 1.1, white);
                 p.line_segment([c + vec2(0.0, -1.2), c + vec2(0.0, 4.2)], Stroke::new(1.8, white));
             }
+            CellMark::Current => {
+                p.circle_filled(c, 7.0, col);
+                p.line(vec![c + vec2(-3.5, 0.2), c + vec2(-1.0, 3.0), c + vec2(3.5, -2.6)], Stroke::new(1.8, white));
+            }
+            CellMark::Older => {
+                p.circle_filled(c, 7.0, col);
+                p.line(vec![c + vec2(-3.4, 1.4), c + vec2(0.0, -2.2), c + vec2(3.4, 1.4)], Stroke::new(1.8, white));
+            }
+            CellMark::Question => {
+                p.circle_filled(c, 7.0, col);
+                p.text(c, Align2::CENTER_CENTER, "?", Theme::bold(Theme::FONT_SMALL), Theme::c().surface);
+            }
+            CellMark::Tick { on, .. } => check_box(p, c, on, col),
             CellMark::High | CellMark::Medium | CellMark::Low => {
                 let st = Stroke::new(1.5, col);
                 p.circle_stroke(c, 6.5, st);
@@ -932,6 +967,19 @@ impl CellMark {
                 }
             }
         }
+    }
+}
+
+/// A tick box centred on `c`, filled with `fill` when it is on.
+fn check_box(p: &egui::Painter, c: Pos2, on: bool, fill: Color32) {
+    let b = Rect::from_center_size(c, vec2(16.0, 16.0));
+    if on {
+        p.rect_filled(b, Theme::radius(), fill);
+        let tick = [b.left_top() + vec2(3.5, 8.5), b.left_top() + vec2(6.5, 12.0), b.left_top() + vec2(13.0, 4.0)];
+        p.line(tick.to_vec(), Stroke::new(1.6, Theme::c().text_on_accent));
+    } else {
+        p.rect_filled(b, Theme::radius(), Theme::c().surface);
+        p.rect_stroke(b, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), StrokeKind::Inside);
     }
 }
 
@@ -960,7 +1008,8 @@ impl DataTable<'_> {
             inner.min.x = (inner.min.x + t.text_x()).min(inner.max.x);
         }
         if let Some(mark) = self.marks.and_then(|m| m(row, col)) {
-            mark.paint(&painter.with_clip_rect(inner), pos2(inner.left() + 8.0, inner.center().y));
+            let x = if matches!(mark, CellMark::Tick { .. }) { inner.center().x } else { inner.left() + 8.0 };
+            mark.paint(&painter.with_clip_rect(inner), pos2(x, inner.center().y));
             inner.min.x = (inner.min.x + CellMark::WIDTH).min(inner.max.x);
         }
         inner
@@ -1115,7 +1164,7 @@ impl DataTable<'_> {
             })
             .show_viewport(ui, |ui, viewport| {
                 let content = vec2((total_w + chooser_w).max(viewport.width()), (hh + rh * self.rows as f32).max(viewport.height()));
-                let (rect, resp) = ui.allocate_exact_size(content, Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(content, if state.drags { Sense::click_and_drag() } else { Sense::click() });
                 let painter = ui.painter().clone();
                 let origin = rect.min;
                 if let Some(r) = state.scroll_to.take().filter(|&r| r < self.rows) {
@@ -1195,6 +1244,13 @@ impl DataTable<'_> {
                     let row = ((local.y - hh) / rh).floor();
                     (row >= 0.0 && (row as usize) < self.rows).then(|| (row as usize, if local.x >= lead { column_at(&widths, local.x - lead) } else { None }))
                 };
+                ev.hovered = resp.hover_pos().filter(|p| p.y >= hy + hh).and_then(cell_at).and_then(|(r, c)| Some((r, c?)));
+                if state.drags {
+                    let row_at = |p: egui::Pos2| Some(p).filter(|p| p.y >= hy + hh).and_then(cell_at).map(|(r, _)| r);
+                    ev.dropped = drag_row(ui, &resp, &mut state.dragged, row_at, |r| {
+                        Rect::from_min_size(pos2(origin.x, origin.y + hh + r as f32 * rh), vec2(content.x, rh))
+                    });
+                }
                 if let Some(pos) = resp.interact_pointer_pos() {
                     let on_header = pos.y < hy + hh;
                     let modifiers = ui.input(|i| i.modifiers);
@@ -1257,6 +1313,31 @@ impl DataTable<'_> {
         }
         ev
     }
+}
+
+/// Follows a row dragged in a table: outlines the row it would be dropped on, and returns both once
+/// it is let go on another. `place` is where a row is drawn.
+fn drag_row(
+    ui: &Ui,
+    resp: &Response,
+    dragged: &mut Option<usize>,
+    row_at: impl Fn(Pos2) -> Option<usize>,
+    place: impl Fn(usize) -> Rect,
+) -> Option<(usize, usize)> {
+    if resp.drag_started_by(egui::PointerButton::Primary) {
+        *dragged = ui.input(|i| i.pointer.press_origin()).and_then(&row_at);
+    }
+    let from = (*dragged)?;
+    let to = ui.input(|i| i.pointer.latest_pos()).and_then(&row_at).filter(|to| *to != from);
+    if resp.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        if let Some(to) = to {
+            ui.painter().rect_stroke(place(to), 0.0, Stroke::new(2.0, Theme::accent()), StrokeKind::Inside);
+        }
+        return None;
+    }
+    *dragged = None;
+    if resp.drag_stopped() { to.map(|to| (from, to)) } else { None }
 }
 
 /// The arrow in the heading of the sorted column, on the side its text leaves free.
@@ -1334,11 +1415,21 @@ pub enum Glyph {
     Reset,
     /// Two sheets, one behind the other.
     Copy,
+    /// A box with a plus or a minus in it (opening and folding a whole tree).
+    Plus,
+    Minus,
 }
 
 pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
     let s = Stroke::new(1.3, color);
     match g {
+        Glyph::Plus | Glyph::Minus => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(12.0, 12.0)), 1.5, s, StrokeKind::Middle);
+            p.line_segment([c - vec2(3.0, 0.0), c + vec2(3.0, 0.0)], s);
+            if g == Glyph::Plus {
+                p.line_segment([c - vec2(0.0, 3.0), c + vec2(0.0, 3.0)], s);
+            }
+        }
         Glyph::Copy => {
             let sheet = |at: Vec2| Rect::from_center_size(c + at, vec2(7.0, 8.0));
             let back = sheet(vec2(-2.0, -2.0));
@@ -1513,6 +1604,13 @@ pub fn light_button(ui: &mut Ui, label: &str, width: f32, g: Glyph, enabled: boo
     ui.painter().text(pos2(rect.left() + 26.0, rect.center().y), Align2::LEFT_CENTER, label, Theme::font(Theme::FONT), text);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     resp
+}
+
+/// A button with a glyph only; `name` is its tip, and what screen readers call it.
+pub fn icon_button(ui: &mut Ui, g: Glyph, name: &str) -> Response {
+    let resp = light_button(ui, "", 30.0, g, true);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    resp.on_hover_text(name)
 }
 
 /// A rounded search field with a magnifying glass and a grey prompt; its border takes the accent

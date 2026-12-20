@@ -642,38 +642,29 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::FocusMode => shell.set_focus_mode(!shell.app.focus_mode),
         A::Mode(m) => crate::list_mode::set_mode(shell, m),
         A::New => shell.run(Command::Clear),
-        A::NewWindow => {
-            if let Err(e) = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).spawn()) {
-                shell.message = Some((format!("{} {e}", tr("A new window couldn't be opened:")), true));
-            }
-        }
+        A::NewWindow => new_window(shell, &[]),
         A::Config(p) => crate::config_window::open(shell, p),
         A::CrawlConfig => {
             let page = shell.config_ui.page;
             crate::config_window::open(shell, page);
         }
         A::Settings(p) => crate::settings_window::open(shell, p),
-        A::Crawls => shell.library.list_open = true,
+        A::Crawls => shell.library.window.open = true,
         A::LibraryRecent(i) => {
             if let Some(id) = crate::crawls::recent_id(i) {
                 crate::crawls::open(shell, id);
             }
         }
         A::Close => crate::crawls::close(shell),
-        A::Rename => crate::crawls::ask_rename(shell, None),
-        A::Delete => crate::crawls::ask_delete(shell, None),
+        A::Rename => crate::crawls::ask_rename(shell),
+        A::Delete => crate::crawls::ask_delete(shell),
         A::Import => {
             if let Some(path) = rfd::FileDialog::new().add_filter("CrawlCraft", &[crawlcraft_engine::saved::EXTENSION]).pick_file() {
                 shell.run(Command::OpenCrawl(path));
             }
         }
         A::Export => {
-            let name = format!(
-                "{}.{}",
-                crawlcraft_engine::export_name::crawl_name(&shell.session.start_url().unwrap_or_default()),
-                crawlcraft_engine::saved::EXTENSION
-            );
-            if let Some(path) = rfd::FileDialog::new().add_filter("CrawlCraft", &[crawlcraft_engine::saved::EXTENSION]).set_file_name(name).save_file() {
+            if let Some(path) = ask_where_to_save(&crawlcraft_engine::export_name::crawl_name(&shell.session.start_url().unwrap_or_default())) {
                 shell.run(Command::SaveCrawl(path));
             }
         }
@@ -799,6 +790,20 @@ pub fn about(shell: &mut Shell, ctx: &egui::Context) {
         ui.label(tr("A website crawler and on-page audit tool, written in Rust."));
     });
     shell.show_about = open;
+}
+
+/// Starts the app again, as another window, with these arguments.
+pub fn new_window(shell: &mut Shell, args: &[&str]) {
+    if let Err(e) = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).args(args).spawn()) {
+        shell.message = Some((format!("{} {e}", tr("A new window couldn't be opened:")), true));
+    }
+}
+
+/// Asks for the file to save a crawl to, offering `name`.
+pub fn ask_where_to_save(name: &str) -> Option<std::path::PathBuf> {
+    let extension = crawlcraft_engine::saved::EXTENSION;
+    let name: String = name.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '_' } else { c }).collect();
+    rfd::FileDialog::new().add_filter("CrawlCraft", &[extension]).set_file_name(format!("{name}.{extension}")).save_file()
 }
 
 #[cfg(test)]

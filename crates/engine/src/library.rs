@@ -1,6 +1,7 @@
 //! The crawl library: crawls kept in a folder (one saved-crawl file each) with an index of their
 //! names, start URLs and dates, so File › Crawls can list them without opening every file.
-//! Crawls older than the retention period are deleted unless marked to keep.
+//! A crawl can be in a project, which has a name and can be locked.
+//! Crawls older than the retention period are deleted unless they or their project are locked.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -10,10 +11,12 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 use crate::saved::EXTENSION;
-use crate::session::{CrawlMode, Session, replace_file};
+use crate::session::{CrawlMode, Session, SpiderState, replace_file};
 
 /// The index file in the library folder.
 const INDEX: &str = "library.json";
+/// The projects, in a file of their own: an older CrawlCraft reads the index without them.
+const PROJECTS: &str = "projects.json";
 /// Locked while the index is changed.
 const LOCK: &str = "library.lock";
 /// How dates are written in the index (local time).
@@ -54,8 +57,35 @@ pub fn default_folder() -> Option<PathBuf> {
     app_folder().map(|d| d.join("crawls"))
 }
 
+/// How far a crawl in the library got.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Paused,
+    /// Ended before every URL found was crawled.
+    Interrupted,
+    Finished,
+    /// Saved by a CrawlCraft that didn't note it.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+impl Status {
+    pub const ALL: [Status; 4] = [Status::Paused, Status::Interrupted, Status::Finished, Status::Unknown];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Status::Paused => "Paused",
+            Status::Interrupted => "Interrupted",
+            Status::Finished => "Finished",
+            Status::Unknown => "Unknown",
+        }
+    }
+}
+
 /// What the index knows about one crawl.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub name: String,
     pub start: Option<String>,
@@ -65,40 +95,80 @@ pub struct Entry {
     pub urls: usize,
     /// The file's size in bytes.
     pub bytes: u64,
-    /// Kept whatever the retention period.
+    /// Locked: kept whatever the retention period.
+    pub keep: bool,
+    /// The project it is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default)]
+    pub status: Status,
+    /// How much of what was found is crawled; unknown for a crawl an older CrawlCraft saved.
+    #[serde(default)]
+    pub percent: Option<f32>,
+    /// The CrawlCraft that saved it.
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Crawled without a window.
+    #[serde(default)]
+    pub headless: bool,
+}
+
+/// A folder for crawls in the library.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Project {
+    /// Locked: its crawls are kept whatever the retention period.
+    #[serde(default)]
     pub keep: bool,
 }
 
 /// The index: crawl id (its file name without the extension) to what it holds.
 type Index = BTreeMap<String, Entry>;
+/// The projects by name.
+pub type Projects = BTreeMap<String, Project>;
 
-/// The index of `dir`: empty without a file, and an error when the file can't be read, so that
-/// nothing is written over it. Ids that aren't ours are left out: they could name a file elsewhere.
-fn read_index(dir: &Path) -> Result<Index, String> {
-    let path = dir.join(INDEX);
+/// What `file` in `dir` holds: nothing without one, and an error when it can't be read, so that
+/// nothing is written over it.
+fn read<T: Default + serde::de::DeserializeOwned>(dir: &Path, file: &str) -> Result<T, String> {
+    let path = dir.join(file);
     let unreadable = |e: String| format!("The crawl library index {} can't be read: {e}", path.display());
-    let mut index: Index = match std::fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| unreadable(e.to_string()))?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Index::new(),
-        Err(e) => return Err(unreadable(e.to_string())),
-    };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| unreadable(e.to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(unreadable(e.to_string())),
+    }
+}
+
+fn write<T: Serialize>(dir: &Path, file: &str, what: &T) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(what).map_err(|e| e.to_string())?;
+    replace_file(&dir.join(file), |f| f.write_all(text.as_bytes())).map_err(|e| format!("Couldn't write the crawl library index: {e}"))
+}
+
+/// The index of `dir`. Ids that aren't ours are left out: they could name a file elsewhere.
+fn read_index(dir: &Path) -> Result<Index, String> {
+    let mut index: Index = read(dir, INDEX)?;
     index.retain(|id, _| valid_id(id));
     Ok(index)
 }
 
-/// Changes the index and writes it back, with no other window or program changing it meanwhile.
-fn change_index<T>(dir: &Path, f: impl FnOnce(&mut Index) -> Result<T, String>) -> Result<T, String> {
+/// Changes the index and the projects and writes them back, with no other window or program
+/// changing them meanwhile. A crawl is never left in a project that isn't there.
+fn change_library<T>(dir: &Path, f: impl FnOnce(&mut Index, &mut Projects) -> Result<T, String>) -> Result<T, String> {
     let locked = std::fs::File::create(dir.join(LOCK)).and_then(|lock| lock.lock().map(|()| lock));
     let _lock = locked.map_err(|e| format!("Couldn't lock the crawl library: {e}"))?;
     let mut index = read_index(dir)?;
-    let out = f(&mut index)?;
-    write_index(dir, &index)?;
+    let mut projects: Projects = read(dir, PROJECTS)?;
+    let before = projects.clone();
+    let out = f(&mut index, &mut projects)?;
+    index.values_mut().for_each(|e| e.project = e.project.take().filter(|p| projects.contains_key(p)));
+    if projects != before {
+        write(dir, PROJECTS, &projects)?;
+    }
+    write(dir, INDEX, &index)?;
     Ok(out)
 }
 
-fn write_index(dir: &Path, index: &Index) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(index).map_err(|e| e.to_string())?;
-    replace_file(&dir.join(INDEX), |f| f.write_all(text.as_bytes())).map_err(|e| format!("Couldn't write the crawl library index: {e}"))
+fn change_index<T>(dir: &Path, f: impl FnOnce(&mut Index) -> Result<T, String>) -> Result<T, String> {
+    change_library(dir, |index, _| f(index))
 }
 
 /// The file of crawl `id`.
@@ -123,6 +193,17 @@ pub fn list(dir: &Path) -> Vec<(String, Entry)> {
     v
 }
 
+/// The projects in the library, by name.
+pub fn projects(dir: &Path) -> Projects {
+    read(dir, PROJECTS).unwrap_or_default()
+}
+
+/// The bytes still free where the library is, when the system says.
+pub fn free_space(dir: &Path) -> Option<u64> {
+    // A library nothing was saved in yet has no folder: its parent is on the same disk.
+    dir.ancestors().find(|d| d.is_dir()).and_then(|d| fs4::available_space(d).ok())
+}
+
 /// A name for a crawl from its start URL: the host, or "Crawl" for a list.
 fn default_name(start: Option<&str>) -> String {
     start.and_then(|s| url::Url::parse(s).ok()).and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| "Crawl".into())
@@ -131,7 +212,8 @@ fn default_name(start: Option<&str>) -> String {
 impl Session {
     /// Saves the crawl as library crawl `id` (replacing an earlier save of it, keeping its name
     /// and mark); returns how many URLs it holds.
-    pub fn save_to_library(&mut self, dir: &Path, id: &str) -> Result<usize, String> {
+    /// `headless` says that it was crawled without a window.
+    pub fn save_to_library(&mut self, dir: &Path, id: &str, headless: bool) -> Result<usize, String> {
         if !valid_id(id) {
             return Err(format!("`{id}` isn't a crawl id"));
         }
@@ -140,34 +222,163 @@ impl Session {
         read_index(dir)?;
         let path = file(dir, id);
         let urls = self.save_crawl(&path)?;
-        let start = self.start_url();
-        let mode = self.mode();
+        let (start, mode) = (self.start_url(), self.mode());
+        let (status, percent) = self.how_far();
         let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         change_index(dir, |index| {
             let old = index.remove(id);
             let name = old.as_ref().map_or_else(|| default_name(start.as_deref()), |o| o.name.clone());
-            let saved_at = chrono::Local::now().format(DATE).to_string();
-            index.insert(id.to_string(), Entry { name, start, mode, saved_at, urls, bytes, keep: old.is_some_and(|o| o.keep) });
+            let entry = Entry {
+                name,
+                start,
+                mode,
+                saved_at: chrono::Local::now().format(DATE).to_string(),
+                urls,
+                bytes,
+                keep: old.as_ref().is_some_and(|o| o.keep),
+                project: old.and_then(|o| o.project),
+                status,
+                percent,
+                version: Some(env!("CARGO_PKG_VERSION").into()),
+                headless,
+            };
+            index.insert(id.to_string(), entry);
             Ok(())
         })?;
         Ok(urls)
+    }
+
+    /// How far the crawl got, and how much of what it found is crawled.
+    fn how_far(&self) -> (Status, Option<f32>) {
+        let Some(left) = self.uncrawled() else { return (Status::Unknown, None) };
+        let status = match self.state() {
+            SpiderState::Idle if left == 0 => Status::Finished,
+            SpiderState::Idle => Status::Interrupted,
+            SpiderState::Active | SpiderState::Paused => Status::Paused,
+        };
+        let done = self.progress().completed;
+        (status, (done + left > 0).then(|| done as f32 * 100.0 / (done + left) as f32))
     }
 }
 
 fn change(dir: &Path, id: &str, f: impl FnOnce(&mut Entry)) -> Result<(), String> {
     change_index(dir, |index| {
-        f(index.get_mut(id).ok_or_else(|| format!("There is no crawl `{id}` in the library"))?);
+        f(index.get_mut(id).ok_or_else(|| no_crawl(id))?);
         Ok(())
     })
 }
 
 /// Gives crawl `id` a new name.
 pub fn rename(dir: &Path, id: &str, name: &str) -> Result<(), String> {
+    let name = named(name)?;
+    change(dir, id, |e| e.name = name)
+}
+
+/// A name as it is kept: without the spaces around it, and not empty.
+fn named(name: &str) -> Result<String, String> {
     let name = name.trim();
-    if name.is_empty() {
-        return Err("A crawl needs a name".into());
+    if name.is_empty() { Err("A name can't be empty".into()) } else { Ok(name.to_string()) }
+}
+
+/// Copies crawl `id`, its file and what the index says, into the same project; returns the copy's
+/// id. The copy isn't locked.
+pub fn duplicate(dir: &Path, id: &str) -> Result<String, String> {
+    let copy = new_id();
+    change_index(dir, |index| {
+        let entry = index.get(id).ok_or_else(|| no_crawl(id))?.clone();
+        let (from, to) = (file(dir, id), file(dir, &copy));
+        std::fs::copy(&from, &to).map_err(|e| format!("Couldn't copy {}: {e}", from.display()))?;
+        index.insert(copy.clone(), Entry { keep: false, ..entry });
+        Ok(())
+    })?;
+    Ok(copy)
+}
+
+/// Writes crawl `id` to `to`, a saved-crawl file outside the library.
+pub fn export(dir: &Path, id: &str, to: &Path) -> Result<(), String> {
+    if !read_index(dir)?.contains_key(id) {
+        return Err(no_crawl(id));
     }
-    change(dir, id, |e| e.name = name.to_string())
+    let from = file(dir, id);
+    let mut crawl = std::fs::File::open(&from).map_err(|e| format!("Couldn't open {}: {e}", from.display()))?;
+    replace_file(to, |f| std::io::copy(&mut crawl, f).map(drop)).map_err(|e| format!("Couldn't write {}: {e}", to.display()))
+}
+
+/// Makes a project and puts the crawls `ids` in it.
+pub fn new_project(dir: &Path, name: &str, ids: &[String]) -> Result<(), String> {
+    let name = named(name)?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    change_library(dir, |index, projects| {
+        if projects.contains_key(&name) {
+            return Err(project_exists(&name));
+        }
+        projects.insert(name.clone(), Project::default());
+        put(index, ids, Some(&name))
+    })
+}
+
+/// Gives a project another name; its crawls stay in it.
+pub fn rename_project(dir: &Path, from: &str, to: &str) -> Result<(), String> {
+    let to = named(to)?;
+    change_library(dir, |index, projects| {
+        if from == to {
+            return Ok(());
+        }
+        if projects.contains_key(&to) {
+            return Err(project_exists(&to));
+        }
+        let project = projects.remove(from).ok_or_else(|| no_project(from))?;
+        projects.insert(to.clone(), project);
+        index.values_mut().filter(|e| e.project.as_deref() == Some(from)).for_each(|e| e.project = Some(to.clone()));
+        Ok(())
+    })
+}
+
+/// Puts the crawls `ids` in a project, or in none.
+pub fn move_crawls(dir: &Path, ids: &[String], project: Option<&str>) -> Result<(), String> {
+    change_library(dir, |index, projects| match project {
+        Some(p) if !projects.contains_key(p) => Err(no_project(p)),
+        _ => put(index, ids, project),
+    })
+}
+
+/// Locks or unlocks a project: a locked one's crawls are kept whatever the retention period.
+pub fn keep_project(dir: &Path, name: &str, keep: bool) -> Result<(), String> {
+    change_library(dir, |_, projects| {
+        projects.get_mut(name).ok_or_else(|| no_project(name))?.keep = keep;
+        Ok(())
+    })
+}
+
+/// Deletes a project and every crawl in it, except `except` (the one open), which stays outside
+/// any project. Returns how many crawls went.
+pub fn delete_project(dir: &Path, name: &str, except: Option<&str>) -> Result<usize, String> {
+    change_library(dir, |index, projects| {
+        projects.remove(name).ok_or_else(|| no_project(name))?;
+        let inside = |(id, e): (&String, &Entry)| (e.project.as_deref() == Some(name) && Some(id.as_str()) != except).then(|| id.clone());
+        let ids: Vec<String> = index.iter().filter_map(inside).collect();
+        ids.iter().try_for_each(|id| remove(dir, index, id))?;
+        Ok(ids.len())
+    })
+}
+
+fn put(index: &mut Index, ids: &[String], project: Option<&str>) -> Result<(), String> {
+    for id in ids {
+        index.get_mut(id).ok_or_else(|| no_crawl(id))?.project = project.map(str::to_string);
+    }
+    Ok(())
+}
+
+fn no_crawl(id: &str) -> String {
+    format!("There is no crawl `{id}` in the library")
+}
+
+fn no_project(name: &str) -> String {
+    format!("There is no project `{name}` in the library")
+}
+
+fn project_exists(name: &str) -> String {
+    format!("There is already a project `{name}`")
 }
 
 /// Marks crawl `id` to be kept whatever the retention period, or not.
@@ -180,25 +391,30 @@ pub fn delete(dir: &Path, id: &str) -> Result<(), String> {
     if !valid_id(id) {
         return Err(format!("`{id}` isn't a crawl id"));
     }
-    change_index(dir, |index| {
-        let path = file(dir, id);
-        if index.remove(id).is_none() && !path.exists() {
-            return Err(format!("There is no crawl `{id}` in the library"));
-        }
-        match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Couldn't delete {}: {e}", path.display())),
-            _ => Ok(()),
-        }
-    })
+    change_index(dir, |index| remove(dir, index, id))
 }
 
-/// Deletes the crawls last saved more than `days` days before `now`, except those marked to keep
-/// and `except`; returns how many went.
+/// Takes crawl `id` out of the index and deletes its file.
+fn remove(dir: &Path, index: &mut Index, id: &str) -> Result<(), String> {
+    let path = file(dir, id);
+    if index.remove(id).is_none() && !path.exists() {
+        return Err(no_crawl(id));
+    }
+    match std::fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Couldn't delete {}: {e}", path.display())),
+        _ => Ok(()),
+    }
+}
+
+/// Deletes the crawls last saved more than `days` days before `now`, except those locked, those
+/// in a locked project and `except`; returns how many went.
 pub fn purge(dir: &Path, days: u32, except: Option<&str>, now: chrono::NaiveDateTime) -> Result<usize, String> {
     let cutoff = now - chrono::Duration::days(i64::from(days));
+    let projects: Projects = read(dir, PROJECTS)?;
+    let locked = |e: &Entry| e.keep || e.project.as_ref().and_then(|p| projects.get(p)).is_some_and(|p| p.keep);
     let old: Vec<String> = read_index(dir)?
         .into_iter()
-        .filter(|(id, e)| !e.keep && Some(id.as_str()) != except)
+        .filter(|(id, e)| !locked(e) && Some(id.as_str()) != except)
         .filter(|(_, e)| chrono::NaiveDateTime::parse_from_str(&e.saved_at, DATE).is_ok_and(|t| t < cutoff))
         .map(|(id, _)| id)
         .collect();
@@ -213,7 +429,28 @@ mod tests {
     use super::*;
 
     fn entry(saved_at: &str, keep: bool) -> Entry {
-        Entry { name: "x".into(), start: None, mode: CrawlMode::Spider, saved_at: saved_at.into(), urls: 1, bytes: 1, keep }
+        Entry {
+            name: "x".into(),
+            start: None,
+            mode: CrawlMode::Spider,
+            saved_at: saved_at.into(),
+            urls: 1,
+            bytes: 1,
+            keep,
+            project: None,
+            status: Status::Finished,
+            percent: None,
+            version: None,
+            headless: false,
+        }
+    }
+
+    /// Puts crawls in the index of `dir`, each with a small file.
+    fn fill(dir: &Path, crawls: &[(&str, Entry)]) {
+        for (id, _) in crawls {
+            std::fs::write(file(dir, id), b"x").expect("write");
+        }
+        write(dir, INDEX, &crawls.iter().map(|(id, e)| (id.to_string(), e.clone())).collect::<Index>()).expect("index");
     }
 
     #[test]
@@ -230,7 +467,7 @@ mod tests {
             std::fs::write(file(&dir, id), b"x").expect("write");
             index.insert(id.into(), entry(at, kept));
         }
-        write_index(&dir, &index).expect("index");
+        write(&dir, INDEX, &index).expect("index");
         let now = chrono::NaiveDateTime::parse_from_str("2026-04-01 10:00:00", DATE).expect("date");
         assert_eq!(purge(&dir, 30, Some("open"), now), Ok(1));
         let left: Vec<String> = list(&dir).into_iter().map(|(id, _)| id).collect();
@@ -258,7 +495,7 @@ mod tests {
     fn an_index_that_cannot_be_read_is_not_written_over() {
         let dir = library_folder();
         std::fs::write(dir.join(INDEX), "{ damaged").expect("write");
-        assert!(Session::default().save_to_library(&dir, "new").is_err());
+        assert!(Session::default().save_to_library(&dir, "new", false).is_err());
         assert!(keep(&dir, "new", true).is_err() && purge(&dir, 1, None, chrono::NaiveDateTime::default()).is_err());
         assert_eq!(std::fs::read_to_string(dir.join(INDEX)).expect("read"), "{ damaged");
         let _ = std::fs::remove_dir_all(&dir);
@@ -285,8 +522,49 @@ mod tests {
         let inside = dir.join("library");
         std::fs::create_dir_all(&inside).expect("dir");
         std::fs::write(file(&dir, "secret"), b"x").expect("write");
-        write_index(&inside, &Index::from([("../secret".to_string(), entry("2026-01-01 10:00:00", false))])).expect("index");
+        write(&inside, INDEX, &Index::from([("../secret".to_string(), entry("2026-01-01 10:00:00", false))])).expect("index");
         assert!(list(&inside).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn crawls_move_between_projects_and_a_locked_project_keeps_them() {
+        let dir = library_folder().join("projects");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let old = entry("2026-01-01 10:00:00", false);
+        fill(&dir, &[("a", old.clone()), ("b", old.clone()), ("c", old)]);
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let place = |id: &str| read_index(&dir).expect("index").remove(id).and_then(|e| e.project);
+        new_project(&dir, " Shop ", &ids(&["a"])).expect("project");
+        assert!(new_project(&dir, "Shop", &[]).is_err() && new_project(&dir, " ", &[]).is_err(), "a name is there once, and isn't empty");
+        assert!(new_project(&dir, "Other", &ids(&["gone"])).is_err() && !projects(&dir).contains_key("Other"), "nothing is half done");
+        move_crawls(&dir, &ids(&["b"]), Some("Shop")).expect("move");
+        rename_project(&dir, "Shop", "Store").expect("rename");
+        assert_eq!((place("a").as_deref(), place("b").as_deref(), place("c")), (Some("Store"), Some("Store"), None));
+        move_crawls(&dir, &ids(&["b"]), None).expect("out again");
+        assert!(move_crawls(&dir, &ids(&["b"]), Some("Shop")).is_err(), "the old name is gone");
+        keep_project(&dir, "Store", true).expect("lock");
+        let now = chrono::NaiveDateTime::parse_from_str("2026-04-01 10:00:00", DATE).expect("date");
+        assert_eq!(purge(&dir, 30, None, now), Ok(2), "the locked project's crawl stays");
+        let copy = duplicate(&dir, "a").expect("copy");
+        assert_eq!(place(&copy).as_deref(), Some("Store"));
+        assert!(file(&dir, &copy).is_file() && duplicate(&dir, "b").is_err());
+        assert_eq!(delete_project(&dir, "Store", Some("a")), Ok(1));
+        assert!(file(&dir, "a").is_file() && place("a").is_none(), "the crawl that is open stays, in no project");
+        assert!(!file(&dir, &copy).exists() && projects(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_index_an_older_version_wrote_is_read() {
+        let dir = library_folder().join("older");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let text = r#"{"a":{"name":"x","start":null,"mode":"Spider","saved_at":"2026-01-01 10:00:00","urls":1,"bytes":1,"keep":true}}"#;
+        std::fs::write(dir.join(INDEX), text).expect("write");
+        std::fs::write(file(&dir, "a"), b"x").expect("write");
+        let (_, e) = list(&dir).remove(0);
+        assert_eq!((e.status, e.percent, e.project, e.keep), (Status::Unknown, None, None, true));
+        assert!(free_space(&dir.join("not/made/yet")).is_some_and(|b| b > 0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

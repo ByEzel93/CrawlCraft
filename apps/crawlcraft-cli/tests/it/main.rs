@@ -202,15 +202,27 @@ fn the_agent_server_exports_every_table_only_inside_its_write_root() {
             ("export_segments", serde_json::json!({"path": dir.join("segments.csv").display().to_string()})),
             ("crawl_library", serde_json::json!({"action": "purge", "folder": to("library"), "days": 30})),
             ("crawl_library", serde_json::json!({"action": "purge", "folder": to("library")})),
+            ("crawl_library", serde_json::json!({"action": "save", "folder": to("library"), "id": "one"})),
+            ("crawl_library", serde_json::json!({"action": "new_project", "folder": to("library"), "project": "Shops", "id": "one"})),
+            ("crawl_library", serde_json::json!({"action": "duplicate", "folder": to("library"), "id": "one"})),
+            ("crawl_library", serde_json::json!({"action": "export", "folder": to("library"), "id": "one", "path": to("one.crawlcraft")})),
+            (
+                "crawl_library",
+                serde_json::json!({"action": "export", "folder": to("library"), "id": "one", "path": dir.join("one.crawlcraft").display().to_string()}),
+            ),
+            ("crawl_library", serde_json::json!({"action": "delete_project", "folder": to("library"), "project": "Shops"})),
         ],
     );
-    assert_eq!(replies.len(), 9, "every call is answered: {replies:?}");
+    assert_eq!(replies.len(), 15, "every call is answered: {replies:?}");
     assert!(replies[..5].iter().all(|r| !r.0), "{replies:?}");
     let lines = |name: &str| std::fs::read_to_string(write.join(name)).expect(name).lines().count();
     assert_eq!((lines("list.csv"), lines("rows.csv")), (3, 2), "the headings and a line for each URL");
     assert!(write.join("errors.csv").exists());
     assert!(replies[5].0 && replies[6].0 && !dir.join("list.csv").exists(), "outside the write root is refused: {replies:?}");
     assert!(!replies[7].0 && replies[8].0, "a purge needs its age: {replies:?}");
+    assert!(replies[9..13].iter().all(|r| !r.0) && write.join("one.crawlcraft").is_file(), "{replies:?}");
+    assert!(replies[13].0 && !dir.join("one.crawlcraft").exists(), "outside the write root is refused: {replies:?}");
+    assert!(!replies[14].0 && replies[14].1.contains("2 crawls"), "the project goes with its crawls: {replies:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

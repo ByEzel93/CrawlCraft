@@ -745,13 +745,28 @@ and writes one CSV per supported tab, then prints the issues.
   Our choice: crawls are still held in memory while they run, and with "Crawl library" storage
   (the default) each one is saved as a `.crawlcraft` file in the library folder when it stops or
   pauses, and when the window closes. `library.json` next to the files holds each crawl's name,
-  start URL, mode, save time, URL count, size and Keep mark, so the list opens without reading
-  every file. Crawling more than memory holds is not part of this.
-- File › Crawls lists the library newest first: Open (or a double-click), Rename..., Keep / Don't
-  Keep, Delete... (asks first) and Show Folder. Open Recent lists the ten newest. Close saves and
+  start URL, mode, save time, URL count, size, status, project, lock and the version that saved it,
+  so the list opens without reading every file; `projects.json` holds the projects. Crawling more
+  than memory holds is not part of this.
+- File › Crawls is a tree, newest first: projects (open at first) with their crawls, and the crawls
+  in no project. Over it: Collapse All, Expand All, read again, a search in project names, crawl
+  names and URLs, and the filters Mode, Status and Run as, each choice with how many crawls it
+  leaves given the other filters. With a filter or a search, projects without a match are left
+  out, and a project found by its name shows all its crawls. Under it: crawls shown and in all,
+  projects, space used and free. Trigger comes with scheduling and Compare with crawl comparison.
+- Status: Paused, Finished, Interrupted (stopped with URLs left) or Unknown (saved by a version
+  that didn't note it). % Complete is URLs crawled of those found, cut to two decimals. Headless
+  is a crawl saved without a window (by an agent).
+- Version: a tick for this version, an arrow for an older one, "!" for a newer one, "?" for unknown.
+- Enter or a double-click opens a crawl (Enter folds a project), Delete asks and then deletes.
+  Crawls dragged onto a project, or onto a crawl in it, move there; onto a crawl in none, out of it.
+  The row menu can also open a crawl in a new window, copy it, export it and copy its id. A
+  project is deleted with its crawls, except the one that is being crawled.
+- A locked crawl, and every crawl in a locked project, is never deleted by Crawl Retention.
+  Deleting it by hand still works. Open Recent lists the ten newest. File › Close saves and
   clears; Rename... and Delete act on the crawl shown once it is in the library.
 - Crawl Retention: Never (default), 30 Days, 7 Days or Custom (days). It applies at start and as
-  soon as the setting changes, by last save time; kept crawls and the one open are never deleted.
+  soon as the setting changes, by last save time; locked crawls and the one open are never deleted.
 
 ## Graph colours
 

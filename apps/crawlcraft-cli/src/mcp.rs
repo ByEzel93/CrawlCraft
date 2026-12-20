@@ -195,7 +195,7 @@ impl Tools for Crawler {
                     }),
                     &["action", "folder"],
                 ),
-                Effect::Files,
+                Effect::Replaces,
             ),
             tool(
                 "structured_data",
@@ -758,8 +758,12 @@ impl Crawler {
             "language_errors" => language_errors(s, args),
             "language_check" => {
                 let msg = command(s, Command::CheckLanguage(urls_arg(args)))?;
-                while s.language_progress().is_some() {
+                let deadline = Instant::now() + Duration::from_secs(MAX_WAIT);
+                while s.language_progress().is_some() && Instant::now() < deadline {
                     std::thread::sleep(Duration::from_millis(50));
+                }
+                if s.language_progress().is_some() {
+                    return Ok(json!(format!("Still checking after {MAX_WAIT} seconds; `language_errors` shows what is found so far")));
                 }
                 Ok(msg)
             }

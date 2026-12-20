@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use crate::Shell;
 use crate::app_settings::{AppSettings, ThemeChoice};
-use crate::i18n::{Lang, choose_language, choose_system_language, follows_system, language, problem, tr, tr_args};
+use crate::i18n::{Lang, choose_language, choose_system_language, follows_system, language, problem, search_matches, tr, tr_args};
 use crate::pages_dialog::{self, Note, card, choice, divider, note, setting};
 use crate::theme::Theme;
 use crawlcraft_engine::certs::{CertInfo, Shown};
@@ -209,10 +209,9 @@ fn page_errors(draft: &AppSettings, p: SettingsPage) -> bool {
 /// The page list. A search matches a page's name and the words on it, and picks the first match.
 fn list(ui: &mut Ui, shell: &mut Shell) {
     let searched = pages_dialog::search(ui, &mut shell.settings.search);
-    let q = shell.settings.search.trim().to_lowercase();
+    let q = shell.settings.search.trim().to_string();
     let matches = |p: SettingsPage| {
-        q.is_empty()
-            || std::iter::once(p.label()).chain(p.keywords().iter().copied()).any(|w| w.to_lowercase().contains(&q) || tr(w).to_lowercase().contains(&q))
+        q.is_empty() || std::iter::once(p.label()).chain(p.keywords().iter().copied()).any(|w| search_matches(w, &q) || search_matches(&tr(w), &q))
     };
     let shown: Vec<SettingsPage> = SettingsPage::ALL.into_iter().filter(|&p| matches(p)).collect();
     if searched && let Some(&first) = shown.first() {

@@ -30,7 +30,6 @@ pub struct State {
     /// Why it couldn't be read, if it couldn't: then it isn't written, so the file keeps what's in it.
     unreadable: Option<String>,
 }
----ENDNEW---
 
 impl State {
     /// Saves the dictionary, if it was changed.

@@ -300,24 +300,23 @@ impl Dom {
     /// `None` when the selector can't be read.
     pub fn select(&self, selector: &str) -> Option<Vec<usize>> {
         let selector = Selector::parse(selector)?;
-        let m = css::Matcher::new(self);
-        Some(self.elements().filter(|&e| selector.0.iter().any(|g| css::matches(&m, e, g))).collect())
+        Some(self.matching(&selector).collect())
     }
 
-    pub fn is(&self, id: usize, selector: &Selector) -> bool {
+    /// Whether an element matches `selector`.
+    pub fn has(&self, selector: &Selector) -> bool {
+        self.matching(selector).next().is_some()
+    }
+
+    fn matching<'a>(&'a self, selector: &'a Selector) -> impl Iterator<Item = usize> + 'a {
         let m = css::Matcher::new(self);
-        selector.0.iter().any(|g| css::matches(&m, id, g))
+        self.elements().filter(move |&e| selector.0.iter().any(|g| css::matches(&m, e, g)))
     }
 
     /// Where the first element matching `selector` has its tag in `html`, which this was read from.
     pub fn tag_of(&self, html: &str, selector: &str) -> Option<std::ops::Range<usize>> {
         let at = self.nodes[*self.select(selector)?.first()?].at;
         Some(at..tag_end(html.as_bytes(), at + 1))
-    }
-
-    /// Whether element `id` matches `selector`.
-    pub fn is(&self, id: usize, selector: &Selector) -> bool {
-        selector.0.iter().any(|g| css::matches(self, id, g))
     }
 
     /// Evaluates an XPath expression (a subset; see [`xpath`]). `None` when it can't be read.

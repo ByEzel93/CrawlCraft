@@ -388,7 +388,7 @@ pub fn duplicates(d: &CrawlData, options: &AnalysisOptions, urls: &[String], mos
         }
     } else {
         let mut by_hash: HashMap<u64, Vec<&PageRecord>> = HashMap::new();
-        for r in &d.records {
+        for r in d.records.iter() {
             by_hash.entry(r.hash).or_default().push(r);
         }
         let alike = |a: &PageRecord, b: &PageRecord| a.address != b.address && options.duplicate(a, b) == Some(Duplicate::Exact);
@@ -450,7 +450,7 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, config: &CrawlConfig, 
         R::AccessibilitySummary => accessibility(d),
         R::HttpHeaderSummary => headers(d),
         R::CookieSummary => cookies(d),
-        R::LanguageErrors => crate::proofing::errors_table(&d.records),
+        R::LanguageErrors => crate::proofing::errors_table(d.records.iter()),
         R::LanguageErrorsSummary => crate::proofing::summary_table(&d.records),
         R::Segments => crate::segments::table(&d.records, a, config, crate::segments::View::Overview),
     }
@@ -610,7 +610,7 @@ fn chains(d: &CrawlData, follow: Follow, keep: impl Fn(&Chain) -> bool) -> Table
 
 fn non_indexable_canonicals(d: &CrawlData) -> Table {
     let mut t = Table::new(&["Address", "Canonical Link Element", "Canonical Status Code", "Canonical Status", "Canonical Indexability Status"]);
-    for r in &d.records {
+    for r in d.records.iter() {
         let Some(c) = r.canonicals.first().filter(|c| **c != r.address) else { continue };
         let Some(target) = d.get(c).filter(|t| t.indexability != Indexability::Indexable) else { continue };
         t.rows.push(vec![r.address.clone(), c.clone(), target.status_code.to_string(), target.status.clone(), target.indexability_status.clone()]);
@@ -625,7 +625,7 @@ fn non_indexable_canonicals(d: &CrawlData) -> Table {
 fn pagination(d: &CrawlData, unlinked: bool) -> Table {
     let linked: HashSet<&str> = d.links.iter().filter(|l| l.kind == LinkKind::Hyperlink).map(|l| l.to.as_str()).collect();
     let mut t = Table::new(&["Source", "Type", "Pagination URL", "Status Code", "Status"]);
-    for r in &d.records {
+    for r in d.records.iter() {
         for (kind, list) in [("Next", &r.rel_next), ("Prev", &r.rel_prev)] {
             for url in list {
                 let target = d.get(url);
@@ -671,7 +671,7 @@ fn parse_errors(d: &CrawlData) -> Table {
 /// Every problem the structured data checks found.
 fn structured_errors(d: &CrawlData) -> Table {
     let mut t = Table::new(&["Address", "Item", "Format", "Severity", "Check", "Problem", "Occurrences"]);
-    for r in &d.records {
+    for r in d.records.iter() {
         for f in &r.structured.findings {
             t.rows.push(vec![
                 r.address.clone(),
@@ -699,7 +699,7 @@ fn in_the_way(r: &PageRecord, feature: &str) -> (u32, u32) {
 /// Every rich result feature of every page.
 fn rich_results(d: &CrawlData) -> Table {
     let mut t = Table::new(&["Address", "Feature", "Items", "Eligible Items", "Errors", "Warnings"]);
-    for r in &d.records {
+    for r in d.records.iter() {
         for f in &r.structured.features {
             let (errors, warnings) = in_the_way(r, &f.feature);
             let counts = [f.items, f.eligible, errors, warnings].map(|n| n.to_string());
@@ -725,7 +725,7 @@ fn rich_summary(d: &CrawlData) -> Table {
         first: &'a str,
     }
     let mut sums: BTreeMap<&str, Sum> = BTreeMap::new();
-    for r in &d.records {
+    for r in d.records.iter() {
         for f in &r.structured.features {
             let s = sums.entry(&f.feature).or_default();
             if s.urls == 0 {
@@ -774,7 +774,7 @@ fn rich_summary(d: &CrawlData) -> Table {
 fn structured_summary(d: &CrawlData) -> Table {
     let mut at: HashMap<_, usize> = HashMap::new();
     let mut found: Vec<(&Finding, usize, &str)> = Vec::new();
-    for r in &d.records {
+    for r in d.records.iter() {
         for f in &r.structured.findings {
             let i = *at.entry((f.format, &f.item, &f.problem)).or_insert_with(|| {
                 found.push((f, 0, &r.address));
@@ -814,7 +814,7 @@ pub(crate) fn structured_items(d: &CrawlData, keep: impl Fn(&PageRecord) -> bool
 /// Pages whose social image (from `image`) was crawled and answered other than 200.
 fn social_images(d: &CrawlData, image: impl Fn(&PageRecord) -> Option<&str>) -> Table {
     let mut t = Table::new(&["Address", "Image URL", "Status Code", "Status"]);
-    for r in &d.records {
+    for r in d.records.iter() {
         let Some(url) = image(r) else { continue };
         if let Some(target) = d.get(url).filter(|x| x.status_code != 200) {
             t.rows.push(vec![r.address.clone(), url.to_string(), target.status_code.to_string(), target.status.clone()]);
@@ -865,7 +865,7 @@ fn all_issues(config: &CrawlConfig, counts: &FilterCounts) -> Table {
 
 fn target_size(d: &CrawlData) -> Table {
     let mut t = Table::new(&["Address", "Small Targets"]);
-    for r in &d.records {
+    for r in d.records.iter() {
         if let Some(n) = r.js.as_ref().map(|j| j.small_targets).filter(|n| *n > 0) {
             t.rows.push(vec![r.address.clone(), n.to_string()]);
         }
@@ -879,7 +879,7 @@ fn target_size(d: &CrawlData) -> Table {
 fn console(d: &CrawlData) -> Table {
     let mut seen: HashMap<(&str, &str), (usize, &str)> = HashMap::new();
     let mut order = Vec::new();
-    for r in &d.records {
+    for r in d.records.iter() {
         let Some(js) = &r.js else { continue };
         let mine: HashSet<(&str, &str)> = js.console.iter().map(|c| (c.level_name(), c.text.as_str())).collect();
         for key in mine {
@@ -1000,7 +1000,7 @@ fn pagespeed_errors(d: &CrawlData) -> Table {
 /// Each accessibility rule broken: how many pages and elements.
 fn accessibility(d: &CrawlData) -> Table {
     let mut by_rule: BTreeMap<u16, (usize, u64)> = BTreeMap::new();
-    for r in &d.records {
+    for r in d.records.iter() {
         for (rule, n) in &r.audit.a11y {
             let e = by_rule.entry(*rule).or_default();
             e.0 += 1;
@@ -1020,7 +1020,7 @@ fn accessibility(d: &CrawlData) -> Table {
 /// common value.
 fn headers(d: &CrawlData) -> Table {
     let mut by_name: BTreeMap<String, (usize, HashMap<&str, usize>)> = BTreeMap::new();
-    for r in &d.records {
+    for r in d.records.iter() {
         let mut mine: HashSet<String> = HashSet::new();
         for (k, v) in &r.headers {
             let name = k.to_ascii_lowercase();
@@ -1048,7 +1048,7 @@ fn headers(d: &CrawlData) -> Table {
 fn cookies(d: &CrawlData) -> Table {
     let mut seen: HashMap<(String, String, String), (crawlcraft_core::cookies::Cookie, usize, &str)> = HashMap::new();
     let mut order = Vec::new();
-    for r in &d.records {
+    for r in d.records.iter() {
         for c in r.cookies() {
             let key = (c.name.clone(), c.domain.clone(), c.path.clone());
             let e = seen.entry(key.clone()).or_insert_with(|| {
@@ -1080,12 +1080,13 @@ fn cookies(d: &CrawlData) -> Table {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     fn data(pages: Vec<PageRecord>) -> CrawlData {
         let mut d = CrawlData::default();
         for r in pages {
             d.index.insert(r.address.clone(), d.records.len());
-            d.records.push(r);
+            Arc::make_mut(&mut d.records).push(r);
         }
         d
     }

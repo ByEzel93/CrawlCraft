@@ -631,7 +631,6 @@ mod css {
 pub mod xpath {
     use super::{Dom, XValue, css::split_top};
     use std::collections::HashSet;
----ENDPATCH===
 
     pub fn eval(dom: &Dom, expr: &str) -> Option<Vec<XValue>> {
         let expr = expr.trim();
@@ -745,7 +744,6 @@ pub mod xpath {
             let (test, preds) = split_preds(step)?;
             let mut next: Vec<usize> = Vec::new();
             let mut seen: HashSet<usize> = HashSet::new();
----ENDPATCH===
             for &ctx in &set {
                 let pool: Vec<usize> = if *desc {
                     let mut v = vec![ctx];
@@ -772,7 +770,6 @@ pub mod xpath {
                             next.push(n);
                         }
                     }
----ENDPATCH===
                 }
             }
             if strings.is_none() {
@@ -1035,7 +1032,6 @@ mod tests {
         assert_eq!(distinct.len(), all.len(), "no node appears twice");
         assert_eq!(d.xpath("//i").unwrap().len(), 50_000);
     }
----ENDPATCH===
 
     #[test]
     fn structure_notes_heads_bodies_and_misplaced_elements() {

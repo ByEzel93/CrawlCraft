@@ -818,5 +818,4 @@ mod tests {
         assert!(flagged("<html lang=english><body></body></html>"));
         assert!(flagged("<html lang=zz><body></body></html>"));
     }
----END---
 }

@@ -1323,7 +1323,8 @@ fn fill(
     if !r.is_html() || f.body_error.is_some() {
         archive(shared, config, url, r.is_html(), f.status, body_of(&f));
     }
-    r.x_robots_tag = r.header("x-robots-tag").map(str::to_string);
+    let robots: Vec<&str> = r.header_lines("x-robots-tag").collect();
+    r.x_robots_tag = (!robots.is_empty()).then(|| robots.join(", "));
     r.last_modified = r.header("last-modified").map(str::to_string);
     if (300..400).contains(&r.status_code) {
         r.redirect_url = r.header("location").and_then(|l| urls::resolve(url, l)).map(|u| u.to_string());
@@ -1629,7 +1630,7 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
         out.links.push(LinkRecord::declared(&from, redirect, LinkKind::Redirect));
     }
     // A refresh sends on like a redirect does.
-    let header = record.header("refresh").map(str::to_string);
+    let header = record.http_refresh().map(str::to_string);
     for (value, kind) in [(&record.meta_refresh, LinkKind::MetaRefresh), (&header, LinkKind::HttpRefresh)] {
         let target = value.as_deref().and_then(crawlcraft_core::tabs::refresh_target);
         let Some(u) = target.and_then(|t| record.base().and_then(|b| urls::resolve(&b, t))).map(|u| rules.rewrite(&u)) else { continue };

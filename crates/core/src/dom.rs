@@ -303,11 +303,7 @@ impl Dom {
         let m = css::Matcher::new(self);
         Some(self.elements().filter(|&e| selector.0.iter().any(|g| css::matches(&m, e, g))).collect())
     }
----OLD---
-    pub fn is(&self, id: usize, selector: &Selector) -> bool {
-        selector.0.iter().any(|g| css::matches(self, id, g))
-    }
----NEW---
+
     pub fn is(&self, id: usize, selector: &Selector) -> bool {
         let m = css::Matcher::new(self);
         selector.0.iter().any(|g| css::matches(&m, id, g))
@@ -583,8 +579,7 @@ mod css {
             let places = self.places.get_or_init(|| {
                 let dom = self.dom;
                 let mut out = vec![Place::default(); dom.nodes.len()];
-                for (parent, node) in dom.nodes.iter().enumerate() {
-                    let _ = parent;
+                for node in &dom.nodes {
                     let kids: Vec<usize> = node.children.iter().copied().filter(|&s| dom.is_element(s)).collect();
                     let mut totals: HashMap<&str, usize> = HashMap::new();
                     for &s in &kids {
@@ -595,13 +590,7 @@ mod css {
                     for (at, &s) in kids.iter().enumerate() {
                         let tag = dom.nodes[s].tag.as_str();
                         let typed = seen.entry(tag).or_insert(0);
-                        out[s] = Place {
-                            prev,
-                            at,
-                            of: kids.len(),
-                            typed_at: *typed,
-                            typed_of: totals.get(tag).copied().unwrap_or(0),
-                        };
+                        out[s] = Place { prev, at, of: kids.len(), typed_at: *typed, typed_of: totals.get(tag).copied().unwrap_or(0) };
                         *typed += 1;
                         prev = s;
                     }
@@ -653,37 +642,8 @@ mod css {
                 _ => false,
             }
         })
----OLD---
-    pub fn matches(dom: &Dom, e: usize, chain: &Complex) -> bool {
-        matches_from(dom, e, chain, 0)
     }
 
-    fn matches_from(dom: &Dom, e: usize, chain: &Complex, k: usize) -> bool {
-        if !matches_compound(dom, e, &chain[k].1) {
-            return false;
-        }
-        if k + 1 == chain.len() {
-            return true;
-        }
-        let next = k + 1;
-        match chain[k].0 {
-            '>' => {
-                let p = dom.nodes[e].parent;
-                dom.is_element(p) && matches_from(dom, p, chain, next)
-            }
-            '+' | '~' => {
-                let sib = element_siblings(dom, e);
-                let pos = sib.iter().position(|&s| s == e).unwrap_or(0);
-                if chain[k].0 == '+' {
-                    pos > 0 && matches_from(dom, sib[pos - 1], chain, next)
-                } else {
-                    sib[..pos].iter().any(|&s| matches_from(dom, s, chain, next))
-                }
-            }
-            _ => dom.ancestors(e).any(|a| matches_from(dom, a, chain, next)),
-        }
-    }
----NEW---
     pub fn matches(m: &Matcher<'_>, e: usize, chain: &Complex) -> bool {
         // A (element, step) pair is tried once: a try that matched would already have ended the search.
         matches_from(m, e, chain, 0, &mut HashSet::new())
@@ -718,37 +678,6 @@ mod css {
                 false
             }
             _ => dom.ancestors(e).any(|a| matches_from(m, a, chain, next, tried)),
-        }
-    }
-    }
-
-    pub fn matches(dom: &Dom, e: usize, chain: &Complex) -> bool {
-        matches_from(dom, e, chain, 0)
-    }
-
-    fn matches_from(dom: &Dom, e: usize, chain: &Complex, k: usize) -> bool {
-        if !matches_compound(dom, e, &chain[k].1) {
-            return false;
-        }
-        if k + 1 == chain.len() {
-            return true;
-        }
-        let next = k + 1;
-        match chain[k].0 {
-            '>' => {
-                let p = dom.nodes[e].parent;
-                dom.is_element(p) && matches_from(dom, p, chain, next)
-            }
-            '+' | '~' => {
-                let sib = element_siblings(dom, e);
-                let pos = sib.iter().position(|&s| s == e).unwrap_or(0);
-                if chain[k].0 == '+' {
-                    pos > 0 && matches_from(dom, sib[pos - 1], chain, next)
-                } else {
-                    sib[..pos].iter().any(|&s| matches_from(dom, s, chain, next))
-                }
-            }
-            _ => dom.ancestors(e).any(|a| matches_from(dom, a, chain, next)),
         }
     }
 }

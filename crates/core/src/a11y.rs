@@ -487,7 +487,7 @@ fn shared<'a>(it: impl Iterator<Item = usize>, value: impl Fn(usize) -> Option<&
     for (_, v) in &values {
         *seen.entry(v).or_default() += 1;
     }
-    values.iter().filter(|(_, v)| seen[v.as_str()] > 1).map(|(n, _)| *n).collect()
+    values.iter().filter(|(_, v)| seen.get(v.as_str()).copied().unwrap_or(0) > 1).map(|(n, _)| *n).collect()
 }
 
 fn lang_ok(v: &str) -> bool {

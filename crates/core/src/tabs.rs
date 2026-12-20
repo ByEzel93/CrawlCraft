@@ -2089,8 +2089,9 @@ pub fn near_pairs<'a>(records: &'a [PageRecord], options: &AnalysisOptions, mut 
                     continue;
                 }
                 // Exact duplicates are listed under their own filter.
-                if let Some(Duplicate::Near(alike)) = options.duplicate(p, pages[j]) {
-                    found(p, pages[j], alike);
+                let Some(&other) = pages.get(j) else { continue };
+                if let Some(Duplicate::Near(alike)) = options.duplicate(p, other) {
+                    found(p, other, alike);
                 }
             }
         }

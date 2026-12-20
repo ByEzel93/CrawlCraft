@@ -103,7 +103,7 @@ pub fn flatten(snapshot: &Value, shadow: bool, iframes: bool) -> Option<String> 
         if RAW_TEXT.contains(&node.name.as_str()) {
             node.children.iter().for_each(|&c| out.push_str(node_of(&docs, d, c).map_or("", |n| n.text.as_str())));
             out.push_str(&end);
-            let body = node.content.filter(|&c| iframes && docs.get(c).is_some_and(|doc| own(doc))).and_then(|c| Some((c, body(docs.get(c)?)?)));
+            let body = node.content.filter(|&c| iframes && docs.get(c).is_some_and(&own)).and_then(|c| Some((c, body(docs.get(c)?)?)));
             if let Some((c, body)) = body {
                 flattened = true;
                 out.push_str("<div>");

@@ -103,27 +103,6 @@ fn the_agent_server_saves_pages_only_inside_its_write_root() {
 }
 
 #[test]
-fn the_agent_server_reads_only_inside_its_read_root() {
-    let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-read-{}", std::process::id()));
-    let (read, write) = (dir.join("read"), dir.join("write"));
-    std::fs::create_dir_all(&read).expect("read root");
-    std::fs::create_dir_all(&write).expect("write root");
-    std::fs::write(dir.join("outside.json"), crawlcraft_core::CrawlConfig::default().to_json()).expect("profile");
-    std::fs::write(write.join("x.crawlcraft"), "").expect("crawl");
-    let replies = mcp(
-        &read,
-        &write,
-        &[
-            ("config_load", serde_json::json!({"path": dir.join("outside.json").to_string_lossy()})),
-            ("crawl_open", serde_json::json!({"path": "../write/x.crawlcraft"})),
-        ],
-    );
-    assert_eq!(replies.len(), 2, "every call is answered: {replies:?}");
-    assert!(replies[0].0 && replies[1].0, "reads outside the read root are refused: {replies:?}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn the_agent_server_keeps_the_other_settings_of_a_nested_object() {
     let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-nested-{}", std::process::id()));
     let (read, write) = (dir.join("read"), dir.join("write"));
@@ -148,6 +127,27 @@ fn the_agent_server_keeps_the_other_settings_of_a_nested_object() {
     assert_eq!(now["thresholds"]["high_crawl_depth"], 5, "a threshold left out keeps its value: {now}");
     assert_eq!(now["render"]["archive"].as_bool(), Some(true), "a render setting left out keeps its value: {now}");
     assert_eq!(now["render"]["archive_folder"], site, "a render setting left out keeps its value: {now}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_agent_server_reads_only_inside_its_read_root() {
+    let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-read-{}", std::process::id()));
+    let (read, write) = (dir.join("read"), dir.join("write"));
+    std::fs::create_dir_all(&read).expect("read root");
+    std::fs::create_dir_all(&write).expect("write root");
+    std::fs::write(dir.join("outside.json"), crawlcraft_core::CrawlConfig::default().to_json()).expect("profile");
+    std::fs::write(write.join("x.crawlcraft"), "").expect("crawl");
+    let replies = mcp(
+        &read,
+        &write,
+        &[
+            ("config_load", serde_json::json!({"path": dir.join("outside.json").to_string_lossy()})),
+            ("crawl_open", serde_json::json!({"path": "../write/x.crawlcraft"})),
+        ],
+    );
+    assert_eq!(replies.len(), 2, "every call is answered: {replies:?}");
+    assert!(replies[0].0 && replies[1].0, "reads outside the read root are refused: {replies:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

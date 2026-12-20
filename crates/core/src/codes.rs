@@ -1,5 +1,5 @@
 //! hreflang codes: an ISO 639-1 language, optionally a four-letter script, optionally an ISO 3166-1
-//! alpha-2 region, joined by `-`; or `x-default`.
+//! alpha-2 region or a three-digit UN M.49 region (e.g. `es-419`), joined by `-`; or `x-default`.
 
 const LANGUAGES: &str = "aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce ch co cr cs cu cv cy da de dv dz ee el en eo es et eu \
 fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik io is it iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky \
@@ -21,7 +21,10 @@ pub fn valid_hreflang(code: &str) -> bool {
     }
     let parts: Vec<&str> = code.split('-').collect();
     let lang_ok = |p: &str| p.len() == 2 && LANGUAGES.split(' ').any(|l| l.eq_ignore_ascii_case(p));
-    let region_ok = |p: &str| p.len() == 2 && REGIONS.split(' ').any(|r| r.eq_ignore_ascii_case(p));
+    let region_ok = |p: &str| {
+        (p.len() == 2 && REGIONS.split(' ').any(|r| r.eq_ignore_ascii_case(p)))
+            || (p.len() == 3 && p.chars().all(|c| c.is_ascii_digit()))
+    };
     let script_ok = |p: &str| p.len() == 4 && p.chars().all(|c| c.is_ascii_alphabetic());
     match parts.as_slice() {
         [l] => lang_ok(l),
@@ -44,5 +47,11 @@ mod tests {
     fn regions_must_be_real_country_codes() {
         assert!(valid_hreflang("en-GB") && valid_hreflang("zh-Hant-TW") && valid_hreflang("x-default") && valid_hreflang("de"));
         assert!(!valid_hreflang("en-UK") && !valid_hreflang("en_GB") && !valid_hreflang("english"));
+    }
+
+    #[test]
+    fn numeric_regions_are_valid() {
+        assert!(valid_hreflang("es-419") && valid_hreflang("zh-Hant-419"));
+        assert!(!valid_hreflang("es-41") && !valid_hreflang("es-4190"));
     }
 }

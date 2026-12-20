@@ -4,7 +4,7 @@
 
 use crate::fetch::FailKind;
 use crawlcraft_core::CrawlConfig;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// A connection that fails faster than this was refused; a slower one was dropped.
@@ -70,6 +70,15 @@ impl std::fmt::Display for GaveUp {
         let (text, n) = self.text();
         f.write_str(&text.replace("{0}", &n))
     }
+}
+
+/// When a host may next be asked: now, from a known time (unless its requests change first), or
+/// only once one of its requests under way has ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Wake {
+    Now,
+    At(Instant),
+    WhenIdle,
 }
 
 /// What the status bar says about the host that is held back most.
@@ -166,11 +175,23 @@ impl Host {
         }
     }
 
-    fn lets(&self, running: u32, now: Instant) -> bool {
+    /// When the host may next be asked, with `running` requests to it under way.
+    fn wake(&self, running: u32, now: Instant) -> Wake {
         if self.gave_up.is_some() {
-            return running == 0 && now.duration_since(self.last_failure) >= PROBE_EVERY;
+            if running > 0 {
+                return Wake::WhenIdle;
+            }
+            let probe = self.last_failure + PROBE_EVERY;
+            return if now >= probe { Wake::Now } else { Wake::At(probe) };
         }
-        self.slowed.is_none() || (now >= self.until && running < self.at_once && self.next_slot.is_none_or(|t| now >= t))
+        if self.slowed.is_none() {
+            return Wake::Now;
+        }
+        if running >= self.at_once {
+            return Wake::WhenIdle;
+        }
+        let free = self.next_slot.map_or(self.until, |t| t.max(self.until));
+        if now >= free { Wake::Now } else { Wake::At(free) }
     }
 
     fn measured(&self, now: Instant) -> Option<f64> {
@@ -290,6 +311,12 @@ pub(crate) struct Throttle {
     holds: u32,
     last_hold: Option<(String, u64)>,
     recovered: Option<Instant>,
+    /// Hosts whose hold may have changed since the frontier last looked (all of them after `forget(None)`).
+    changed: HashSet<String>,
+    all_changed: bool,
+    /// How many hosts `wake` has checked, for the test that a pop does not check them all.
+    #[cfg(test)]
+    pub(crate) wakes_checked: std::cell::Cell<u64>,
 }
 
 /// The Max URL/s set, or infinity.
@@ -298,9 +325,26 @@ fn most(config: &CrawlConfig) -> f64 {
 }
 
 impl Throttle {
-    /// Whether a request to the host may start now.
-    pub(crate) fn lets(&self, host: &str, now: Instant) -> bool {
-        self.hosts.get(host).is_none_or(|h| h.lets(self.running.get(host).copied().unwrap_or(0), now))
+    /// When a request to the host may start (see `Wake`).
+    pub(crate) fn wake(&self, host: &str, now: Instant) -> Wake {
+        #[cfg(test)]
+        {
+            self.wakes_checked.set(self.wakes_checked.get() + 1);
+        }
+        self.hosts.get(host).map_or(Wake::Now, |h| h.wake(self.running.get(host).copied().unwrap_or(0), now))
+    }
+
+    /// The hosts whose hold may have changed since the last call; `None` when any may have.
+    pub(crate) fn take_changed(&mut self) -> Option<HashSet<String>> {
+        let all = std::mem::take(&mut self.all_changed);
+        let hosts = std::mem::take(&mut self.changed);
+        (!all).then_some(hosts)
+    }
+
+    fn mark(&mut self, host: &str) {
+        if !self.all_changed {
+            self.changed.insert(host.to_string());
+        }
     }
 
     pub(crate) fn begin(&mut self, host: &str, now: Instant) {
@@ -326,6 +370,7 @@ impl Throttle {
         if !config.auto_throttle {
             return;
         }
+        self.mark(host);
         if answer == Answer::Good {
             let Some(h) = self.hosts.get_mut(host) else { return };
             let was_slowed = h.slowed.is_some();
@@ -384,10 +429,13 @@ impl Throttle {
         match host {
             Some(h) => {
                 self.hosts.remove(h);
+                self.mark(h);
             }
             None => {
                 self.hosts.clear();
                 self.recovered = None;
+                self.changed.clear();
+                self.all_changed = true;
             }
         }
     }
@@ -411,6 +459,12 @@ mod tests {
     use super::*;
 
     const HOST: &str = "example.com";
+
+    impl Throttle {
+        fn lets(&self, host: &str, now: Instant) -> bool {
+            self.wake(host, now) == Wake::Now
+        }
+    }
 
     fn limited(t: &mut Throttle, c: &CrawlConfig, now: Instant) {
         t.begin(HOST, now);

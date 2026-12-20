@@ -159,6 +159,14 @@ pub(crate) struct Job {
     tries: u32,
 }
 
+#[cfg(test)]
+impl Job {
+    /// A page to ask for, as the frontier's tests need one.
+    pub(crate) fn test_page(url: &str) -> Job {
+        Job { url: url.to_string(), role: Role::Page, depth: 0, internal: true, explore: true, hops: 0, tries: 0 }
+    }
+}
+
 pub(crate) struct Shared {
     pub(crate) data: CrawlData,
     queue: Frontier,
@@ -958,7 +966,7 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
         return Next::Wait;
     }
     let s = &mut *s;
-    if let Some(job) = s.queue.pop(&s.throttle, now) {
+    if let Some(job) = s.queue.pop(&mut s.throttle, now) {
         if s.run.limit_rate {
             s.next_slot = Some(now + Duration::from_secs_f64(1.0 / f64::from(s.run.max_urls_per_sec.max(0.1))));
         }

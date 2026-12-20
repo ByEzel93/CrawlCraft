@@ -143,18 +143,17 @@ pub fn folder_depth(address: &str) -> usize {
 }
 
 /// The `?_escaped_fragment_=` form of a `#!` URL (the retired AJAX crawling scheme), or `None`
-/// when its fragment doesn't start with `!`. In the fragment, `%`, `#`, `&`, `+` and control
-/// characters and spaces are escaped, as the scheme asked.
+/// when its fragment doesn't start with `!`. The URL holds the fragment already percent-encoded,
+/// so it is decoded first; then `%`, `#`, `&`, `+`, control characters, spaces and non-ASCII
+/// bytes are escaped, as the scheme asked.
 pub fn escaped_fragment(u: &Url) -> Option<Url> {
-    let state = u.fragment()?.strip_prefix('!')?;
+    let state = percent_decode(u.fragment()?.strip_prefix('!')?);
     let mut value = String::new();
-    for c in state.chars() {
-        if matches!(c, '%' | '#' | '&' | '+') || c.is_control() || c == ' ' {
-            for b in c.to_string().bytes() {
-                value.push_str(&format!("%{b:02X}"));
-            }
+    for b in state {
+        if b.is_ascii() && !b.is_ascii_control() && !matches!(b, b'%' | b'#' | b'&' | b'+' | b' ') {
+            value.push(char::from(b));
         } else {
-            value.push(c);
+            value.push_str(&format!("%{b:02X}"));
         }
     }
     let mut out = u.clone();
@@ -165,6 +164,27 @@ pub fn escaped_fragment(u: &Url) -> Option<Url> {
     };
     out.set_query(Some(&query));
     Some(out)
+}
+
+/// The bytes of `s` with its `%XX` escapes decoded; a `%` not followed by two hex digits stays as it is.
+fn percent_decode(s: &str) -> Vec<u8> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (b[i], hex) {
+            (b'%', Some(v)) => {
+                out.push(v);
+                i += 3;
+            }
+            _ => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    out
 }
 
 /// Whether `u` is on `site`'s host, with or without `www.` and over http or https, or with
@@ -363,6 +383,12 @@ mod tests {
         let form = |u: &str| escaped_fragment(&Url::parse(u).expect("url")).map(|u| u.to_string());
         assert_eq!(form("https://a.test/page#!key=value&x").as_deref(), Some("https://a.test/page?_escaped_fragment_=key=value%26x"));
         assert_eq!(form("https://a.test/page?p=1#!s").as_deref(), Some("https://a.test/page?p=1&_escaped_fragment_=s"));
+        assert_eq!(form("https://a.test/page#!a b").as_deref(), Some("https://a.test/page?_escaped_fragment_=a%20b"), "a space is escaped once");
+        assert_eq!(
+            form("https://a.test/page#!100%25").as_deref(),
+            Some("https://a.test/page?_escaped_fragment_=100%25"),
+            "an escape is kept, not escaped again"
+        );
         assert_eq!(form("https://a.test/page#top"), None, "only #! states have one");
         let s = crate::html::scan(r#"<html><head><meta name="fragment" content="!"></head></html>"#);
         assert!(s.meta_fragment, "a page can say it has a snapshot");

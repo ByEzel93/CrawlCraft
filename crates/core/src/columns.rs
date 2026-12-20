@@ -561,7 +561,7 @@ fn numbered(list: &[Column], a: &Analysis) -> Vec<Column> {
     let of = |c: &Column| if let C::Nth(m, ..) = c { Some(*m) } else { None };
     let mut out = Vec::with_capacity(list.len());
     for group in list.chunk_by(|x, y| of(x).is_some() && of(x) == of(y)) {
-        match of(&group[0]) {
+        match group.first().and_then(of) {
             None => out.extend(group),
             Some(m) => {
                 let most = a.most.get(m as usize).copied().unwrap_or(0).clamp(1, m.limit()) as u16;

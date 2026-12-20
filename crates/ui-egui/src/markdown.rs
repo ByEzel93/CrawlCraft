@@ -167,7 +167,8 @@ pub fn show(ui: &mut Ui, text: &str) {
             table(ui, &rows, tables);
         } else if let Some(level) = heading(trimmed) {
             ui.add_space(4.0);
-            line(ui, trimmed[level..].trim(), Theme::FONT + [7.0, 4.0, 2.0, 1.0, 0.0, 0.0][level - 1], true);
+            let size = [7.0, 4.0, 2.0, 1.0, 0.0, 0.0].get(level.saturating_sub(1)).copied().unwrap_or(0.0);
+            line(ui, trimmed.get(level..).unwrap_or_default().trim(), Theme::FONT + size, true);
             ui.add_space(2.0);
         } else if matches!(trimmed, "---" | "***" | "___") {
             ui.separator();

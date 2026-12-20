@@ -1610,7 +1610,7 @@ fn tree_checks(r: &mut PageRecord, text: &str, base: &Url, config: &CrawlConfig)
         ["shockwave", ".swf", "silverlight", "x-java", ".jar", "flash"].iter().any(|k| v.contains(k))
     };
     r.audit.plugins =
-        dom.elements().filter(|&n| dom.nodes[n].tag == "applet" || (matches!(dom.nodes[n].tag.as_str(), "object" | "embed") && plugin(n))).count() as u32;
+        dom.elements().filter(|&n| dom.node(n).tag == "applet" || (matches!(dom.node(n).tag.as_str(), "object" | "embed") && plugin(n))).count() as u32;
     r.audit.mobile_alt = dom
         .by_tag("link")
         .find(|&n| {
@@ -1690,7 +1690,7 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
         h1_non_sequential: first_h1.is_some_and(|i| i > 0),
         h2_non_sequential: levels.contains(&2)
             && (levels.iter().position(|&l| l == 2).is_some_and(|i2| first_h1.is_none_or(|i1| i2 < i1))
-                || first_h1.and_then(|i1| levels[i1 + 1..].iter().find(|&&l| l != 1)).is_some_and(|&l| l > 2)),
+                || first_h1.and_then(|i1| levels.get(i1 + 1..).unwrap_or_default().iter().find(|&&l| l != 1)).is_some_and(|&l| l > 2)),
         unsafe_cross_origin: s
             .links
             .iter()

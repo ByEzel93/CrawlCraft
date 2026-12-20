@@ -199,7 +199,8 @@ fn form(ui: &mut Ui, s: &mut State) -> bool {
     ui.spacing_mut().item_spacing = vec2(10.0, 8.0);
     let mut done = false;
     ui.columns(2, |cols| {
-        egui::Grid::new("serp_texts").num_columns(2).show(&mut cols[0], |ui| {
+        let [left, right] = cols else { return };
+        egui::Grid::new("serp_texts").num_columns(2).show(left, |ui| {
             let room = |limit: u32| tr_args("At most {0} pixels are shown.", &[&limit.to_string()]);
             label(ui, "Title", None);
             let edit = egui::TextEdit::singleline(&mut s.texts.title).desired_width(f32::INFINITY);
@@ -219,7 +220,7 @@ fn form(ui: &mut Ui, s: &mut State) -> bool {
             }
             ui.end_row();
         });
-        egui::Grid::new("serp_result").num_columns(2).show(&mut cols[1], |ui| {
+        egui::Grid::new("serp_result").num_columns(2).show(right, |ui| {
             let sizes = [pixels::TITLE_PX, s.device.url_px(), pixels::DESCRIPTION_PX].map(|px| format!("{px:.0}"));
             let tip = tr("Where the result is shown. The font sizes and the room for the texts differ.");
             let fonts = tr_args("Font sizes: title {0}, URL {1}, description {2} pixels.", &sizes.each_ref().map(String::as_str));

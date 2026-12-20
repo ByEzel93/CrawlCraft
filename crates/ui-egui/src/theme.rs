@@ -275,7 +275,9 @@ impl Theme {
         let mut prop = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
         prop.insert(0, "roboto".into());
         let mut bold = prop.clone();
-        bold[0] = "roboto-bold".into();
+        if let Some(first) = bold.first_mut() {
+            *first = "roboto-bold".into();
+        }
         fonts.families.insert(FontFamily::Proportional, prop);
         fonts.families.insert(FontFamily::Name("bold".into()), bold);
         ctx.set_fonts(fonts);

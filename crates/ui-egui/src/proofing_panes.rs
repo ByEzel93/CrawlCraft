@@ -196,13 +196,14 @@ fn listed(shell: &mut Shell, found: &[Found]) -> Arc<Vec<usize>> {
     {
         return rows.clone();
     }
-    let mut rows: Vec<usize> = (0..found.len()).filter(|&i| key.1.is_none_or(|k| found[i].error.kind == k) && has(&found[i].error, &key.2)).collect();
+    let mut rows: Vec<usize> =
+        (0..found.len()).filter(|&i| found.get(i).is_some_and(|f| key.1.is_none_or(|k| f.error.kind == k) && has(&f.error, &key.2))).collect();
     if let Some((col, asc)) = key.3 {
         match col {
-            0 => rows.sort_by_cached_key(|&i| found[i].error.text.to_lowercase()),
-            1 => rows.sort_by_key(|&i| found[i].error.kind),
-            2 => rows.sort_by_key(|&i| found[i].count),
-            _ => rows.sort_by_key(|&i| found[i].urls),
+            0 => rows.sort_by_cached_key(|&i| found.get(i).map(|f| f.error.text.to_lowercase())),
+            1 => rows.sort_by_key(|&i| found.get(i).map(|f| f.error.kind)),
+            2 => rows.sort_by_key(|&i| found.get(i).map(|f| f.count)),
+            _ => rows.sort_by_key(|&i| found.get(i).map(|f| f.urls)),
         }
         if !asc {
             rows.reverse();
@@ -254,12 +255,12 @@ pub fn pane(shell: &mut Shell, ui: &mut Ui) {
     let rows = listed(shell, &found);
     let picked = shell.proofing.picked.clone();
     let same = |e: &LanguageError| picked.as_ref().is_some_and(|p| (p.kind, &p.text, &p.detail) == (e.kind, &e.text, &e.detail));
-    let selected = rows.iter().position(|&i| same(&found[i].error));
+    let selected = rows.iter().position(|&i| found.get(i).is_some_and(|f| same(&f.error)));
     let area = ui.available_rect_before_wrap();
     let sample = if selected.is_some() { SAMPLE.min(area.height() * 0.5) } else { 0.0 };
     let table_rect = Rect::from_min_max(pos2(area.left() + 6.5, area.top()), pos2(area.right() - 6.5, area.bottom() - 6.5 - sample));
     table(shell, ui, table_rect, &found, &rows, pages, selected);
-    if let Some(f) = selected.and_then(|r| rows.get(r)).map(|&i| &found[i]) {
+    if let Some(f) = selected.and_then(|r| rows.get(r)).and_then(|&i| found.get(i)) {
         let rect = Rect::from_min_max(pos2(table_rect.left(), table_rect.bottom() + 6.5), pos2(table_rect.right(), area.bottom() - 6.5));
         one(shell, ui, rect, f);
     }
@@ -271,7 +272,7 @@ fn table(shell: &mut Shell, ui: &mut Ui, rect: Rect, found: &[Found], rows: &[us
     let mut state = std::mem::take(&mut shell.proofing.table);
     state.ensure(&[200.0, 90.0, 65.0, 65.0, 110.0]);
     let cell = |r: usize, c: usize| {
-        let Some(f) = rows.get(r).map(|&i| &found[i]) else { return String::new() };
+        let Some(f) = rows.get(r).and_then(|&i| found.get(i)) else { return String::new() };
         match c {
             0 if f.error.kind == ErrorKind::Grammar => format!("{} · {}", f.error.text, f.error.detail),
             0 => f.error.text.clone(),
@@ -304,11 +305,11 @@ fn table(shell: &mut Shell, ui: &mut Ui, rect: Rect, found: &[Found], rows: &[us
     let menu_row = state.menu_cell.map(|(r, _)| r);
     shell.proofing.table = state;
     ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Theme::c().border_faint), egui::StrokeKind::Outside);
-    if let Some(&i) = ev.clicked_row.or(ev.secondary_row).or(ev.moved_to).and_then(|r| rows.get(r)) {
-        shell.proofing.picked = Some(found[i].error.clone());
+    if let Some(f) = ev.clicked_row.or(ev.secondary_row).or(ev.moved_to).and_then(|r| rows.get(r)).and_then(|&i| found.get(i)) {
+        shell.proofing.picked = Some(f.error.clone());
     }
     if let Some(resp) = &ev.response
-        && let Some(f) = menu_row.and_then(|r| rows.get(r)).map(|&i| &found[i])
+        && let Some(f) = menu_row.and_then(|r| rows.get(r)).and_then(|&i| found.get(i))
     {
         resp.context_menu(|ui| {
             if ui.button(tr("Copy")).clicked() {

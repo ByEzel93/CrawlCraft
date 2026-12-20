@@ -50,13 +50,14 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) -> usize {
     let (left, right) = widgets::split(ui, "headers_edge", area, &mut s.share, true);
     let mut shown = 0;
     for (i, (rect, title)) in [(left, "HTTP Request Headers"), (right, "HTTP Response Headers")].into_iter().enumerate() {
+        let Some(state) = s.sides.get_mut(i) else { continue };
         let mut rows = page_headers(r, i == 1);
         rows.retain(|row| search.wants(|col| cell(row, col)));
-        widgets::sort_by_column(&mut rows, s.sides[i].0.sort, cell);
+        widgets::sort_by_column(&mut rows, state.0.sort, cell);
         shown += rows.len();
         let mut side = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         widgets::heading(&mut side, &tr(title));
-        table(&mut side, title, &rows, search.on(), &mut s.sides[i]);
+        table(&mut side, title, &rows, search.on(), state);
     }
     ui.painter().vline(right.left(), right.y_range(), Stroke::new(1.0, Theme::c().border));
     shown
@@ -86,7 +87,7 @@ fn table(ui: &mut Ui, title: &str, rows: &[(String, String)], searching: bool, (
         tree: None,
         marks: None,
     }
-    .show(ui, state, |row, col| cell(&rows[row], col));
+    .show(ui, state, |row, col| rows.get(row).map(|r| cell(r, col)).unwrap_or_default());
     // Sorting puts another row in the picked one's place.
     *picked = ev.clicked_row.or(ev.moved_to).or(ev.secondary_row).or(picked.filter(|_| ev.sort_column.is_none()));
     let Some((resp, (name, value))) = ev.response.as_ref().zip(picked.and_then(|r| rows.get(r))) else { return };

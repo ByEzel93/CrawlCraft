@@ -144,7 +144,7 @@ impl Columns {
 
     /// Every column the table has now, in order, and whether it is shown.
     fn all(&self, table: &str, places: &[Place]) -> Vec<(Shown, bool)> {
-        let usual = |place: usize| places[place].column.width();
+        let usual = |place: usize| places.get(place).map(|p| p.column.width()).unwrap_or_default();
         let Some(kept) = self.tables.get(table) else {
             return (0..places.len()).map(|place| (Shown { place, width: usual(place) }, true)).collect();
         };
@@ -260,17 +260,19 @@ pub fn menu(shell: &mut Shell, button: &Response, view: View, places: &[Place]) 
     let mut lines: Vec<(Vec<usize>, bool)> = Vec::new();
     let mut line_of: HashMap<&str, usize> = HashMap::new();
     for (s, on) in shell.columns.all(&table, places) {
-        let line = *line_of.entry(places[s.place].first.as_str()).or_insert_with(|| {
+        let line = *line_of.entry(places.get(s.place).map_or("", |p| p.first.as_str())).or_insert_with(|| {
             lines.push((Vec::new(), false));
             lines.len() - 1
         });
-        lines[line].0.push(s.place);
-        lines[line].1 |= on;
+        if let Some(entry) = lines.get_mut(line) {
+            entry.0.push(s.place);
+            entry.1 |= on;
+        }
     }
     let items: Vec<(String, bool)> = lines
         .iter()
         .map(|(of, on)| {
-            let name = |place: Option<&usize>| place.map(|&p| tr(&places[p].column.header_in(&a))).unwrap_or_default();
+            let name = |place: Option<&usize>| place.and_then(|&p| places.get(p)).map(|p| tr(&p.column.header_in(&a))).unwrap_or_default();
             let label = if of.len() > 1 { format!("{} – {}", name(of.iter().min()), name(of.iter().max())) } else { name(of.first()) };
             (label, *on)
         })
@@ -279,10 +281,10 @@ pub fn menu(shell: &mut Shell, button: &Response, view: View, places: &[Place]) 
         Some(MenuPick::Action(0)) => shell.arrange = Some(Arrange::new(view, &shell.columns)),
         Some(MenuPick::Action(_)) => shell.columns.restore(&table, None),
         Some(MenuPick::Item(i)) => {
-            let (of, on) = &lines[i];
+            let Some((of, on)) = lines.get(i) else { return };
             // The last ticked line stays: the table is never without a column.
             if !on || lines.iter().filter(|l| l.1).count() > 1 {
-                let ids = of.iter().map(|&p| places[p].id.clone()).collect();
+                let ids = of.iter().filter_map(|&p| places.get(p)).map(|pl| pl.id.clone()).collect();
                 shell.columns.set_shown(&table, places, &ids, !on);
             }
         }
@@ -404,14 +406,16 @@ fn shifted(order: &[String], picked: &HashSet<String>, to: Move) -> Vec<String> 
         Move::Bottom => v.sort_by_key(|id| picked.contains(id)),
         Move::Up => {
             for i in 1..v.len() {
-                if picked.contains(&v[i]) && !picked.contains(&v[i - 1]) {
+                let (Some(prev), Some(cur)) = (v.get(i - 1), v.get(i)) else { continue };
+                if picked.contains(cur) && !picked.contains(prev) {
                     v.swap(i, i - 1);
                 }
             }
         }
         Move::Down => {
             for i in (1..v.len()).rev() {
-                if picked.contains(&v[i - 1]) && !picked.contains(&v[i]) {
+                let (Some(prev), Some(cur)) = (v.get(i - 1), v.get(i)) else { continue };
+                if picked.contains(prev) && !picked.contains(cur) {
                     v.swap(i, i - 1);
                 }
             }
@@ -532,7 +536,7 @@ fn lists(shell: &mut Shell, ui: &mut Ui, w: &mut Arrange) {
     let split = |columns: &Columns| -> [Vec<(String, String)>; 2] {
         let shown: HashSet<usize> = columns.shown(&table, &places).iter().map(|s| s.place).collect();
         let (visible, hidden) = columns.all(&table, &places).into_iter().map(|(s, _)| s.place).partition::<Vec<_>, _>(|p| shown.contains(p));
-        [hidden, visible].map(|v| v.into_iter().map(|p| (places[p].id.clone(), tr(&places[p].column.header_in(&a)))).collect())
+        [hidden, visible].map(|v| v.into_iter().filter_map(|p| places.get(p).map(|pl| (pl.id.clone(), tr(&pl.column.header_in(&a))))).collect())
     };
     let [hidden, visible] = split(&shell.columns);
     let mut act = None;
@@ -600,8 +604,10 @@ fn lists(shell: &mut Shell, ui: &mut Ui, w: &mut Arrange) {
             }
             Act::Hide | Act::HideAll => {
                 let mut ids = if act == Act::Hide { to_hide } else { every(&visible) };
-                if ids.len() == visible.len() {
-                    ids.remove(&order[0]);
+                if ids.len() == visible.len()
+                    && let Some(first) = order.first()
+                {
+                    ids.remove(first);
                 }
                 columns.set_shown(&table, &places, &ids, false);
                 ids

@@ -1370,8 +1370,10 @@ impl Analysis {
                     }
                 }
             }
-            if !seen.is_empty() {
-                self.outlinks.insert(page[0].from.clone(), n);
+            if !seen.is_empty()
+                && let Some(first) = page.first()
+            {
+                self.outlinks.insert(first.from.clone(), n);
             }
         }
     }
@@ -2037,7 +2039,9 @@ fn widen(widths: &mut Vec<usize>, lens: impl Iterator<Item = usize>) {
         if widths.len() <= i {
             widths.resize(i + 1, 0);
         }
-        widths[i] = widths[i].max(n);
+        if let Some(width) = widths.get_mut(i) {
+            *width = (*width).max(n);
+        }
     }
 }
 
@@ -2081,12 +2085,13 @@ pub fn near_pairs<'a>(records: &'a [PageRecord], options: &AnalysisOptions, mut 
         for band in p.audit.minhash.chunks(rows).enumerate() {
             let Some(group) = buckets.get(&band).filter(|g| g.len() < 500) else { continue };
             for &j in group.iter().filter(|&&j| j > i) {
-                if std::mem::replace(&mut compared[j], i) == i {
+                if compared.get_mut(j).is_some_and(|last| std::mem::replace(last, i) == i) {
                     continue;
                 }
                 // Exact duplicates are listed under their own filter.
-                if let Some(Duplicate::Near(alike)) = options.duplicate(p, pages[j]) {
-                    found(p, pages[j], alike);
+                let Some(&other) = pages.get(j) else { continue };
+                if let Some(Duplicate::Near(alike)) = options.duplicate(p, other) {
+                    found(p, other, alike);
                 }
             }
         }

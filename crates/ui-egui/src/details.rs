@@ -53,8 +53,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let titles: Vec<String> = shown.iter().map(|t| tr(t.title())).collect();
     let specs: Vec<TabSpec<'_>> = shown.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.detail_tab }).collect();
     let (clicked, rest) = tab_strip(&mut child, "detail_tabs", &specs, false, 28.0);
-    if let Some(i) = clicked {
-        shell.detail_tab = shown[i];
+    if let Some(&tab) = clicked.and_then(|i| shown.get(i)) {
+        shell.detail_tab = tab;
     }
     let more = overflow_button(&mut child, rest, false, "more_detail_tabs");
     crate::widgets::dropdown(&more, |ui| {
@@ -454,7 +454,8 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
     if let (DetailTab::DuplicateDetails, Rows::Shared(found)) = (shell.detail_tab, rows) {
         for (col, label) in [(0, "Open Address in Browser"), (1, "Open Duplicate Address in Browser")] {
             if ui.button(tr(label)).clicked() {
-                let mut urls: Vec<&str> = shell.detail_selection.rows.iter().filter_map(|&r| found.get(r)).map(|r| r[col].as_str()).collect();
+                let mut urls: Vec<&str> =
+                    shell.detail_selection.rows.iter().filter_map(|&r| found.get(r)).filter_map(|r| r.get(col)).map(String::as_str).collect();
                 urls.dedup();
                 crate::widgets::open_in_browser(ui.ctx(), &urls);
             }
@@ -486,7 +487,11 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
 fn console(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
     shell.detail_rows(urls, |d, _| {
         let mut rows = reports::console_of(urls.iter().filter_map(|u| d.get(u)), false).rows;
-        rows.iter_mut().for_each(|row| row[0] = tr(&row[0]));
+        rows.iter_mut().for_each(|row| {
+            if let Some(cell) = row.first_mut() {
+                *cell = tr(cell.as_str());
+            }
+        });
         rows
     })
 }
@@ -495,7 +500,7 @@ fn console(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
 fn cookies(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
     shell.detail_rows(urls, |d, _| {
         let mut rows = reports::cookies_of(urls.iter().filter_map(|u| d.get(u))).rows;
-        rows.iter_mut().flat_map(|row| &mut row[5..8]).for_each(|text| *text = tr(text));
+        rows.iter_mut().flat_map(|row| row.get_mut(5..8).into_iter().flatten()).for_each(|text| *text = tr(text));
         rows
     })
 }

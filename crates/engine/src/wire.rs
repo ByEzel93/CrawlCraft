@@ -27,7 +27,7 @@ impl Answer {
         // The end of the head may be split between two writes.
         let from = self.asked.len().saturating_sub(END.len() - 1);
         self.asked.extend_from_slice(bytes);
-        if let Some(end) = self.asked[from..].windows(END.len()).position(|w| w == END) {
+        if let Some(end) = self.asked.get(from..).unwrap_or_default().windows(END.len()).position(|w| w == END) {
             self.asked.truncate(from + end + END.len());
         }
     }

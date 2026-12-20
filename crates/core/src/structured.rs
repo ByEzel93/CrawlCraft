@@ -225,7 +225,11 @@ pub fn items(dom: &Dom, base: &Url, c: &StructuredChecks) -> Items {
             if let Err(e) = jsonld(text, &mut out.items) {
                 out.parse_errors.push(e);
             }
-            out.items[before..].iter_mut().for_each(|item| item.block = Some(i));
+            if let Some(new) = out.items.get_mut(before..) {
+                for item in new {
+                    item.block = Some(i);
+                }
+            }
         }
     }
     let mut budget = BUDGET;
@@ -241,7 +245,7 @@ pub fn items(dom: &Dom, base: &Url, c: &StructuredChecks) -> Items {
 /// The texts of a page's JSON-LD blocks.
 fn jsonld_texts(dom: &Dom) -> impl Iterator<Item = &str> {
     let scripts = dom.by_tag("script").filter(|&s| dom.attr(s, "type").is_some_and(|t| t.trim().eq_ignore_ascii_case("application/ld+json")));
-    scripts.map(|s| dom.nodes[s].text.as_str())
+    scripts.map(|s| dom.node(s).text.as_str())
 }
 
 /// A JSON-LD block of a page.
@@ -365,13 +369,14 @@ impl Items {
         let found: HashSet<(Format, &str, &Problem)> = findings.iter().map(|f| (f.format, f.item.as_str(), &f.problem)).collect();
         let mut spots: HashMap<(usize, Option<usize>), Vec<Problem>> = HashMap::new();
         for s in rich {
-            if found.contains(&(self.items[s.item].format, self.items[s.item].name().as_str(), &s.problem)) {
+            if self.items.get(s.item).is_some_and(|item| found.contains(&(item.format, item.name().as_str(), &s.problem))) {
                 spots.entry(s.at).or_default().push(s.problem);
             }
         }
         let spots = |at| spots.get(&at).into_iter().flatten().cloned();
         let mut out = Vec::new();
         for root in self.roots() {
+            let Some(top) = self.items.get(root) else { continue };
             let mut stack = vec![Line { depth: 0, from: None, item: Some(root) }];
             let mut inside: Vec<usize> = Vec::new();
             while let Some(Line { depth, from, item }) = stack.pop() {
@@ -380,18 +385,19 @@ impl Items {
                 }
                 inside.truncate(depth);
                 let mut row = Row {
-                    format: self.items[root].format,
+                    format: top.format,
                     depth,
                     item: String::new(),
                     property: String::new(),
                     value: String::new(),
                     id: String::new(),
                     problems: Vec::new(),
-                    block: self.items[root].block,
+                    block: top.block,
                 };
-                if let Some((holder, at)) = from {
-                    let owner = &self.items[holder];
-                    let (property, value) = &owner.props[at];
+                if let Some((holder, at)) = from
+                    && let Some(owner) = self.items.get(holder)
+                    && let Some((property, value)) = owner.props.get(at)
+                {
                     row.item = owner.name();
                     row.property = property.clone();
                     if let Value::Text(t) = value {
@@ -400,8 +406,9 @@ impl Items {
                     row.problems = property_problem(property).into_iter().filter(|p| found.contains(&(owner.format, owner.name().as_str(), p))).collect();
                     row.problems.extend(spots((holder, Some(at))));
                 }
-                if let Some(i) = item {
-                    let it = &self.items[i];
+                if let Some(i) = item
+                    && let Some(it) = self.items.get(i)
+                {
                     row.value = it.name();
                     row.id = it.id.clone().filter(|_| !it.types.is_empty()).unwrap_or_default();
                     row.problems.extend(it.types.iter().flat_map(|t| type_problems(t)).filter(|p| found.contains(&(it.format, it.name().as_str(), p))));
@@ -428,20 +435,21 @@ impl Items {
     /// The items to start from: those no other item holds, and one of each ring of items that hold
     /// each other. Items that say nothing are left out.
     pub fn roots(&self) -> Vec<usize> {
-        let mut reached = vec![false; self.items.len()];
+        let mut reached: HashSet<usize> = HashSet::new();
         let mut roots = Vec::new();
         for nested in [false, true] {
-            for i in 0..self.items.len() {
-                if reached[i] || self.items[i].nested != nested {
+            for (i, item) in self.items.iter().enumerate() {
+                if reached.contains(&i) || item.nested != nested {
                     continue;
                 }
-                if !self.items[i].types.is_empty() || !self.items[i].props.is_empty() {
+                if !item.types.is_empty() || !item.props.is_empty() {
                     roots.push(i);
                 }
                 let mut stack = vec![i];
                 while let Some(n) = stack.pop() {
-                    if !std::mem::replace(&mut reached[n], true) {
-                        stack.extend(self.items[n].props.iter().filter_map(|(_, v)| if let Value::Item(i) = v { Some(*i) } else { None }));
+                    if reached.insert(n) {
+                        let props = self.items.get(n).map_or(&[][..], |it| it.props.as_slice());
+                        stack.extend(props.iter().filter_map(|(_, v)| if let Value::Item(i) = v { Some(*i) } else { None }));
                     }
                 }
             }
@@ -468,7 +476,9 @@ impl Items {
                 d.findings.push(Finding { format: item.format, item: item.name(), problem, count: 0 });
                 d.findings.len() - 1
             });
-            d.findings[i].count += 1;
+            if let Some(finding) = d.findings.get_mut(i) {
+                finding.count += 1;
+            }
         };
         for item in &self.items {
             d.total_types += item.types.len() as u32;
@@ -485,7 +495,11 @@ impl Items {
         if c.rich_results {
             let (features, spots) = rich::check(&self, c.case_sensitive, today);
             d.features = features;
-            spots.into_iter().for_each(|s| tell(&mut d, &self.items[s.item], s.problem));
+            for s in spots {
+                if let Some(item) = self.items.get(s.item) {
+                    tell(&mut d, item, s.problem);
+                }
+            }
         }
         d.errors = self.parse_errors;
         d
@@ -668,12 +682,20 @@ impl JsonLd<'_> {
                     let names = v.as_array().map_or_else(|| std::slice::from_ref(v), Vec::as_slice);
                     for t in names.iter().filter_map(Json::as_str) {
                         match ctx.iri(t) {
-                            Some(iri) => self.items[at].types.push(tidy(&iri)),
+                            Some(iri) => {
+                                if let Some(item) = self.items.get_mut(at) {
+                                    item.types.push(tidy(&iri));
+                                }
+                            }
                             None => self.unexplained = true,
                         }
                     }
                 }
-                Some("@id") => self.items[at].id = v.as_str().map(cut),
+                Some("@id") => {
+                    if let Some(item) = self.items.get_mut(at) {
+                        item.id = v.as_str().map(cut);
+                    }
+                }
                 // Items beside this one, not values of it.
                 Some("@graph" | "@included") => {
                     self.node(v, ctx);
@@ -692,10 +714,14 @@ impl JsonLd<'_> {
                     };
                     let name = tidy(&name);
                     for value in self.node(v, ctx) {
-                        if let Value::Item(i) = value {
-                            self.items[i].nested = true;
+                        if let Value::Item(i) = value
+                            && let Some(held) = self.items.get_mut(i)
+                        {
+                            held.nested = true;
                         }
-                        self.items[at].props.push((name.clone(), value));
+                        if let Some(item) = self.items.get_mut(at) {
+                            item.props.push((name.clone(), value));
+                        }
                     }
                 }
             }
@@ -730,7 +756,7 @@ fn microdata_value(dom: &Dom, e: usize, base: &Url, budget: &mut usize) -> Strin
     if let Some(c) = attr("content") {
         return cut(c);
     }
-    let (link, plain) = match dom.nodes[e].tag.as_str() {
+    let (link, plain) = match dom.node(e).tag.as_str() {
         "audio" | "embed" | "iframe" | "img" | "source" | "track" | "video" => (attr("src"), None),
         "a" | "area" | "link" => (attr("href"), None),
         "object" => (attr("data"), None),
@@ -772,7 +798,7 @@ fn microdata(dom: &Dom, base: &Url, items: &mut Vec<Item>, budget: &mut usize) -
     for &scope in &scopes {
         let vocab = vocabs.get(&scope).cloned().flatten();
         let referred = dom.attr(scope, "itemref").unwrap_or_default().split_whitespace().filter_map(|id| by_id.get(id).copied());
-        let mut stack: Vec<usize> = dom.nodes[scope].children.iter().copied().chain(referred).collect();
+        let mut stack: Vec<usize> = dom.node(scope).children.iter().copied().chain(referred).collect();
         stack.reverse();
         let mut seen = HashSet::from([scope]);
         while let Some(e) = stack.pop() {
@@ -788,7 +814,9 @@ fn microdata(dom: &Dom, base: &Url, items: &mut Vec<Item>, budget: &mut usize) -
             if !names.trim().is_empty() {
                 let value = match inner {
                     Some(i) => {
-                        items[i].nested = true;
+                        if let Some(held) = items.get_mut(i) {
+                            held.nested = true;
+                        }
                         Value::Item(i)
                     }
                     None => Value::Text(microdata_value(dom, e, base, budget)),
@@ -799,11 +827,13 @@ fn microdata(dom: &Dom, base: &Url, items: &mut Vec<Item>, budget: &mut usize) -
                         Some(v) => tidy(&format!("{v}{n}")),
                         None => format!(":{n}"),
                     };
-                    items[at[&scope]].props.push((name, value.clone()));
+                    if let Some(owner) = at.get(&scope).and_then(|&i| items.get_mut(i)) {
+                        owner.props.push((name, value.clone()));
+                    }
                 }
             }
             if inner.is_none() {
-                stack.extend(dom.nodes[e].children.iter().rev());
+                stack.extend(dom.node(e).children.iter().rev());
             }
         }
     }
@@ -847,16 +877,16 @@ fn rdfa(dom: &Dom, base: &Url, items: &mut Vec<Item>, budget: &mut usize) -> u32
     // Parents come before their children in the list of nodes, so one pass is enough.
     let mut scopes = vec![Scope::default(); dom.nodes.len()];
     for e in 1..dom.nodes.len() {
-        let mut s = scopes[dom.nodes[e].parent];
+        let mut s = scopes.get(dom.node(e).parent).copied().unwrap_or_default();
         if !dom.is_element(e) {
             continue;
         }
         let attr = |n| dom.attr(e, n);
         let spaces: Vec<(String, String)> = attr("prefix").map(prefixes).unwrap_or_default();
-        let xmlns = dom.nodes[e].attrs.iter().filter_map(|(k, v)| Some((k.strip_prefix("xmlns:")?.to_lowercase(), v.trim().to_string())));
+        let xmlns = dom.node(e).attrs.iter().filter_map(|(k, v)| Some((k.strip_prefix("xmlns:")?.to_lowercase(), v.trim().to_string())));
         let declared: Vec<(String, String)> = spaces.into_iter().chain(xmlns).collect();
         if attr("vocab").is_some() || !declared.is_empty() {
-            let mut own = names[s.names].clone();
+            let mut own = names.get(s.names).cloned().unwrap_or_default();
             if let Some(v) = attr("vocab") {
                 own.vocab = Some(v.trim().to_string()).filter(|v| !v.is_empty()).map(|v| if v.ends_with(['/', '#']) { v } else { format!("{v}/") });
             }
@@ -864,7 +894,7 @@ fn rdfa(dom: &Dom, base: &Url, items: &mut Vec<Item>, budget: &mut usize) -> u32
             names.push(own);
             s.names = names.len() - 1;
         }
-        let meaning = &names[s.names];
+        let Some(meaning) = names.get(s.names) else { continue };
         let property: Vec<String> = attr("property").unwrap_or_default().split_whitespace().filter_map(|p| meaning.expand(p)).collect();
         let around = s.item;
         let value = if let Some(types) = attr("typeof") {
@@ -888,14 +918,20 @@ fn rdfa(dom: &Dom, base: &Url, items: &mut Vec<Item>, budget: &mut usize) -> u32
             None
         };
         if let (Some(i), Some(value), false) = (around, value, property.is_empty()) {
-            if let Value::Item(v) = value {
-                items[v].nested = true;
+            if let Value::Item(v) = value
+                && let Some(held) = items.get_mut(v)
+            {
+                held.nested = true;
             }
             for p in property {
-                items[i].props.push((p, value.clone()));
+                if let Some(owner) = items.get_mut(i) {
+                    owner.props.push((p, value.clone()));
+                }
             }
         }
-        scopes[e] = s;
+        if let Some(slot) = scopes.get_mut(e) {
+            *slot = s;
+        }
     }
     typed
 }

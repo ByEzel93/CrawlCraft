@@ -52,9 +52,12 @@ pub fn summary(records: &[PageRecord]) -> Vec<Found> {
                 found.push(Found { language: l.language.clone(), count: 0, urls: 0, first: r.address.clone(), error: e.clone() });
                 (found.len() - 1, usize::MAX)
             });
-            found[*i].count += 1;
-            if *last != page {
-                (found[*i].urls, *last) = (found[*i].urls + 1, page);
+            if let Some(entry) = found.get_mut(*i) {
+                entry.count += 1;
+                if *last != page {
+                    entry.urls += 1;
+                    *last = page;
+                }
             }
         }
     }

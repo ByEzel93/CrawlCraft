@@ -79,13 +79,13 @@ pub fn cut(text: &str, max_px: u32, font_px: f32, whole_words: bool) -> &str {
     let (mut lo, mut hi) = (0usize, ends.len() - 1);
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
-        if width(&text[..ends[mid]], font_px) <= max_px {
+        if ends.get(mid).is_some_and(|&end| width(&text[..end], font_px) <= max_px) {
             lo = mid;
         } else {
             hi = mid - 1;
         }
     }
-    let kept = &text[..ends[lo]];
+    let kept = ends.get(lo).map_or("", |&end| &text[..end]);
     if !whole_words || unspaced_script(text) {
         return kept;
     }

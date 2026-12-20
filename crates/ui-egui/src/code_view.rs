@@ -129,7 +129,7 @@ impl CodeText {
         }
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         area.show_rows(ui, height, self.rows.1.len(), |ui, shown| {
-            for row in &self.rows.1[shown] {
+            for row in self.rows.1.get(shown).unwrap_or_default() {
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(vec2(margin, height), Sense::hover());
                     if row.number > 0 {
@@ -147,20 +147,23 @@ impl CodeText {
         let mut job = LayoutJob::default();
         let mut cuts = vec![part.start, part.end];
         let first = self.inks.partition_point(|i| i.0 <= part.start).saturating_sub(1);
-        cuts.extend(self.inks[first.min(self.inks.len())..].iter().map(|i| i.0).take_while(|&at| at < part.end).filter(|&at| at > part.start));
+        cuts.extend(
+            self.inks.get(first.min(self.inks.len())..).unwrap_or_default().iter().map(|i| i.0).take_while(|&at| at < part.end).filter(|&at| at > part.start),
+        );
         let from = self.hits.partition_point(|h| h.end <= part.start);
-        let hits = || self.hits[from..].iter().enumerate().take_while(|(_, h)| h.start < part.end);
+        let hits = || self.hits.get(from..).unwrap_or_default().iter().enumerate().take_while(|(_, h)| h.start < part.end);
         cuts.extend(hits().flat_map(|(_, h)| [h.start, h.end]).filter(|at| part.contains(at)));
         cuts.sort_unstable();
         cuts.dedup();
         for w in cuts.windows(2) {
-            let ink = self.inks[..self.inks.partition_point(|i| i.0 <= w[0])].last().map_or(Ink::Text, |i| i.1);
-            let (color, background) = match hits().find(|(_, h)| h.contains(&w[0])) {
+            let &[start, end] = w else { continue };
+            let ink = self.inks.get(..self.inks.partition_point(|i| i.0 <= start)).unwrap_or_default().last().map_or(Ink::Text, |i| i.1);
+            let (color, background) = match hits().find(|(_, h)| h.contains(&start)) {
                 Some((i, _)) if from + i == self.hit => (Theme::c().text_on_accent, Theme::accent()),
                 Some(_) => (ink.colour(), Theme::selection()),
                 None => (ink.colour(), Color32::TRANSPARENT),
             };
-            job.append(&self.text[w[0]..w[1]], 0.0, TextFormat { font_id: Theme::mono(SIZE), color, background, ..Default::default() });
+            job.append(self.text.get(start..end).unwrap_or_default(), 0.0, TextFormat { font_id: Theme::mono(SIZE), color, background, ..Default::default() });
         }
         job
     }
@@ -247,7 +250,13 @@ fn inks(html: &str) -> Vec<(usize, Ink)> {
         // What a script or style holds is no HTML.
         if matches!(name.as_str(), "script" | "style") {
             let closing = format!("</{name}");
-            at = html.as_bytes()[end..].windows(closing.len()).position(|w| w.eq_ignore_ascii_case(closing.as_bytes())).map_or(html.len(), |i| end + i);
+            at = html
+                .as_bytes()
+                .get(end..)
+                .unwrap_or_default()
+                .windows(closing.len())
+                .position(|w| w.eq_ignore_ascii_case(closing.as_bytes()))
+                .map_or(html.len(), |i| end + i);
         }
     }
     out
@@ -306,7 +315,7 @@ fn tag(html: &str, open: usize, out: &mut Vec<(usize, Ink)>) -> (usize, String) 
 /// The words that differ in each pair of changed lines.
 fn words(rows: &[compare::Row], old: &[&str], new: &[&str]) -> HashMap<(usize, usize), [Vec<Range<usize>>; 2]> {
     let pairs = rows.iter().filter_map(|r| if let compare::Row::Changed(Some(i), Some(j)) = *r { Some((i, j)) } else { None });
-    pairs.map(|(i, j)| ((i, j), compare::words(old[i], new[j]))).collect()
+    pairs.filter_map(|(i, j)| Some(((i, j), compare::words(old.get(i).copied()?, new.get(j).copied()?)))).collect()
 }
 
 /// A part of a line, with `marks` in the line on a colour of their own.
@@ -390,7 +399,11 @@ impl Comparison {
                 compare::Row::Same(i, j) => ([Some(i), Some(j)], false),
                 compare::Row::Changed(i, j) => ([i, j], true),
             };
-            let parts = [0, 1].map(|side| lines[side].map(|n| (n, wrap(&self.sides[side][n], columns, self.prose))));
+            let parts = [0, 1].map(|side| -> Option<(usize, Vec<Row>)> {
+                let n = lines.get(side).copied().flatten()?;
+                let text = self.sides.get(side)?.get(n)?;
+                Some((n, wrap(text, columns, self.prose)))
+            });
             let tallest = parts.iter().flatten().map(|(_, rows)| rows.len()).max().unwrap_or(0);
             out.extend(
                 (0..tallest).map(|k| Cut::Pair {
@@ -412,7 +425,7 @@ impl Comparison {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let [tints, strong] = [0.12, 0.35].map(|part| [Theme::c().danger, Theme::c().serp_green].map(|c| c.gamma_multiply(part)));
         egui::ScrollArea::vertical().id_salt("source_changes").auto_shrink(false).show_rows(ui, height, self.cut.1.len(), |ui, shown| {
-            for row in &self.cut.1[shown] {
+            for row in self.cut.1.get(shown).unwrap_or_default() {
                 ui.horizontal(|ui| match row {
                     Cut::Gap(n) => {
                         let (rect, _) = ui.allocate_exact_size(vec2(half * 2.0, height), Sense::hover());
@@ -426,10 +439,13 @@ impl Comparison {
                         for (side, part) in parts.iter().enumerate() {
                             let (rect, _) = ui.allocate_exact_size(vec2(half, height), Sense::hover());
                             let Some((line, part)) = part else { continue };
-                            if *changed {
-                                ui.painter().rect_filled(rect.with_max_x(rect.right() - 2.0), 0.0, tints[side]);
+                            let Some(text) = self.sides.get(side).and_then(|s| s.get(*line)) else { continue };
+                            if *changed && let Some(tint) = tints.get(side) {
+                                ui.painter().rect_filled(rect.with_max_x(rect.right() - 2.0), 0.0, *tint);
                             }
-                            let job = marked(&self.sides[side][*line], part, words.map_or(&[], |w| &w[side]), strong[side]);
+                            let marks = words.and_then(|w| w.get(side)).map_or(&[][..], |w| w.as_slice());
+                            let colour = strong.get(side).copied().unwrap_or(Color32::TRANSPARENT);
+                            let job = marked(text, part, marks, colour);
                             let text = ui.painter().layout_job(job);
                             ui.painter().galley(rect.left_top() + vec2(6.0, 0.0), text, Theme::c().text);
                         }

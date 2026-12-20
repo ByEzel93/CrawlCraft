@@ -39,7 +39,7 @@ pub struct Segment {
 impl Segment {
     /// A new segment with one rule to fill in and the next colour.
     pub fn new(name: String, position: usize) -> Segment {
-        Segment { name, colour: COLOURS[position % COLOURS.len()], groups: vec![vec![Rule::default()]] }
+        Segment { name, colour: COLOURS.get(position % COLOURS.len()).copied().unwrap_or_default(), groups: vec![vec![Rule::default()]] }
     }
 }
 
@@ -93,7 +93,7 @@ pub fn problem(segments: &[Segment], a: &Analysis) -> Option<(usize, String)> {
         if name.is_empty() {
             return Some((i, "Enter a name".into()));
         }
-        if segments[..i].iter().any(|o| o.name.trim().eq_ignore_ascii_case(name)) {
+        if segments.iter().take(i).any(|o| o.name.trim().eq_ignore_ascii_case(name)) {
             return Some((i, "Another segment has this name".into()));
         }
         Query::compile(&s.groups, a).err().map(|e| (i, e))

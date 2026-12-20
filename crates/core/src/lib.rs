@@ -36,6 +36,7 @@ pub mod flatten;
 pub mod html;
 pub mod issue;
 pub mod json;
+pub mod link_header;
 pub mod link_score;
 pub mod markdown;
 pub mod ngrams;

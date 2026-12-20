@@ -226,6 +226,7 @@ Meta Keywords {} Length	Meta Anahtar Kelimeler {} Uzunluğu
 H{}-{} Length	H{}-{} Uzunluğu
 Meta Refresh {}	Meta Yenileme {}
 Canonical Link Element {}	Kanonik Bağlantı Öğesi {}
+HTTP Canonical	HTTP Kanonik
 Rendered HTML Meta Robots {}	İşlenmiş HTML Meta Robots {}
 Type-{}	Tür {}
 Feature-{}	Özellik {}
@@ -1981,6 +1982,9 @@ Transferred (Bytes)	Aktarılan (Bayt)
 HTML Rel Next	HTML Rel Next
 HTML Rel Prev	HTML Rel Prev
 HTML Hreflang	HTML Hreflang
+HTTP Rel Next	HTTP Rel Next
+HTTP Rel Prev	HTTP Rel Prev
+HTTP Hreflang	HTTP Hreflang
 Meta Refresh Redirect	Meta Yenileme Yönlendirmesi
 HTTP Refresh Redirect	HTTP Yenileme Yönlendirmesi
 AMPHTML	AMPHTML

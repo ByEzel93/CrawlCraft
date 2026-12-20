@@ -859,6 +859,9 @@ fn meta(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
     }
 }
 
+/// What a canonical link may not carry: it would then be about another version of the page.
+pub const CANONICAL_INVALID: [&str; 4] = ["hreflang", "media", "lang", "type"];
+
 fn link_tag(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
     let rel = attr(attrs, "rel").unwrap_or_default().to_ascii_lowercase();
     let Some(href) = attr(attrs, "href") else { return };
@@ -882,7 +885,7 @@ fn link_tag(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
     }
     if has("canonical") {
         out.canonical_outside_head |= !in_head;
-        out.canonical_invalid_attr |= ["hreflang", "media", "lang", "type"].iter().any(|a| attr(attrs, a).is_some());
+        out.canonical_invalid_attr |= CANONICAL_INVALID.iter().any(|a| attr(attrs, a).is_some());
         out.canonicals.push(href);
     } else if has("preload") && attr(attrs, "as").is_some_and(|a| a.trim().eq_ignore_ascii_case("font")) {
         out.links.push(ScannedLink { href, kind: LinkKindSlot(Some(LinkKind::Font)), ..ScannedLink::default() });

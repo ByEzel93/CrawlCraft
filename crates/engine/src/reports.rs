@@ -885,7 +885,7 @@ fn insecure(d: &CrawlData) -> Table {
     let mut t = Table::new(&["Source", "Destination", "Type", "Status Code", "Status"]);
     for l in d.links.iter().filter(|l| l.from.starts_with("https://") && l.to.starts_with("http://")) {
         let (code, status) = status_text(d.get(&l.to));
-        t.rows.push(vec![l.from.clone(), l.to.clone(), l.kind.label().into(), code, status]);
+        t.rows.push(vec![l.from.clone(), l.to.clone(), l.type_label().into(), code, status]);
     }
     t
 }

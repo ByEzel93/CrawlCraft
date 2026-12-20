@@ -12,6 +12,7 @@ use crawlcraft_core::config::Credential;
 use crawlcraft_core::crawl_analysis::Step;
 use crawlcraft_core::crosspage::SitemapFile;
 use crawlcraft_core::dom::Dom;
+use crawlcraft_core::page::{FromHeader, LinkOrigin, by_origin};
 use crawlcraft_core::rules::{self, UrlRules};
 use crawlcraft_core::segments::Pick;
 use crawlcraft_core::{ConsoleEntry, JsAudit, Rendering};
@@ -1538,11 +1539,38 @@ fn fill(
         }
     }
     r.audit.snippets = snippets;
+    from_link_headers(&mut r, url);
     r.leave_out(&config.not_extracted);
     let (i, s) = indexability_of(&r, config);
     r.indexability = i;
     r.indexability_status = s;
     Outcome { record: r, scanned, sitemap: None }
+}
+
+/// Adds the canonical, pagination and hreflang links of the `Link` response header after those of the HTML.
+fn from_link_headers(r: &mut PageRecord, url: &Url) {
+    if !r.internal || !(200..300).contains(&r.status_code) {
+        return;
+    }
+    let links: Vec<_> = r.header_lines("link").flat_map(crawlcraft_core::link_header::parse).collect();
+    let resolved =
+        |names: &[&str]| -> Vec<String> { links.iter().filter(|l| l.is(names)).filter_map(|l| urls::resolve(url, &l.target)).map(|u| urls::key(&u)).collect() };
+    let (next, prev) = (resolved(&["next"]), resolved(&["prev", "previous"]));
+    let hreflang: Vec<Hreflang> = links
+        .iter()
+        .filter(|l| l.is(&["alternate"]))
+        .filter_map(|l| Some(Hreflang { code: l.param("hreflang")?.to_string(), url: urls::key(&urls::resolve(url, &l.target)?) }))
+        .collect();
+    // Only the first canonical counts, and not when it is about another version of the page.
+    let canonical = links.iter().find(|l| l.is(&["canonical"])).and_then(|l| Some((l, urls::resolve(url, &l.target)?)));
+    let invalid = canonical.as_ref().is_some_and(|(l, _)| html::CANONICAL_INVALID.iter().any(|a| l.param(a).is_some()));
+    r.audit.canonical_invalid_attr |= invalid;
+    let canonical = canonical.filter(|_| !invalid).map(|(_, u)| u.to_string());
+    r.from_header = FromHeader { canonicals: usize::from(canonical.is_some()), next: next.len(), prev: prev.len(), hreflang: hreflang.len() };
+    r.canonicals.extend(canonical);
+    r.rel_next.extend(next);
+    r.rel_prev.extend(prev);
+    r.hreflang.extend(hreflang);
 }
 
 /// Reads a page, without the links Exclude Link Paths leaves out, with each link's position and the text of the content area.
@@ -1833,8 +1861,7 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
                 out.targets.push((u, LinkKind::Image, true));
             }
         }
-        let declared = record.canonicals.iter().map(|c| (c, LinkKind::Canonical));
-        let declared = declared.chain(record.audit.amphtml.iter().map(|u| (u, LinkKind::Amp)));
+        let declared = record.audit.amphtml.iter().map(|u| (u, LinkKind::Amp));
         for (to, kind) in declared.chain(record.audit.mobile_alt.iter().map(|u| (u, LinkKind::MobileAlternate))) {
             if let Ok(u) = Url::parse(to) {
                 if config.stores(kind, is_internal(&u)) {
@@ -1844,23 +1871,27 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
             }
         }
     }
-    for (list, kind) in [(&record.rel_next, LinkKind::RelNext), (&record.rel_prev, LinkKind::RelPrev)] {
-        for to in list {
-            if config.store_pagination {
-                out.links.push(LinkRecord::declared(&from, to, kind));
-            }
-            if let Ok(u) = Url::parse(to) {
-                out.targets.push((u, kind, true));
-            }
+    // Any response can name these in its headers, also one that isn't a page.
+    let here = record.from_header;
+    let hreflang = |h: &Hreflang, origin| (h.url.clone(), h.code.clone(), LinkKind::Hreflang, origin);
+    let (html, http) = by_origin(&record.hreflang, here.hreflang);
+    let alternates: Vec<_> = html.iter().map(|h| hreflang(h, LinkOrigin::Html)).chain(http.iter().map(|h| hreflang(h, LinkOrigin::Http))).collect();
+    let named = [
+        (&record.canonicals, here.canonicals, LinkKind::Canonical),
+        (&record.rel_next, here.next, LinkKind::RelNext),
+        (&record.rel_prev, here.prev, LinkKind::RelPrev),
+    ];
+    let named = named.into_iter().flat_map(|(list, from_header, kind)| {
+        let (html, http) = by_origin(list, from_header);
+        let of = move |to: &String, origin| (to.clone(), String::new(), kind, origin);
+        html.iter().map(move |to| of(to, LinkOrigin::Html)).chain(http.iter().map(move |to| of(to, LinkOrigin::Http)))
+    });
+    for (to, anchor, kind, origin) in named.chain(alternates) {
+        let Ok(u) = Url::parse(&to) else { continue };
+        if config.stores(kind, is_internal(&u)) {
+            out.links.push(LinkRecord { anchor, origin, ..LinkRecord::declared(&from, &to, kind) });
         }
-    }
-    for h in &record.hreflang {
-        if config.store_hreflang {
-            out.links.push(LinkRecord { anchor: h.code.clone(), ..LinkRecord::declared(&from, &h.url, LinkKind::Hreflang) });
-        }
-        if let Ok(u) = Url::parse(&h.url) {
-            out.targets.push((u, LinkKind::Hreflang, true));
-        }
+        out.targets.push((u, kind, true));
     }
     out
 }

@@ -511,13 +511,14 @@ impl TabId {
             | TabId::H1
             | TabId::H2
             | TabId::Content
-            | TabId::Canonicals
             | TabId::Directives
             | TabId::Pagination
             | TabId::Hreflang
             | TabId::Links
             | TabId::Social
             | TabId::StructuredData => crawled_html && r.status_code < 300,
+            // A PDF names its canonical in the `Link` header.
+            TabId::Canonicals => r.internal && (r.is_html() || r.kind == ContentKind::Pdf) && (200..300).contains(&r.status_code),
             TabId::Amp => r.internal && r.status_code > 0,
             TabId::Validation => r.internal && (200..300).contains(&r.status_code),
             TabId::Mobile | TabId::Accessibility | TabId::JavaScript | TabId::CustomSearch | TabId::CustomExtraction => {
@@ -1857,6 +1858,7 @@ fn javascript(f: FilterId, r: &PageRecord) -> bool {
             let first = |v: &[String]| v.first().map(|s| s.trim().to_string());
             let only = |raw: &[String], now: &[String]| raw.is_empty() && !now.is_empty();
             let updated = |raw: &[String], now: &[String]| matches!((first(raw), first(now)), (Some(a), Some(b)) if a != b);
+            let html_canonicals = crate::page::by_origin(&r.canonicals, r.from_header.canonicals).0;
             let robots = |v: &[String], word: &str| v.iter().any(|m| m.to_ascii_lowercase().split([',', ' ']).any(|t| t == word || t == "none"));
             match f {
                 F::TitleJsOnly => only(&j.raw_titles, &r.titles),
@@ -1865,8 +1867,8 @@ fn javascript(f: FilterId, r: &PageRecord) -> bool {
                 F::H1JsUpdated => updated(&j.raw_h1, &r.h1),
                 F::MetaJsOnly => only(&j.raw_metas, &r.meta_descriptions),
                 F::MetaJsUpdated => updated(&j.raw_metas, &r.meta_descriptions),
-                F::CanonicalJsOnly => only(&j.raw_canonicals, &r.canonicals),
-                F::CanonicalMismatch => updated(&j.raw_canonicals, &r.canonicals),
+                F::CanonicalJsOnly => only(&j.raw_canonicals, html_canonicals) && r.from_header.canonicals == 0,
+                F::CanonicalMismatch => updated(&j.raw_canonicals, html_canonicals),
                 F::NoindexOnlyHtml => robots(&j.raw_meta_robots, "noindex") && !robots(&r.meta_robots, "noindex"),
                 F::NofollowOnlyHtml => robots(&j.raw_meta_robots, "nofollow") && !robots(&r.meta_robots, "nofollow"),
                 F::ContainsJsLinks => !j.js_outlinks.is_empty(),

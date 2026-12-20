@@ -711,6 +711,12 @@ impl PageRecord {
         self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }
 
+    /// Every line of a header, in order, joined with commas as a repeated field reads (RFC 9110 §5.3).
+    pub fn header_all(&self, name: &str) -> Option<String> {
+        let values: Vec<&str> = self.headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str()).collect();
+        (!values.is_empty()).then(|| values.join(", "))
+    }
+
     /// The meta robots and X-Robots-Tag directives, lower-cased and split.
     pub fn directives(&self) -> Vec<String> {
         let mut d: Vec<String> = Vec::new();

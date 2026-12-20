@@ -1308,7 +1308,7 @@ fn fill(
     if !r.is_html() || f.body_error.is_some() {
         archive(shared, config, url, r.is_html(), f.status, body_of(&f));
     }
-    r.x_robots_tag = r.header("x-robots-tag").map(str::to_string);
+    r.x_robots_tag = r.header_all("x-robots-tag");
     r.last_modified = r.header("last-modified").map(str::to_string);
     if (300..400).contains(&r.status_code) {
         r.redirect_url = r.header("location").and_then(|l| urls::resolve(url, l)).map(|u| u.to_string());

@@ -1737,7 +1737,7 @@ fn response_kind(k: Resp, r: &PageRecord, a: &Analysis) -> bool {
         Resp::Success => (200..300).contains(&r.status_code),
         Resp::Redirection => (300..400).contains(&r.status_code),
         Resp::MetaRefresh => r.meta_refresh.as_deref().is_some_and(refresh_url) && !(a.options.respect_self_refresh && refreshes_itself(r)),
-        Resp::HttpRefresh => r.header("refresh").is_some_and(refresh_url),
+        Resp::HttpRefresh => r.header_all("refresh").as_deref().is_some_and(refresh_url),
         Resp::RedirectChain => a.flags_of(&r.address).redirect_chain,
         Resp::RedirectLoop => a.flags_of(&r.address).redirect_loop,
         Resp::ClientError => (400..500).contains(&r.status_code),
@@ -2126,7 +2126,7 @@ pub const NON_INDEXABLE_REASONS: [&str; 10] = [
 pub fn indexability_of(r: &PageRecord, config: &crate::CrawlConfig) -> (Indexability, String) {
     let refresh = r.meta_refresh.as_deref().is_some_and(|v| refresh_target(v).is_some());
     let reloads = refresh && refreshes_itself(r);
-    let sent_on = (refresh && !reloads) || r.header("refresh").is_some_and(|v| refresh_target(v).is_some());
+    let sent_on = (refresh && !reloads) || r.header_all("refresh").as_deref().is_some_and(|v| refresh_target(v).is_some());
     let barred = match r.status_code {
         _ if r.too_large => Some("Max Page Size Exceeded"),
         _ if r.blocked_by_robots || r.robots_disallowed => Some("Blocked by robots.txt"),

@@ -7,6 +7,7 @@ pub mod bulk;
 mod cdp;
 pub mod certs;
 mod charset;
+pub mod clusters;
 pub mod commands;
 mod comparing;
 mod console;

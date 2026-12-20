@@ -23,6 +23,7 @@
 pub mod a11y;
 pub mod ai;
 pub mod archive;
+pub mod clusters;
 pub mod codes;
 pub mod columns;
 pub mod compare;

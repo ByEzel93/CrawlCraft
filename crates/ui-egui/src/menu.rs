@@ -54,6 +54,8 @@ pub enum MenuAction {
     Report(Report),
     XmlSitemap,
     ImagesSitemap,
+    /// Visualisations › Content Cluster Diagram.
+    ContentClusters,
     /// Crawl Analysis › Start.
     Analyse,
     RequestApiData,
@@ -138,6 +140,7 @@ impl MenuAction {
             A::IssuesOverview,
             A::XmlSitemap,
             A::ImagesSitemap,
+            A::ContentClusters,
             A::Analyse,
             A::RequestApiData,
             A::About,
@@ -188,6 +191,7 @@ impl MenuAction {
             A::Report(r) => format!("reports.{}", r.id()),
             A::XmlSitemap => "sitemaps.xml".into(),
             A::ImagesSitemap => "sitemaps.images".into(),
+            A::ContentClusters => "visualisations.content_clusters".into(),
             A::Analyse => "analysis.start".into(),
             A::RequestApiData => "api.request".into(),
             A::About => "help.about".into(),
@@ -570,9 +574,12 @@ pub fn model(shell: &Shell) -> Vec<(String, Vec<Entry>)> {
                 "Force-Directed Directory Tree Diagram",
                 "3D Force-Directed Crawl Diagram",
                 "3D Force-Directed Directory Tree Diagram",
+                "Inlink Anchor Text Word Cloud",
+                "Body Text Word Cloud",
             ]
             .iter()
             .map(|i| off(i))
+            .chain([act("Content Cluster Diagram", A::ContentClusters)])
             .collect(),
         ),
         (
@@ -716,6 +723,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::IssuesOverview => shell.run(Command::ExportIssues(shell.export_path("issues_overview", "csv"))),
         A::Report(r) => shell.run(Command::ExportReport(r, shell.export_path(r.id(), "csv"))),
         A::XmlSitemap => crate::sitemap_window::open(shell, false, Default::default()),
+        A::ContentClusters => crate::cluster_window::open(shell),
         A::Analyse => shell.run(Command::Analyse),
         A::RequestApiData => shell.request_api(),
         A::ImagesSitemap => crate::sitemap_window::open(shell, true, Default::default()),

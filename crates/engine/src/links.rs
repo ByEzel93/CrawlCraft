@@ -225,6 +225,11 @@ fn chosen<'a>(d: &'a CrawlData, table: LinkTable, urls: &[String], view: &LinkVi
     found.into_iter().map(|(_, l)| l).collect()
 }
 
+/// The other ends of the links `table` lists for `url`, once each.
+pub fn linked(d: &CrawlData, table: LinkTable, url: &str) -> HashSet<String> {
+    chosen(d, table, &[url.to_string()], &LinkView::default()).into_iter().map(|l| table.ends(l).1.to_string()).collect()
+}
+
 /// The rows of [`chosen`] links, at most `limit`.
 pub fn rows(d: &CrawlData, table: LinkTable, urls: &[String], view: &LinkView, limit: usize) -> Vec<LinkRow> {
     chosen(d, table, urls, view).into_iter().take(limit).map(|l| LinkRow::new(d, l)).collect()

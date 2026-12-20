@@ -7,6 +7,8 @@ pub mod ai_panes;
 pub mod api_account;
 pub mod api_pane;
 pub mod app_settings;
+pub mod cluster_chart;
+pub mod cluster_window;
 pub mod code_view;
 pub mod column_chooser;
 pub mod config_more;
@@ -299,6 +301,8 @@ pub struct Shell {
     pub site_view: site_pane::SiteView,
     pub proofing: proofing_panes::View,
     pub semantic: semantic_pane::State,
+    /// Visualisations › Content Cluster Diagram, while open.
+    pub clusters: Option<cluster_window::ClusterWindow>,
     pub settings: settings_window::SettingsState,
     /// The Sitemaps menu's export window, when open.
     pub sitemap: Option<sitemap_window::SitemapWindow>,
@@ -403,6 +407,7 @@ impl Default for Shell {
             site_view: Default::default(),
             proofing: Default::default(),
             semantic: Default::default(),
+            clusters: None,
             settings: settings_window::SettingsState::default(),
             sitemap: None,
             multi: None,
@@ -475,6 +480,9 @@ impl Shell {
             self.selection.clear();
             self.anchor_url = None;
             self.semantic = Default::default();
+            if let Some(w) = &mut self.clusters {
+                w.forget();
+            }
         }
     }
 
@@ -775,6 +783,7 @@ impl Shell {
         settings_window::show(self, ui.ctx());
         sitemap_window::show(self, ui.ctx());
         multi_window::show(self, ui.ctx());
+        cluster_window::show(self, ui.ctx());
         column_chooser::show(self, ui.ctx());
         table_search::show(self, ui.ctx());
         update_window::show(self, ui.ctx());

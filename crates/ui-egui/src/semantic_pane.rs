@@ -125,7 +125,7 @@ impl State {
 }
 
 /// The prompt in use, if the settings have it.
-fn prompt(shell: &Shell, c: &CrawlConfig) -> Option<String> {
+pub(crate) fn prompt(shell: &Shell, c: &CrawlConfig) -> Option<String> {
     let has = |name: &&String| EmbeddingChecks::prompts(&c.ai).any(|p| p.name.trim() == name.trim());
     shell.semantic.prompt.as_ref().filter(has).or(Some(&c.embeddings.prompt).filter(has)).map(|p| p.trim().to_string())
 }
@@ -342,7 +342,7 @@ fn controls(shell: &mut Shell, ui: &mut Ui, prompt: &str) {
     }
     row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let (glyph, name, about) = match view {
-            Listed::Search => (Glyph::Reset, "Refresh", "Settings for the search results"),
+            Listed::Search => (Glyph::Reset, "Search Again", "Settings for the search results"),
             Listed::Outliers => (Glyph::Play, "Search for Outliers", "Settings for the outliers"),
         };
         let button = icon_button(ui, glyph, &tr(name));

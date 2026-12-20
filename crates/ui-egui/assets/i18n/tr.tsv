@@ -3078,3 +3078,80 @@ Query Prefix	Sorgu Öneki
 Written in front of a Semantic Search term. Optional.	Anlamsal Arama teriminin önüne yazılır. İsteğe bağlı.
 For models that embed a search term in another way than the content. Left empty, terms are sent like the content.	Arama terimini içerikten farklı gömen modeller için. Boş bırakılırsa terimler içerik gibi gönderilir.
 These parameters take the place of those above with the same name.	Bu parametreler yukarıdaki aynı adlı olanların yerine geçer.
+Content Cluster Diagram	İçerik Kümesi Diyagramı
+Inlink Anchor Text Word Cloud	Gelen Bağlantı Metni Kelime Bulutu
+Body Text Word Cloud	Gövde Metni Kelime Bulutu
+First-n	İlk n
+Reservoir	Rezervuar
+Most Representative	En Temsil Edici
+Cluster {0}	Küme {0}
+Clusters	Kümeler
+Clusters: {0}	Küme: {0}
+Total URLs: {0}	Toplam URL: {0}
+Find a Page	Sayfa Bul
+About this Diagram	Bu Diyagram Hakkında
+Diagram Settings	Diyagram Ayarları
+Save as HTML or SVG	HTML veya SVG Olarak Kaydet
+Press Redraw to draw the crawl's pages	Taramanın sayfalarını çizmek için Yeniden Çiz'e basın
+The pages' embeddings aren't all the same length. Run the prompt again for all pages.	Sayfaların gömmeleri aynı uzunlukta değil. İstemi bütün sayfalar için yeniden çalıştırın.
+Turn on Configuration > Content > Embeddings	Yapılandırma > İçerik > Gömmeler'i açın
+Hide Inlinks	Gelen Bağlantıları Gizle
+Show Inlinks	Gelen Bağlantıları Göster
+Hide Outlinks	Giden Bağlantıları Gizle
+Show Outlinks	Giden Bağlantıları Göster
+Hide Inlinks and Outlinks	Gelen ve Giden Bağlantıları Gizle
+Show Inlinks and Outlinks	Gelen ve Giden Bağlantıları Göster
+Show Inlinks in the Same Cluster	Aynı Kümedeki Gelen Bağlantıları Göster
+Show Outlinks in the Same Cluster	Aynı Kümedeki Giden Bağlantıları Göster
+Show Both in the Same Cluster	Aynı Kümedekilerin İkisini de Göster
+Choosing the pages...	Sayfalar seçiliyor...
+Finding the clusters...	Kümeler bulunuyor...
+Reducing the embeddings (PCA)...	Gömmeler indirgeniyor (PCA)...
+Placing the pages (t-SNE)...	Sayfalar yerleştiriliyor (t-SNE)...
+Find a URL...	URL bul...
+Centre the page found	Bulunan sayfayı ortala
+Every point is a page of the crawl. Pages that are alike in meaning lie near each other, so you can see which subjects the site is about and which pages stand apart.	Her nokta taramadaki bir sayfadır. Anlamca benzer sayfalar yan yana durur; böylece sitenin hangi konulardan oluştuğunu ve hangi sayfaların ayrı kaldığını görürsünüz.
+The meaning of a page is the embedding that the chosen AI prompt gave for it.	Bir sayfanın anlamı, seçili yapay zekâ isteminin ona verdiği gömmedir.
+Sampling	Örnekleme
+On a large crawl only some of the pages are drawn, to keep the diagram readable and quick.	Büyük taramalarda diyagram okunaklı ve hızlı kalsın diye sayfaların yalnızca bir bölümü çizilir.
+Dimension Reduction	Boyut İndirgeme
+An embedding has hundreds of numbers. They are brought down to two, which are a point's place; pages that were near stay near. The numbers on the axes have no meaning of their own.	Bir gömme yüzlerce sayıdan oluşur. Bunlar noktanın yerini veren iki sayıya indirilir; birbirine yakın sayfalar yakın kalır. Eksenlerdeki sayıların tek başına bir anlamı yoktur.
+Clustering	Kümeleme
+Each page belongs to a cluster, which has a colour. Click a cluster in the legend to hide it.	Her sayfa, rengi olan bir kümeye aittir. Bir kümeyi gizlemek için göstergede üzerine tıklayın.
+Draws the diagram again with these settings	Diyagramı bu ayarlarla yeniden çizer
+Reset to Defaults	Varsayılanlara Döndür
+Which pages are drawn when the crawl has more than the maximum.	Taramada en fazla sayıdan çok sayfa varsa hangilerinin çizileceği.
+First-n takes the first pages crawled. Reservoir takes a varied selection of the whole crawl. Most Representative takes the pages nearest the average of the site, Low Relevance those furthest from it.	İlk n, taranan ilk sayfaları alır. Rezervuar, bütün taramadan çeşitli bir seçki alır. En Temsil Edici, sitenin ortalamasına en yakın sayfaları; Düşük Alaka, en uzak olanları alır.
+Sampling Strategy	Örnekleme Yöntemi
+Maximum URLs	En Fazla URL
+More pages take longer and make the diagram crowded.	Sayfa çoğaldıkça işlem uzar ve diyagram kalabalıklaşır.
+How the embeddings are brought down to a place on the diagram.	Gömmelerin diyagramda bir yere nasıl indirildiği.
+Brings the embeddings down to this many numbers before t-SNE places the pages. That is quicker on a large crawl. With {}, t-SNE is left out.	t-SNE sayfaları yerleştirmeden önce gömmeleri bu kadar sayıya indirir. Büyük taramalarda daha hızlıdır. {} seçilirse t-SNE atlanır.
+PCA	PCA
+About how many neighbours each page is placed by. Low values show small groups, high values the whole site.	Her sayfanın yaklaşık kaç komşusuna göre yerleştirildiği. Düşük değerler küçük grupları, yüksek değerler sitenin bütününü gösterir.
+t-SNE Perplexity	t-SNE Komşuluk (Perplexity)
+How far the points move in each step. Too high and they end up evenly spread in a ball; too low and they stay in one dense cloud.	Noktaların her adımda ne kadar ilerlediği. Çok yüksekse noktalar bir topun içine eşit dağılır, çok düşükse tek bir sıkışık öbekte kalır.
+t-SNE Learning Rate	t-SNE Öğrenme Hızı
+t-SNE Iterations	t-SNE Yineleme Sayısı
+How many steps the points are moved in.	Noktaların kaç adımda yerleştirildiği.
+How the pages are put into clusters.	Sayfaların kümelere nasıl ayrıldığı.
+K-Means makes the number of clusters you choose. X-Means finds how many there are. Segments uses the segments of your configuration.	K-Means, seçtiğiniz sayıda küme oluşturur. X-Means kaç küme olduğunu kendisi bulur. Segmentler, yapılandırmanızdaki segmentleri kullanır.
+Clustering Algorithm	Kümeleme Algoritması
+K-Means	K-Means
+X-Means	X-Means
+Number of Clusters	Küme Sayısı
+Only for K-Means.	Yalnızca K-Means için.
+Finds the clusters by the embeddings themselves. Off, it goes by where the pages are on the diagram.	Kümeleri gömmelerin kendisine göre bulur. Kapalıyken sayfaların diyagramdaki yerine bakar.
+Cluster before Reduction	İndirgemeden Önce Kümele
+Show Legend	Göstergeyi Göster
+Colours	Renkler
+These change the diagram at once.	Bunlar diyagramı hemen değiştirir.
+Colour Scheme	Renk Şeması
+Segments have their own colours.	Segmentlerin kendi renkleri vardır.
+Unsegmented Colour	Segmentsiz Rengi
+Inlink Colour	Gelen Bağlantı Rengi
+Outlink Colour	Giden Bağlantı Rengi
+Background Colour	Arka Plan Rengi
+Text Colour	Metin Rengi
+Redraw	Yeniden Çiz
+Search Again	Yeniden Ara

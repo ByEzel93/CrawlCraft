@@ -526,14 +526,28 @@ pub(crate) fn tag_body(tag: &str) -> &str {
 
 pub(crate) fn tag_end(b: &[u8], from: usize) -> usize {
     let mut quote: Option<u8> = None;
+    // Right after the `=` of an attribute, where a quoted value may start.
+    let mut value_start = false;
+    // Inside an unquoted value, which runs to whitespace or `>`.
+    let mut unquoted = false;
     let mut j = from;
     while j < b.len() {
         let c = b[j];
         match quote {
             Some(q) if c == q => quote = None,
             Some(_) => {}
-            None if c == b'"' || c == b'\'' => quote = Some(c),
             None if c == b'>' => return j + 1,
+            None if c.is_ascii_whitespace() => unquoted = false,
+            None if unquoted => {}
+            None if value_start && (c == b'"' || c == b'\'') => {
+                quote = Some(c);
+                value_start = false;
+            }
+            None if value_start => {
+                value_start = false;
+                unquoted = true;
+            }
+            None if c == b'=' => value_start = true,
             None => {}
         }
         j += 1;
@@ -638,8 +652,16 @@ fn open(name: &str, attrs: &[(String, String)], cap: &mut Captures, out: &mut Sc
             }
             cap.title = Some(String::new());
         }
-        "h1" => cap.h1 = Some(String::new()),
-        "h2" => cap.h2 = Some(String::new()),
+        "h1" => {
+            if let Some(t) = cap.h1.replace(String::new()) {
+                out.h1.push(collapse(&t));
+            }
+        }
+        "h2" => {
+            if let Some(t) = cap.h2.replace(String::new()) {
+                out.h2.push(collapse(&t));
+            }
+        }
         "h3" | "h4" | "h5" | "h6" => cap.minor = Some(String::new()),
         "base" if out.base_href.is_none() => out.base_href = attr(attrs, "href"),
         "meta" => meta(attrs, out, *in_head),
@@ -816,7 +838,7 @@ fn meta(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
                 out.meta_descriptions.push(collapse(&content));
             }
             "keywords" => out.meta_keywords.push(collapse(&content)),
-            "robots" => out.meta_robots.push(collapse(&content)),
+            "robots" | "googlebot" => out.meta_robots.push(collapse(&content)),
             "fragment" => out.meta_fragment |= content.trim() == "!",
             _ => {}
         }
@@ -927,18 +949,10 @@ fn syllables(word: &str) -> usize {
     n.max(1)
 }
 
-/// Sentences in the body text: runs of `.`, `!` or `?` that end a word, at least one.
+/// Sentences in the body text: what stands between `.`, `?`, `!`, `:` and line ends, blank parts
+/// left out; at least one. The original counts the same way, so `3.14` ends a sentence too.
 fn sentence_count(text: &str) -> usize {
-    let mut n = 0;
-    let mut prev_end = false;
-    for c in text.chars() {
-        let end = matches!(c, '.' | '!' | '?');
-        if end && !prev_end {
-            n += 1;
-        }
-        prev_end = end;
-    }
-    n.max(1)
+    text.split(['.', '?', '!', ':', '\n', '\r']).filter(|s| !s.trim().is_empty()).count().max(1)
 }
 
 /// Collapses runs of whitespace into single spaces and trims the ends. Characters that only say
@@ -1100,6 +1114,12 @@ mod tests {
     }
 
     #[test]
+    fn googlebot_meta_robots_count_like_robots() {
+        let s = scan(r#"<html><head><meta name="googlebot" content="noindex"></head></html>"#);
+        assert_eq!(s.meta_robots, vec!["noindex".to_string()]);
+    }
+
+    #[test]
     fn very_deep_nesting_still_closes() {
         let html = format!("<nav>{}<a href=\"/in\">i</a>{}</nav><a href=\"/out\">o</a>", "<div>".repeat(2_000), "</div>".repeat(2_000));
         assert_eq!(filtered(&html, "/nav").0, ["/out"]);
@@ -1153,6 +1173,18 @@ mod tests {
         assert!(hrefs.contains(&"/one") && hrefs.contains(&"i.png") && !hrefs.contains(&"/no"));
         assert!(s.links.iter().any(|l| l.href == "/one" && l.nofollow));
         assert!(s.word_count >= 5);
+    }
+
+    #[test]
+    fn a_heading_left_open_by_the_next_one_keeps_its_text() {
+        assert_eq!(scan("<h1>Shop<h1>Shoes</h1>").h1, vec!["Shop", "Shoes"]);
+        assert_eq!(scan("<h2>Men<h2>Women</h2>").h2, vec!["Men", "Women"]);
+    }
+
+    #[test]
+    fn sentences_are_the_parts_between_the_marks_that_end_them() {
+        assert_eq!(sentence_count("One. Two! Three?... Four: five"), 5);
+        assert_eq!((sentence_count("No mark"), sentence_count("...")), (1, 1));
     }
 
     #[test]

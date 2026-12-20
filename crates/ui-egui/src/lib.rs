@@ -43,6 +43,7 @@ pub mod recent;
 pub mod rendered_pane;
 pub mod robots_window;
 pub mod rule_editor;
+pub mod saved_file;
 pub mod segments_pane;
 pub mod segments_window;
 pub mod settings_window;
@@ -316,6 +317,8 @@ pub struct Shell {
     /// The crawl library: the crawl shown's id there and the library dialogs.
     pub library: crawls::Library,
     rows: RowCache,
+    /// The main table's lines, kept while the rows and the closed folders are the same.
+    lines: main_table::Lines,
     /// The spider state last frame, to notice a crawl ending.
     last_state: SpiderState,
     /// The window title last sent, so it is sent again only when it changes.
@@ -331,7 +334,7 @@ impl Default for Shell {
         }
         // The Settings dialog's choices: the accent before anything is drawn, the network and
         // browser in the crawl configuration.
-        let app = app_settings::AppSettings::load();
+        let (app, problem) = app_settings::AppSettings::load();
         Theme::set_accent(app.accent());
         let mut c = session.config();
         c.system = app.system();
@@ -368,7 +371,7 @@ impl Default for Shell {
             overview_selected: None,
             issue_table: TableState::default(),
             issues_view: issues_pane::IssuesView::default(),
-            message: None,
+            message: problem.map(|m| (m, true)),
             show_config: false,
             snippet: Default::default(),
             source: Default::default(),
@@ -403,6 +406,7 @@ impl Default for Shell {
             native_menu: false,
             app,
             rows: RowCache::default(),
+            lines: main_table::Lines::default(),
             last_state: SpiderState::Idle,
             title: String::new(),
         }

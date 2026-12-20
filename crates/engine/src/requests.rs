@@ -45,6 +45,9 @@ pub(crate) struct Queue<J> {
     pub(crate) every_page: bool,
     /// Threads are there to ask.
     manned: bool,
+    /// Counts the crews put to work. Only the last one takes jobs: an earlier one asks with the key
+    /// and settings of its own time.
+    crew: u64,
     waiting: VecDeque<J>,
     running: usize,
     tries: HashMap<J, u8>,
@@ -64,6 +67,7 @@ impl<J> Default for Queue<J> {
         Queue {
             every_page: false,
             manned: false,
+            crew: 0,
             waiting: VecDeque::new(),
             running: 0,
             tries: HashMap::new(),
@@ -109,7 +113,7 @@ impl<J> Queue<J> {
     /// Takes what a person asked for. If nothing is under way the numbers shown start anew.
     pub(crate) fn round(&mut self, jobs: Vec<J>) {
         if self.idle() {
-            *self = Queue { every_page: self.every_page, manned: self.manned, cancel: self.cancel.clone(), ..Queue::default() };
+            *self = Queue { every_page: self.every_page, manned: self.manned, crew: self.crew, cancel: self.cancel.clone(), ..Queue::default() };
         }
         self.halted = None;
         self.waiting.extend(jobs);
@@ -181,10 +185,10 @@ enum Next<J> {
     Leave,
 }
 
-fn next<A: Api>(s: &mut Shared, api: &A) -> Next<A::Job> {
+fn next<A: Api>(s: &mut Shared, api: &A, crew: u64) -> Next<A::Job> {
     let state = s.state;
     let q = api.queue(s);
-    if state == SpiderState::Idle || q.halted.is_some() {
+    if state == SpiderState::Idle || !q.manned || q.crew != crew {
         return Next::Leave;
     }
     let now = Instant::now();
@@ -231,9 +235,9 @@ fn answered<A: Api>(s: &mut Shared, api: &A, job: A::Job, verdict: Verdict<A::An
     api.keep(s, &job, result);
 }
 
-fn work<A: Api>(shared: &Mutex<Shared>, cancel: &AtomicBool, api: &A) {
-    while !cancel.load(Ordering::Relaxed) {
-        let step = next(&mut lock(shared), api);
+fn work<A: Api>(shared: &Mutex<Shared>, cancel: &AtomicBool, api: &A, crew: u64) {
+    loop {
+        let step = next(&mut lock(shared), api, crew);
         let job = match step {
             Next::Ask(job) => job,
             Next::Wait => {
@@ -267,15 +271,15 @@ pub(crate) fn man<A: Api>(shared: &Arc<Mutex<Shared>>, api: A) {
     let q = api.queue(&mut s);
     q.halted = None;
     q.manned = true;
-    // Threads of an earlier round that haven't noticed its end yet go now. One still waiting for an
-    // answer stays until it has handed it in.
-    if q.running == 0 {
-        q.cancel.store(true, Ordering::Relaxed);
+    // A thread of an earlier crew still waiting for an answer hands it in, and then goes.
+    q.crew += 1;
+    let crew = q.crew;
+    if q.cancel.load(Ordering::Relaxed) {
+        q.cancel = Arc::default();
     }
-    q.cancel = Arc::default();
     for _ in 0..AT_ONCE {
         let (shared, cancel, api) = (shared.clone(), q.cancel.clone(), api.clone());
-        std::thread::spawn(move || work(&shared, &cancel, &*api));
+        std::thread::spawn(move || work(&shared, &cancel, &*api, crew));
     }
 }
 
@@ -295,4 +299,47 @@ pub(crate) fn google_error(error: &Value) -> (Option<String>, bool) {
         r.starts_with("API_KEY") || r == "SERVICE_DISABLED" || r == "CONSUMER_INVALID"
     });
     (error["message"].as_str().map(str::to_string), about_key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Echo;
+
+    impl Api for Echo {
+        type Job = String;
+        type Answer = ();
+        type Failure = String;
+
+        fn ready(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn queue<'a>(&self, s: &'a mut Shared) -> &'a mut Queue<String> {
+            &mut s.pagespeed
+        }
+        fn ask(&self, _: &Mutex<Shared>, _: &String) -> Verdict<(), String> {
+            Verdict::Done(())
+        }
+        fn keep(&self, _: &mut Shared, _: &String, _: Result<(), String>) {}
+        fn words(why: &String) -> String {
+            why.clone()
+        }
+        fn gap(&self) -> Duration {
+            Duration::ZERO
+        }
+    }
+
+    #[test]
+    fn a_new_round_is_left_to_its_own_threads() {
+        let mut s = Shared::new(crawlcraft_core::CrawlConfig::default());
+        s.reopen();
+        (s.pagespeed.manned, s.pagespeed.crew) = (true, 1);
+        s.pagespeed.dismiss();
+        s.pagespeed.round(vec!["a".into()]);
+        assert!(matches!(next(&mut s, &Echo, 1), Next::Leave), "the last round's thread goes before the new ones are there");
+        (s.pagespeed.manned, s.pagespeed.crew) = (true, 2);
+        assert!(matches!(next(&mut s, &Echo, 1), Next::Leave), "and after");
+        assert!(matches!(next(&mut s, &Echo, 2), Next::Ask(_)));
+    }
 }

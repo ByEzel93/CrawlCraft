@@ -711,12 +711,24 @@ impl PageRecord {
         self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }
 
+    /// The value of every line of a header sent several times, in order.
+    pub fn header_lines<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
+        self.headers.iter().filter(move |(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+
+    /// The first `Refresh` line that names a URL.
+    pub fn http_refresh(&self) -> Option<&str> {
+        self.header_lines("refresh").find(|v| crate::tabs::refresh_target(v).is_some())
+    }
+
     /// The meta robots and X-Robots-Tag directives, lower-cased and split.
     pub fn directives(&self) -> Vec<String> {
         let mut d: Vec<String> = Vec::new();
         for src in self.meta_robots.iter().chain(self.x_robots_tag.iter()) {
             for part in src.split(',') {
                 let p = part.trim().to_ascii_lowercase();
+                // `googlebot:` scopes a directive to Google, whose directives are honoured.
+                let p = p.strip_prefix("googlebot:").unwrap_or(&p).trim().to_string();
                 if !p.is_empty() {
                     d.push(p);
                 }

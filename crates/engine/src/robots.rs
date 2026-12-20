@@ -155,7 +155,11 @@ pub fn download(agent: &fetch::Client, origin: &str, config: &CrawlConfig) -> Re
 
 /// [`download`] on a thread of its own; the answer arrives on the channel.
 pub fn download_in_background(config: CrawlConfig, origin: String) -> mpsc::Receiver<Result<String, String>> {
-    crate::in_background(move || download(&fetch::agent(&config), &origin, &config).map_err(|e| e.why))
+    crate::in_background(move || -> Result<String, String> {
+        let agent = fetch::agent(&config)?;
+        download(&agent, &origin, &config).map_err(|e| e.why)
+    })
+---ENDPATCH===
 }
 
 /// Length of `pattern` when it matches the start of `path` (`*` wildcards, `$` end anchor).

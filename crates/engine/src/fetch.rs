@@ -58,8 +58,9 @@ pub struct Client {
     wire: Wire,
 }
 
-pub fn agent(config: &CrawlConfig) -> Client {
+pub fn agent(config: &CrawlConfig) -> Result<Client, String> {
     let sys = &config.system;
+---ENDPATCH===
     let family = if sys.ipv4_only { ureq::config::IpFamily::Ipv4Only } else { ureq::config::IpFamily::Any };
     let mut builder = ureq::Agent::config_builder()
         .max_redirects(0)
@@ -68,23 +69,26 @@ pub fn agent(config: &CrawlConfig) -> Client {
         .timeout_global(Some(Duration::from_secs(config.response_timeout_secs)))
         .ip_family(family);
     if let Some(p) = &sys.proxy {
-        builder = builder.proxy(proxy(p));
+        builder = builder.proxy(Some(proxy(p)?));
     }
+---ENDPATCH===
     builder = builder.tls_config(ureq::tls::TlsConfig::builder().root_certs(crate::certs::roots(&sys.trusted_certs)).build());
     let wire = Wire::default();
     let connector = DefaultConnector::default().chain(wire.clone());
-    Client { agent: ureq::Agent::with_parts(builder.build(), connector, DefaultResolver::default()), wire }
+    Ok(Client { agent: ureq::Agent::with_parts(builder.build(), connector, DefaultResolver::default()), wire })
+---ENDPATCH===
 }
 
-/// The proxy for the Settings' address, or none when it doesn't make one (the Settings dialog
-/// refuses such an address, so this is only a guard).
-fn proxy(p: &crawlcraft_core::ProxySettings) -> Option<ureq::Proxy> {
+/// The proxy for the Settings' address. The Settings dialog refuses an address that doesn't make one,
+/// but a crawl must not go direct in its place, so a proxy that can't be built is an error.
+fn proxy(p: &crawlcraft_core::ProxySettings) -> Result<ureq::Proxy, String> {
     let mut b = ureq::Proxy::builder(ureq::ProxyProtocol::Http).host(p.host.trim()).port(p.port);
     if let Some((user, password)) = &p.credentials {
         b = b.username(user).password(password);
     }
-    b.build().ok()
+    b.build().map_err(|e| format!("The proxy couldn't be used ({e})"))
 }
+---ENDPATCH===
 
 /// GETs `url`. `Err` carries the reason there was no response (shown as the Status).
 pub fn get(client: &Client, url: &str, limit: u64, headers: &[(String, String)]) -> Result<Fetched, Failure> {
@@ -108,7 +112,11 @@ fn with<B>(mut req: ureq::RequestBuilder<B>, headers: &[(String, String)]) -> ur
 fn send(client: &Client, limit: u64, go: impl FnOnce() -> Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Fetched, Failure> {
     let started = Instant::now();
     client.wire.reset();
-    let mut resp = go().map_err(|e| Failure { kind: kind(&e, started.elapsed()), reason: describe(e) })?;
+    let mut resp = go().map_err(|e| {
+        let after = started.elapsed();
+        Failure { kind: kind(&e, after), reason: describe(e, after) }
+    })?;
+---ENDPATCH===
     let status = resp.status();
     let reason = status.canonical_reason().unwrap_or("").to_string();
     let mut headers: Vec<(String, String)> = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
@@ -163,14 +171,36 @@ fn kind(e: &ureq::Error, after: Duration) -> FailKind {
     }
 }
 
-fn describe(e: ureq::Error) -> String {
+fn describe(e: ureq::Error, after: Duration) -> String {
     match e {
         ureq::Error::Timeout(_) => "Connection Timeout".into(),
         ureq::Error::HostNotFound => "DNS lookup failed".into(),
-        ureq::Error::ConnectionFailed => "Connection Refused".into(),
+        ureq::Error::ConnectionFailed if after < crate::throttle::REFUSED_WITHIN => "Connection Refused".into(),
+        ureq::Error::ConnectionFailed => "Connection Dropped".into(),
+---ENDPATCH===
         // The I/O error's own text says why (a TLS certificate refused, a reset...); its kind
         // alone ("invalid data") doesn't.
         ureq::Error::Io(io) => format!("Connection Error ({})", io.get_ref().map_or_else(|| io.kind().to_string(), ToString::to_string)),
         other => format!("Connection Error ({other})"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crawlcraft_core::ProxySettings;
+
+    #[test]
+    fn a_connection_dropped_after_a_while_is_not_called_refused() {
+        assert_eq!(describe(ureq::Error::ConnectionFailed, Duration::from_secs(5)), "Connection Dropped");
+        assert_eq!(describe(ureq::Error::ConnectionFailed, Duration::from_millis(10)), "Connection Refused");
+    }
+
+    #[test]
+    fn a_proxy_that_cannot_be_built_stops_the_agent_instead_of_going_direct() {
+        let mut config = CrawlConfig::default();
+        config.system.proxy = Some(ProxySettings { host: "bad host".into(), port: 3128, credentials: None });
+        assert!(agent(&config).is_err());
+    }
+}
+---ENDPATCH===

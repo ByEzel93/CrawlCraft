@@ -92,7 +92,11 @@ fn settle(outcome: Outcome, config: &CrawlConfig) -> SnippetResult {
         Outcome::Download(urls) => match folder() {
             Err(e) => failed(e),
             Ok(f) => {
-                let agent = fetch::agent(config);
+                let agent = match fetch::agent(config) {
+                    Ok(agent) => agent,
+                    Err(e) => return failed(e),
+                };
+---ENDPATCH===
                 let mut r = SnippetResult::default();
                 for url in urls.iter().take(MAX_DOWNLOADS) {
                     match download(&agent, url, &f.join(FOLDER), config) {

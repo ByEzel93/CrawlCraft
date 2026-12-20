@@ -145,21 +145,20 @@ order estimated). CrawlCraft uses these pairs for every filter it has:
 
 | Type | Priority | Filters |
 |---|---|---|
-| Issue | High | Response Codes: No Response, Client Error (4xx), Server Error (5xx); Security: HTTP URLs, Mixed Content, Form URL Insecure, Form on HTTP URL; Page Titles: Missing, Multiple; Content: Exact Duplicates |
-| Issue | Medium | Meta Description: Multiple; H1: Missing |
-| Issue | Low | URL: Multiple Slashes; Images: Missing Alt Text, Missing Alt Attribute |
-| Warning | High | Response Codes: Blocked by robots.txt; Directives: Noindex, Nofollow, None; Canonicals: Canonicalised |
-| Warning | Medium | H1: Multiple; Canonicals: Missing |
-| Warning | Low | Response Codes: Redirection (3xx); Directives: Nosnippet; Canonicals: Multiple; H2: Missing, Multiple; Security: missing HSTS, CSP, X-Content-Type-Options, X-Frame-Options, secure Referrer-Policy; URL: Non ASCII, Uppercase, Parameters |
+| Issue | High | Response Codes, Internal: No Response, Redirect Loop, Client Error (4xx), Server Error (5xx); Security: HTTP URLs, Mixed Content, Form URL Insecure, Form on HTTP URL; Page Titles: Missing, Multiple, Outside head; Content: Exact Duplicates; Directives: Outside head; Structured Data: errors and Validation Warnings |
+| Issue | Medium | Meta Description: Multiple, Outside head; H1: Missing |
+| Issue | Low | URL: Multiple Slashes, Contains Space, Broken Bookmark; Images: Missing Alt Text, Missing Alt Attribute; Social: images that fail, are relative or too large, tags outside the head |
+| Warning | High | Response Codes, Internal: Blocked by robots.txt, Blocked Resource; Directives: Noindex, Nofollow, None; Canonicals: Canonicalised; Content: Lorem Ipsum, Soft 404; Validation: elements before or not meant for the head |
+| Warning | Medium | Response Codes: Internal Redirect Chain, External Blocked Resource; H1: Multiple; Canonicals: Missing, Unlinked; Content: Near Duplicates; Directives: Unavailable After |
+| Warning | Low | Response Codes: Internal Redirection (3xx, Meta Refresh, HTTP Refresh), External No Response, Client Error, Server Error; Directives: Nosnippet, NoImageIndex, NoODP, NoYDIR, NoTranslate; Canonicals: Multiple, relative; H2: Missing, Multiple; Security: missing HSTS, CSP, X-Content-Type-Options, X-Frame-Options, secure Referrer-Policy; URL: Non ASCII, Uppercase, Parameters, Repetitive Path |
 | Opportunity | Medium | Page Titles: Duplicate, Over/Below characters, Over/Below pixels; Content: Low Content Pages; Images: Over 100 KB |
-| Opportunity | Low | Page Titles: Same as H1; Meta Description: Missing, Duplicate, Over/Below characters, Over/Below pixels; H1, H2: Duplicate, Over characters; Images: Alt Text Over characters, Missing Size Attributes; URL: Underscores, Over characters |
+| Opportunity | Low | Page Titles: Same as H1; Meta Description: Missing, Duplicate, Over/Below characters, Over/Below pixels; H1, H2: Duplicate, Over characters; Images: Alt Text Over characters, Missing Size Attributes; URL: Underscores, Over characters; Structured Data: Rich Result warnings |
 
-Pagination, hreflang, links, structured data and sitemap filters use the same table (for example Pagination Non-200
-and Hreflang Missing Return Links are Issue/High, Links High Crawl Depth is Opportunity/Medium, Sitemaps Orphan URLs is
-Issue/Medium, Structured Data Missing is Opportunity/Low).
+The other tabs use the same table, read row by row from the jar on 2026-12-20. Accessibility has one issue for each WCAG
+level; the original has one for each rule (#445).
 
-The original splits response codes into internal ones (Issue, High) and external ones (Warning, Low). CrawlCraft's
-response-code filters don't split them yet, so all of them get the internal pair.
+Internal and external response codes are issues apart, so a broken link to another site is only a Warning. A change a
+person saved when they were one (0.1.7 and before) goes to both.
 
 ## List mode
 

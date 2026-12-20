@@ -259,6 +259,8 @@ pub struct Scanned {
     pub meta_outside_head: bool,
     /// A canonical link in `<body>`.
     pub canonical_outside_head: bool,
+    /// A robots meta tag isn't in the head.
+    pub robots_outside_head: bool,
     /// A canonical link carrying `hreflang`, `media`, `lang` or `type`, which a canonical must not.
     pub canonical_invalid_attr: bool,
     /// Open Graph tags (`<meta property="og:...">`): (property, content).
@@ -849,7 +851,10 @@ fn meta(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
                 out.meta_descriptions.push(collapse(&content));
             }
             "keywords" => out.meta_keywords.push(collapse(&content)),
-            "robots" | "googlebot" => out.meta_robots.push(collapse(&content)),
+            "robots" | "googlebot" => {
+                out.meta_robots.push(collapse(&content));
+                out.robots_outside_head |= !in_head;
+            }
             "fragment" => out.meta_fragment |= content.trim() == "!",
             _ => {}
         }
@@ -1232,13 +1237,13 @@ mod tests {
         let s = scan(
             r#"<html><head><meta property="og:title" content="T"><meta property="twitter:card" content="summary"></head>
             <body><h2>first</h2><h1><img src="a.png" alt="Logo"></h1><title>late</title>
-            <link rel="canonical" href="/c"><a href="https://other.test/" target="_blank">x</a>
+            <link rel="canonical" href="/c"><meta name="robots" content="noindex"><a href="https://other.test/" target="_blank">x</a>
             <script src="//cdn.test/a.js"></script></body></html>"#,
         );
         assert_eq!(PageAudit::tag(&s.og, "og:title"), Some("T"));
         assert!(s.x_cards_by_property);
         assert_eq!(s.heading_levels.first(), Some(&2));
-        assert!(s.h1_alt_text && s.title_outside_head && s.canonical_outside_head);
+        assert!(s.h1_alt_text && s.title_outside_head && s.canonical_outside_head && s.robots_outside_head);
         assert!(s.links.iter().any(|l| l.blank_unsafe));
         assert!(s.protocol_relative > 0);
     }

@@ -1759,6 +1759,7 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
         title_outside_head: s.title_outside_head,
         meta_outside_head: s.meta_outside_head,
         canonical_outside_head: s.canonical_outside_head,
+        robots_outside_head: s.robots_outside_head,
         canonical_invalid_attr: s.canonical_invalid_attr,
         canonical_relative: s.canonicals.iter().any(|c| Url::parse(c.trim()).is_err()),
         canonical_fragment: s.canonicals.iter().any(|c| c.contains('#')),

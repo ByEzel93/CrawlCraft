@@ -335,6 +335,7 @@ impl TabId {
                 F::NoTranslate,
                 F::UnavailableAfter,
                 F::Refresh,
+                F::OutsideHead,
             ],
             TabId::Social => vec![
                 F::All,
@@ -1842,6 +1843,7 @@ fn directive(f: FilterId, r: &PageRecord) -> bool {
         F::NoTranslate => r.has_directive("notranslate"),
         F::UnavailableAfter => r.has_directive("unavailable_after"),
         F::Refresh => r.meta_refresh.is_some(),
+        F::OutsideHead => r.audit.robots_outside_head,
         _ => false,
     }
 }

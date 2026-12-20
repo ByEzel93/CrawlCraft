@@ -484,12 +484,13 @@ impl Session {
         let segments = o.by_segment && !self.analysis().segments.is_empty();
         let w = self.write_sitemap(images, path)?;
         let (pages, files, at) = (w.pages, w.files, path.display());
+        let left = if w.left_out > 0 { format!(" (left out: {}, too long or on another host)", w.left_out) } else { String::new() };
         let index = files > 1 || segments;
         Ok(match (images, index) {
-            (false, false) => format!("Wrote an XML sitemap of {pages} URLs to {at}"),
-            (true, false) => format!("Wrote an images sitemap of {pages} pages to {at}"),
-            (false, true) => format!("Wrote an XML sitemap of {pages} URLs in {files} files, listed in {at}"),
-            (true, true) => format!("Wrote an images sitemap of {pages} pages in {files} files, listed in {at}"),
+            (false, false) => format!("Wrote an XML sitemap of {pages} URLs to {at}{left}"),
+            (true, false) => format!("Wrote an images sitemap of {pages} pages to {at}{left}"),
+            (false, true) => format!("Wrote an XML sitemap of {pages} URLs in {files} files, listed in {at}{left}"),
+            (true, true) => format!("Wrote an images sitemap of {pages} pages in {files} files, listed in {at}{left}"),
         })
     }
 

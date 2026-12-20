@@ -14,6 +14,8 @@ use crate::session::CrawlData;
 /// The protocol's limits for one file.
 const MAX_URLS: usize = 50_000;
 const MAX_BYTES: usize = 50 * 1024 * 1024;
+/// The protocol's limit for one URL, in characters.
+const MAX_URL_CHARS: usize = 2_048;
 /// The most images one `<url>` may hold; a page with more is listed again with the rest.
 const IMAGES_PER_URL: usize = 1000;
 
@@ -26,6 +28,8 @@ pub struct Written {
     pub pages: usize,
     /// Sitemaps, besides the index that lists them when there are several.
     pub files: usize,
+    /// Listable pages left out: a URL past the protocol's length, or on a host other than most pages'.
+    pub left_out: usize,
 }
 
 /// Writes the sitemap `o` asks for to `path`; with `images`, the images sitemap: its pages are
@@ -42,6 +46,12 @@ fn write_within(data: &CrawlData, a: &Analysis, o: &SitemapExport, images: bool,
     let mut pages: Vec<&PageRecord> = data.records.iter().filter(|r| o.lists(r, images)).collect();
     pages.sort_unstable_by(|a, b| a.address.cmp(&b.address));
     pages.dedup_by(|a, b| a.address == b.address);
+    let before = pages.len();
+    pages.retain(|r| r.address.chars().count() <= MAX_URL_CHARS);
+    // A sitemap lists one host's URLs, the host most pages are on; the index places the files under it.
+    let host = main_host(&pages);
+    pages.retain(|r| host_of(&r.address) == host);
+    let left_out = before - pages.len();
     let found = if images || o.images { page_images(data, o)? } else { HashMap::new() };
     if images {
         pages.retain(|r| !(200..300).contains(&r.status_code) || found.contains_key(r.address.as_str()));
@@ -96,7 +106,7 @@ fn write_within(data: &CrawlData, a: &Analysis, o: &SitemapExport, images: bool,
         index.push_str("</sitemapindex>\n");
         save(path, &index)?;
     }
-    Ok(Written { pages: pages.len(), files: files.len() })
+    Ok(Written { pages: pages.len(), files: files.len(), left_out })
 }
 
 /// A segment's name as part of a file name: lower case, with dashes for anything but letters and
@@ -147,6 +157,20 @@ fn in_root(u: &Url, file: &str) -> Option<String> {
     at.set_fragment(None);
     at.path_segments_mut().ok()?.clear().push(file);
     Some(at.into())
+}
+
+/// The host of `address`, when it has one.
+fn host_of(address: &str) -> Option<String> {
+    Url::parse(address).ok()?.host_str().map(str::to_string)
+}
+
+/// The host most of `pages` are on; a tie goes to the lower name.
+fn main_host(pages: &[&PageRecord]) -> Option<String> {
+    let mut count: HashMap<String, usize> = HashMap::new();
+    for host in pages.iter().filter_map(|r| host_of(&r.address)) {
+        *count.entry(host).or_default() += 1;
+    }
+    count.into_iter().max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0))).map(|(host, _)| host)
 }
 
 /// `sitemap.xml` → `sitemap-2.xml`.
@@ -224,7 +248,7 @@ mod tests {
         let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
         let (o, none) = (SitemapExport::default(), Analysis::default());
         let by_count = write_within(&data, &none, &o, false, &path, 2, MAX_BYTES).expect("written");
-        assert_eq!(by_count, Written { pages: 5, files: 3 });
+        assert_eq!(by_count, Written { pages: 5, files: 3, left_out: 0 });
         let index = read("sitemap.xml");
         assert!(index.contains("<sitemapindex") && index.contains("<loc>https://a.test/sitemap-3.xml</loc>"), "{index}");
         let listed: usize = (1..=3).map(|n| read(&format!("sitemap-{n}.xml")).matches("<loc>").count()).sum();
@@ -255,11 +279,31 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("folder");
         let o = SitemapExport { by_segment: true, ..SitemapExport::default() };
         let w = write(&data, &a, &o, false, &dir.join("sitemap.xml")).expect("written");
-        assert_eq!(w, Written { pages: 3, files: 2 }, "the blog and the rest; the shop has no pages");
+        assert_eq!(w, Written { pages: 3, files: 2, left_out: 0 }, "the blog and the rest; the shop has no pages");
         let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
         assert_eq!(read("sitemap-the-blog.xml").matches("<loc>").count(), 2);
         assert!(read("sitemap-unsegmented.xml").contains("/about"));
         assert!(read("sitemap.xml").contains("<loc>https://a.test/sitemap-the-blog.xml</loc>"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_sitemap_lists_one_host_and_no_url_past_the_protocol_limit() {
+        let mut data = CrawlData::default();
+        let long = format!("https://www.a.test/{}", "x".repeat(2_100));
+        for address in ["https://www.a.test/p1", "https://www.a.test/p2", "https://blog.a.test/p3", long.as_str()] {
+            let mut r = PageRecord::new(address.into(), true, 1);
+            r.kind = crawlcraft_core::page::ContentKind::Html;
+            r.status_code = 200;
+            data.records.push(r);
+        }
+        let dir = std::env::temp_dir().join(format!("crawlcraft-host-sitemap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("folder");
+        let path = dir.join("sitemap.xml");
+        let w = write(&data, &Analysis::default(), &SitemapExport::default(), false, &path).expect("written");
+        assert_eq!(w, Written { pages: 2, files: 1, left_out: 2 }, "the blog's page and the long URL are left out");
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(text.contains("<loc>https://www.a.test/p1</loc>") && !text.contains("blog.a.test") && !text.contains("xxxxx"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1707,12 +1707,55 @@ fn response(f: FilterId, r: &PageRecord, a: &Analysis) -> bool {
     }
 }
 
-/// The URL a refresh value (`"5; url=/next"`) sends to, if it names one.
+/// The URL a refresh value sends to, if it names one: `"5; url=/next"`, `"0;/next"` or `"0; URL = 'x'"`.
+/// Read as the HTML standard does: a delay, an optional `;` or `,`, an optional `url =` prefix, then the URL.
 pub fn refresh_target(value: &str) -> Option<&str> {
-    let i = value.to_ascii_lowercase().find("url=")?;
-    let target = value[i + 4..].trim().trim_matches(|c| c == '\'' || c == '"').trim();
+    let s = value.trim_start().trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+    let s = s.trim_start().trim_start_matches([';', ',']).trim_start();
+    let after_url = s.get(..3).filter(|p| p.eq_ignore_ascii_case("url")).and_then(|_| s[3..].trim_start().strip_prefix('='));
+    let s = after_url.map_or(s, str::trim_start);
+    let target = s.trim_matches(|c| c == '\'' || c == '"').trim();
     (!target.is_empty()).then_some(target)
 }
+---END---
+FILE: crates/core/src/tabs.rs
+---OLD---
+    let refresh_url = |v: &str| v.to_ascii_lowercase().contains("url=");
+---NEW---
+    let refresh_url = |v: &str| refresh_target(v).is_some();
+---END---
+FILE: crates/core/src/tabs.rs
+---OLD---
+        assert!(redirect(&respected, &based), "resolved against the page's base, it goes elsewhere");
+    }
+---NEW---
+        assert!(redirect(&respected, &based), "resolved against the page's base, it goes elsewhere");
+    }
+
+    #[test]
+    fn a_refresh_names_its_target_as_the_html_standard_reads_it() {
+        assert_eq!(refresh_target("0;https://a.test/new/"), Some("https://a.test/new/"), "a bare URL after the delay");
+        assert_eq!(refresh_target("0;https://x.test/?url=/app"), Some("https://x.test/?url=/app"), "a url= inside the target is not the prefix");
+        assert_eq!(refresh_target("0; url = /next"), Some("/next"), "whitespace around the =");
+        assert_eq!(refresh_target("0; URL='/next'"), Some("/next"));
+        assert_eq!(refresh_target("30"), None, "a plain reload names no address");
+        assert_eq!(refresh_target("0; url="), None);
+        let mut bare = page("https://a.test/old", "Old");
+        bare.meta_refresh = Some("0;https://a.test/new/".into());
+        let t = Thresholds::default();
+        let plain = Analysis::compute(&[], &[], &SitemapInfo::default());
+        assert!(matches(TabId::ResponseCodes, FilterId::Response(None, Resp::MetaRefresh), &bare, &plain, &t), "a bare URL refresh is listed as a redirect");
+    }
+---END---
+FILE: MECHANICS.md
+---OLD---
+  is a non-HTML URL blocked by robots.txt; Meta Refresh / HTTP Refresh redirects need `url=` in
+  the tag or `Refresh` header; Redirect Chain is a redirect whose target redirects again,
+---NEW---
+  is a non-HTML URL blocked by robots.txt; Meta Refresh / HTTP Refresh redirects need a URL after
+  the delay in the tag or `Refresh` header, with or without `url=`, as the HTML standard reads it;
+  Redirect Chain is a redirect whose target redirects again,
+---END---
 
 /// Whether `r`'s meta refresh reloads the page itself: no URL, a `#fragment` of it, or a URL that
 /// resolves (against its `<base href>`, as a browser goes) to its own.

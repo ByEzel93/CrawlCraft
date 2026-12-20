@@ -292,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn hosts_that_are_due_come_back_in_the_order_they_were_held_not_queued() {
+    fn a_held_host_due_earlier_is_asked_first_though_queued_later() {
         let now = Instant::now();
         let mut t = limited(B, now);
         t.note(A, Answer::RateLimited(None), &CrawlConfig::default(), 0.0, now + STEP);
@@ -300,7 +300,7 @@ mod tests {
         q.extend([page(A, 1), page(B, 1)]);
         assert_eq!(pop_url(&mut q, &mut t, now), None);
         let late = now + Duration::from_secs(60);
-        assert_eq!(pop_url(&mut q, &mut t, late), Some(url(B, 1)), "B was held first");
+        assert_eq!(pop_url(&mut q, &mut t, late), Some(url(B, 1)), "B is due first, though A was queued first");
         assert_eq!(pop_url(&mut q, &mut t, late), Some(url(A, 1)));
     }
 

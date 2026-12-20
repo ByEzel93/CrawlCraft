@@ -676,6 +676,14 @@ impl Session {
 
     fn spawn_workers(&mut self) -> Result<(), String> {
         let config = self.lock().run.clone();
+        // A proxy that can't be used stops the crawl from starting, rather than sending its requests direct.
+        if let Err(e) = fetch::agent(&config) {
+            let mut s = self.lock();
+            s.state = SpiderState::Idle;
+            s.queue.clear();
+            s.ended = Some(Instant::now());
+            return Err(e);
+        }
         // JavaScript mode needs a browser; without one the crawl doesn't start, and says why.
         let renderer = match config.render.mode {
             Rendering::JavaScript => match Renderer::launch(&config) {
@@ -1031,7 +1039,9 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
             Next::Job(boxed) => {
                 let (mut job, config, start) = *boxed;
                 if agent.as_ref().is_none_or(|(ua, _)| ua != &config.user_agent) {
-                    agent = Some((config.user_agent.clone(), fetch::agent(&config)));
+                    // Built from the same settings as when the crawl started, so this can't fail then.
+                    let Ok(client) = fetch::agent(&config) else { return };
+                    agent = Some((config.user_agent.clone(), client));
                 }
                 let Some((_, a)) = agent.as_ref() else { return };
                 if job.role == Role::Discover {

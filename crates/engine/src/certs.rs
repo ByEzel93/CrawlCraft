@@ -120,7 +120,7 @@ pub fn discover(address: &str, system: &SystemSettings) -> Result<Shown, String>
     }
     // Asked as a crawl would ask, so the answer is the one a crawl gets.
     let config = CrawlConfig { system: system.clone(), ..CrawlConfig::default() };
-    let trusted = crate::fetch::get(&crate::fetch::agent(&config), url.as_str(), config.max_body_bytes, &[]).is_ok();
+    let trusted = crate::fetch::get(&crate::fetch::agent(&config)?, url.as_str(), config.max_body_bytes, &[]).is_ok();
     Ok(Shown { chain: ders.iter().map(|d| describe(d)).collect::<Result<_, _>>()?, trusted })
 }
 

@@ -77,7 +77,7 @@ pub use theme::Theme;
 use widgets::TableState;
 
 /// Lower window tabs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DetailTab {
     UrlDetails,
     Inlinks,
@@ -236,7 +236,8 @@ pub struct Shell {
     search_read: table_search::Read,
     pub search_window: Option<table_search::Draft>,
     /// Text in the lower pane's and the right pane's search fields.
-    pub detail_search: String,
+    /// The search fields of the lower tables.
+    lower_searches: HashMap<table_search::Place, table_search::Lower>,
     pub overview_search: String,
     pub tables: HashMap<TabId, TableState>,
     /// The main table shows its URLs as a tree of sites and folders.
@@ -351,7 +352,7 @@ impl Default for Shell {
             search: String::new(),
             search_read: table_search::Read::default(),
             search_window: None,
-            detail_search: String::new(),
+            lower_searches: HashMap::new(),
             overview_search: String::new(),
             tables: HashMap::new(),
             tree_view: false,
@@ -604,7 +605,8 @@ impl Shell {
         urls: &[String],
         make: impl FnOnce(&crawlcraft_engine::session::CrawlData, &crawlcraft_core::AnalysisOptions) -> details::TextRows,
     ) -> Arc<details::TextRows> {
-        let key = (self.detail_tab, self.session.view_generation(), urls.to_vec(), self.detail_needle(), self.detail_table.sort);
+        let place = self.lower_place();
+        let key = (self.detail_tab, self.session.view_generation(), urls.to_vec(), self.lower_text(place), self.detail_table.sort);
         if let Some((k, rows)) = &self.detail_rows
             && *k == key
         {
@@ -612,7 +614,7 @@ impl Shell {
         }
         let analysis = self.analysis();
         let found = self.session.with_data(|d| make(d, &analysis.options));
-        let rows = Arc::new(details::arranged(found, &key.3, key.4));
+        let rows = Arc::new(details::arranged(found, &self.lower_searched(place), key.4));
         self.detail_rows = Some((key, rows.clone()));
         rows
     }
@@ -661,14 +663,15 @@ impl Shell {
         }
     }
 
-    /// What the lower search field asks for, in lower case.
-    pub(crate) fn detail_needle(&self) -> String {
-        self.detail_search.trim().to_lowercase()
+    /// The lower table that is open, or the first when a tab has two.
+    pub(crate) fn lower_place(&self) -> table_search::Place {
+        let tab = self.detail_tab;
+        if link_panes::by_anchor(self, tab) { table_search::Place::Anchors(tab) } else { table_search::Place::Tab(tab) }
     }
 
     /// Forgets the lower table's selection when it shows something else.
     pub fn detail_context(&mut self, (tab, urls): (DetailTab, Vec<String>)) {
-        let context = (tab, urls, self.detail_needle());
+        let context = (tab, urls, self.lower_text(self.lower_place()));
         if self.detail_context.as_ref() != Some(&context) {
             // Another tab has other columns.
             if self.detail_context.as_ref().is_some_and(|c| c.0 != tab) {

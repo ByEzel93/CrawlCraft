@@ -55,17 +55,20 @@ fn has(e: &LanguageError, needle: &str) -> bool {
 /// The errors of the selected URLs, in the chosen part of the page.
 pub fn details(shell: &mut Shell, mut urls: Vec<String>) -> Arc<Vec<OnPage>> {
     urls.truncate(MAX_URLS);
-    let key = (shell.session.view_generation(), urls, shell.proofing.section, shell.detail_needle(), shell.detail_table.sort);
+    let key = (shell.session.view_generation(), urls, shell.proofing.section, shell.lower_text(shell.lower_place()), shell.detail_table.sort);
     if let Some((k, rows)) = &shell.proofing.details
         && *k == key
     {
         return rows.clone();
     }
     let mut rows = shell.session.with_data(|d| proofing::on_pages(key.1.iter().filter_map(|u| d.get(u))));
-    rows.retain(|r| key.2.is_none_or(|s| r.error.section == s) && has(&r.error, &key.3));
-    if key.4.is_some_and(|s| s.0 == 4) {
+    let search = shell.lower_searched(shell.lower_place());
+    rows.retain(|r| key.2.is_none_or(|s| r.error.section == s));
+    // Suggestions are looked up only when something goes by them.
+    if search.reads(4) || key.4.is_some_and(|s| s.0 == 4) {
         proofing::look_up(rows.iter().map(|r| (r.language.as_str(), &r.error)));
     }
+    rows.retain(|r| search.wants(|col| cell(r, col)));
     sort_by_column(&mut rows, key.4, cell);
     let rows = Arc::new(rows);
     shell.proofing.details = Some((key, rows.clone()));

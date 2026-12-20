@@ -7,11 +7,11 @@ use crawlcraft_core::{LinkKind, LinkOrigin};
 use crawlcraft_engine::{LINK_HEADERS, LinkGroup, LinkRow, LinkTable, LinkView, links};
 use egui::{self, Rect, Ui, pos2};
 
-use crate::Shell;
-use crate::details::{Rows, TextRows, arranged, table_of};
+use crate::details::{Rows, TextRows, arranged, link_table, table_of};
 use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{self, RowSelection, TableState};
+use crate::{DetailTab, Shell};
 
 /// The most rows the lower table shows; Export writes them all.
 const SHOWN: usize = 5000;
@@ -37,6 +37,11 @@ impl State {
 
 pub fn has_anchors(table: LinkTable) -> bool {
     matches!(table, LinkTable::Inlinks | LinkTable::Outlinks)
+}
+
+/// Whether the tab lists anchor texts now.
+pub fn by_anchor(shell: &Shell, tab: DetailTab) -> bool {
+    link_table(tab).is_some_and(|t| has_anchors(t) && shell.links.view(t).by_anchor)
 }
 
 /// A cell in the interface language: the page's own texts stay as they are.
@@ -137,22 +142,25 @@ fn kind_name(k: LinkKind) -> String {
 fn rows(shell: &mut Shell, table: LinkTable, urls: &[String], anchor: Option<&str>) -> Arc<Vec<LinkRow>> {
     let view = shell.links.view(table);
     let sort = if anchor.is_some() { shell.links.below.0.sort } else { shell.detail_table.sort };
-    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.detail_needle(), view, anchor.map(str::to_string), sort);
+    let place = shell.lower_place();
+    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.lower_text(place), view, anchor.map(str::to_string), sort);
     if let Some((k, rows)) = &shell.links.rows
         && *k == key
     {
         return rows.clone();
     }
-    let needle = &key.3;
+    let search = shell.lower_searched(place);
+    // The search field is that of the anchor texts when these are the links of one.
+    let searching = anchor.is_none() && search.on();
     let found = shell.session.with_data(|d| {
         // The first rows of the whole list in this order, not the first rows put in order.
-        let limit = if sort.is_none() && (anchor.is_some() || needle.is_empty()) { SHOWN } else { usize::MAX };
+        let limit = if sort.is_none() && !searching { SHOWN } else { usize::MAX };
         let mut all = match anchor {
             Some(text) => links::with_anchor(d, table, urls, &view, text, limit),
             None => links::rows(d, table, urls, &view, limit),
         };
-        if anchor.is_none() && !needle.is_empty() {
-            all.retain(|l| (0..LINK_HEADERS.len()).any(|c| cell(l, c).to_lowercase().contains(needle)));
+        if searching {
+            all.retain(|l| search.wants(|c| cell(l, c)));
         }
         widgets::sort_by_column(&mut all, sort, cell);
         all.truncate(SHOWN);
@@ -165,7 +173,8 @@ fn rows(shell: &mut Shell, table: LinkTable, urls: &[String], anchor: Option<&st
 
 fn anchors(shell: &mut Shell, table: LinkTable, urls: &[String]) -> Arc<TextRows> {
     let view = shell.links.view(table);
-    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.detail_needle(), view, None, shell.detail_table.sort);
+    let place = shell.lower_place();
+    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.lower_text(place), view, None, shell.detail_table.sort);
     if let Some((k, rows)) = &shell.links.anchors
         && *k == key
     {
@@ -183,7 +192,7 @@ fn anchors(shell: &mut Shell, table: LinkTable, urls: &[String]) -> Arc<TextRows
         }
         cells
     };
-    let rows = Arc::new(arranged(found.iter().map(text).collect(), &key.3, key.6));
+    let rows = Arc::new(arranged(found.iter().map(text).collect(), &shell.lower_searched(place), key.6));
     shell.links.anchors = Some((key, rows.clone()));
     rows
 }
@@ -210,7 +219,7 @@ pub fn body(shell: &mut Shell, ui: &mut Ui, table: LinkTable) -> usize {
     let middle = (full.top() + full.height() * 0.55).round();
     let part = |ui: &mut Ui, r: Rect| ui.new_child(egui::UiBuilder::new().max_rect(r));
     let mut top = part(ui, Rect::from_min_max(full.min, pos2(full.right(), middle)));
-    let n = table_of(shell, &mut top, &Rows::Anchors(table, found.clone()), true);
+    let n = table_of(shell, &mut top, &Rows::Anchors(found.clone()), true);
 
     let bar = Rect::from_min_max(pos2(full.left(), middle), pos2(full.right(), middle + 24.0));
     let chosen = shell.detail_selection.focus.and_then(|i| found.get(i)).and_then(|r| r.first().cloned());

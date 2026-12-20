@@ -1474,6 +1474,18 @@ From the original's settings classes, its texts and its checker's bytecode; the 
   OK writes the rules into the field (jar).
 - Ours: the table follows while typing (the original waits for Enter), and rules may be about a hidden column.
 
+## Searching the lower tables
+
+- Each lower table has a search field of its own, with the same texts and rules as the main table's; the rules are
+  about the table's columns. HTTP Headers searches both its tables at once (ours). The n-grams and the pages beside them
+  have a field each, and so have the links and the anchor texts of Inlinks and Outlinks (jar).
+- A plain text looks in one column (jar): Inlinks `From`; Outlinks, Resources and Image Details `To`; URL Details `Name`;
+  HTTP Headers `Header Name`; Cookies `Cookie Name`; Chrome Console Log `Description`; Rendered Page `Resource`;
+  Duplicate Details the duplicate's address; anchors the anchor text; N-grams the n-gram or the page's URL. In
+  Accessibility Details and PageSpeed Details it's the first column of the table on the right; their trees stay whole.
+- Spelling & Grammar Details (the error's text) and Structured Data Details (a plain search of the tree) have no field
+  in the original.
+
 ## Site Structure and Response Times tabs
 
 From the original's panel classes and texts.

@@ -392,4 +392,13 @@ mod tests {
     fn deb_installs_a_copyright_file() {
         assert!(LINUX_PACKAGE.contains("usr/share/doc/crawlcraft/copyright"));
     }
+
+    /// Release builds take these from the file, so a missing one is found here rather than in Finder.
+    #[test]
+    fn info_plist_declares_its_versions() {
+        let plist = include_str!("../macos/Info.plist");
+        for key in ["CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion"] {
+            assert!(plist.contains(&format!("<key>{key}</key>")), "Info.plist lacks {key}");
+        }
+    }
 }

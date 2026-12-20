@@ -184,7 +184,16 @@ pub fn tick(shell: &mut Shell, ctx: &Context) {
     }
     shell.library.last_state = Some(state);
     if ctx.input(|i| i.viewport().close_requested()) {
+        let active = shell.state() == SpiderState::Active;
+        if active {
+            // Cancel the close, stop the crawl, save it, then close again.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            shell.run(Command::Stop);
+        }
         save_if_changed(shell);
+        if active {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
     }
     list_window(shell, ctx);
     rename_window(shell, ctx);

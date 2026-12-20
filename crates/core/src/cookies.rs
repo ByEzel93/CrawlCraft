@@ -131,7 +131,7 @@ impl Jar {
     pub fn store(&mut self, url: &url::Url, headers: &[(String, String)], now: chrono::DateTime<chrono::Utc>) {
         let Some(host) = url.host_str().map(str::to_ascii_lowercase) else { return };
         let https = url.scheme() == "https";
-        for c in from_headers(headers).into_iter().filter(|c| !c.name.is_empty() && c.name.len() + c.value.len() <= MAX_BYTES && (https || !c.secure)) {
+        for c in from_headers(headers).into_iter().filter(|c| !c.name.is_empty() && c.name.len() + c.value.len() <= MAX_BYTES && (https || !c.secure) && prefix_allows(c, https)) {
             let attr = c.domain.trim_start_matches('.').to_ascii_lowercase();
             // A host that is a public suffix itself can set a cookie for itself alone.
             let host_only = attr.is_empty() || (attr == host && is_public_suffix(&attr));

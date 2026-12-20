@@ -14,11 +14,14 @@ use crawlcraft_core::{Analysis, FilterId, Indexability, TabId, Thresholds};
 use crawlcraft_engine::issues::{self, Issue, IssueChanges, IssueKind, Priority};
 use crawlcraft_engine::segments::View;
 
+/// The view generation and the person's issue changes, which the issue list depends on.
+type IssueKey = (u64, IssueChanges);
+
 /// What the widgets keep between frames. Each value is kept while the data it was worked out
 /// from stays the same: the view generation, and for issues also the person's issue changes.
 #[derive(Default)]
 pub struct Cache {
-    issues: Option<((u64, IssueChanges), Arc<Vec<Issue>>)>,
+    issues: Option<(IssueKey, Arc<Vec<Issue>>)>,
     non_indexable: Option<(u64, Vec<usize>)>,
 }
 

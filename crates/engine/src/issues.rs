@@ -339,7 +339,12 @@ pub fn all(counts: &FilterCounts, config: &CrawlConfig) -> Vec<Issue> {
         .iter()
         .map(|&(tab, filter, kind, priority)| {
             let urls = counts.get(tab, filter);
-            let all = counts.get(tab, FilterId::All).max(1);
+            // A side's Response Codes issue is a share of the URLs on that side; the rest are a share of all.
+            let base = match (tab, filter.response_parts()) {
+                (TabId::ResponseCodes, Some((Some(side), _))) => FilterId::response(Some(side), Resp::All),
+                _ => FilterId::All,
+            };
+            let all = counts.get(tab, base).max(1);
             let change = config.issue_changes.get(&tab_id(tab, filter));
             Issue {
                 name: format!("{}: {}", tab.title(), filter.label(tab, &config.thresholds)),
@@ -361,7 +366,7 @@ pub fn all(counts: &FilterCounts, config: &CrawlConfig) -> Vec<Issue> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crawlcraft_core::{Analysis, PageRecord};
+    use crawlcraft_core::{Analysis, PageRecord, SitemapInfo};
 
     #[test]
     fn changes_count_in_every_list() {
@@ -401,5 +406,31 @@ mod tests {
         }
         let lines = include_str!("../data/issue-help.tsv").lines().filter(|l| !l.starts_with('#')).count();
         assert_eq!(lines, RULES.len(), "help for something that is no issue");
+    }
+
+    #[test]
+    fn a_sides_redirect_issue_is_a_share_of_that_side() {
+        let page = |addr: &str, internal: bool, status_code: u16, redirect: Option<&str>| {
+            let mut r = PageRecord::new(addr.into(), internal, 0);
+            r.status_code = status_code;
+            r.redirect_url = redirect.map(str::to_string);
+            r
+        };
+        let records = [
+            page("https://s/x", true, 301, Some("https://s/y")),
+            page("https://s/y", true, 301, Some("https://s/x")),
+            page("https://s/a", true, 200, None),
+            page("https://s/b", true, 200, None),
+            page("https://s/e1", false, 200, None),
+            page("https://s/e2", false, 200, None),
+        ];
+        let config = CrawlConfig::default();
+        let analysis = Analysis::compute(&records, &[], &SitemapInfo::default());
+        let counts = FilterCounts::compute(&records, &analysis, &config.thresholds);
+        let loops = all(&counts, &config)
+            .into_iter()
+            .find(|i| i.filter == FilterId::response(Some(Side::Internal), Resp::RedirectLoop))
+            .expect("the internal loop issue");
+        assert_eq!((loops.urls, loops.percent), (2, 50.0), "2 of the 4 internal URLs, not of all 6");
     }
 }

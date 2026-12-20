@@ -389,7 +389,6 @@ mod tests {
     fn deb_installs_a_copyright_file() {
         assert!(LINUX_PACKAGE.contains("usr/share/doc/crawlcraft/copyright"));
     }
-    }
 
     /// Release builds take these from the file, so a missing one is found here rather than in Finder.
     #[test]

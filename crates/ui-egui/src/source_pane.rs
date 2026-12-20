@@ -209,7 +209,10 @@ fn side(shell: &mut Shell, ui: &mut Ui, r: &PageRecord, i: usize, kept: bool) {
     let s = &mut shell.source;
     let Some(code) = s.sides.get_mut(i).and_then(Option::as_mut) else {
         let why = match (kept, kind) {
-            (false, _) => ["The original HTML isn't kept with this configuration", "The rendered HTML isn't kept with this configuration"].get(i).copied().unwrap_or_default(),
+            (false, _) => ["The original HTML isn't kept with this configuration", "The rendered HTML isn't kept with this configuration"]
+                .get(i)
+                .copied()
+                .unwrap_or_default(),
             (true, PageFile::Source) => "No HTML was kept for this URL.",
             _ => "The page has no visible content",
         };

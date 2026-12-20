@@ -1,6 +1,10 @@
 //! Engine integration tests against a small local HTTP server.
 
-#![allow(clippy::expect_used, clippy::indexing_slicing, reason = "test helpers: a failed setup step should panic and fail the test, and a reply's JSON is read by key")]
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test helpers: a failed setup step should panic and fail the test, and a reply's JSON is read by key"
+)]
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;

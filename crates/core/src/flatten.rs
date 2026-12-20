@@ -71,7 +71,8 @@ pub fn flatten(snapshot: &Value, shadow: bool, iframes: bool) -> Option<String> 
             Step::Node(d, n) => (d, n),
         };
         let Some(node) = node_of(&docs, d, n) else { continue };
-        let children = |d: usize, n: usize| node_of(&docs, d, n).map(|n| n.children.as_slice()).unwrap_or_default().iter().rev().map(move |&c| Step::Node(d, c));
+        let children =
+            |d: usize, n: usize| node_of(&docs, d, n).map(|n| n.children.as_slice()).unwrap_or_default().iter().rev().map(move |&c| Step::Node(d, c));
         // A shadow root's nodes left out, or its slots: only what they hold from outside is written.
         if node.shadow && (!shadow || node.name == "slot") {
             steps.extend(children(d, n));

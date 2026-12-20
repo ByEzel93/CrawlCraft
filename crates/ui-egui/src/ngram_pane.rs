@@ -145,7 +145,10 @@ impl Rows {
     }
 
     fn export(&self, headers: &[&str]) -> Table {
-        Table { headers: headers.iter().map(|h| (*h).to_string()).collect(), rows: self.shown.iter().filter_map(|&i| self.all.get(i)).map(|row| row.0.clone()).collect() }
+        Table {
+            headers: headers.iter().map(|h| (*h).to_string()).collect(),
+            rows: self.shown.iter().filter_map(|&i| self.all.get(i)).map(|row| row.0.clone()).collect(),
+        }
     }
 }
 
@@ -333,8 +336,14 @@ fn list_pages(shell: &mut Shell, ctx: &egui::Context, urls: &[String]) {
 }
 
 fn show_cloud(s: &mut State, ui: &mut Ui) {
-    let mut words: Vec<(usize, &str, u32)> =
-        s.grams.shown.iter().enumerate().filter_map(|(row, &i)| s.grams.all.get(i).map(|(cells, counts)| (row, cells.first().map_or("", String::as_str), counts.uses(s.source)))).filter(|w| w.2 > 0).collect();
+    let mut words: Vec<(usize, &str, u32)> = s
+        .grams
+        .shown
+        .iter()
+        .enumerate()
+        .filter_map(|(row, &i)| s.grams.all.get(i).map(|(cells, counts)| (row, cells.first().map_or("", String::as_str), counts.uses(s.source))))
+        .filter(|w| w.2 > 0)
+        .collect();
     words.sort_by(|a, b| b.2.cmp(&a.2).then(a.1.cmp(b.1)));
     words.truncate(word_cloud::WORDS);
     let given: Vec<(&str, u32)> = words.iter().map(|w| (w.1, w.2)).collect();

@@ -239,7 +239,11 @@ pub(crate) fn columns(ui: &Ui, body: Rect, rows: &[(String, Vec<usize>)], colour
             plot.min.y += 16.0;
         }
         let at = pos2(x, plot.top() - 18.0);
-        p.rect_filled(Rect::from_min_size(at + vec2(0.0, 2.0), vec2(10.0, 10.0)), 2.0, colours.get(i.checked_rem(colours.len()).unwrap_or(0)).copied().unwrap_or(Color32::TRANSPARENT));
+        p.rect_filled(
+            Rect::from_min_size(at + vec2(0.0, 2.0), vec2(10.0, 10.0)),
+            2.0,
+            colours.get(i.checked_rem(colours.len()).unwrap_or(0)).copied().unwrap_or(Color32::TRANSPARENT),
+        );
         x += text.size().x + 26.0;
         p.galley(at + vec2(14.0, 0.0), text, Theme::c().text);
     }

@@ -35,9 +35,8 @@ pub fn compute(records: &[PageRecord], links: &[LinkRecord], max_redirects: usiz
     if scored.is_empty() {
         return HashMap::new();
     }
-    let outlinks: Vec<usize> = (0..nodes.len())
-        .map(|i| g.out.get(i).map_or(0, |links| links.iter().map(|&t| g.final_target(t)).collect::<HashSet<_>>().len()))
-        .collect();
+    let outlinks: Vec<usize> =
+        (0..nodes.len()).map(|i| g.out.get(i).map_or(0, |links| links.iter().map(|&t| g.final_target(t)).collect::<HashSet<_>>().len())).collect();
     let from: Vec<Vec<usize>> = scored.iter().map(|&t| g.senders(t, max_redirects)).collect();
     let base = (1.0 - DAMPING) / scored.len() as f64;
     let mut score = vec![0.0; nodes.len()];
@@ -49,10 +48,7 @@ pub fn compute(records: &[PageRecord], links: &[LinkRecord], max_redirects: usiz
     for _ in 0..ROUNDS {
         let mut next = vec![0.0; nodes.len()];
         for (&t, senders) in scored.iter().zip(&from) {
-            let passed: f64 = senders
-                .iter()
-                .map(|&s| score.get(s).copied().unwrap_or(0.0) / outlinks.get(s).copied().unwrap_or(0).max(1) as f64)
-                .sum();
+            let passed: f64 = senders.iter().map(|&s| score.get(s).copied().unwrap_or(0.0) / outlinks.get(s).copied().unwrap_or(0).max(1) as f64).sum();
             if let Some(slot) = next.get_mut(t) {
                 *slot = base + DAMPING * passed;
             }

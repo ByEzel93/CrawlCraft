@@ -434,7 +434,8 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
     if let (DetailTab::DuplicateDetails, Rows::Shared(found)) = (shell.detail_tab, rows) {
         for (col, label) in [(0, "Open Address in Browser"), (1, "Open Duplicate Address in Browser")] {
             if ui.button(tr(label)).clicked() {
-                let mut urls: Vec<&str> = shell.detail_selection.rows.iter().filter_map(|&r| found.get(r)).filter_map(|r| r.get(col)).map(String::as_str).collect();
+                let mut urls: Vec<&str> =
+                    shell.detail_selection.rows.iter().filter_map(|&r| found.get(r)).filter_map(|r| r.get(col)).map(String::as_str).collect();
                 urls.dedup();
                 crate::widgets::open_in_browser(ui.ctx(), &urls);
             }

@@ -193,7 +193,8 @@ fn listed(shell: &mut Shell, found: &[Found]) -> Arc<Vec<usize>> {
     {
         return rows.clone();
     }
-    let mut rows: Vec<usize> = (0..found.len()).filter(|&i| found.get(i).is_some_and(|f| key.1.is_none_or(|k| f.error.kind == k) && has(&f.error, &key.2))).collect();
+    let mut rows: Vec<usize> =
+        (0..found.len()).filter(|&i| found.get(i).is_some_and(|f| key.1.is_none_or(|k| f.error.kind == k) && has(&f.error, &key.2))).collect();
     if let Some((col, asc)) = key.3 {
         match col {
             0 => rows.sort_by_cached_key(|&i| found.get(i).map(|f| f.error.text.to_lowercase())),

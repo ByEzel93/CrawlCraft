@@ -147,7 +147,9 @@ impl CodeText {
         let mut job = LayoutJob::default();
         let mut cuts = vec![part.start, part.end];
         let first = self.inks.partition_point(|i| i.0 <= part.start).saturating_sub(1);
-        cuts.extend(self.inks.get(first.min(self.inks.len())..).unwrap_or_default().iter().map(|i| i.0).take_while(|&at| at < part.end).filter(|&at| at > part.start));
+        cuts.extend(
+            self.inks.get(first.min(self.inks.len())..).unwrap_or_default().iter().map(|i| i.0).take_while(|&at| at < part.end).filter(|&at| at > part.start),
+        );
         let from = self.hits.partition_point(|h| h.end <= part.start);
         let hits = || self.hits.get(from..).unwrap_or_default().iter().enumerate().take_while(|(_, h)| h.start < part.end);
         cuts.extend(hits().flat_map(|(_, h)| [h.start, h.end]).filter(|at| part.contains(at)));
@@ -248,7 +250,13 @@ fn inks(html: &str) -> Vec<(usize, Ink)> {
         // What a script or style holds is no HTML.
         if matches!(name.as_str(), "script" | "style") {
             let closing = format!("</{name}");
-            at = html.as_bytes().get(end..).unwrap_or_default().windows(closing.len()).position(|w| w.eq_ignore_ascii_case(closing.as_bytes())).map_or(html.len(), |i| end + i);
+            at = html
+                .as_bytes()
+                .get(end..)
+                .unwrap_or_default()
+                .windows(closing.len())
+                .position(|w| w.eq_ignore_ascii_case(closing.as_bytes()))
+                .map_or(html.len(), |i| end + i);
         }
     }
     out

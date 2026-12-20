@@ -327,7 +327,8 @@ impl<'g> Page<'g> {
         let id = &p["requestId"];
         match event["method"].as_str()? {
             "Fetch.requestPaused"
-                if self.blocked.iter().any(|b| p.field("resourceType") == b.as_str()) || p.field("request").field("url").as_str().is_some_and(|u| u.ends_with(FAVICON)) =>
+                if self.blocked.iter().any(|b| p.field("resourceType") == b.as_str())
+                    || p.field("request").field("url").as_str().is_some_and(|u| u.ends_with(FAVICON)) =>
             {
                 Some(("Fetch.failRequest", json!({ "requestId": id, "errorReason": "BlockedByClient" })))
             }

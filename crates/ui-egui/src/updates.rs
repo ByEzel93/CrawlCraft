@@ -98,7 +98,8 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
     let tag = v.field("tag_name").as_str().ok_or("The release has no tag.")?.to_string();
     let version = tag.trim_start_matches(['v', 'V']).to_string();
     parse_version(&version).ok_or("The release's tag isn't a version.")?;
-    let assets = v.field("assets")
+    let assets = v
+        .field("assets")
         .as_array()
         .map(|a| {
             a.iter()

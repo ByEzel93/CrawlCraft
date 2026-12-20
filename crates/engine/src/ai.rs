@@ -349,7 +349,8 @@ fn pause(f: &Fetched, v: &Value) -> Duration {
 fn read(v: &Value, provider: Provider, kind: Kind) -> Result<Answer, String> {
     match kind {
         Kind::Embeddings => {
-            let list = [v.field("data").field(0).field("embedding"), v.field("embedding").field("values"), v.field("embedding")].into_iter().find_map(Value::as_array);
+            let list =
+                [v.field("data").field(0).field("embedding"), v.field("embedding").field("values"), v.field("embedding")].into_iter().find_map(Value::as_array);
             let numbers: Vec<f32> = list.into_iter().flatten().filter_map(Value::as_f64).map(|n| n as f32).collect();
             if numbers.is_empty() { Err("The answer holds no embedding".into()) } else { Ok(Answer::Embedding(numbers)) }
         }
@@ -370,15 +371,28 @@ fn text(v: &Value, provider: Provider) -> Result<Answer, String> {
     let (text, end, refused) = match provider {
         Provider::OpenAi => {
             let c = v.field("choices").field(0);
-            (c.field("message").field("content").as_str().unwrap_or_default().to_string(), c.field("finish_reason"), c.field("message").field("refusal").as_str())
+            (
+                c.field("message").field("content").as_str().unwrap_or_default().to_string(),
+                c.field("finish_reason"),
+                c.field("message").field("refusal").as_str(),
+            )
         }
         Provider::Gemini => {
             let c = v.field("candidates").field(0);
             // Its thoughts come as parts too, when asked for.
-            (parts(c.field("content").field("parts"), |p| p.field("thought") != true), c.field("finishReason"), v.field("promptFeedback").field("blockReason").as_str())
+            (
+                parts(c.field("content").field("parts"), |p| p.field("thought") != true),
+                c.field("finishReason"),
+                v.field("promptFeedback").field("blockReason").as_str(),
+            )
         }
         Provider::Anthropic => {
-            let why = v.field("stop_details").field("explanation").as_str().or_else(|| v.field("stop_details").field("category").as_str()).unwrap_or("no reason given");
+            let why = v
+                .field("stop_details")
+                .field("explanation")
+                .as_str()
+                .or_else(|| v.field("stop_details").field("category").as_str())
+                .unwrap_or("no reason given");
             (parts(&v["content"], |p| p["type"] == "text"), &v["stop_reason"], (v["stop_reason"] == "refusal").then_some(why))
         }
         Provider::Ollama => (v["response"].as_str().unwrap_or_default().to_string(), &v["done_reason"], None),

@@ -101,11 +101,11 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     state.ensure(&widths);
     let mut order: Vec<usize> = (0..rows.len()).collect();
     if let Some((col, asc)) = state.sort {
-        let number = |i: usize| rows[i].cells(view).get(col).and_then(|c| c.parse::<f64>().ok()).unwrap_or(0.0);
+        let number = |i: usize| rows.get(i).and_then(|r| r.cells(view).get(col)?.parse::<f64>().ok()).unwrap_or(0.0);
         // Each name is lowercased once, not once per comparison.
         let lower: Vec<String> = if col == 0 { rows.iter().map(|r| name(r).to_lowercase()).collect() } else { Vec::new() };
         order.sort_by(|&x, &y| {
-            let o = if col == 0 { lower[x].cmp(&lower[y]) } else { number(x).total_cmp(&number(y)) };
+            let o = if col == 0 { lower.get(x).cmp(&lower.get(y)) } else { number(x).total_cmp(&number(y)) };
             if asc { o } else { o.reverse() }
         });
     }

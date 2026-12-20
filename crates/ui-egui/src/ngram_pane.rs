@@ -132,8 +132,10 @@ impl Rows {
         if self.made.as_ref() == Some(&now) {
             return false;
         }
-        let fits = |(cells, counts): &(Vec<String>, Counts)| (source.is_none() || counts.uses(source) > 0) && search.wants(|c| cells[c].clone());
-        self.shown = (0..self.all.len()).filter(|&i| fits(&self.all[i])).collect();
+        let fits = |(cells, counts): &(Vec<String>, Counts)| {
+            (source.is_none() || counts.uses(source) > 0) && search.wants(|c| cells.get(c).cloned().unwrap_or_default())
+        };
+        self.shown = (0..self.all.len()).filter(|&i| self.all.get(i).is_some_and(fits)).collect();
         // Equal rows follow the first column.
         self.shown.sort_by(|&a, &b| self.all.get(a).map(|row| &row.0).cmp(&self.all.get(b).map(|row| &row.0)));
         widgets::sort_by_column(&mut self.shown, sort, |&i, col| self.all.get(i).and_then(|row| row.0.get(col)).cloned().unwrap_or_default());

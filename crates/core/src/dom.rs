@@ -91,7 +91,7 @@ impl Dom {
                     in_head = false;
                 }
                 if open.get(&name).is_some_and(|&n| n > 0)
-                    && let Some(p) = stack.iter().rposition(|&n| dom.nodes[n].tag == name)
+                    && let Some(p) = stack.iter().rposition(|&n| dom.node(n).tag == name)
                     && p > 0
                 {
                     close_to(&dom, &mut stack, &mut open, p);
@@ -273,12 +273,12 @@ impl Dom {
                 Step::Open(id) => id,
                 Step::Close(id) => {
                     s.push_str("</");
-                    s.push_str(&self.nodes[id].tag);
+                    s.push_str(&self.node(id).tag);
                     s.push('>');
                     continue;
                 }
             };
-            let n = &self.nodes[id];
+            let n = self.node(id);
             if n.tag.is_empty() {
                 s.push_str(&escape(&n.text, false));
                 continue;
@@ -373,7 +373,7 @@ fn implicit_close(dom: &Dom, stack: &mut Vec<usize>, open: &mut HashMap<String, 
     if !ended_by(name).iter().any(|t| open.get(*t).is_some_and(|&n| n > 0)) {
         return;
     }
-    if let Some(i) = implied_end(stack.iter().map(|&n| dom.nodes[n].tag.as_str()), name) {
+    if let Some(i) = implied_end(stack.iter().map(|&n| dom.node(n).tag.as_str()), name) {
         close_to(dom, stack, open, i);
     }
 }
@@ -381,7 +381,7 @@ fn implicit_close(dom: &Dom, stack: &mut Vec<usize>, open: &mut HashMap<String, 
 /// Pops the open elements from stack index `at` up, and takes them out of the per-name counts.
 fn close_to(dom: &Dom, stack: &mut Vec<usize>, open: &mut HashMap<String, usize>, at: usize) {
     for n in stack.drain(at..) {
-        if let Some(c) = open.get_mut(&dom.nodes[n].tag) {
+        if let Some(c) = open.get_mut(&dom.node(n).tag) {
             *c -= 1;
         }
     }
@@ -594,27 +594,29 @@ mod css {
                     let kids: Vec<usize> = node.children.iter().copied().filter(|&s| dom.is_element(s)).collect();
                     let mut totals: HashMap<&str, usize> = HashMap::new();
                     for &s in &kids {
-                        *totals.entry(dom.nodes[s].tag.as_str()).or_insert(0) += 1;
+                        *totals.entry(dom.node(s).tag.as_str()).or_insert(0) += 1;
                     }
                     let mut seen: HashMap<&str, usize> = HashMap::new();
                     let mut prev = 0;
                     for (at, &s) in kids.iter().enumerate() {
-                        let tag = dom.nodes[s].tag.as_str();
+                        let tag = dom.node(s).tag.as_str();
                         let typed = seen.entry(tag).or_insert(0);
-                        out[s] = Place { prev, at, of: kids.len(), typed_at: *typed, typed_of: totals.get(tag).copied().unwrap_or(0) };
+                        if let Some(place) = out.get_mut(s) {
+                            *place = Place { prev, at, of: kids.len(), typed_at: *typed, typed_of: totals.get(tag).copied().unwrap_or(0) };
+                        }
                         *typed += 1;
                         prev = s;
                     }
                 }
                 out
             });
-            places[e]
+            places.get(e).copied().unwrap_or_default()
         }
     }
 
     fn matches_compound(m: &Matcher<'_>, e: usize, c: &Compound) -> bool {
         let dom = m.dom;
-        let n = &dom.nodes[e];
+        let n = dom.node(e);
         if c.tag.as_ref().is_some_and(|t| *t != n.tag) {
             return false;
         }
@@ -662,7 +664,8 @@ mod css {
 
     fn matches_from(m: &Matcher<'_>, e: usize, chain: &Complex, k: usize, tried: &mut HashSet<(usize, usize)>) -> bool {
         let dom = m.dom;
-        if !tried.insert((e, k)) || !matches_compound(m, e, &chain[k].1) {
+        let Some((combinator, compound)) = chain.get(k) else { return false };
+        if !tried.insert((e, k)) || !matches_compound(m, e, compound) {
             return false;
         }
         if k + 1 == chain.len() {
@@ -671,7 +674,7 @@ mod css {
         let next = k + 1;
         match *combinator {
             '>' => {
-                let p = dom.nodes[e].parent;
+                let p = dom.node(e).parent;
                 dom.is_element(p) && matches_from(m, p, chain, next, tried)
             }
             '+' => {

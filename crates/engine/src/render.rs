@@ -261,7 +261,9 @@ fn resources(events: &[Value], received: &HashMap<String, u64>, refused: &HashSe
         }
     }
     for (id, &i) in &known {
-        all[i].size = received.get(*id).copied().unwrap_or(0);
+        if let Some(r) = all.get_mut(i) {
+            r.size = received.get(*id).copied().unwrap_or(0);
+        }
     }
     all.drain(..own);
     let mut seen = HashSet::new();

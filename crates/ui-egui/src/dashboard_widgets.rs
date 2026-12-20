@@ -365,8 +365,8 @@ fn kind_mark(p: &egui::Painter, c: egui::Pos2, k: IssueKind) {
 fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], priorities: [bool; 3], top: usize) {
     let found = found_issues(shell);
     let th = shell.session.with_config(|c| c.thresholds);
-    let kind_on = |k: IssueKind| kinds[k as usize];
-    let prio_on = |p: Priority| priorities[p as usize];
+    let kind_on = |k: IssueKind| kinds.get(k as usize).copied().unwrap_or(false);
+    let prio_on = |p: Priority| priorities.get(p as usize).copied().unwrap_or(false);
     let list: Vec<&Issue> = found.iter().filter(|i| kind_on(i.kind) && prio_on(i.priority)).take(top).collect();
     if list.is_empty() {
         note(ui, body, &tr("No issues found"));

@@ -84,6 +84,12 @@ pub struct Row {
     pub depths: [usize; 11],
 }
 
+fn add_one(counts: &mut [usize], i: usize) {
+    if let Some(n) = counts.get_mut(i) {
+        *n += 1;
+    }
+}
+
 impl Row {
     /// The counts `view` shows, without the share of the site.
     pub fn counts(&self, view: View) -> Vec<usize> {
@@ -114,17 +120,15 @@ impl Row {
             Indexability::Unknown => {}
         }
         for i in reasons(r) {
-            if let Some(n) = self.statuses.get_mut(i) {
-                *n += 1;
-            }
+            add_one(&mut self.statuses, i);
         }
         if let Some(i) = status_bucket(r) {
-            self.responses[i] += 1;
+            add_one(&mut self.responses, i);
         }
         if r.blocked_by_robots || r.robots_disallowed {
-            self.responses[5] += 1;
+            add_one(&mut self.responses, 5);
         }
-        self.depths[depth(r)] += 1;
+        add_one(&mut self.depths, depth(r));
         let mut has = [false; 6];
         for (kind, priority) in found.iter().filter_map(|&i| rules.get(i)) {
             for i in slots(*kind, *priority) {

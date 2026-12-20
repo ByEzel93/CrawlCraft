@@ -649,14 +649,14 @@ impl Crawler {
                     return Err("`settings` must be an object".into());
                 };
                 for (k, v) in changes {
-                    if current.get(k).is_none() {
+                    let Some(setting) = current.get_mut(k) else {
                         return Err(format!("There is no setting `{k}`; `config_get` lists them."));
-                    }
+                    };
                     // `issue_changes` is a set of keys, so it is given whole; the other settings merge.
                     if k == "issue_changes" {
-                        current[k] = v.clone();
+                        *setting = v.clone();
                     } else {
-                        merge_settings(&mut current[k], v);
+                        merge_settings(setting, v);
                     }
                 }
                 let c = CrawlConfig::from_json(&current.to_string()).map_err(|e| format!("Those settings don't fit: {e}"))?;

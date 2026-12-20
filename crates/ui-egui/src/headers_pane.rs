@@ -87,7 +87,7 @@ fn table(ui: &mut Ui, title: &str, rows: &[(String, String)], searching: bool, (
         tree: None,
         marks: None,
     }
-    .show(ui, state, |row, col| cell(&rows[row], col));
+    .show(ui, state, |row, col| rows.get(row).map(|r| cell(r, col)).unwrap_or_default());
     // Sorting puts another row in the picked one's place.
     *picked = ev.clicked_row.or(ev.moved_to).or(ev.secondary_row).or(picked.filter(|_| ev.sort_column.is_none()));
     let Some((resp, (name, value))) = ev.response.as_ref().zip(picked.and_then(|r| rows.get(r))) else { return };

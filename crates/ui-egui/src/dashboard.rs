@@ -726,7 +726,7 @@ fn settings(shell: &mut Shell, b: &mut Board, ctx: &egui::Context) {
     let mut changed = false;
     // Edited in place: the board is marked for saving only when this widget really changed, not on
     // every frame the dialog is open. The widget is copied to compare it (one widget, only here).
-    if let Some(w) = Arc::make_mut(&mut b.layouts[b.current].widgets).iter_mut().find(|w| w.id == id) {
+    if let Some(w) = Arc::make_mut(&mut b.layout_mut().widgets).iter_mut().find(|w| w.id == id) {
         done = false;
         let before = w.clone();
         crate::widgets::dialog(tr("Configure widget"), ctx).id(egui::Id::unique("dash_settings_win")).open(&mut open).resizable(false).show(ctx, |ui| {

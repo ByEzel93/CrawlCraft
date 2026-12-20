@@ -504,7 +504,7 @@ impl Prefs {
     pub fn load() -> Prefs {
         let Some(path) = crate::i18n::settings_file("updates.json") else { return Prefs::default() };
         let (v, _): (serde_json::Value, _) = crate::saved_file::load_json(&path);
-        Prefs { auto: v["auto_check"].as_bool().unwrap_or(true), skipped: v["skipped"].as_str().map(str::to_string) }
+        Prefs { auto: v.field("auto_check").as_bool().unwrap_or(true), skipped: v.field("skipped").as_str().map(str::to_string) }
     }
 
     pub fn save(&self) {

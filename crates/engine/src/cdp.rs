@@ -241,9 +241,9 @@ pub(crate) fn keep_event(events: &mut Vec<Value>, received: &mut HashMap<String,
     if msg.get("method").is_none() {
         return;
     }
-    if msg["method"] == "Network.dataReceived" {
-        if let Some(id) = msg["params"]["requestId"].as_str() {
-            *received.entry(id.to_string()).or_default() += msg["params"]["dataLength"].as_u64().unwrap_or(0);
+    if msg.field("method") == "Network.dataReceived" {
+        if let Some(id) = msg.field("params").field("requestId").as_str() {
+            *received.entry(id.to_string()).or_default() += msg.field("params").field("dataLength").as_u64().unwrap_or(0);
         }
     } else {
         events.push(msg);

@@ -210,7 +210,7 @@ fn choices(shell: &mut Shell, w: &Draft, a: &Analysis) -> (Fields, Fields, Rule)
     // The columns the table shows, and any other a rule is about already.
     let view = crate::column_chooser::View { tab: shell.tab, filter: shell.filter(), tree: shell.tree_view };
     let places = view.places(a);
-    let shown: Vec<String> = shell.columns.shown(&view.name(), &places).iter().map(|s| places[s.place].column.header_in(a)).collect();
+    let shown: Vec<String> = shell.columns.shown(&view.name(), &places).iter().filter_map(|s| places.get(s.place)).map(|p| p.column.header_in(a)).collect();
     let used = |id: &str| w.groups.iter().flatten().any(|r| r.field.eq_ignore_ascii_case(id));
     let mut fields: Fields = shown.iter().filter_map(|id| all.iter().find(|f| f.0 == *id)).cloned().collect();
     fields.extend(all.iter().filter(|f| used(&f.0) && !shown.contains(&f.0)).cloned());

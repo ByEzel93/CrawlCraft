@@ -241,15 +241,23 @@ const REQUIRED_ATTRS: &[(&str, &[&str])] = &[
     ("switch", &["aria-checked"]),
 ];
 
+/// What a node holds, itself or anywhere inside.
+#[derive(Clone, Copy, Default)]
+struct Inside {
+    /// Whether `text_of` is non-empty.
+    text: bool,
+    /// Whether a descendant is named by its alt text, or is an svg named by its label or a title.
+    alt: bool,
+    title: bool,
+}
+
 struct Page<'a> {
     dom: &'a Dom,
     ids: HashMap<&'a str, u32>,
     /// The first element with each id.
     first: HashMap<&'a str, usize>,
-    /// Whether `text_of` is non-empty, for each node.
-    text: Vec<bool>,
-    /// Whether a descendant is named by its alt text, or is an svg named by its label or a title.
-    alt: Vec<bool>,
+    /// One for each node.
+    inside: Vec<Inside>,
 }
 
 impl Page<'_> {
@@ -264,24 +272,29 @@ impl Page<'_> {
         }
         // A child comes after its parent, so one pass from the last node sees every subtree whole.
         let len = dom.nodes.len();
-        let (mut text, mut alt, mut title) = (vec![false; len], vec![false; len], vec![false; len]);
+        let mut inside = vec![Inside::default(); len];
         for i in (1..len).rev() {
-            let node = &dom.nodes[i];
+            let node = dom.node(i);
             let tag = node.tag.as_str();
-            if node.tag.is_empty() {
-                text[i] = !crate::html::collapse(&node.text).is_empty();
-            } else if matches!(tag, "script" | "style") {
-                text[i] = false;
+            let mut own = Inside::default();
+            if let Some(found) = inside.get_mut(i) {
+                if node.tag.is_empty() {
+                    found.text = !crate::html::collapse(&node.text).is_empty();
+                } else if matches!(tag, "script" | "style") {
+                    found.text = false;
+                }
+                own = *found;
             }
             let has = |a: &str| dom.attr(i, a).is_some_and(|v| !v.trim().is_empty());
             let image = matches!(tag, "img" | "area") || (tag == "input" && dom.attr(i, "type") == Some("image"));
-            let named = (image && has("alt")) || (tag == "svg" && (has("aria-label") || title[i]));
-            let parent = node.parent;
-            text[parent] |= text[i];
-            title[parent] |= tag == "title" || title[i];
-            alt[parent] |= named || alt[i];
+            let named = (image && has("alt")) || (tag == "svg" && (has("aria-label") || own.title));
+            if let Some(parent) = inside.get_mut(node.parent) {
+                parent.text |= own.text;
+                parent.title |= tag == "title" || own.title;
+                parent.alt |= named || own.alt;
+            }
         }
-        Page { dom, ids, first, text, alt }
+        Page { dom, ids, first, inside }
     }
 
     fn attr(&self, n: usize, a: &str) -> Option<&str> {
@@ -312,13 +325,17 @@ impl Page<'_> {
         self.attr(n, a).is_some_and(|v| !v.trim().is_empty())
     }
 
+    fn inside(&self, n: usize) -> Inside {
+        self.inside.get(n).copied().unwrap_or_default()
+    }
+
     fn labelledby(&self, n: usize) -> bool {
-        self.attr(n, "aria-labelledby").is_some_and(|v| v.split_whitespace().any(|id| self.first.get(id).is_some_and(|&e| self.text[e])))
+        self.attr(n, "aria-labelledby").is_some_and(|v| v.split_whitespace().any(|id| self.first.get(id).is_some_and(|&e| self.inside(e).text)))
     }
 
     /// Whether `n` has a name from ARIA, its title, its text or the alt text of images inside.
     fn named(&self, n: usize) -> bool {
-        self.has_text_attr(n, "aria-label") || self.labelledby(n) || self.text[n] || self.has_text_attr(n, "title") || self.alt[n]
+        self.has_text_attr(n, "aria-label") || self.labelledby(n) || self.inside(n).text || self.has_text_attr(n, "title") || self.inside(n).alt
     }
 
     fn role(&self, n: usize) -> Option<&str> {

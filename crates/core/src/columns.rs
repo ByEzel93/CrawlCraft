@@ -274,6 +274,8 @@ pub enum Column {
     /// Whether the PageSpeed API answered, or why not.
     PageSpeedStatus,
     PageSpeed(Metric),
+    /// One of the page's numbers in Google Analytics.
+    Analytics(crate::analytics::Metric),
     /// Whether the AI prompts were answered, and what failed.
     AiStatus,
     /// An AI prompt's answer.
@@ -446,6 +448,7 @@ impl TabId {
                 v
             }
             TabId::Ai => join(&[ADDRESS, &[C::AiStatus], &RESPONSE, &INDEXABILITY]),
+            TabId::Analytics => join(&[&[C::Address, C::StatusCode, C::Nth(Many::Title, Part::Text, 0)], &INDEXABILITY]),
             TabId::PageSpeed => join(&[ADDRESS, &[C::PageSpeedStatus], &INDEXABILITY]),
             TabId::CustomSearch | TabId::CustomExtraction | TabId::CustomJavaScript => join(&[ADDRESS, &RESPONSE]),
             _ => vec![C::Address, C::StatusCode, C::Status],
@@ -457,6 +460,7 @@ impl TabId {
     pub fn columns_in(self, filter: FilterId, a: &Analysis) -> Vec<Column> {
         let mut v = numbered(&self.list(filter), a);
         match self {
+            TabId::Analytics => v.extend(visits(a)),
             TabId::PageSpeed => insert_after(&mut v, C::PageSpeedStatus, speed(a)),
             TabId::CustomSearch | TabId::CustomExtraction | TabId::CustomJavaScript => v.extend(custom(a, filter).filter(|c| self.owns(*c))),
             TabId::Ai => {
@@ -468,6 +472,9 @@ impl TabId {
                 if a.speed_read {
                     more.push(C::PageSpeedStatus);
                     more.extend(speed(a));
+                }
+                if a.visits_read {
+                    more.extend(visits(a));
                 }
                 more.extend(prompts(a));
                 if a.rendered {
@@ -626,6 +633,10 @@ fn speed(a: &Analysis) -> Vec<Column> {
     Metric::all().filter(|m| a.options.pagespeed_metrics.contains(m)).map(C::PageSpeed).collect()
 }
 
+fn visits(a: &Analysis) -> impl Iterator<Item = Column> {
+    a.options.analytics_metrics.iter().copied().map(C::Analytics)
+}
+
 fn prompts(a: &Analysis) -> impl Iterator<Item = Column> {
     small(a.prompts.len()).map(C::Ai)
 }
@@ -730,6 +741,7 @@ impl Column {
             C::AiStatus => "AI Status",
             C::Ai(_) => "Prompt",
             C::PageSpeed(m) => m.info().label,
+            C::Analytics(m) => m.info().heading,
             C::A11yAll => "All Violations",
             C::A11yLevel(l) => match l {
                 crate::a11y::Level::Wcag2A => "WCAG 2.0 A Violations",
@@ -833,7 +845,7 @@ impl Column {
             C::IndexabilityStatus | C::Segments => 156.0,
             C::SentenceCount | C::Readability => 160.0,
             C::UniqueExternalOutlinks | C::UniqueExternalJsOutlinks => 180.0,
-            C::CrawlTimestamp | C::ClosestSimilarity | C::ExternalOutlinks => 150.0,
+            C::CrawlTimestamp | C::ClosestSimilarity | C::ExternalOutlinks | C::Analytics(_) => 150.0,
             C::Indexability | C::Status => 135.0,
             C::ClosestSimilar => 500.0,
             C::SimilarScore | C::Relevance => 70.0,
@@ -911,6 +923,7 @@ impl Column {
                 | C::InSitemaps
                 | C::SitemapEntries
         ) || matches!(self, C::PageSpeed(m) if m.numeric())
+            || matches!(self, C::Analytics(m) if m.numeric())
     }
 
     /// What the column sorts record `r` by: its cell, or for Readability the band's place.
@@ -1009,6 +1022,7 @@ impl Column {
             C::AiStatus => crate::ai::status(&r.ai, &a.prompts),
             C::Ai(i) => a.prompts.get(usize::from(i)).and_then(|n| r.ai.get(n)).map(crate::ai::Answer::text).unwrap_or_default(),
             C::PageSpeedStatus => r.pagespeed.as_ref().map(|p| p.status()).unwrap_or_default(),
+            C::Analytics(m) => r.analytics.as_ref().and_then(|n| n.value(m)).map(|v| m.text(v)).unwrap_or_default(),
             C::PageSpeed(m) => r.pagespeed.as_ref().and_then(|p| p.value(m)).map(|v| m.text(v)).unwrap_or_default(),
             C::A11yAll => r.audit.a11y.iter().map(|(_, n)| n).sum::<u32>().to_string(),
             C::A11yLevel(l) => r

@@ -62,83 +62,84 @@ enum Scope {
 pub struct MetricInfo {
     /// Google's name for it.
     pub id: &'static str,
-    pub label: &'static str,
+    /// Its column's heading.
+    pub heading: &'static str,
     unit: Unit,
     scope: Scope,
     pub group: Group,
 }
 
-const fn metric(id: &'static str, label: &'static str, unit: Unit, scope: Scope, group: Group) -> MetricInfo {
-    MetricInfo { id, label, unit, scope, group }
+const fn metric(id: &'static str, heading: &'static str, unit: Unit, scope: Scope, group: Group) -> MetricInfo {
+    MetricInfo { id, heading, unit, scope, group }
 }
 
 #[rustfmt::skip]
 const METRICS: &[MetricInfo] = &[
-    metric("addToCarts", "Add-to-carts", Unit::Whole, Scope::Landing, Group::Ecommerce),
-    metric("checkouts", "Checkouts", Unit::Whole, Scope::Landing, Group::Ecommerce),
-    metric("ecommercePurchases", "Ecommerce purchases", Unit::Whole, Scope::Landing, Group::Ecommerce),
-    metric("itemListClickEvents", "Item list clicks", Unit::Whole, Scope::Landing, Group::Ecommerce),
-    metric("itemListClickThroughRate", "Item list click through rate", Unit::Decimal, Scope::Landing, Group::Ecommerce),
-    metric("itemListViewEvents", "Item list views", Unit::Whole, Scope::Landing, Group::Ecommerce),
-    metric("itemPromotionClickThroughRate", "Item promotion click through rate", Unit::Decimal, Scope::Landing, Group::Ecommerce),
-    metric("promotionClicks", "Item promotion clicks", Unit::Whole, Scope::Landing, Group::Ecommerce),
-    metric("promotionViews", "Item promotion views", Unit::Whole, Scope::Landing, Group::Ecommerce),
-    metric("itemsPurchased", "Item purchase quantity", Unit::Whole, Scope::Item, Group::Ecommerce),
-    metric("itemRevenue", "Item revenue", Unit::Money, Scope::Item, Group::Ecommerce),
-    metric("itemViewEvents", "Item views", Unit::Whole, Scope::Landing, Group::Ecommerce),
-    metric("itemsAddedToCart", "Items added to cart", Unit::Whole, Scope::Item, Group::Ecommerce),
-    metric("itemsCheckedOut", "Items checked out", Unit::Whole, Scope::Item, Group::Ecommerce),
-    metric("itemsClickedInList", "Items clicked in list", Unit::Whole, Scope::Item, Group::Ecommerce),
-    metric("itemsClickedInPromotion", "Items clicked in promotion", Unit::Whole, Scope::Item, Group::Ecommerce),
-    metric("itemsViewed", "Items viewed", Unit::Whole, Scope::Item, Group::Ecommerce),
-    metric("itemsViewedInList", "Items viewed in list", Unit::Whole, Scope::Item, Group::Ecommerce),
-    metric("itemsViewedInPromotion", "Items viewed in promotion", Unit::Whole, Scope::Item, Group::Ecommerce),
-    metric("purchaseRevenue", "Purchase revenue", Unit::Money, Scope::Any, Group::Ecommerce),
-    metric("shippingAmount", "Shipping amount", Unit::Money, Scope::Landing, Group::Ecommerce),
-    metric("taxAmount", "Tax amount", Unit::Money, Scope::Landing, Group::Ecommerce),
-    metric("transactions", "Transactions", Unit::Whole, Scope::Landing, Group::Ecommerce),
-    metric("transactionsPerPurchaser", "Transactions per purchaser", Unit::Decimal, Scope::Landing, Group::Ecommerce),
-    metric("keyEvents", "Key events", Unit::Decimal, Scope::Any, Group::Event),
-    metric("eventCount", "Event count", Unit::Whole, Scope::Any, Group::Event),
-    metric("eventCountPerUser", "Event count per user", Unit::Decimal, Scope::Any, Group::Event),
-    metric("eventValue", "Event value", Unit::Decimal, Scope::Landing, Group::Event),
-    metric("eventsPerSession", "Events per session", Unit::Decimal, Scope::Any, Group::Event),
-    metric("cartToViewRate", "Cart-to-view rate", Unit::Decimal, Scope::Landing, Group::Other),
-    metric("purchaseToViewRate", "Purchase-to-view rate", Unit::Decimal, Scope::Landing, Group::Other),
-    metric("purchaserRate", "Purchaser rate", Unit::Decimal, Scope::Landing, Group::Other),
-    metric("totalAdRevenue", "Total ad revenue", Unit::Money, Scope::Any, Group::Other),
-    metric("screenPageViews", "Views", Unit::Whole, Scope::Any, Group::Page),
-    metric("screenPageViewsPerSession", "Views per session", Unit::Decimal, Scope::Any, Group::Page),
-    metric("publisherAdImpressions", "Publisher ad impressions", Unit::Whole, Scope::Landing, Group::Publisher),
-    metric("publisherAdClicks", "Publisher ad clicks", Unit::Whole, Scope::Landing, Group::Publisher),
-    metric("adUnitExposure", "Ad unit exposure", Unit::Whole, Scope::Landing, Group::Publisher),
-    metric("averagePurchaseRevenuePerPayingUser", "ARPPU", Unit::Money, Scope::Landing, Group::Revenue),
-    metric("averageRevenuePerUser", "ARPU", Unit::Money, Scope::Any, Group::Revenue),
-    metric("averagePurchaseRevenue", "Average purchase revenue", Unit::Money, Scope::Landing, Group::Revenue),
-    metric("averagePurchaseRevenuePerUser", "Average purchase revenue per user", Unit::Money, Scope::Any, Group::Revenue),
-    metric("totalRevenue", "Total revenue", Unit::Money, Scope::Any, Group::Revenue),
-    metric("averageSessionDuration", "Average session duration", Unit::Time, Scope::Landing, Group::Session),
-    metric("bounceRate", "Bounce rate", Unit::Decimal, Scope::Any, Group::Session),
-    metric("engagedSessions", "Engaged sessions", Unit::Whole, Scope::Any, Group::Session),
-    metric("engagementRate", "Engagement rate", Unit::Decimal, Scope::Any, Group::Session),
-    metric("sessionKeyEventRate", "Session key event rate", Unit::Decimal, Scope::Landing, Group::Session),
-    metric("sessions", "Sessions", Unit::Whole, Scope::Any, Group::Session),
-    metric("sessionsPerUser", "Sessions per user", Unit::Decimal, Scope::Any, Group::Session),
-    metric("totalUsers", "Total users", Unit::Whole, Scope::Any, Group::User),
-    metric("newUsers", "New users", Unit::Whole, Scope::Landing, Group::User),
-    metric("active1DayUsers", "1-day active users", Unit::Whole, Scope::Landing, Group::User),
-    metric("active7DayUsers", "7-day active users", Unit::Whole, Scope::Landing, Group::User),
-    metric("active28DayUsers", "28-day active users", Unit::Whole, Scope::Landing, Group::User),
-    metric("activeUsers", "Active users", Unit::Whole, Scope::Any, Group::User),
-    metric("dauPerMau", "DAU / MAU", Unit::Decimal, Scope::Landing, Group::User),
-    metric("dauPerWau", "DAU / WAU", Unit::Decimal, Scope::Landing, Group::User),
-    metric("firstTimePurchaserRate", "First-time purchaser rate", Unit::Decimal, Scope::Landing, Group::User),
-    metric("firstTimePurchasers", "First time purchasers", Unit::Whole, Scope::Landing, Group::User),
-    metric("firstTimePurchasersPerNewUser", "First-time purchasers per new user", Unit::Decimal, Scope::Landing, Group::User),
-    metric("totalPurchasers", "Total purchasers", Unit::Whole, Scope::Landing, Group::User),
-    metric("userKeyEventRate", "User key event rate", Unit::Decimal, Scope::Landing, Group::User),
-    metric("userEngagementDuration", "User engagement", Unit::Time, Scope::Any, Group::User),
-    metric("wauPerMau", "WAU / MAU", Unit::Decimal, Scope::Landing, Group::User),
+    metric("addToCarts", "GA4 Add-to-carts", Unit::Whole, Scope::Landing, Group::Ecommerce),
+    metric("checkouts", "GA4 Checkouts", Unit::Whole, Scope::Landing, Group::Ecommerce),
+    metric("ecommercePurchases", "GA4 Ecommerce purchases", Unit::Whole, Scope::Landing, Group::Ecommerce),
+    metric("itemListClickEvents", "GA4 Item list clicks", Unit::Whole, Scope::Landing, Group::Ecommerce),
+    metric("itemListClickThroughRate", "GA4 Item list click through rate", Unit::Decimal, Scope::Landing, Group::Ecommerce),
+    metric("itemListViewEvents", "GA4 Item list views", Unit::Whole, Scope::Landing, Group::Ecommerce),
+    metric("itemPromotionClickThroughRate", "GA4 Item promotion click through rate", Unit::Decimal, Scope::Landing, Group::Ecommerce),
+    metric("promotionClicks", "GA4 Item promotion clicks", Unit::Whole, Scope::Landing, Group::Ecommerce),
+    metric("promotionViews", "GA4 Item promotion views", Unit::Whole, Scope::Landing, Group::Ecommerce),
+    metric("itemsPurchased", "GA4 Item purchase quantity", Unit::Whole, Scope::Item, Group::Ecommerce),
+    metric("itemRevenue", "GA4 Item revenue", Unit::Money, Scope::Item, Group::Ecommerce),
+    metric("itemViewEvents", "GA4 Item views", Unit::Whole, Scope::Landing, Group::Ecommerce),
+    metric("itemsAddedToCart", "GA4 Items added to cart", Unit::Whole, Scope::Item, Group::Ecommerce),
+    metric("itemsCheckedOut", "GA4 Items checked out", Unit::Whole, Scope::Item, Group::Ecommerce),
+    metric("itemsClickedInList", "GA4 Items clicked in list", Unit::Whole, Scope::Item, Group::Ecommerce),
+    metric("itemsClickedInPromotion", "GA4 Items clicked in promotion", Unit::Whole, Scope::Item, Group::Ecommerce),
+    metric("itemsViewed", "GA4 Items viewed", Unit::Whole, Scope::Item, Group::Ecommerce),
+    metric("itemsViewedInList", "GA4 Items viewed in list", Unit::Whole, Scope::Item, Group::Ecommerce),
+    metric("itemsViewedInPromotion", "GA4 Items viewed in promotion", Unit::Whole, Scope::Item, Group::Ecommerce),
+    metric("purchaseRevenue", "GA4 Purchase revenue", Unit::Money, Scope::Any, Group::Ecommerce),
+    metric("shippingAmount", "GA4 Shipping amount", Unit::Money, Scope::Landing, Group::Ecommerce),
+    metric("taxAmount", "GA4 Tax amount", Unit::Money, Scope::Landing, Group::Ecommerce),
+    metric("transactions", "GA4 Transactions", Unit::Whole, Scope::Landing, Group::Ecommerce),
+    metric("transactionsPerPurchaser", "GA4 Transactions per purchaser", Unit::Decimal, Scope::Landing, Group::Ecommerce),
+    metric("keyEvents", "GA4 Key events", Unit::Decimal, Scope::Any, Group::Event),
+    metric("eventCount", "GA4 Event count", Unit::Whole, Scope::Any, Group::Event),
+    metric("eventCountPerUser", "GA4 Event count per user", Unit::Decimal, Scope::Any, Group::Event),
+    metric("eventValue", "GA4 Event value", Unit::Decimal, Scope::Landing, Group::Event),
+    metric("eventsPerSession", "GA4 Events per session", Unit::Decimal, Scope::Any, Group::Event),
+    metric("cartToViewRate", "GA4 Cart-to-view rate", Unit::Decimal, Scope::Landing, Group::Other),
+    metric("purchaseToViewRate", "GA4 Purchase-to-view rate", Unit::Decimal, Scope::Landing, Group::Other),
+    metric("purchaserRate", "GA4 Purchaser rate", Unit::Decimal, Scope::Landing, Group::Other),
+    metric("totalAdRevenue", "GA4 Total ad revenue", Unit::Money, Scope::Any, Group::Other),
+    metric("screenPageViews", "GA4 Views", Unit::Whole, Scope::Any, Group::Page),
+    metric("screenPageViewsPerSession", "GA4 Views per session", Unit::Decimal, Scope::Any, Group::Page),
+    metric("publisherAdImpressions", "GA4 Publisher ad impressions", Unit::Whole, Scope::Landing, Group::Publisher),
+    metric("publisherAdClicks", "GA4 Publisher ad clicks", Unit::Whole, Scope::Landing, Group::Publisher),
+    metric("adUnitExposure", "GA4 Ad unit exposure", Unit::Whole, Scope::Landing, Group::Publisher),
+    metric("averagePurchaseRevenuePerPayingUser", "GA4 ARPPU", Unit::Money, Scope::Landing, Group::Revenue),
+    metric("averageRevenuePerUser", "GA4 ARPU", Unit::Money, Scope::Any, Group::Revenue),
+    metric("averagePurchaseRevenue", "GA4 Average purchase revenue", Unit::Money, Scope::Landing, Group::Revenue),
+    metric("averagePurchaseRevenuePerUser", "GA4 Average purchase revenue per user", Unit::Money, Scope::Any, Group::Revenue),
+    metric("totalRevenue", "GA4 Total revenue", Unit::Money, Scope::Any, Group::Revenue),
+    metric("averageSessionDuration", "GA4 Average session duration", Unit::Time, Scope::Landing, Group::Session),
+    metric("bounceRate", "GA4 Bounce rate", Unit::Decimal, Scope::Any, Group::Session),
+    metric("engagedSessions", "GA4 Engaged sessions", Unit::Whole, Scope::Any, Group::Session),
+    metric("engagementRate", "GA4 Engagement rate", Unit::Decimal, Scope::Any, Group::Session),
+    metric("sessionKeyEventRate", "GA4 Session key event rate", Unit::Decimal, Scope::Landing, Group::Session),
+    metric("sessions", "GA4 Sessions", Unit::Whole, Scope::Any, Group::Session),
+    metric("sessionsPerUser", "GA4 Sessions per user", Unit::Decimal, Scope::Any, Group::Session),
+    metric("totalUsers", "GA4 Total users", Unit::Whole, Scope::Any, Group::User),
+    metric("newUsers", "GA4 New users", Unit::Whole, Scope::Landing, Group::User),
+    metric("active1DayUsers", "GA4 1-day active users", Unit::Whole, Scope::Landing, Group::User),
+    metric("active7DayUsers", "GA4 7-day active users", Unit::Whole, Scope::Landing, Group::User),
+    metric("active28DayUsers", "GA4 28-day active users", Unit::Whole, Scope::Landing, Group::User),
+    metric("activeUsers", "GA4 Active users", Unit::Whole, Scope::Any, Group::User),
+    metric("dauPerMau", "GA4 DAU / MAU", Unit::Decimal, Scope::Landing, Group::User),
+    metric("dauPerWau", "GA4 DAU / WAU", Unit::Decimal, Scope::Landing, Group::User),
+    metric("firstTimePurchaserRate", "GA4 First-time purchaser rate", Unit::Decimal, Scope::Landing, Group::User),
+    metric("firstTimePurchasers", "GA4 First time purchasers", Unit::Whole, Scope::Landing, Group::User),
+    metric("firstTimePurchasersPerNewUser", "GA4 First-time purchasers per new user", Unit::Decimal, Scope::Landing, Group::User),
+    metric("totalPurchasers", "GA4 Total purchasers", Unit::Whole, Scope::Landing, Group::User),
+    metric("userKeyEventRate", "GA4 User key event rate", Unit::Decimal, Scope::Landing, Group::User),
+    metric("userEngagementDuration", "GA4 User engagement", Unit::Time, Scope::Any, Group::User),
+    metric("wauPerMau", "GA4 WAU / MAU", Unit::Decimal, Scope::Landing, Group::User),
 ];
 
 /// A metric, by its place in the list.
@@ -158,6 +159,12 @@ impl Metric {
 
     pub fn info(self) -> &'static MetricInfo {
         METRICS.get(usize::from(self.0)).unwrap_or(&UNKNOWN)
+    }
+
+    /// Its name next to the others of its service.
+    pub fn label(self) -> &'static str {
+        let heading = self.info().heading;
+        heading.strip_prefix("GA4 ").unwrap_or(heading)
     }
 
     /// Asked for whatever is chosen: the rows are sorted by it, and a filter needs it.
@@ -652,6 +659,11 @@ impl Visits {
             }
         }
         new
+    }
+
+    /// Drops a page's numbers, to be asked for anew.
+    pub fn forget(&mut self, address: &str) {
+        self.pages.remove(&self.key(address));
     }
 
     pub fn of(&self, address: &str) -> Option<&PageNumbers> {

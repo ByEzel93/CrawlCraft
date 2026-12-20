@@ -168,6 +168,10 @@ struct CrawlArgs {
     /// PageSpeed tab). Needs an API key in the environment variable CRAWLCRAFT_PAGESPEED_KEY.
     #[arg(long, value_name = "DEVICE", value_parser = ["mobile", "desktop"])]
     pagespeed: Option<String>,
+    /// Get the pages' visits from this Google Analytics 4 property, by its number or its name (fills
+    /// the Analytics tab). Needs a permission in the environment variable CRAWLCRAFT_ANALYTICS_TOKEN.
+    #[arg(long, value_name = "PROPERTY")]
+    analytics: Option<String>,
     /// Also write every URL's links: `all_inlinks.csv`, `all_outlinks.csv`, `all_images.csv` and
     /// `all_resources.csv`.
     #[arg(long)]
@@ -244,6 +248,7 @@ fn main() -> ExitCode {
                 green_hosting,
                 javascript,
                 pagespeed,
+                analytics,
                 links,
                 reports,
                 bulk,
@@ -336,6 +341,7 @@ fn main() -> ExitCode {
                 green_hosting,
                 javascript,
                 pagespeed,
+                analytics,
                 links,
                 reports,
                 bulk,
@@ -433,6 +439,7 @@ struct Options {
     green_hosting: bool,
     javascript: bool,
     pagespeed: Option<String>,
+    analytics: Option<String>,
     links: bool,
     reports: Vec<Report>,
     bulk: Vec<Bulk>,
@@ -541,8 +548,8 @@ fn scope_arg(text: &str) -> Result<Scope, String> {
     Scope::ALL.into_iter().find(|s| name(*s) == text).ok_or_else(|| format!("use one of: {}", Scope::ALL.map(name).join(", ")))
 }
 
-/// Says what stopped the crawl early, and what the AI, PageSpeed and spelling checks left undone.
-/// Returns whether it got to every URL and PageSpeed result.
+/// Says what stopped the crawl early, and what the AI, PageSpeed, Analytics and spelling checks left
+/// undone. Returns whether it got to every URL, PageSpeed result and Analytics number.
 fn report_stops(s: &mut Session) -> bool {
     let unavailable = s.unavailable();
     for (host, why) in &unavailable {
@@ -561,11 +568,16 @@ fn report_stops(s: &mut Session) -> bool {
     if let Some(why) = &pagespeed_halted {
         eprintln!("PageSpeed requests stopped: {why}");
     }
+    let analytics = s.analytics_progress();
+    let analytics_stopped = analytics.halted.or_else(|| analytics.last_error.filter(|_| analytics.failed > 0));
+    if let Some(why) = &analytics_stopped {
+        eprintln!("Google Analytics requests stopped: {why}");
+    }
     for (tag, pages, download) in s.with_data(|d| spelling::missing(&d.records)) {
         let how = download.map(|d| format!("; download it with `crawlcraft-cli languages --install {d}`")).unwrap_or_default();
         eprintln!("The spelling of {pages} page(s) wasn't checked: there's no dictionary for \"{tag}\"{how}");
     }
-    unavailable.is_empty() && pagespeed_halted.is_none()
+    unavailable.is_empty() && pagespeed_halted.is_none() && analytics_stopped.is_none()
 }
 
 fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, String> {
@@ -631,6 +643,10 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
         if crawlcraft_engine::pagespeed::key(&c).is_none() {
             return Err(format!("--pagespeed needs an API key in the environment variable {}", crawlcraft_engine::pagespeed::KEY_VARIABLE));
         }
+    }
+    if let Some(property) = &o.analytics {
+        c.analytics.property = crawlcraft_engine::analytics::find(&c, property)?;
+        c.analytics.enabled = true;
     }
     c.green_hosting |= o.green_hosting;
     if o.javascript {

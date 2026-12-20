@@ -132,6 +132,13 @@ impl Tools for Crawler {
                 Effect::Edits,
             ),
             tool(
+                "analytics_request",
+                "Ask Google Analytics",
+                "Ask Google Analytics 4 again for the numbers of the crawled pages in `urls`, or of the whole site. `crawl_status` shows the progress and the analytics tab the results. The permission comes from the environment variable CRAWLCRAFT_ANALYTICS_TOKEN of this server; the configuration's `analytics` names the `property` (its `id` is \"properties/NUMBER\"), the dates and the metrics, and asks as each crawl starts when `enabled`.",
+                object(json!({"urls": {"type": "array", "items": {"type": "string"}, "description": "Crawled URLs (default: the whole site)."}}), &[]),
+                Effect::Edits,
+            ),
+            tool(
                 "ai_request",
                 "Run the AI prompts",
                 "Run the configuration's `ai.prompts` on crawled pages (the content they name is sent to their providers, which may charge for it): on those in `urls`, or on every page without an answer yet. `crawl_status` shows the progress and the ai tab the answers. A prompt has a `name`, `provider` (OpenAi, Gemini, Anthropic, Ollama), `kind` (Text, Embeddings, Moderation), `model`, `text` and the `targets` to send, such as PageText. Only providers with `enabled` set, such as `ai.ollama.enabled`, are asked. Keys come from the environment variables CRAWLCRAFT_OPENAI_KEY, CRAWLCRAFT_GEMINI_KEY and CRAWLCRAFT_ANTHROPIC_KEY of this server, and are sent only to the providers' own servers.",
@@ -591,6 +598,7 @@ impl Crawler {
             "crawl_resume" => command(s, Command::Resume),
             "crawl_stop" => command(s, Command::Stop),
             "crawl_analyse" => command(s, Command::Analyse),
+            "analytics_request" => command(s, Command::RequestAnalytics(urls_arg(args))),
             "ai_request" => command(s, Command::RequestAi(urls_arg(args), None)),
             "pagespeed_request" => command(s, Command::RequestPageSpeed(urls_arg(args))),
             "snippet_try" => {
@@ -1019,10 +1027,12 @@ fn language_errors(s: &Session, args: &Value) -> Result<Value, String> {
 fn progress(s: &mut Session) -> Value {
     let p = s.progress();
     let api = |p: &crawlcraft_engine::requests::Progress| json!({"answered": p.done, "failed": p.failed, "being_asked": p.running, "waiting": p.waiting, "not_asked": p.skipped, "stopped_because": p.halted});
-    let pagespeed = s.pagespeed_progress();
+    let asked = |p: &crawlcraft_engine::requests::Progress| (p.total() > 0 || p.halted.is_some()).then(|| api(p));
+    let (pagespeed, analytics) = (s.pagespeed_progress(), s.analytics_progress());
     json!({
         "ai": s.ai_progress().iter().map(|(p, n)| (p.label().to_string(), api(n))).collect::<serde_json::Map<_, _>>(),
-        "pagespeed": (pagespeed.total() > 0 || pagespeed.halted.is_some()).then(|| api(&pagespeed)),
+        "pagespeed": asked(&pagespeed),
+        "analytics": asked(&analytics),
         "state": match s.state() {
             SpiderState::Idle if p.total == 0 => "idle",
             SpiderState::Idle => "finished",

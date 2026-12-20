@@ -1272,14 +1272,16 @@ mod tests {
         let mut c = CrawlConfig::default();
         c.exclude.push(".*\\?sort=.*".into());
         c.depth_limit = Limit { on: true, value: 3 };
-        c.auth.credentials.push(Credential { target: "a.test".into(), username: "u".into(), password: "secret".into() });
-        c.apis.pagespeed_key = Secret("secret".into());
-        c.apis.ai_keys.insert(crate::ai::Provider::OpenAi, Secret("secret".into()));
-        c.ai.openai.headers.push(("Authorization".into(), "Bearer secret".into()));
-        c.http_headers = [("Authorization", "Bearer secret"), ("X-Api-Key", "secret"), ("Accept-Language", "tr")].map(|(k, v)| (k.into(), v.into())).into();
+        c.auth.credentials.push(Credential { target: "a.test".into(), username: "u".into(), password: "swordfish".into() });
+        c.apis.pagespeed_key = Secret("swordfish".into());
+        c.apis.ai_keys.insert(crate::ai::Provider::OpenAi, Secret("swordfish".into()));
+        (c.apis.google.client_secret, c.apis.google.analytics) = (Secret("swordfish".into()), Secret("swordfish".into()));
+        c.ai.openai.headers.push(("Authorization".into(), "Bearer swordfish".into()));
+        c.http_headers =
+            [("Authorization", "Bearer swordfish"), ("X-Api-Key", "swordfish"), ("Accept-Language", "tr")].map(|(k, v)| (k.into(), v.into())).into();
         let json = c.to_json();
-        assert!(!json.contains("secret"));
-        assert!(!format!("{:?}", c.apis).contains("secret"), "nor in a log");
+        assert!(!json.contains("swordfish"));
+        assert!(!format!("{:?}", c.apis).contains("swordfish"), "nor in a log");
         let back = CrawlConfig::from_json(&json).expect("reads back");
         assert_eq!(back.exclude, c.exclude);
         assert_eq!(back.depth_limit, c.depth_limit);

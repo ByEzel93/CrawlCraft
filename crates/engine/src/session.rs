@@ -101,6 +101,9 @@ pub struct CrawlData {
     pub left_out: Arc<Vec<PageRecord>>,
     /// What the XML sitemaps list (read when `crawl_sitemaps` is on).
     pub sitemaps: Arc<SitemapInfo>,
+    /// The pages Google Analytics gave numbers for in this session, and whether it ever gave any.
+    pub visits: Arc<crawlcraft_core::analytics::Visits>,
+    pub visits_read: bool,
     /// List mode: the uploaded URLs in upload order (for the order-keeping export).
     pub list_order: Vec<String>,
     /// Bumped on every change, so views can cache what they compute.
@@ -122,14 +125,33 @@ impl CrawlData {
     }
 
     /// Adds a page, in place of its earlier row if it has one.
-    fn put(&mut self, record: PageRecord) {
+    fn put(&mut self, mut record: PageRecord) {
+        if record.internal {
+            record.analytics = self.visits.of(&record.address).cloned().map(Box::new);
+        }
         let records = Arc::make_mut(&mut self.records);
         if let Some(old) = self.index.get(&record.address).and_then(|&i| records.get_mut(i)) {
+            // A loaded crawl has its numbers only on its rows.
+            record.analytics = record.analytics.or_else(|| old.analytics.take());
             *old = record;
             return;
         }
         self.index.insert(record.address.clone(), records.len());
         records.push(record);
+    }
+
+    /// Writes what Google Analytics gave on the pages that are already here. With `anew`, pages it
+    /// says nothing about lose their earlier numbers.
+    pub(crate) fn show_visits(&mut self, anew: bool) {
+        self.visits_read = true;
+        for r in Arc::make_mut(&mut self.records).iter_mut().filter(|r| r.internal) {
+            match self.visits.of(&r.address) {
+                Some(n) => r.analytics = Some(Box::new(n.clone())),
+                None if anew => r.analytics = None,
+                None => {}
+            }
+        }
+        self.generation += 1;
     }
 
     /// Takes out a page's row, if it has one.
@@ -248,6 +270,7 @@ pub(crate) struct Shared {
     pub(crate) texts: crate::links::Texts,
     /// Pages to ask the PageSpeed API about.
     pub(crate) pagespeed: crate::requests::Queue<String>,
+    pub(crate) analytics: crate::analytics::Asked,
     /// AI prompts to run on pages.
     pub(crate) ai: crate::ai::Queues,
     /// Speed: the earliest the next request may start.
@@ -315,6 +338,7 @@ impl Shared {
             per_path: HashMap::new(),
             texts: Default::default(),
             pagespeed: Default::default(),
+            analytics: Default::default(),
             ai: Default::default(),
             next_slot: None,
             throttle: Throttle::default(),
@@ -382,15 +406,39 @@ impl Shared {
         self.throttle.end(host_of(&job.url));
     }
 
+    /// Queues addresses Google Analytics knows, written without a scheme: each gets those the crawl
+    /// met its host with.
+    pub(crate) fn crawl_visited(&mut self, addresses: &[String]) {
+        let Some(start) = self.start.clone() else { return };
+        let config = self.run.clone();
+        let mut schemes: HashMap<String, BTreeSet<String>> = HashMap::new();
+        let met = self.data.records.iter().filter_map(|r| Url::parse(&r.address).ok()).chain([start.clone()]);
+        for u in met.filter(|u| matches!(u.scheme(), "http" | "https")) {
+            let host = u[url::Position::BeforeHost..url::Position::AfterPort].to_string();
+            schemes.entry(host).or_default().insert(u.scheme().to_string());
+        }
+        let https = BTreeSet::from(["https".to_string()]);
+        for a in addresses {
+            let host = a.split('/').next().unwrap_or_default();
+            for scheme in schemes.get(host).unwrap_or(&https) {
+                let Ok(u) = Url::parse(&format!("{scheme}://{a}")) else { continue };
+                if self.rules.is_internal(&start, &u) {
+                    enqueue(self, Found { url: &u, kind: LinkKind::Sitemap, follow: true, depth: 1, hops: 0 }, &config, &start);
+                }
+            }
+        }
+    }
+
     /// No API is being asked about a page.
     fn apis_idle(&self) -> bool {
-        self.pagespeed.idle() && self.ai.idle()
+        self.pagespeed.idle() && self.analytics.queue.idle() && self.ai.idle()
     }
 
     pub(crate) fn finish_if_done(&mut self) -> bool {
         if self.state == SpiderState::Active && self.in_flight == 0 && self.queue.is_empty() && self.apis_idle() {
             self.end();
             self.pagespeed.dismiss();
+            self.analytics.queue.dismiss();
             self.ai.all().for_each(crate::requests::Queue::dismiss);
             self.replacing.clear();
             self.state = SpiderState::Idle;
@@ -440,16 +488,15 @@ struct AnalysisInput {
     left_out: Arc<Vec<PageRecord>>,
     links: Arc<Vec<LinkRecord>>,
     sitemaps: Arc<SitemapInfo>,
+    visits_read: bool,
 }
 
 impl AnalysisInput {
     /// The cross-page analysis, with the custom searches and the segments.
     fn compute(self) -> Analysis {
-        Analysis::compute_with(&self.records, &self.left_out, &self.links, &self.sitemaps, self.options).with_custom(&self.config).with_segments(
-            &self.records,
-            &self.config.segments,
-            &self.config.thresholds,
-        )
+        let mut a = Analysis::compute_with(&self.records, &self.left_out, &self.links, &self.sitemaps, self.options);
+        a.visits_read = self.visits_read;
+        a.with_custom(&self.config).with_segments(&self.records, &self.config.segments, &self.config.thresholds)
     }
 }
 
@@ -595,6 +642,7 @@ impl Session {
             left_out: Arc::clone(&s.data.left_out),
             links: Arc::clone(&s.data.links),
             sitemaps: Arc::clone(&s.data.sitemaps),
+            visits_read: s.data.visits_read,
             config,
         }
     }
@@ -839,6 +887,7 @@ impl Session {
         };
         self.renderer = renderer.as_ref().map_or_else(Weak::new, Arc::downgrade);
         crate::pagespeed::join_crawl(&self.shared, &config);
+        crate::analytics::join_crawl(&self.shared, &config);
         crate::ai::join_crawl(&self.shared, &config);
         let threads = config.max_threads.clamp(1, 32);
         for _ in 0..threads {
@@ -910,6 +959,7 @@ impl Session {
             let mut s = self.lock();
             s.stop = true;
             s.pagespeed.cancel();
+            s.analytics.queue.cancel();
             s.ai.all().for_each(crate::requests::Queue::cancel);
             if let Some(r) = s.recheck.take() {
                 r.cancel();

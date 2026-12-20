@@ -176,7 +176,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="${GITHUB_REF_NAME}"
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if draft=$(gh release view "$tag" --json isDraft -q .isDraft 2>/dev/null); then
+            if [ "$draft" != "true" ]; then
+              echo "::error::Release $tag is already published. Its files are not replaced; push a new tag instead." >&2
+              exit 1
+            fi
             gh release upload "$tag" dist/* --clobber
           else
             gh release create "$tag" dist/* --draft --title "CrawlCraft ${tag#v}" --generate-notes

@@ -168,15 +168,13 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write as _;
-
     use super::*;
 
     #[test]
     fn unpacking_stops_at_the_limit_and_damage_is_named() {
         let path = std::env::temp_dir().join(format!("crawlcraft-unpack-{}.crawlcraft", std::process::id()));
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        gz.write_all(&[0u8; 4096]).expect("compress");
+        std::io::Write::write_all(&mut gz, &[0u8; 4096]).expect("compress");
         let packed = gz.finish().expect("compress");
         std::fs::write(&path, &packed).expect("write");
         let err = unpack(&path, 1024).expect_err("4 KB is over a 1 KB limit");
@@ -194,7 +192,7 @@ mod tests {
     fn a_file_without_a_version_is_damaged_not_newer() {
         let path = std::env::temp_dir().join(format!("crawlcraft-version-{}.crawlcraft", std::process::id()));
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        gz.write_all(format!(r#"{{"format":"{FORMAT}"}}"#).as_bytes()).expect("compress");
+        std::io::Write::write_all(&mut gz, format!(r#"{{"format":"{FORMAT}"}}"#).as_bytes()).expect("compress");
         std::fs::write(&path, gz.finish().expect("compress")).expect("write");
         let err = Session::default().open_crawl(&path).expect_err("no version to read");
         assert!(err.contains("damaged") && !err.contains("newer"), "no version is not a newer CrawlCraft: {err}");

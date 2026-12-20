@@ -8,7 +8,7 @@ start script through `system()`, so all behaviour lives in the Java archive. "es
 
 ## Window layout
 
-Window 1470 × 846, right pane 615 wide, lower pane 315 high, light theme: taken from the original's saved window
+Window 1470 × 846, right pane 615 wide, lower pane 315 high, light theme: taken from the original's saved window (CrawlCraft's own panes are 612 and 318 pt: `theme.rs` RIGHT_PANE and LOWER_PANE, see DESIGN.md)
 preferences on this computer. The original lists more tabs than CrawlCraft has (for example Dashboard, AMP, Social,
 Mobile, Accessibility, custom search and extraction, Analytics, Search Console, and several lower-pane tabs);
 those are left out for now.
@@ -89,7 +89,7 @@ Defaults from `seo.spider.config.SpiderFilterWatermarkConfig.<init>()`; the pixe
 | Low content | under 200 words | `@0075` |
 | High external / internal outlinks | over 10 / over 1000 | `@0045, @004b`; "over" (strict) estimated |
 | High crawl depth | over 3 | `@0052`; "over" (strict) estimated |
-| HTML document / resource over | 2 MB (Validation tab, not built yet) | `@007c, @0081` |
+| HTML document / resource over | 2 MB | `@007c, @0081` |
 | Slow response | over 1 s | estimated |
 
 ### How the filters compare
@@ -271,11 +271,13 @@ and writes one CSV per supported tab, then prints the issues.
   to F (> 846 mg). High Carbon Rating is F.
 - Mobile: only the checks the HTML answers are run (Viewport Not Set, Contains Unsupported
   Plugins, Mobile Alternate Link). Target Size, Content Not Sized Correctly and Illegible Font
-  Size need a rendered page and are left out.
+  Size need a rendered page: in JavaScript mode the browser probe measures them (see JavaScript
+  rendering below); in Text Only mode they are left out.
 - Accessibility: the original runs an open rule engine on the rendered page. We run the rules
   that the HTML alone can decide (72 of them), with the original's rule names; rules that need
-  layout or colour (contrast, target size, region, scrollable regions, links in text blocks,
-  focus order) are not run, and the accessibility scores are left out. Each rule's WCAG level
+  layout (region, scrollable regions, links in text blocks, focus order) are not run, and the
+  accessibility scores are left out. Contrast and target size are run from the browser probe in
+  JavaScript mode only; Text Only mode does not run them. Each rule's WCAG level
   follows the rule catalogue; filter order (levels, then rules by level) is estimated. Elements
   under `inert` count as unfocusable.
 - Custom Search: modes Contains / Does Not Contain, text (case-insensitive unless "Case
@@ -524,8 +526,7 @@ and writes one CSV per supported tab, then prints the issues.
       works in it, fetching nothing already found. Another file, or one from a newer version, is
       refused and the current crawl stays. Import Recent ▸, Crawl Recent ▸ (start URLs, crawled
       again in spider mode) and Configuration › Profiles › Load Recent ▸ list the last ten, newest
-      first, kept in `recent.json`; the system menu bar is rebuilt when they change. Crawls… and
-      Open Recent (database storage) stay disabled. `crawlcraft --open FILE` (or the file as the
+      first, kept in `recent.json`; the system menu bar is rebuilt when they change. Open Recent is disabled only while the library is empty. `crawlcraft --open FILE` (or the file as the
       only argument), `crawlcraft-cli crawl --save FILE` and the MCP tools `crawl_save` and
       `crawl_open` do the same.
     - New Window starts a second copy of the app.
@@ -554,7 +555,7 @@ and writes one CSV per supported tab, then prints the issues.
       computer's language, or a fixed one), Network (an HTTP proxy with address, port and optional
       user name and password, for the crawl and the browser alike; Use IPv4 only, on by default), Export Filename (a pattern with the
       tokens Date, Date and Time, Domain, Crawl Name and Report Name, an example line and Reset),
-      Storage Mode (memory only; database storage is disabled) and Embedded Browser (find Chrome or
+      Storage Mode (two options: Crawl library, the default, which saves each crawl to a folder you choose, or Memory only) and Embedded Browser (find Chrome or
       Chromium, or use a chosen file; used for JavaScript rendering) and Trusted Certificates
       (add PEM or DER files, one or more certificates each; each is listed with who it was issued
       to, its issuer and its expiry, and can be removed; crawls trust them on top of Mozilla's
@@ -565,7 +566,7 @@ and writes one CSV per supported tab, then prints the issues.
       write folders an AI assistant may use, Downloads unless chosen, the longest reply, and the
       client configuration that starts `crawlcraft-cli mcp` with them, to copy; it warns when the
       CLI isn't next to the app). MCP › Configure opens it; Start and Stop stay disabled because
-      the assistant starts the server itself. Crawl Retention says it's not in this version yet.
+      the assistant starts the server itself.
       The CLI takes `--trust-cert FILE` for the same.
     - `crawlcraft-cli mcp --automation-read-root DIR --automation-write-root DIR` serves the
       crawler over MCP on stdio (craft-libs' craft-mcp-server) and refuses to start without both
@@ -578,7 +579,7 @@ and writes one CSV per supported tab, then prints the issues.
       refused with a hint to ask for less.
     - The settings are kept in `settings.json` in the settings folder; the proxy password is kept
       only until the app quits. The language keeps its own file; choosing System deletes it.
-  - Saved crawls (Crawls…, Close, Rename, Delete, Import, Export) and Scheduling are disabled.
+  - Scheduling is the only File item that is disabled. Saved crawls (Crawls…, Close, Rename, Delete, Import, Export) are enabled.
   - Start, Pause, Stop and Clear are no longer in File (the original has them only on the toolbar).
   - The old Scope menu is gone: Crawl Outside of Start Folder on the Crawl page sets it.
   - Mode items are disabled while a crawl runs.
@@ -808,6 +809,9 @@ From a static reading of the original's robots.txt classes and settings. `crates
   URL), Self Referencing Meta Refresh (only while it is respected), Client Error, Server Error.
 - A page with none of them can have several of: Canonicalised, noindex (or `none`), Unavailable After.
   They are joined with a comma, and segments and the dashboard count the page under each.
+- Our choice: Google's own directives count too. A `<meta name="googlebot">` is read like `robots`, and a
+  `googlebot:` prefix in a meta or X-Robots-Tag directive (`googlebot: noindex`) applies to the page. The prefix
+  covers only the directive it is written before, up to the next comma. Other agents' prefixes are ignored.
 - Unavailable After: the date of the `unavailable_after` directive has passed. It is read as ISO 8601
   or as day, month name and year; without a time the day's end counts, without a zone UTC.
 - Directives count for files that aren't HTML too, from their X-Robots-Tag.

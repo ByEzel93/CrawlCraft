@@ -812,7 +812,7 @@ fn shadow_roots_and_own_iframes_are_read_only_with_their_switches_on() {
         (c.render.flatten_shadow_dom, c.render.flatten_iframes, c.render.screenshots) = (shadow, iframes, false);
         s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
         s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-        s.wait(|_| {});
+        wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
         s.with_data(|d| {
             let home = d.records.iter().find(|r| r.address == format!("{base}/")).expect("home");
             let mut links: Vec<String> = d.links.iter().filter(|l| l.from == home.address).map(|l| l.to.replace(&base, "")).collect();
@@ -871,7 +871,7 @@ fn a_rendered_page_does_not_load_the_kinds_of_files_that_are_not_crawled() {
         (c.render.screenshots, c.check_javascript) = (false, scripts);
         s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
         s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-        s.wait(|_| {});
+        wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
         s.with_data(|d| d.get(&format!("{base}/")).and_then(|r| r.titles.first().cloned()))
     };
     assert_eq!(title(true).as_deref(), Some("scripted"));
@@ -891,7 +891,7 @@ fn the_console_of_a_rendered_page_is_kept_with_counts_and_places() {
     (c.render.screenshots, c.render.console_log) = (false, true);
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-    s.wait(|_| {});
+    wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
     let rows = s.with_data(|d| crawlcraft_engine::reports::console_of(d.get(&format!("{base}/")), true)).rows;
     let of = |level: &str| rows.iter().find(|r| r[0] == level && !r[1].contains("favicon")).unwrap_or_else(|| panic!("{level}: {rows:?}"));
     let file = format!("{base}/s.js");
@@ -946,7 +946,7 @@ fn a_rendered_page_tells_which_elements_are_small_or_hard_to_read() {
     c.render.screenshots = false;
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-    s.wait(|_| {});
+    wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
     let place = |rule: &str| {
         let rule = a11y::rule_index(rule).expect("a rule") as u16;
         s.with_data(|d| a11y::places(d.get(&format!("{base}/")), Outcome::Fail, rule, 9))
@@ -977,7 +977,7 @@ fn a_page_is_rendered_without_the_files_robots_txt_and_exclude_keep_out() {
         c.custom_robots = vec![crawlcraft_core::config::CustomRobots { site: format!("{base}/"), text, on: true }];
         s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
         s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-        s.wait(|_| {});
+        wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
         s.with_data(|d| {
             let r = d.get(&format!("{base}/")).expect("page");
             let files = r.js.as_ref().expect("rendered").resources.iter();
@@ -1231,7 +1231,7 @@ fn snippets_change_and_read_rendered_pages_and_save_only_in_their_folder() {
     ];
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-    s.wait(|_| {});
+    wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
     let a = s.analysis();
     let names: Vec<String> = crawlcraft_core::TabId::CustomJavaScript.columns_in(crawlcraft_core::FilterId::All, &a).iter().map(|c| c.header_in(&a)).collect();
     assert!(names.contains(&"links 1".to_string()) && !names.iter().any(|n| n.starts_with("click")), "{names:?}");
@@ -1873,6 +1873,32 @@ fn title_of(s: &Session, path: &str) -> String {
     s.with_data(|d| d.records.iter().find(|r| r.address.ends_with(path)).and_then(|r| r.titles.first().cloned()).unwrap_or_default())
 }
 
+/// The longest a Chrome-dependent test waits for its crawl. Past it the test fails instead of stalling the job.
+const CRAWL_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Waits until `done` says so, and panics once `limit` has passed.
+fn wait_until(limit: std::time::Duration, mut done: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + limit;
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "not done within {limit:?}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// Whether the crawl has ended. As `Session::wait` does, it stops a crawl that paused itself, since nobody is there to resume it.
+fn crawl_over(s: &mut Session) -> bool {
+    if !s.unavailable().is_empty() {
+        s.stop();
+    }
+    s.state() == crawlcraft_engine::SpiderState::Idle
+}
+
+#[test]
+#[should_panic(expected = "not done within")]
+fn a_wait_that_never_ends_fails_instead_of_hanging() {
+    wait_until(std::time::Duration::from_millis(10), || false);
+}
+
 #[test]
 fn a_site_logged_in_to_is_crawled_whatever_is_done_with_its_cookies() {
     let base = serve_members();
@@ -1933,7 +1959,7 @@ fn a_login_in_a_browser_window_opens_pages_rendered_with_javascript() {
     c.render.mode = crawlcraft_core::Rendering::JavaScript;
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-    s.wait(|_| {});
+    wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
     assert_eq!(title_of(&s, "/members"), "members me");
     assert_eq!(title_of(&s, "/staff/a"), "staff", "the browser answers for the password too");
 }
@@ -1979,7 +2005,7 @@ fn pages_rendered_with_javascript_come_through_the_proxy() {
     c.system.proxy = Some(crawlcraft_core::ProxySettings { host: "127.0.0.1".into(), port, credentials: Some(("u".into(), "p".into())) });
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::Start("http://only-by-proxy.test/".into())).expect("start");
-    s.wait(|_| {});
+    wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
     assert_eq!(title_of(&s, "only-by-proxy.test/"), "rendered");
 }
 

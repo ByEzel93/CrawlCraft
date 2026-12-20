@@ -2095,16 +2095,16 @@ pub fn near_pairs<'a>(records: &'a [PageRecord], options: &AnalysisOptions, mut 
 
 /// The Flesch band of a reading-ease score.
 pub fn readability_band(score: f32) -> &'static str {
-    match score {
-        s if s >= 90.0 => "Very Easy",
-        s if s >= 80.0 => "Easy",
-        s if s >= 70.0 => "Fairly Easy",
-        s if s >= 60.0 => "Normal",
-        s if s >= 50.0 => "Fairly Hard",
-        s if s >= 30.0 => "Hard",
-        _ => "Very Hard",
-    }
+    READABILITY.get(readability_rank(score)).map_or("Very Hard", |b| b.1)
 }
+
+/// The place of a score's band from the easiest to the hardest, the order the column sorts in.
+pub fn readability_rank(score: f32) -> usize {
+    READABILITY.iter().take_while(|b| score < b.0).count()
+}
+
+/// Each readability band but the hardest, Very Hard, with the lowest score in it.
+const READABILITY: [(f32, &str); 6] = [(90.0, "Very Easy"), (80.0, "Easy"), (70.0, "Fairly Easy"), (60.0, "Normal"), (50.0, "Fairly Hard"), (30.0, "Hard")];
 
 /// Every reason an Indexability Status can give. Canonicalised, noindex and Unavailable After can
 /// apply together; the status then names each, with a comma between.

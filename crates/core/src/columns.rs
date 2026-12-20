@@ -5,7 +5,7 @@ use crate::page::{LinkKind, PageRecord};
 use crate::pagespeed::Metric;
 use crate::spelling::ErrorKind;
 use crate::structured::Severity;
-use crate::tabs::{Analysis, FilterId, Resp, TabId, page_co2, page_rating, readability_band, refresh_target};
+use crate::tabs::{Analysis, FilterId, Resp, TabId, page_co2, page_rating, readability_band, readability_rank, refresh_target};
 use crate::{pixels, urls};
 
 /// Which element an "Occurrences" column counts.
@@ -800,6 +800,7 @@ impl Column {
         }
     }
 
+    /// Whether its cells stand on the right, as in the original: the numbers, and Readability.
     pub fn numeric(self) -> bool {
         matches!(
             self,
@@ -842,6 +843,7 @@ impl Column {
                 | C::Rdfa
                 | C::ParseErrors
                 | C::ReadingEase
+                | C::Readability
                 | C::AllLanguageErrors
                 | C::LanguageErrors(_)
                 | C::NearDuplicateCount
@@ -858,6 +860,14 @@ impl Column {
                 | C::InSitemaps
                 | C::SitemapEntries
         ) || matches!(self, C::PageSpeed(m) if m.numeric())
+    }
+
+    /// What the column sorts record `r` by: its cell, or for Readability the band's place.
+    pub fn sort_value(self, r: &PageRecord, a: &Analysis) -> String {
+        match (self, r.audit.reading_ease) {
+            (C::Readability, Some(score)) if r.shows(self) => readability_rank(score).to_string(),
+            _ => self.value(r, a),
+        }
     }
 
     /// The cell text for record `r`.
@@ -1123,6 +1133,21 @@ mod tests {
         assert_eq!([cell(&two, 5), cell(&two, 6)], ["Other", "5"]);
         assert_eq!([cell(&page("none"), 3), cell(&page("none"), 6)], ["0", ""]);
         assert!(headings(TabId::PageTitles, FilterId::All, &Analysis::default()).contains(&"Title 1".to_string()), "there is always a first");
+    }
+
+    #[test]
+    fn readability_sorts_from_the_easiest_to_the_hardest() {
+        let a = Analysis::default();
+        let bands = [95.0, 90.0, 85.0, 75.0, 65.0, 55.0, 30.0, 29.9, -5.0].map(|score| {
+            let mut r = page("text");
+            r.audit.reading_ease = Some(score);
+            (C::Readability.value(&r, &a), C::Readability.sort_value(&r, &a))
+        });
+        let expected = ["Very Easy", "Very Easy", "Easy", "Fairly Easy", "Normal", "Fairly Hard", "Hard", "Very Hard", "Very Hard"];
+        assert_eq!(bands.each_ref().map(|b| b.0.as_str()), expected);
+        assert_eq!(bands.each_ref().map(|b| b.1.as_str()), ["0", "0", "1", "2", "3", "4", "5", "6", "6"]);
+        assert_eq!(C::Readability.sort_value(&page("empty"), &a), "", "a page without a score stays last");
+        assert!([C::Readability, C::JsWordPercent, C::ClosestSimilarity].iter().all(|c| c.numeric()));
     }
 
     #[test]

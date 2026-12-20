@@ -101,6 +101,8 @@ pub enum Command {
     RequestMajestic(Vec<String>),
     /// Asks Ahrefs about these crawled pages; none means every one without an answer.
     RequestAhrefs(Vec<String>),
+    /// Asks Moz about these crawled pages; none means every one without an answer.
+    RequestMoz(Vec<String>),
     /// Asks Google Analytics again about these crawled pages; none means the whole site.
     RequestAnalytics(Vec<String>),
     /// Asks Search Console again about these crawled pages; none means the whole site.
@@ -274,6 +276,7 @@ impl Command {
             Command::RequestPageSpeed(_) => "pagespeed.request",
             Command::RequestMajestic(_) => "majestic.request",
             Command::RequestAhrefs(_) => "ahrefs.request",
+            Command::RequestMoz(_) => "moz.request",
             Command::RequestAnalytics(_) => "analytics.request",
             Command::RequestSearchConsole(_) => "search_console.request",
             Command::RequestAi(..) => "ai.request",
@@ -385,6 +388,7 @@ impl Session {
             Command::RequestPageSpeed(urls) => self.request_pagespeed(&urls).map(|n| format!("Asking the PageSpeed API: {n}")),
             Command::RequestMajestic(urls) => self.request_majestic(&urls).map(|n| format!("Asking Majestic: {n}")),
             Command::RequestAhrefs(urls) => self.request_ahrefs(&urls).map(|n| format!("Asking Ahrefs: {n}")),
+            Command::RequestMoz(urls) => self.request_moz(&urls).map(|n| format!("Asking Moz: {n}")),
             Command::CheckLanguage(urls) => self.check_language(&urls).map(|n| format!("Checking pages again: {n}")),
             Command::AcceptWord { word, language, everywhere } => {
                 self.accept_word(&word, &language, everywhere).map(|n| format!("Word accepted, errors taken off: {n}"))

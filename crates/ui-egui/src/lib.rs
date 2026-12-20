@@ -39,6 +39,7 @@ pub mod majestic;
 pub mod markdown;
 pub mod menu;
 pub mod metric_tree;
+pub mod moz;
 pub mod multi_window;
 pub mod ngram_pane;
 pub mod notify;

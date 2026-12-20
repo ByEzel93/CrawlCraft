@@ -203,6 +203,11 @@ struct CrawlArgs {
     /// CRAWLCRAFT_AHREFS_KEY.
     #[arg(long)]
     ahrefs: bool,
+    /// Get Moz's link metrics for every internal HTML page and PDF (fills the Link Metrics tab), as the
+    /// saved settings choose them. Needs an access token in the environment variable
+    /// CRAWLCRAFT_MOZ_TOKEN.
+    #[arg(long)]
+    moz: bool,
     /// Also write every URL's links: `all_inlinks.csv`, `all_outlinks.csv`, `all_images.csv` and
     /// `all_resources.csv`.
     #[arg(long)]
@@ -285,6 +290,7 @@ fn main() -> ExitCode {
                 inspect_urls,
                 majestic,
                 ahrefs,
+                moz,
                 links,
                 reports,
                 bulk,
@@ -382,6 +388,7 @@ fn main() -> ExitCode {
                 inspect_urls,
                 majestic,
                 ahrefs,
+                moz,
                 links,
                 reports,
                 bulk,
@@ -502,6 +509,7 @@ struct Options {
     inspect_urls: bool,
     majestic: bool,
     ahrefs: bool,
+    moz: bool,
     links: bool,
     reports: Vec<Report>,
     bulk: Vec<Bulk>,
@@ -636,6 +644,7 @@ fn report_stops(s: &mut Session) -> bool {
         ("Search Console", s.search_console_progress()),
         ("Majestic", s.majestic_progress()),
         ("Ahrefs", s.ahrefs_progress()),
+        ("Moz", s.moz_progress()),
     ] {
         if let Some(why) = p.halted.or_else(|| p.last_error.filter(|_| p.failed > 0)) {
             api_stopped = true;
@@ -650,20 +659,20 @@ fn report_stops(s: &mut Session) -> bool {
 }
 
 /// Switches on the link providers the options name, each of which needs a key.
-fn link_providers(c: &mut crawlcraft_core::CrawlConfig, majestic: bool, ahrefs: bool) -> Result<(), String> {
-    if majestic {
-        c.majestic.enabled = true;
-        if crawlcraft_engine::majestic::key(c).is_none() {
-            return Err(format!("--majestic needs an API key in the environment variable {}", crawlcraft_engine::majestic::KEY_VARIABLE));
-        }
+fn link_providers(c: &mut crawlcraft_core::CrawlConfig, [majestic, ahrefs, moz]: [bool; 3]) -> Result<(), String> {
+    use crawlcraft_engine::{ahrefs as a, majestic as m, moz as z};
+    c.majestic.enabled |= majestic;
+    c.ahrefs.enabled |= ahrefs;
+    c.moz.enabled |= moz;
+    let missing = [
+        (majestic && m::key(c).is_none(), "--majestic needs an API key", m::KEY_VARIABLE),
+        (ahrefs && a::key(c).is_none(), "--ahrefs needs an API key", a::KEY_VARIABLE),
+        (moz && z::key(c).is_none(), "--moz needs an access token", z::KEY_VARIABLE),
+    ];
+    match missing.into_iter().find(|(gone, ..)| *gone) {
+        Some((_, what, variable)) => Err(format!("{what} in the environment variable {variable}")),
+        None => Ok(()),
     }
-    if ahrefs {
-        c.ahrefs.enabled = true;
-        if crawlcraft_engine::ahrefs::key(c).is_none() {
-            return Err(format!("--ahrefs needs an API key in the environment variable {}", crawlcraft_engine::ahrefs::KEY_VARIABLE));
-        }
-    }
-    Ok(())
 }
 
 /// Switches on the services of Google's that the options name a property of.
@@ -744,7 +753,7 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
         }
     }
     c.search_console.inspection.enabled |= o.inspect_urls;
-    link_providers(&mut c, o.majestic, o.ahrefs)?;
+    link_providers(&mut c, [o.majestic, o.ahrefs, o.moz])?;
     google_services(&mut c, o.analytics.as_ref(), o.search_console.as_ref())?;
     c.green_hosting |= o.green_hosting;
     if o.javascript {

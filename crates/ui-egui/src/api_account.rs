@@ -20,9 +20,14 @@ pub fn parts(ui: &mut Ui, id: &str, labels: &[String], shown: &mut usize) {
 
 /// The key of an API, where to get one and the environment variable that can hold it.
 pub fn key(ui: &mut Ui, key: &mut String, from: &str, page: &str, variable: &str) {
-    field(ui, &tr("API Key"), &tr("Kept until CrawlCraft quits; it is never saved."), |ui| {
+    secret(ui, "API Key", key, from, page, variable);
+}
+
+/// [`key`] under another name, such as an access token.
+pub fn secret(ui: &mut Ui, name: &str, key: &mut String, from: &str, page: &str, variable: &str) {
+    field(ui, &tr(name), &tr("Kept until CrawlCraft quits; it is never saved."), |ui| {
         let edit = ui.add(TextEdit::singleline(key).password(true).desired_width(260.0));
-        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("API Key")));
+        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(name)));
     });
     ui.horizontal(|ui| {
         if ui.link(tr_args("Get a key from {0}", &[from])).clicked() {

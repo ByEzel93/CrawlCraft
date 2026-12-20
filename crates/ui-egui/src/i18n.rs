@@ -196,6 +196,10 @@ pub fn tr_in(lang: Lang, english: &str) -> String {
             return format!("{provider}{} - {}", tr_in(lang, what), tr_in(lang, level));
         }
     }
+    // Moz's: "Moz <metric>".
+    if let Some(what) = english.strip_prefix(crawlcraft_core::moz::HEADING).filter(|w| crawlcraft_core::moz::Metric::ALL.iter().any(|m| m.label() == *w)) {
+        return format!("{}{}", crawlcraft_core::moz::HEADING, tr_in(lang, what));
+    }
     // Google Analytics' columns are named after its metrics.
     english
         .strip_prefix(crawlcraft_core::analytics::HEADING)
@@ -211,7 +215,9 @@ pub fn cell(col: crawlcraft_core::Column, value: String) -> String {
         C::IndexabilityStatus => value.split(',').map(tr).collect::<Vec<_>>().join(", "),
         C::Indexability | C::Status | C::Readability | C::RedirectType if !value.is_empty() => tr(&value),
         C::PageSpeedStatus => message(&value),
-        C::Majestic(crawlcraft_core::majestic::Cell::Status) | C::Ahrefs(crawlcraft_core::ahrefs::Cell::Status) => message(&value),
+        C::Majestic(crawlcraft_core::majestic::Cell::Status)
+        | C::Ahrefs(crawlcraft_core::ahrefs::Cell::Status)
+        | C::Moz(crawlcraft_core::moz::Cell::Status) => message(&value),
         C::Inspection(Detail::MobileIssues) => value.split(", ").map(tr).collect::<Vec<_>>().join(", "),
         C::Inspection(Detail::Error) => problem(&value),
         C::Inspection(d) if d.fixed() && !value.is_empty() => tr(&value),

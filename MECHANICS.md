@@ -1908,7 +1908,7 @@ From the original's panel classes and texts.
   when the crawl is opened, it can be crawled again by its address, and the list-mode export
   still writes its row so the file lines up with the uploaded list.
 
-## Link Metrics, Majestic and Ahrefs
+## Link Metrics: Majestic, Ahrefs and Moz
 
 The Link Metrics tab holds internal HTML pages and PDFs (and pages robots.txt blocks), with each link provider's
 metrics. Configuration › API Access › Majestic, off at first:
@@ -1943,3 +1943,16 @@ Configuration › API Access › Ahrefs, off at first:
   saved metrics.
 - Ours: one request a page rather than batches of up to 100 targets, so a page's answer comes as soon as it is
   crawled; the cost lines count targets a URL, best when every URL shares its host, worst when none does.
+
+Configuration › API Access › Moz, off at first:
+
+- The user's own Moz access token, entered or in `CRAWLCRAFT_MOZ_TOKEN`, is sent as `x-moz-token` to Moz's JSON-RPC
+  API. Connect asks quota.lookup and shows the rows used and allowed. Account Type: Free (at first), which asks
+  once every ten seconds, or Paid.
+- Each metric belongs to a level: the page, its subdomain or its root domain. Page is always shown; at first also
+  Page Authority and External Pages to Page. Follow counts are the totals less their nofollow part.
+- Each page is asked about as it's crawled: data.site.metrics.fetch for the page, and for its host and its root
+  domain when their metrics are chosen (those once a crawl, shared by their pages); Brand Authority asks
+  data.site.metrics.brand.authority.fetch of the root domain.
+- A refused token stops the requests; too many requests wait a minute; a server error is tried again.
+- Headings: "Moz <metric>"; the status column says Success or why it failed. `crawl --moz` uses the saved metrics.

@@ -185,7 +185,8 @@ fn request_api(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     let searches = search_console::not_ready(&config).is_none();
     let links = config.majestic.enabled && crawlcraft_engine::majestic::not_ready(&config).is_none();
     let ahrefs = config.ahrefs.enabled && crawlcraft_engine::ahrefs::not_ready(&config).is_none();
-    if !(speed || visits || searches || links || ahrefs) && providers.is_empty() {
+    let moz = config.moz.enabled && crawlcraft_engine::moz::not_ready(&config).is_none();
+    if !(speed || visits || searches || links || ahrefs || moz) && providers.is_empty() {
         return;
     }
     ui.menu_button(tr("Request API Data"), |ui| {
@@ -203,6 +204,9 @@ fn request_api(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
         }
         if ahrefs && ui.button("Ahrefs").clicked() {
             shell.run(Command::RequestAhrefs(urls.to_vec()));
+        }
+        if moz && ui.button("Moz").clicked() {
+            shell.run(Command::RequestMoz(urls.to_vec()));
         }
         for p in providers {
             if ui.button(p.label()).clicked() {

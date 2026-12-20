@@ -25,6 +25,7 @@ pub mod links;
 pub mod locate;
 pub mod login;
 pub mod majestic;
+pub mod moz;
 pub mod multi;
 pub mod ngrams;
 pub mod overview;

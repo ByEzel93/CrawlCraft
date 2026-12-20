@@ -3787,3 +3787,43 @@ Ahrefs Request Status	Ahrefs İstek Durumu
 No Ahrefs API key is set	Ahrefs API anahtarı girilmemiş
 There are no crawled pages to ask Ahrefs about	Ahrefs'e sorulacak taranmış sayfa yok
 Asking Ahrefs: {}	Ahrefs'e soruluyor: {}
+Gather Moz's link metrics for the crawled pages. They show in the Link Metrics tab.	Taranan sayfalar için Moz'un bağlantı metriklerini toplar. Bunlar Bağlantı Metrikleri sekmesinde görünür.
+Moz is asked about the links to each internal HTML page and PDF as it's crawled. Its metrics show in the Link Metrics tab.	Her dahili HTML sayfası ve PDF tarandıkça bağlantıları Moz'a sorulur. Metrikleri Bağlantı Metrikleri sekmesinde görünür.
+Moz's free API takes a Moz account and allows one request every ten seconds. The paid API is a subscription of its own: choose Paid only with one.	Moz'un ücretsiz API'si bir Moz hesabı ister ve on saniyede bir isteğe izin verir. Ücretli API ayrı bir aboneliktir: Ücretli'yi yalnızca böyle bir aboneliğiniz varsa seçin.
+Access Token	Erişim Belirteci
+Account Type	Hesap Türü
+Paid	Ücretli
+Free	Ücretsiz
+Rows Used	Kullanılan Satır
+Rows Limit	Satır Sınırı
+Requests a URL: {0} at best, {1} at worst	URL başına istek: en iyi {0}, en kötü {1}
+At best every URL shares its subdomain and root domain, which are asked about once; at worst none does. Moz's API dashboard shows the quota left.	En iyi durumda her URL aynı alt alan adını ve kök alan adını paylaşır ve bunlar bir kez sorulur; en kötü durumda hiçbiri paylaşmaz. Kalan kotayı Moz'un API panosu gösterir.
+Page	Sayfa
+Page Authority	Sayfa Otoritesi
+Last Crawled	Son Taranma
+External Pages to Page	Sayfaya Harici Sayfalar
+Follow External Pages to Page	Sayfaya Follow Harici Sayfalar
+Nofollow External Pages to Page	Sayfaya Nofollow Harici Sayfalar
+Root Domains to Page	Sayfaya Kök Alan Adları
+Follow Root Domains to Page	Sayfaya Follow Kök Alan Adları
+Nofollow Root Domains to Page	Sayfaya Nofollow Kök Alan Adları
+External Pages to Subdomain	Alt Alan Adına Harici Sayfalar
+Follow External Pages to Subdomain	Alt Alan Adına Follow Harici Sayfalar
+Nofollow External Pages to Subdomain	Alt Alan Adına Nofollow Harici Sayfalar
+Root Domains to Subdomain	Alt Alan Adına Kök Alan Adları
+Follow Root Domains to Subdomain	Alt Alan Adına Follow Kök Alan Adları
+Nofollow Root Domains to Subdomain	Alt Alan Adına Nofollow Kök Alan Adları
+Domain Authority	Alan Adı Otoritesi
+Link Propensity	Bağlantı Eğilimi
+Spam Score	Spam Puanı
+Brand Authority	Marka Otoritesi
+External Pages to Root Domain	Kök Alan Adına Harici Sayfalar
+Follow External Pages to Root Domain	Kök Alan Adına Follow Harici Sayfalar
+Nofollow External Pages to Root Domain	Kök Alan Adına Nofollow Harici Sayfalar
+Root Domains to Root Domain	Kök Alan Adına Kök Alan Adları
+Follow Root Domains to Root Domain	Kök Alan Adına Follow Kök Alan Adları
+Nofollow Root Domains to Root Domain	Kök Alan Adına Nofollow Kök Alan Adları
+Moz Request Status	Moz İstek Durumu
+No Moz access token is set	Moz erişim belirteci girilmemiş
+There are no crawled pages to ask Moz about	Moz'a sorulacak taranmış sayfa yok
+Asking Moz: {}	Moz'a soruluyor: {}

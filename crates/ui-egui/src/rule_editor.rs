@@ -37,9 +37,9 @@ impl Act {
     }
 }
 
-/// The groups, each in its own box, and the buttons to add to them. `search` is what is typed in
-/// the list of fields.
-pub fn show(ui: &mut Ui, groups: &mut Vec<Vec<Rule>>, fields: &Fields, search: &mut String) {
+/// The groups, each in its own box, and the buttons to add to them; `new` is the rule they add.
+/// `search` is what is typed in the list of fields.
+pub fn show(ui: &mut Ui, groups: &mut Vec<Vec<Rule>>, fields: &Fields, new: &Rule, search: &mut String) {
     let total: usize = groups.iter().map(Vec::len).sum();
     let alone = groups.len() == 1;
     let mut on_group = None;
@@ -61,7 +61,7 @@ pub fn show(ui: &mut Ui, groups: &mut Vec<Vec<Rule>>, fields: &Fields, search: &
             }
             ui.horizontal(|ui| {
                 if ui.add_enabled(total < MAX_RULES, egui::Button::new(tr("+ Rule"))).clicked() {
-                    rules.push(Rule::default());
+                    rules.push(new.clone());
                 }
                 if ui.add_enabled(total + rules.len() <= MAX_RULES, egui::Button::new(tr("Duplicate Group"))).clicked() {
                     on_group = Some((Act::Copy, g));
@@ -77,7 +77,7 @@ pub fn show(ui: &mut Ui, groups: &mut Vec<Vec<Rule>>, fields: &Fields, search: &
     }
     ui.add_space(6.0);
     if ui.add_enabled(total < MAX_RULES, egui::Button::new(tr("+ Group"))).clicked() {
-        groups.push(vec![Rule::default()]);
+        groups.push(vec![new.clone()]);
     }
 }
 

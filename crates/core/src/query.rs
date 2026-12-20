@@ -154,31 +154,64 @@ impl Check {
     }
 }
 
-/// A cell or typed value as a number; a percentage counts as its number.
+/// A cell or typed value as a number; a percentage counts as its number, and the decimal mark may
+/// be a comma.
 fn parse_number(s: &str) -> Option<f64> {
-    s.trim().trim_end_matches('%').parse::<f64>().ok().filter(|n| n.is_finite())
+    s.trim().trim_end_matches('%').replacen(',', ".", 1).parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
+/// Groups of checks, each on what `F` names.
+type Groups<F> = Vec<Vec<(F, bool, Check)>>;
+
+/// Compiles the groups with the fields `find` knows, or says what is wrong with them.
+fn compile_groups<F>(groups: &[Vec<Rule>], find: impl Fn(&Rule) -> Result<F, String>) -> Result<Groups<F>, String> {
+    if groups.iter().all(Vec::is_empty) {
+        return Err("Add a rule".into());
+    }
+    if groups.iter().map(Vec::len).sum::<usize>() > MAX_RULES {
+        return Err(format!("At most {MAX_RULES} rules"));
+    }
+    let rule = |r: &Rule| Ok((find(r)?, r.not, check(r)?));
+    groups.iter().filter(|g| !g.is_empty()).map(|g| g.iter().map(rule).collect()).collect()
+}
+
+fn any_holds<F: Copy>(groups: &Groups<F>, value: impl Fn(F) -> String) -> bool {
+    groups.iter().any(|g| g.iter().all(|(field, not, check)| check.holds(&value(*field)) != *not))
+}
+
+/// Rule groups ready to test the rows of any table with: their fields are its columns.
+pub struct CellQuery {
+    groups: Groups<usize>,
+}
+
+impl CellQuery {
+    /// Compiles the groups for a table with these columns, or says what is wrong with them.
+    pub fn compile(groups: &[Vec<Rule>], columns: &[&str]) -> Result<CellQuery, String> {
+        let place =
+            |r: &Rule| columns.iter().position(|c| c.eq_ignore_ascii_case(&r.field)).ok_or_else(|| format!("There is no column or filter: {}", r.field));
+        Ok(CellQuery { groups: compile_groups(groups, place)? })
+    }
+
+    /// Whether a rule is about this column.
+    pub fn reads(&self, column: usize) -> bool {
+        self.groups.iter().flatten().any(|(c, ..)| *c == column)
+    }
+
+    /// Whether the rules hold for the row whose text in a column `cell` gives.
+    pub fn holds(&self, cell: impl Fn(usize) -> String) -> bool {
+        any_holds(&self.groups, cell)
+    }
 }
 
 /// Rule groups ready to test URLs with.
 pub struct Query {
-    groups: Vec<Vec<(Field, bool, Check)>>,
+    groups: Groups<Field>,
 }
 
 impl Query {
     /// Compiles the groups, or says what is wrong with them.
     pub fn compile(groups: &[Vec<Rule>], a: &Analysis) -> Result<Query, String> {
-        if groups.iter().all(Vec::is_empty) {
-            return Err("Add a rule".into());
-        }
-        if groups.iter().map(Vec::len).sum::<usize>() > MAX_RULES {
-            return Err(format!("At most {MAX_RULES} rules"));
-        }
-        let groups = groups
-            .iter()
-            .filter(|g| !g.is_empty())
-            .map(|g| g.iter().map(|r| compile(r, a)).collect::<Result<Vec<_>, String>>())
-            .collect::<Result<Vec<_>, String>>()?;
-        Ok(Query { groups })
+        Ok(Query { groups: compile_groups(groups, |r| field(r, a))? })
     }
 
     /// The first Crawl Analysis step a rule needs that hasn't run. Until it has, the query can't
@@ -188,36 +221,34 @@ impl Query {
     }
 
     pub fn holds(&self, r: &PageRecord, a: &Analysis, t: &Thresholds) -> bool {
-        self.groups.iter().any(|g| {
-            g.iter().all(|(field, not, check)| {
-                let value = match *field {
-                    Field::Column(c) => c.value(r, a),
-                    Field::Filter(tab, f) => if holds(tab, f, r, a, t) { "true" } else { "" }.to_string(),
-                };
-                check.holds(&value) != *not
-            })
+        any_holds(&self.groups, |field| match field {
+            Field::Column(c) => c.value(r, a),
+            Field::Filter(tab, f) => if holds(tab, f, r, a, t) { "true" } else { "" }.to_string(),
         })
     }
 }
 
-fn compile(r: &Rule, a: &Analysis) -> Result<(Field, bool, Check), String> {
+fn field(r: &Rule, a: &Analysis) -> Result<Field, String> {
     let field = Field::find(&r.field, a).ok_or_else(|| format!("There is no column or filter: {}", r.field))?;
     if matches!(field, Field::Filter(..)) && r.op != Op::IsEmpty {
         return Err(format!("A filter only takes \"is_empty\": {}", r.field));
     }
+    Ok(field)
+}
+
+fn check(r: &Rule) -> Result<Check, String> {
     if r.value.is_empty() && r.op != Op::IsEmpty {
         return Err("Enter a value to compare with".into());
     }
     let want = if r.case_sensitive { r.value.clone() } else { r.value.to_lowercase() };
-    let check = match r.op {
+    Ok(match r.op {
         Op::IsEmpty => Check::Empty,
         Op::MatchesRegex => Check::Regex(
             RegexBuilder::new(&r.value).case_insensitive(!r.case_sensitive).build().map_err(|_| format!("Invalid regular expression: {}", r.value))?,
         ),
         Op::GreaterThan | Op::LessThan => Check::Order { greater: r.op == Op::GreaterThan, number: parse_number(&r.value), want, case: r.case_sensitive },
         op => Check::Text { op, want, case: r.case_sensitive },
-    };
-    Ok((field, r.not, check))
+    })
 }
 
 #[cfg(test)]
@@ -258,6 +289,19 @@ mod tests {
         let mut titled = page("a", 1);
         titled.titles = vec!["Title".into()];
         assert!(holds(&[vec![is.clone()]], &page("a", 1)) && !holds(&[vec![is]], &titled));
+    }
+
+    #[test]
+    fn rules_pick_the_rows_of_any_table_by_its_columns() {
+        let columns = ["From", "To", "Share"];
+        let rows = [["/a", "/shop", "12,5%"], ["/b", "/shop", "9%"], ["/b", "/blog", "50%"]];
+        let picked = |groups: &[Vec<Rule>]| {
+            let q = CellQuery::compile(groups, &columns).expect("valid rules");
+            rows.iter().enumerate().filter(|(_, r)| q.holds(|c| r[c].to_string())).map(|(i, _)| i).collect::<Vec<_>>()
+        };
+        assert_eq!(picked(&[vec![rule("to", Op::Contains, "SHOP"), rule("Share", Op::GreaterThan, "10")]]), [0], "a decimal comma is a number too");
+        assert_eq!(picked(&[vec![rule("From", Op::Equals, "/a")], vec![rule("Share", Op::GreaterThan, "20")]]), [0, 2]);
+        assert!(CellQuery::compile(&[vec![rule("Address", Op::Contains, "x")]], &columns).is_err(), "not a column of this table");
     }
 
     #[test]

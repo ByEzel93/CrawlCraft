@@ -78,7 +78,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) -> usize {
         return 0;
     }
     let now = shell.session.view_generation();
-    let needle = shell.detail_needle();
+    let needle = shell.lower_text(shell.lower_place()).trim().to_lowercase();
     let s = &mut shell.structured;
     if s.lines.as_ref().is_none_or(|((page, g), _)| *page != r.address || *g != now) {
         // During a crawl the data changes all the time; the same page keeps its place.

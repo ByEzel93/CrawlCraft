@@ -105,6 +105,12 @@ fn a_crawl_again_that_cannot_start_its_browser_keeps_the_old_rows() {
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     assert!(s.respider(&[format!("{base}/linked")]).is_err(), "the browser can't be started");
     assert_eq!(urls(&s), before, "and the results stay");
+
+    let mut c = s.config();
+    (c.system.browser, c.system.no_browser) = (None, true);
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    let why = s.respider(&[format!("{base}/linked")]).expect_err("no browser may be started");
+    assert!(why.contains("turned off"), "{why}");
 }
 
 #[test]

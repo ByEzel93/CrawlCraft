@@ -23,7 +23,7 @@ impl ShownPage {
     /// Opens `url`, logged in where `config` says, scrolls to the element looked for and frames it.
     pub fn open(url: &str, sought: &Sought, config: &CrawlConfig) -> Result<ShownPage, String> {
         let url = crawlcraft_core::urls::parse_start(url).ok_or("That isn't a web address.")?;
-        let browser = Browser::open_window(&crate::render::browser_for(config)?, &config.user_agent, config.system.proxy.as_ref())?;
+        let browser = Browser::open_window(&crate::render::browser_for(&config.system)?, &config.user_agent, config.system.proxy.as_ref())?;
         let mut page = browser.current_page(TIMEOUT)?;
         crate::login::give_cookies(&mut page, &config.auth)?;
         page.call("Page.enable", json!({}))?;

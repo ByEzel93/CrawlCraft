@@ -62,6 +62,8 @@ pub struct AppSettings {
     pub export_name: String,
     /// The browser to render with; empty finds an installed one.
     pub browser: String,
+    /// Never start a browser.
+    pub no_browser: bool,
     /// Certificates trusted on top of the usual ones, each its DER bytes in base64.
     pub trusted_certificates: Vec<String>,
     /// Show a desktop notification when a crawl ends while another window is in front.
@@ -148,6 +150,7 @@ impl Default for AppSettings {
             ipv4_only: true,
             export_name: export_name::DEFAULT.into(),
             browser: String::new(),
+            no_browser: false,
             trusted_certificates: Vec::new(),
             notify_on_finish: true,
             mcp_read_root: String::new(),
@@ -229,7 +232,7 @@ impl AppSettings {
             credentials: self.proxy_credentials.then(|| (self.proxy_user.clone(), self.proxy_password.clone())),
         });
         let browser = Some(self.browser.trim().to_string()).filter(|b| !b.is_empty());
-        SystemSettings { proxy, ipv4_only: self.ipv4_only, browser, trusted_certs: self.certificates() }
+        SystemSettings { proxy, ipv4_only: self.ipv4_only, browser, no_browser: self.no_browser, trusted_certs: self.certificates() }
     }
 
     /// The trusted certificates' DER bytes (one that can't be decoded is left out).
@@ -275,7 +278,7 @@ impl AppSettings {
         if name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
             e.push("The export file name can't hold / \\ : * ? \" < > or |.");
         }
-        if !self.browser.trim().is_empty() && !std::path::Path::new(self.browser.trim()).is_file() {
+        if !self.no_browser && !self.browser.trim().is_empty() && !std::path::Path::new(self.browser.trim()).is_file() {
             e.push("The chosen browser wasn't found.");
         }
         for root in [&self.mcp_read_root, &self.mcp_write_root] {

@@ -12,6 +12,8 @@ use crate::session::{CrawlMode, Session};
 
 /// The index file in the library folder.
 const INDEX: &str = "library.json";
+/// The lock file in the library folder that serialises changes to the index.
+const LOCK: &str = "library.lock";
 /// How dates are written in the index (local time).
 const DATE: &str = "%Y-%m-%d %H:%M:%S";
 

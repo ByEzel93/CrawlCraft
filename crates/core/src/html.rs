@@ -526,14 +526,28 @@ pub(crate) fn tag_body(tag: &str) -> &str {
 
 pub(crate) fn tag_end(b: &[u8], from: usize) -> usize {
     let mut quote: Option<u8> = None;
+    // Right after the `=` of an attribute, where a quoted value may start.
+    let mut value_start = false;
+    // Inside an unquoted value, which runs to whitespace or `>`.
+    let mut unquoted = false;
     let mut j = from;
     while j < b.len() {
         let c = b[j];
         match quote {
             Some(q) if c == q => quote = None,
             Some(_) => {}
-            None if c == b'"' || c == b'\'' => quote = Some(c),
             None if c == b'>' => return j + 1,
+            None if c.is_ascii_whitespace() => unquoted = false,
+            None if unquoted => {}
+            None if value_start && (c == b'"' || c == b'\'') => {
+                quote = Some(c);
+                value_start = false;
+            }
+            None if value_start => {
+                value_start = false;
+                unquoted = true;
+            }
+            None if c == b'=' => value_start = true,
             None => {}
         }
         j += 1;
@@ -816,7 +830,7 @@ fn meta(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
                 out.meta_descriptions.push(collapse(&content));
             }
             "keywords" => out.meta_keywords.push(collapse(&content)),
-            "robots" => out.meta_robots.push(collapse(&content)),
+            "robots" | "googlebot" => out.meta_robots.push(collapse(&content)),
             "fragment" => out.meta_fragment |= content.trim() == "!",
             _ => {}
         }
@@ -1097,6 +1111,12 @@ mod tests {
             assert!(got.contains(&want), "{want:?} in {got:?}");
         }
         assert_eq!(&*rules.link_position("/html[@class='no-js w-1/2']/head[@id='h']/script"), "Head", "with attributes on the way");
+    }
+
+    #[test]
+    fn googlebot_meta_robots_count_like_robots() {
+        let s = scan(r#"<html><head><meta name="googlebot" content="noindex"></head></html>"#);
+        assert_eq!(s.meta_robots, vec!["noindex".to_string()]);
     }
 
     #[test]

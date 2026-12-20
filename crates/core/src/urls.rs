@@ -193,7 +193,7 @@ pub fn in_folder(start: &Url, u: &Url) -> bool {
     let path = start.path();
     let (folder, last) = path.split_at(path.rfind('/').map_or(0, |i| i + 1));
     if last.is_empty() || last.contains('.') {
-        u.path().starts_with(folder)
+        u.path().starts_with(folder) || (last.is_empty() && u.path() == folder.trim_end_matches('/'))
     } else {
         u.path().strip_prefix(path).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     }
@@ -309,6 +309,10 @@ mod tests {
             assert!(kept(start, "a.test/blog/a/b") && !kept(start, "a.test/shop/") && !kept(start, "a.test/blogs/x"), "{start}");
         }
         assert!(kept("a.test/blog", "a.test/blog?p=2"));
+        assert!(
+            kept("a.test/blog/", "a.test/blog") && kept("a.test/blog/", "a.test/blog?p=2") && !kept("a.test/blog/", "a.test/blogs"),
+            "the bare folder URL is in a /blog/ folder"
+        );
         assert!(kept("a.test/blog/post.html", "a.test/blog/other") && !kept("a.test/blog/post.html", "a.test/"));
     }
 

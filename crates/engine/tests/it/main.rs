@@ -2192,3 +2192,10 @@ fn a_file_is_fetched_through_its_redirects_and_an_error_says_its_status() {
     assert_eq!(get("/round.png").unwrap_err(), "it redirects too often");
     assert!(crawlcraft_engine::download::file("ftp://a.com/x.png", &config).is_err());
 }
+
+#[test]
+fn pause_and_resume_say_so_when_they_change_nothing() {
+    let mut s = Session::default();
+    assert!(s.dispatch(Command::Pause).is_err(), "an idle crawl has nothing to pause");
+    assert!(s.dispatch(Command::Resume).is_err(), "an idle crawl has nothing to resume");
+}

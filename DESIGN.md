@@ -23,7 +23,7 @@ Coordinates are points from the top-left of the window's content area (below the
 | Status bar | bottom | 24 | #f2f2f2 |
 
 The focused table has a 1 pt #82b544 border. Splitter between the left area and the right pane: 7 pt of
-#ececec; right pane 612 pt wide.
+#ececec; right pane 612 pt wide (`theme.rs` RIGHT_PANE; the original's is 615, see MECHANICS.md), lower pane 318 pt high (`LOWER_PANE`; the original's is 315).
 
 ## Top bar (controls 32 pt high, y 5–37)
 

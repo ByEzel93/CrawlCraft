@@ -116,8 +116,11 @@ impl Row {
         for i in reasons(r) {
             self.statuses[i] += 1;
         }
-        if let Some(i) = response(r) {
+        if let Some(i) = status_bucket(r) {
             self.responses[i] += 1;
+        }
+        if r.blocked_by_robots || r.robots_disallowed {
+            self.responses[5] += 1;
         }
         self.depths[depth(r)] += 1;
         let mut has = [false; 6];
@@ -139,8 +142,14 @@ pub(crate) fn reasons(r: &PageRecord) -> impl Iterator<Item = usize> + '_ {
 
 /// Where a URL counts among [`RESPONSES`].
 pub(crate) fn response(r: &PageRecord) -> Option<usize> {
+    if r.blocked_by_robots || r.robots_disallowed { Some(5) } else { status_bucket(r) }
+}
+
+/// Where a URL's status counts among [`RESPONSES`], as the Response Codes tab counts it, whether or
+/// not robots.txt blocked the URL.
+fn status_bucket(r: &PageRecord) -> Option<usize> {
     match r.status_code {
-        _ if r.blocked_by_robots || r.robots_disallowed => Some(5),
+        0 if r.blocked_by_robots => None,
         0 => Some(4),
         200..=299 => Some(0),
         300..=399 => Some(1),
@@ -219,6 +228,7 @@ mod tests {
     use super::*;
     use crawlcraft_core::query::Rule;
     use crawlcraft_core::segments::Segment;
+    use crawlcraft_core::{ContentKind, FilterId, Resp, TabId};
 
     #[test]
     fn each_segment_counts_its_own_urls_and_issues() {
@@ -241,5 +251,32 @@ mod tests {
             let t = table(&records, &a, &CrawlConfig::default(), view);
             assert!(t.rows.iter().all(|r| r.len() == t.headers.len()), "{view:?}");
         }
+    }
+
+    #[test]
+    fn a_page_blocked_by_robots_counts_by_its_status_as_well() {
+        let page = PageRecord {
+            status_code: 200,
+            kind: ContentKind::Html,
+            robots_disallowed: true,
+            ..PageRecord::new("https://s/private".into(), true, 1)
+        };
+        let image = PageRecord {
+            status_code: 200,
+            kind: ContentKind::Image,
+            robots_disallowed: true,
+            ..PageRecord::new("https://s/img/logo.png".into(), true, 1)
+        };
+        let records = [page, image];
+        let site = Segment { groups: vec![vec![Rule { value: "/".into(), ..Rule::default() }]], ..Segment::new("Site".into(), 0) };
+        let config = CrawlConfig::default();
+        let a = Analysis::default().with_segments(&records, &[site], &config.thresholds);
+        let rows = rows(&records, &a, &config);
+        let on_tab = |k: Resp| {
+            records.iter().filter(|r| holds(TabId::ResponseCodes, FilterId::Response(None, k), r, &a, &config.thresholds)).count()
+        };
+        assert_eq!(rows[0].responses[0], on_tab(Resp::Success), "a disallowed 200 is a success, as on the tab");
+        assert_eq!(rows[0].responses[5], on_tab(Resp::Blocked), "and is blocked by robots.txt too");
+        assert_eq!(on_tab(Resp::BlockedResource), 1, "only the disallowed image is a blocked resource");
     }
 }

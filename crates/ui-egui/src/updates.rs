@@ -344,7 +344,6 @@ fn place(file: &Path, dir: &Path, _release: &Release) -> Result<Status, String> 
         return Err("The download has no crawlcraft.exe.".into());
     }
     swap_in(&inner, &target)?;
----ENDPATCH===
     std::process::Command::new(target.join("crawlcraft.exe")).spawn().map_err(|e| e.to_string())?;
     Ok(Status::Restart)
 }
@@ -424,7 +423,6 @@ fn remove_files(paths: &[std::path::PathBuf]) {
 }
 
 /// Removes the files a Windows update renamed out of the way (`*.old` beside the program).
----ENDPATCH===
 pub fn clean_after_update() {
     if !cfg!(windows) {
         return;
@@ -735,4 +733,3 @@ mod tests {
         std::fs::remove_dir_all(&base).unwrap();
     }
 }
----ENDPATCH===

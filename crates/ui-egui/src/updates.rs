@@ -173,8 +173,12 @@ fn linux_suffix(arch: &str, kind: LinuxInstall) -> String {
 
 /// This platform's file in `release`.
 pub fn platform_asset(release: &Release) -> Option<&Asset> {
-    let suffix = platform_suffix()?;
-    let name = format!("CrawlCraft-{}{suffix}", release.version);
+    pick(release, platform_suffix().as_deref())
+}
+
+/// The file in `release` named `CrawlCraft-<version><suffix>`, if there is one and `suffix` is known.
+fn pick<'a>(release: &'a Release, suffix: Option<&str>) -> Option<&'a Asset> {
+    let name = format!("CrawlCraft-{}{}", release.version, suffix?);
     release.assets.iter().find(|a| a.name == name)
 }
 
@@ -647,15 +651,17 @@ mod tests {
             "CrawlCraft-0.2.0-linux-aarch64.rpm",
             "CrawlCraft-0.2.0-linux-x86_64.tar.gz",
         ];
+        let r = release("v0.2.0", &names);
         for (arch, kind, want) in [
             ("x86_64", LinuxInstall::AppImage, names[0]),
             ("x86_64", LinuxInstall::Deb, names[1]),
             ("aarch64", LinuxInstall::Rpm, names[2]),
             ("x86_64", LinuxInstall::Tar, names[3]),
         ] {
-            let picked: Vec<_> = names.iter().filter(|n| n.ends_with(&linux_suffix(arch, kind))).collect();
-            assert_eq!(picked, [&want], "{arch} {kind:?}");
+            let picked = pick(&r, Some(linux_suffix(arch, kind).as_str())).map(|a| a.name.as_str());
+            assert_eq!(picked, Some(want), "{arch} {kind:?}");
         }
+        assert!(pick(&r, None).is_none());
     }
 
     #[test]

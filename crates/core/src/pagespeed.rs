@@ -456,9 +456,8 @@ impl Metric {
     }
 
     pub fn info(self) -> &'static MetricInfo {
-        // Only `all` makes a Metric, so its index is always in the table.
-        #[allow(clippy::indexing_slicing, reason = "only `all` makes a Metric, from the table's own indices")]
-        &METRICS[usize::from(self.0)]
+        // Only `all` makes a Metric, so it is always in the table; anything else reads the first row, not a panic.
+        METRICS.get(usize::from(self.0)).unwrap_or(&METRICS[0])
     }
 
     /// Whether the column sorts and lines up as a number.

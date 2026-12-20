@@ -111,11 +111,8 @@ impl Board {
 
     fn save(&self) -> Result<(), String> {
         let path = crate::i18n::settings_file("dashboard.json").ok_or_else(|| "no home folder".to_string())?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
         let v = serde_json::json!({"current": self.current, "layouts": self.layouts.iter().map(model::layout_json).collect::<Vec<_>>()});
-        std::fs::write(&path, v.to_string()).map_err(|e| e.to_string())
+        crawlcraft_engine::session::write_whole(&path, v.to_string().as_bytes())
     }
 
     fn widgets(&self) -> &[Widget] {

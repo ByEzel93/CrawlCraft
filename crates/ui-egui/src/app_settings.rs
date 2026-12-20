@@ -177,7 +177,7 @@ impl AppSettings {
     pub fn save(&self) -> Result<(), String> {
         let path = Self::path().ok_or_else(|| "No home folder to save the settings in.".to_string())?;
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        crate::saved_file::write_atomic(&path, &text).map_err(|e| e.to_string())
+        crawlcraft_engine::session::write_whole(&path, text.as_bytes())
     }
 
     /// The accent colour these settings ask for.

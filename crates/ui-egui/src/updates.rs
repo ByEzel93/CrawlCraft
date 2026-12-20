@@ -464,7 +464,7 @@ impl Prefs {
     pub fn save(&self) {
         let Some(path) = crate::i18n::settings_file("updates.json") else { return };
         let v = serde_json::json!({ "auto_check": self.auto, "skipped": self.skipped });
-        let _ = crate::saved_file::write_atomic(&path, &v.to_string());
+        let _ = crawlcraft_engine::session::write_whole(&path, v.to_string().as_bytes());
     }
 }
 

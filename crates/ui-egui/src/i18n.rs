@@ -103,10 +103,7 @@ pub fn choose_system_language() -> Result<(), String> {
 pub fn choose_language(lang: Lang) -> Result<(), String> {
     set_language(lang);
     let path = settings_path().ok_or_else(|| "No home folder to save the language in.".to_string())?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, lang.code()).map_err(|e| e.to_string())
+    crawlcraft_engine::session::write_whole(&path, lang.code().as_bytes())
 }
 
 fn settings_path() -> Option<PathBuf> {

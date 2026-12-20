@@ -74,7 +74,7 @@ pub fn add(list: List, item: &str) {
 
 fn save(text: &str) {
     if let Some(path) = crate::i18n::settings_file("recent.json") {
-        let _ = crate::saved_file::write_atomic(&path, text);
+        let _ = crawlcraft_engine::session::write_whole(&path, text.as_bytes());
     }
 }
 

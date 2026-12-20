@@ -255,26 +255,15 @@ mod tests {
 
     #[test]
     fn a_page_blocked_by_robots_counts_by_its_status_as_well() {
-        let page = PageRecord {
-            status_code: 200,
-            kind: ContentKind::Html,
-            robots_disallowed: true,
-            ..PageRecord::new("https://s/private".into(), true, 1)
-        };
-        let image = PageRecord {
-            status_code: 200,
-            kind: ContentKind::Image,
-            robots_disallowed: true,
-            ..PageRecord::new("https://s/img/logo.png".into(), true, 1)
-        };
+        let page = PageRecord { status_code: 200, kind: ContentKind::Html, robots_disallowed: true, ..PageRecord::new("https://s/private".into(), true, 1) };
+        let image =
+            PageRecord { status_code: 200, kind: ContentKind::Image, robots_disallowed: true, ..PageRecord::new("https://s/img/logo.png".into(), true, 1) };
         let records = [page, image];
         let site = Segment { groups: vec![vec![Rule { value: "/".into(), ..Rule::default() }]], ..Segment::new("Site".into(), 0) };
         let config = CrawlConfig::default();
         let a = Analysis::default().with_segments(&records, &[site], &config.thresholds);
         let rows = rows(&records, &a, &config);
-        let on_tab = |k: Resp| {
-            records.iter().filter(|r| holds(TabId::ResponseCodes, FilterId::Response(None, k), r, &a, &config.thresholds)).count()
-        };
+        let on_tab = |k: Resp| records.iter().filter(|r| holds(TabId::ResponseCodes, FilterId::Response(None, k), r, &a, &config.thresholds)).count();
         assert_eq!(rows[0].responses[0], on_tab(Resp::Success), "a disallowed 200 is a success, as on the tab");
         assert_eq!(rows[0].responses[5], on_tab(Resp::Blocked), "and is blocked by robots.txt too");
         assert_eq!(on_tab(Resp::BlockedResource), 1, "only the disallowed image is a blocked resource");

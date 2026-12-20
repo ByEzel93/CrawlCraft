@@ -526,14 +526,28 @@ pub(crate) fn tag_body(tag: &str) -> &str {
 
 pub(crate) fn tag_end(b: &[u8], from: usize) -> usize {
     let mut quote: Option<u8> = None;
+    // Right after the `=` of an attribute, where a quoted value may start.
+    let mut value_start = false;
+    // Inside an unquoted value, which runs to whitespace or `>`.
+    let mut unquoted = false;
     let mut j = from;
     while j < b.len() {
         let c = b[j];
         match quote {
             Some(q) if c == q => quote = None,
             Some(_) => {}
-            None if c == b'"' || c == b'\'' => quote = Some(c),
             None if c == b'>' => return j + 1,
+            None if c.is_ascii_whitespace() => unquoted = false,
+            None if unquoted => {}
+            None if value_start && (c == b'"' || c == b'\'') => {
+                quote = Some(c);
+                value_start = false;
+            }
+            None if value_start => {
+                value_start = false;
+                unquoted = true;
+            }
+            None if c == b'=' => value_start = true,
             None => {}
         }
         j += 1;

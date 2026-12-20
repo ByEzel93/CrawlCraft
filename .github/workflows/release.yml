@@ -61,7 +61,7 @@ jobs:
           /tmp/dmgbuild/bin/dmgbuild -s packaging/macos/dmg/settings.py -D app="$app" "CrawlCraft $v" "dist/CrawlCraft-$v-macos-universal.dmg"
           codesign --force --sign - dist/universal/crawlcraft-cli
           mkdir -p "dist/cli/crawlcraft-cli-$v-macos-universal"
-          cp dist/universal/crawlcraft-cli README.md LICENSE-MIT LICENSE-APACHE "dist/cli/crawlcraft-cli-$v-macos-universal/"
+          cp dist/universal/crawlcraft-cli README.md LICENSE-MIT LICENSE-APACHE NOTICE "dist/cli/crawlcraft-cli-$v-macos-universal/"
           (cd dist/cli && ditto -c -k --keepParent "crawlcraft-cli-$v-macos-universal" "../crawlcraft-cli-$v-macos-universal.zip")
       - uses: actions/upload-artifact@v7
         with:
@@ -96,7 +96,7 @@ jobs:
           $v = "${{ steps.version.outputs.version }}"
           $dir = "dist/CrawlCraft-$v-windows-x64"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Copy-Item target/release/crawlcraft.exe, target/release/crawlcraft-cli.exe, README.md, LICENSE-MIT, LICENSE-APACHE -Destination $dir
+          Copy-Item target/release/crawlcraft.exe, target/release/crawlcraft-cli.exe, README.md, LICENSE-MIT, LICENSE-APACHE, NOTICE -Destination $dir
           Compress-Archive -Path $dir -DestinationPath "dist/CrawlCraft-$v-windows-x64.zip" -Force
       - uses: actions/upload-artifact@v7
         with:

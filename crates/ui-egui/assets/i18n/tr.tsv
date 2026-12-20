@@ -879,6 +879,7 @@ Add a widget	Widget Ekle
 No room on the dashboard for this widget	Bu widget için panoda yer yok
 Undo the last change	Son değişikliği geri al
 Choose which dashboard to show	Gösterilecek panoyu seç
+Dashboard layouts	Pano düzenleri
 New	Yeni
 Rename	Yeniden Adlandır
 Delete	Sil
@@ -2902,3 +2903,4 @@ Shows the addresses with this text	Bu metni içeren adresleri gösterir
 Shows the URLs the rules hold for	Kurallara uyan URL'leri gösterir
 This search needs Crawl Analysis: run it first	Bu arama Tarama Analizi gerektiriyor: önce onu çalıştırın
 Join rules with And or Or, and put each text in quotes	Kuralları And ya da Or ile bağlayın, her metni tırnak içine alın
+Your dictionary couldn't be read, so changes to it aren't saved:	Sözlüğünüz okunamadı, bu yüzden değişiklikler kaydedilmiyor:

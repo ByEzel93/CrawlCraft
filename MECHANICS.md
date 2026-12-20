@@ -170,8 +170,10 @@ configuration; `seo.spider.config.SpiderCrawlConfig`). Redirect and canonical ta
 dropped and counted, and lines without a web address are counted. Upload offers a file (text, CSV/TSV, or a
 sitemap .xml on disk; workbooks are refused with a message), typed URLs, the clipboard, and downloading an XML
 sitemap (an index is followed). Export next to Upload writes the Internal columns in upload order, with an empty
-row for a URL not crawled. Switching mode clears the crawl. CrawlCraft reads every `http(s)://` cell of a CSV line
-and a single bare host per line (estimated).
+row for a URL not crawled. Switching mode clears the crawl. A text list holds one URL a line,
+commas and semicolons included, and a CSV is read by its cells (jar: one reader per file type). CrawlCraft reads every
+`http(s)://` cell of a CSV line, takes pasted text with a headings line for a CSV too, and reads a single bare host
+per line (estimated).
 
 ## Automation
 

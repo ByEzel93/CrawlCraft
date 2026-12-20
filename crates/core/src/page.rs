@@ -711,6 +711,16 @@ impl PageRecord {
         self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }
 
+    /// The value of every line of a header sent several times, in order.
+    pub fn header_lines<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
+        self.headers.iter().filter(move |(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+
+    /// The first `Refresh` line that names a URL.
+    pub fn http_refresh(&self) -> Option<&str> {
+        self.header_lines("refresh").find(|v| crate::tabs::refresh_target(v).is_some())
+    }
+
     /// The meta robots and X-Robots-Tag directives, lower-cased and split.
     pub fn directives(&self) -> Vec<String> {
         let mut d: Vec<String> = Vec::new();

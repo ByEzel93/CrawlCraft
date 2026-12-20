@@ -129,7 +129,8 @@ fn editor(ui: &mut Ui, s: &mut Snippet) {
 
 /// Runs the selected snippet on one URL, before any crawl.
 fn test(shell: &mut Shell, ui: &mut Ui) {
-    let Some(s) = shell.config_ui.row.and_then(|i| shell.config_draft.snippets.get(i)).cloned() else { return };
+    // Borrowed, not copied: the snippet's code is copied only when a test starts.
+    let Some(s) = shell.config_ui.row.and_then(|i| shell.config_draft.snippets.get(i)) else { return };
     let trying = &mut shell.config_ui.snippet_trial;
     if let Some(from) = &trying.running {
         match from.try_recv() {

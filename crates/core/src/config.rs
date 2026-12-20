@@ -566,7 +566,7 @@ pub fn custom_robots_problem(list: &[CustomRobots]) -> Option<(usize, &'static s
 }
 
 /// Settings for one crawl.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CrawlConfig {
     /// Concurrent requests.

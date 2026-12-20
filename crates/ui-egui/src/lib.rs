@@ -317,6 +317,8 @@ pub struct Shell {
     /// The crawl library: the crawl shown's id there and the library dialogs.
     pub library: crawls::Library,
     rows: RowCache,
+    /// The counts the dashboard's widgets keep between frames.
+    dash_cache: dashboard_widgets::Cache,
     /// The main table's lines, kept while the rows and the closed folders are the same.
     lines: main_table::Lines,
     /// The spider state last frame, to notice a crawl ending.
@@ -406,6 +408,7 @@ impl Default for Shell {
             native_menu: false,
             app,
             rows: RowCache::default(),
+            dash_cache: dashboard_widgets::Cache::default(),
             lines: main_table::Lines::default(),
             last_state: SpiderState::Idle,
             title: String::new(),

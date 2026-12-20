@@ -467,6 +467,11 @@ impl Session {
         self.lock().config.clone()
     }
 
+    /// Reads the crawl configuration under the lock, without copying it.
+    pub fn with_config<R>(&self, f: impl FnOnce(&CrawlConfig) -> R) -> R {
+        f(&self.lock().config)
+    }
+
     pub fn set_config(&mut self, config: CrawlConfig) {
         let mut s = self.shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         self.pick = self.pick.carried(&s.config.segments, &config.segments);

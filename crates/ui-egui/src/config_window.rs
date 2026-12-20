@@ -4,10 +4,12 @@
 //! Settings this version can't change are drawn disabled, with a note saying so.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use crate::Shell;
 use crate::i18n::{search_matches, tr};
 use crate::pages_dialog;
+use crate::rule_editor;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::ai::Target;
 use crawlcraft_core::rules::UrlRules;
@@ -367,6 +369,50 @@ pub struct State {
     pub pagespeed: crate::pagespeed::State,
     pub robots: crate::robots_window::Editing,
     pub spelling: crate::spelling_window::State,
+    /// The problems the Custom Search and Custom Extraction lists show, kept while each list is unchanged.
+    pub search_problem: crate::custom_window::Kept<crawlcraft_core::custom::CustomSearch, crate::custom_window::Problem>,
+    pub extractor_problem: crate::custom_window::Kept<crawlcraft_core::custom::Extractor, crate::custom_window::Problem>,
+    /// What the draft gives, kept while the draft is unchanged.
+    derived: Option<Arc<DraftValues>>,
+}
+
+/// What the dialog works out from the draft: the problems OK is blocked by, the draft as JSON
+/// (for the page tree's changed marks), and the Segments page's fields and segment problem.
+pub struct DraftValues {
+    /// The draft these were worked out from, and the language they were translated into.
+    draft: CrawlConfig,
+    language: u64,
+    pub errors: Vec<(Page, String)>,
+    now: serde_json::Value,
+    default: serde_json::Value,
+    pub fields: rule_editor::Fields,
+    pub segments_bad: Option<usize>,
+}
+
+/// What the dialog works out from the draft as it is now. The values are worked out again only
+/// when the draft or the language differs from the one they were made from, so an edit shows at
+/// once and an unchanged frame does no regex compiles or serialising.
+pub fn draft_values(shell: &mut Shell) -> Arc<DraftValues> {
+    let language = crate::i18n::generation();
+    if let Some(v) = &shell.config_ui.derived
+        && v.draft == shell.config_draft
+        && v.language == language
+    {
+        return Arc::clone(v);
+    }
+    let draft = &shell.config_draft;
+    let basis = crawlcraft_core::segments::basis(draft);
+    let values = Arc::new(DraftValues {
+        draft: draft.clone(),
+        language,
+        errors: errors(draft),
+        now: serde_json::to_value(draft).unwrap_or_default(),
+        default: serde_json::to_value(CrawlConfig::default()).unwrap_or_default(),
+        fields: rule_editor::fields(&basis, &draft.thresholds),
+        segments_bad: crawlcraft_core::segments::problem(&draft.segments, &basis).map(|p| p.0),
+    });
+    shell.config_ui.derived = Some(Arc::clone(&values));
+    values
 }
 
 /// Opens the dialog at `page`, editing a copy of the current configuration.
@@ -485,8 +531,8 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
         return;
     }
     let (mut open, mut apply, mut cancel) = (true, false, false);
-    let errs = errors(&shell.config_draft);
-    let messages: Vec<&str> = errs.iter().map(|(_, e)| e.as_str()).collect();
+    let values = draft_values(shell);
+    let messages: Vec<&str> = values.errors.iter().map(|(_, e)| e.as_str()).collect();
     pages_dialog::window(tr("Crawl Config"), ctx)
         .id(egui::Id::unique("crawl_config"))
         .open(&mut open)
@@ -498,12 +544,12 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
                 "cfg",
                 shell,
                 |ui, _| (apply, cancel) = pages_dialog::footer(ui, &messages),
-                |ui, shell| tree(shell, ui, &errs),
+                |ui, shell| tree(shell, ui, &values),
                 |ui, shell| page(shell, ui),
             );
         });
     clear_prompt(shell, ctx);
-    if apply && errs.is_empty() {
+    if apply && values.errors.is_empty() {
         let mut c = to_save(shell);
         crate::spelling_window::tidy(&mut c.spelling.ignored);
         shell.run(Command::SetConfig(Box::new(c)));
@@ -511,16 +557,15 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
             shell.message = Some((format!("{} {e}", tr("Your dictionary couldn't be saved:")), true));
         }
     }
-    if (apply && errs.is_empty()) || cancel || !open {
+    if (apply && values.errors.is_empty()) || cancel || !open {
         shell.show_config = false;
     }
 }
 
 /// The search field and the page tree.
-fn tree(shell: &mut Shell, ui: &mut Ui, errs: &[(Page, String)]) {
+fn tree(shell: &mut Shell, ui: &mut Ui, values: &DraftValues) {
     pages_dialog::search(ui, &mut shell.config_ui.search);
-    let now = serde_json::to_value(&shell.config_draft).unwrap_or_default();
-    let default = serde_json::to_value(CrawlConfig::default()).unwrap_or_default();
+    let (now, default) = (&values.now, &values.default);
     let query = shell.config_ui.search.trim().to_string();
     let matches = |p: Page| query.is_empty() || search_matches(&tr(p.label()), &query) || search_matches(p.label(), &query);
     // The rows to draw: (page, depth, Some(open) for a group).
@@ -539,7 +584,7 @@ fn tree(shell: &mut Shell, ui: &mut Ui, errs: &[(Page, String)]) {
     egui::ScrollArea::vertical().id_salt("cfg_tree_scroll").auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (p, depth, group) in rows {
-            let error = errs.iter().any(|(e, _)| *e == p || (depth == 0 && e.parent() == Some(p)));
+            let error = values.errors.iter().any(|(e, _)| *e == p || (depth == 0 && e.parent() == Some(p)));
             let label = tr(p.label());
             let row = pages_dialog::PageRow {
                 label: &label,
@@ -547,7 +592,7 @@ fn tree(shell: &mut Shell, ui: &mut Ui, errs: &[(Page, String)]) {
                 chosen: shell.config_ui.page == p,
                 available: p.available(),
                 error,
-                changed: modified(p, &shell.config_draft, &now, &default),
+                changed: modified(p, &shell.config_draft, now, default),
                 group,
             };
             let click = pages_dialog::page_row(ui, &row);
@@ -646,6 +691,28 @@ mod tests {
         let saved = to_save(&shell);
         assert_eq!(saved.sitemap_export.noindex, elsewhere.sitemap_export.noindex, "the change made elsewhere stays");
         assert_eq!(saved.max_body_bytes, shell.config_draft.max_body_bytes, "and the dialog's edit is saved");
+    }
+
+    #[test]
+    fn the_values_from_the_draft_are_kept_until_the_draft_changes() {
+        let mut shell = Shell::default();
+        open(&mut shell, Page::default());
+        let first = draft_values(&mut shell);
+        assert!(Arc::ptr_eq(&first, &draft_values(&mut shell)), "an unchanged draft keeps its values");
+        shell.config_draft.max_body_bytes += 1;
+        assert!(!Arc::ptr_eq(&first, &draft_values(&mut shell)), "an edited draft works them out again");
+    }
+
+    #[test]
+    fn an_edit_shows_its_problem_in_the_same_frame() {
+        let mut shell = Shell::default();
+        open(&mut shell, Page::default());
+        shell.config_draft.crawl_sitemaps = true;
+        shell.config_draft.crawl_these_sitemaps = true;
+        shell.config_draft.sitemap_urls = vec!["not a url".into()];
+        assert!(draft_values(&mut shell).errors.iter().any(|(p, _)| *p == Page::Crawl), "a bad sitemap URL is a problem at once");
+        shell.config_draft.sitemap_urls.clear();
+        assert!(!draft_values(&mut shell).errors.iter().any(|(p, _)| *p == Page::Crawl), "and goes once it is fixed");
     }
 
     #[test]

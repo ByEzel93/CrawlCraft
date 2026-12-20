@@ -88,10 +88,18 @@ pub fn custom(shell: &mut Shell, ui: &mut Ui) {
         );
     });
     receive(shell, ui.ctx());
-    let base = shell.config_draft.clone();
-    if let Some(s) = shell.config_ui.row.and_then(|i| shell.config_draft.custom_robots.get_mut(i)) {
-        editor(ui, s, &mut shell.config_ui.robots, &base);
-        test(ui, s, &mut shell.config_ui.robots.path, &base.robots_user_agent);
+    // Only the user agent is read from the draft here, so the draft is not copied each frame; it
+    // is copied once, when a download starts.
+    let mut download = None;
+    let draft = &mut shell.config_draft;
+    if let Some(s) = shell.config_ui.row.and_then(|i| draft.custom_robots.get_mut(i)) {
+        download = editor(ui, s, &mut shell.config_ui.robots);
+        test(ui, s, &mut shell.config_ui.robots.path, &draft.robots_user_agent);
+    }
+    if let Some(site) = download {
+        let config = shell.config_draft.clone();
+        shell.config_ui.robots.running = Some((site.clone(), download_in_background(config, site)));
+        ui.ctx().request_repaint();
     }
 }
 
@@ -112,7 +120,10 @@ fn receive(shell: &mut Shell, ctx: &egui::Context) {
     state.running = None;
 }
 
-fn editor(ui: &mut Ui, s: &mut CustomRobots, state: &mut Editing, c: &CrawlConfig) {
+/// Shows the editor of one site's file. Returns the site to download its robots.txt for, when
+/// Download was pressed; the caller starts the download.
+fn editor(ui: &mut Ui, s: &mut CustomRobots, state: &mut Editing) -> Option<String> {
+    let mut download = None;
     section(ui, "robots.txt", None, |ui| {
         field(ui, &tr("Website URL"), "", |ui| {
             let site = ui.add(TextEdit::singleline(&mut s.site).desired_width(Theme::URL_FIELD).hint_text("https://www.example.com"));
@@ -136,7 +147,7 @@ fn editor(ui: &mut Ui, s: &mut CustomRobots, state: &mut Editing, c: &CrawlConfi
                 && let Some(o) = &origin
             {
                 state.failed = None;
-                state.running = Some((o.clone(), download_in_background(c.clone(), o.clone())));
+                download = Some(o.clone());
             }
             if ui.add_enabled(!s.text.is_empty(), egui::Button::new(tr("Clear"))).clicked() {
                 s.text.clear();
@@ -153,6 +164,7 @@ fn editor(ui: &mut Ui, s: &mut CustomRobots, state: &mut Editing, c: &CrawlConfi
             ui.add(egui::Label::new(RichText::new(text).color(Theme::c().danger)).wrap());
         }
     });
+    download
 }
 
 /// What the text says about a path, as it is typed.

@@ -17,7 +17,7 @@ cp "$root/apps/crawlcraft/macos/Info.plist" "$app/Contents/Info.plist"
 cp "$root/assets/app-icon/crawlcraft.icns" "$app/Contents/Resources/crawlcraft.icns"
 cp "$bin" "$app/Contents/MacOS/crawlcraft"
 if [ -n "$version" ]; then
-  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" -c "Set :CFBundleVersion $version" "$app/Contents/Info.plist"
 fi
 # An ad-hoc signature: Apple silicon runs only signed code, and the bundle's resources join it.
 codesign --force --sign - "$app" >/dev/null 2>&1 || true

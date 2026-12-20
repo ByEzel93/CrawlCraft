@@ -338,3 +338,21 @@ fn app_icon() -> Option<egui::IconData> {
     let (width, height) = img.dimensions();
     Some(egui::IconData { rgba: img.into_raw(), width, height })
 }
+
+#[cfg(test)]
+mod tests {
+    /// Release builds take the document type and the version from this file, so each key it must
+    /// declare is checked here rather than found out in Finder.
+    #[test]
+    fn info_plist_declares_saved_crawls_and_versions() {
+        let plist = include_str!("../macos/Info.plist");
+        for key in ["CFBundleVersion", "LSMinimumSystemVersion", "CFBundleDocumentTypes", "UTExportedTypeDeclarations"] {
+            assert!(plist.contains(&format!("<key>{key}</key>")), "Info.plist lacks {key}");
+        }
+        assert!(plist.contains("<string>io.github.byezel93.crawlcraft.crawl</string>"), "the saved crawl type is not declared");
+        assert!(
+            plist.split("<key>public.filename-extension</key>").nth(1).is_some_and(|rest| rest.contains("<string>crawlcraft</string>")),
+            "the .crawlcraft extension is not declared"
+        );
+    }
+}

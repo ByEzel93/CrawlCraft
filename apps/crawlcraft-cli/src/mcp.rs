@@ -139,6 +139,13 @@ impl Tools for Crawler {
                 Effect::Edits,
             ),
             tool(
+                "ahrefs_request",
+                "Ask Ahrefs",
+                "Ask Ahrefs about crawled pages: those in `urls`, or every page without an answer yet. `crawl_status` shows the progress and the link_metrics tab the results. The API key comes from the environment variable CRAWLCRAFT_AHREFS_KEY of this server; the configuration's `ahrefs` sets the metrics (each at the page, the page over HTTP and HTTPS, its folder, or its host with or without subdomains), the country and the volume mode, and asks about every page while crawling when `enabled`.",
+                object(json!({"urls": {"type": "array", "items": {"type": "string"}, "description": "Crawled URLs (default: all without an answer)."}}), &[]),
+                Effect::Edits,
+            ),
+            tool(
                 "search_console_request",
                 "Ask Search Console",
                 "Ask Google Search Console again for the clicks, impressions, CTR and position of the crawled pages in `urls`, or of the whole site. `crawl_status` shows the progress and the search_console tab the results. The permission comes from the environment variable CRAWLCRAFT_SEARCH_CONSOLE_TOKEN of this server; the configuration's `search_console` names the `property` (an address, or \"sc-domain:DOMAIN\"), the dates and the filters, and asks as each crawl starts when `enabled`. With its `inspection.enabled` Google's URL Inspection is asked about each page too (2,000 a day).",
@@ -617,6 +624,7 @@ impl Crawler {
             "ai_request" => command(s, Command::RequestAi(urls_arg(args), None)),
             "pagespeed_request" => command(s, Command::RequestPageSpeed(urls_arg(args))),
             "majestic_request" => command(s, Command::RequestMajestic(urls_arg(args))),
+            "ahrefs_request" => command(s, Command::RequestAhrefs(urls_arg(args))),
             "snippet_try" => {
                 let text = |k: &str| str_arg(args, k).unwrap_or_default();
                 let kind = if args["action"] == true { SnippetKind::Action } else { SnippetKind::Extraction };

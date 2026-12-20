@@ -352,7 +352,7 @@ fn config_menu() -> Vec<Entry> {
                 page(P::SearchConsoleApi),
                 page(P::PageSpeedApi),
                 page(P::MajesticApi),
-                off("Ahrefs"),
+                page(P::AhrefsApi),
                 off("Moz"),
                 page(P::Ai),
                 Entry::Separator,

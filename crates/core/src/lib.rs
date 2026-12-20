@@ -21,6 +21,7 @@
 //! - [`tabs`]: the tabs, their filters, and which records each filter keeps.
 
 pub mod a11y;
+pub mod ahrefs;
 pub mod ai;
 pub mod analytics;
 pub mod archive;

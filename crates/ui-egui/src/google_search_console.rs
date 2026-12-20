@@ -9,7 +9,7 @@ use crate::pages_dialog::{divider, field, switch};
 use crate::widgets::{dropdown_item, open_in_browser};
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::config::GoogleService;
-use crawlcraft_core::search_console::{Device, QueryFilter, Results, SearchConsoleConfig, countries};
+use crawlcraft_core::search_console::{Country, Device, QueryFilter, Results, SearchConsoleConfig, countries};
 use crawlcraft_core::url_inspection::InspectionConfig;
 use crawlcraft_engine::requests::Progress;
 use crawlcraft_engine::search_console;
@@ -137,7 +137,7 @@ fn inspection(ui: &mut Ui, c: &mut InspectionConfig, done: &Progress) {
 fn dimensions(ui: &mut Ui, c: &mut SearchConsoleConfig, typed: &mut String) {
     explain(ui, "Counts only some of the searches, such as those made on a phone or in one country.");
     field(ui, &tr("Device Filter"), "", |ui| combo(ui, "search_device", &mut c.device, &Device::ALL, Device::label, WIDE));
-    field(ui, &tr("Country Filter"), "", |ui| country(ui, &mut c.country, typed));
+    field(ui, &tr("Country Filter"), "", |ui| country(ui, "search_country", &mut c.country, typed, |c| c.three));
     field(ui, &tr("Type Filter"), "", |ui| combo(ui, "search_results", &mut c.results, &Results::ALL, Results::label, WIDE));
     field(ui, &tr("Search Query Filter"), "", |ui| combo(ui, "search_query", &mut c.query, &QueryFilter::ALL, QueryFilter::label, WIDE));
     if c.query != QueryFilter::Nothing {
@@ -166,35 +166,33 @@ fn plain(name: &str) -> String {
     name.to_lowercase().chars().filter_map(bare).collect()
 }
 
-/// The countries by their names in the window's language, with a box to find one.
-fn country(ui: &mut Ui, chosen: &mut String, typed: &mut String) {
+/// The countries by their names in the window's language, with a box to find one. `chosen` holds
+/// the country's `code`, empty for all.
+pub(crate) fn country(ui: &mut Ui, id: &str, chosen: &mut String, typed: &mut String, code: fn(&Country) -> &'static str) {
     let every = tr("All");
-    let shown = countries().find(|(id, _)| id == chosen).map_or_else(|| every.clone(), |(_, name)| tr(name));
+    let shown = countries().find(|c| code(c) == chosen).map_or_else(|| every.clone(), |c| tr(c.name));
     let list =
-        ComboBox::from_id_salt("search_country").width(WIDE).truncate().selected_text(shown).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show_ui(
-            ui,
-            |ui| {
-                let find = ui.add(TextEdit::singleline(typed).hint_text(tr("Search")).desired_width(f32::INFINITY));
-                find.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Search")));
-                let wanted = plain(typed.trim());
-                let mut all: Vec<(&str, String)> = countries().map(|(id, name)| (id, tr(name))).collect();
-                all.sort_by_cached_key(|(_, name)| (plain(name), name.clone()));
-                all.insert(0, ("", every));
-                let mut picked = None;
-                ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                    for (id, name) in all.iter().filter(|(_, name)| plain(name).contains(&wanted)) {
-                        if dropdown_item(ui, id == chosen, name, None).clicked() {
-                            picked = Some(id.to_string());
-                        }
+        ComboBox::from_id_salt(id).width(WIDE).truncate().selected_text(shown).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show_ui(ui, |ui| {
+            let find = ui.add(TextEdit::singleline(typed).hint_text(tr("Search")).desired_width(f32::INFINITY));
+            find.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Search")));
+            let wanted = plain(typed.trim());
+            let mut all: Vec<(&str, String)> = countries().map(|c| (code(&c), tr(c.name))).collect();
+            all.sort_by_cached_key(|(_, name)| (plain(name), name.clone()));
+            all.insert(0, ("", every));
+            let mut picked = None;
+            ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                for (id, name) in all.iter().filter(|(_, name)| plain(name).contains(&wanted)) {
+                    if dropdown_item(ui, id == chosen, name, None).clicked() {
+                        picked = Some(id.to_string());
                     }
-                });
-                if let Some(id) = picked {
-                    *chosen = id;
-                    typed.clear();
-                    ui.close();
                 }
-            },
-        );
+            });
+            if let Some(id) = picked {
+                *chosen = id;
+                typed.clear();
+                ui.close();
+            }
+        });
     list.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Country Filter")));
 }
 

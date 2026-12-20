@@ -3,6 +3,7 @@
 //! engine commands.
 
 pub mod accessibility_pane;
+pub mod ahrefs;
 pub mod ai_panes;
 pub mod api_account;
 pub mod api_pane;

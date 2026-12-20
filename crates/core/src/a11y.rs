@@ -488,7 +488,11 @@ fn shared<'a>(it: impl Iterator<Item = usize>, value: impl Fn(usize) -> Option<&
 
 fn lang_ok(v: &str) -> bool {
     let primary = v.trim().split(['-', '_']).next().unwrap_or("");
-    !primary.is_empty() && crate::codes::valid_hreflang(primary)
+    match primary.len() {
+        2 => crate::codes::valid_hreflang(primary),
+        3 => primary.chars().all(|c| c.is_ascii_alphabetic()),
+        _ => false,
+    }
 }
 
 fn run(p: &Page, id: &str) -> Vec<usize> {
@@ -803,5 +807,15 @@ mod tests {
         r.source = None;
         let unkept = super::places([&r], Outcome::Fail, rule("image-alt"), 10);
         assert_eq!((unkept.len(), unkept[0].more), (1, 4), "without the HTML only the count is known");
+    }
+
+    #[test]
+    fn lang_accepts_three_letter_primary_subtags() {
+        let flagged = |html: &str| failing(html).iter().any(|id| matches!(*id, "html-lang-valid" | "valid-lang"));
+        assert!(!flagged("<html lang=fil><body></body></html>"));
+        assert!(!flagged("<html lang=yue-HK><body></body></html>"));
+        assert!(!flagged("<html lang=en><body><span lang=haw>x</span></body></html>"));
+        assert!(flagged("<html lang=english><body></body></html>"));
+        assert!(flagged("<html lang=zz><body></body></html>"));
     }
 }

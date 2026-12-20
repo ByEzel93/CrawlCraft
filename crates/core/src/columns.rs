@@ -1038,7 +1038,7 @@ fn redirect(r: &PageRecord) -> Option<(&'static str, String)> {
         return Some((kind, to.clone()));
     }
     let to = |value: &str| urls::resolve(&r.base()?, refresh_target(value)?).map(String::from);
-    let header = r.header("refresh").and_then(to).map(|u| (LinkKind::HttpRefresh.label(), u));
+    let header = r.http_refresh().and_then(to).map(|u| (LinkKind::HttpRefresh.label(), u));
     header.or_else(|| r.meta_refresh.as_deref().and_then(to).map(|u| (LinkKind::MetaRefresh.label(), u)))
 }
 

@@ -10,6 +10,28 @@ use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, M
 /// The width of a name field.
 const NAME: f32 = 130.0;
 
+/// What is wrong with a list's entries: (the position, why).
+pub type Problem = Option<(usize, &'static str)>;
+
+/// A value worked out from a list, kept while the list is the same as when it was worked out, so
+/// the regular expressions and XPaths in it are compiled again only after an edit.
+#[derive(Default)]
+pub struct Kept<T, V>(Option<(Vec<T>, V)>);
+
+impl<T: Clone + PartialEq, V: Clone> Kept<T, V> {
+    /// The value for `list`: the kept one when `list` is unchanged, else `work` run on it.
+    pub fn get(&mut self, list: &[T], work: impl FnOnce(&[T]) -> V) -> V {
+        if let Some((seen, value)) = &self.0
+            && seen.as_slice() == list
+        {
+            return value.clone();
+        }
+        let value = work(list);
+        self.0 = Some((list.to_vec(), value.clone()));
+        value
+    }
+}
+
 pub(crate) fn combo<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
@@ -74,12 +96,12 @@ const SEARCHES: NamedList<CustomSearch> = NamedList { max: MAX_CUSTOM, bad: None
 const EXTRACTORS: NamedList<Extractor> = NamedList { max: MAX_CUSTOM, bad: None, name: |e| &mut e.name, indent: 0.0, delete_all: true };
 
 /// Configuration › Custom › Custom Search.
-pub fn searches(ui: &mut Ui, list: &mut Vec<CustomSearch>, row: &mut Option<usize>, bulk: &mut Option<Bulk>) {
+pub fn searches(ui: &mut Ui, list: &mut Vec<CustomSearch>, row: &mut Option<usize>, bulk: &mut Option<Bulk>, kept: &mut Kept<CustomSearch, Problem>) {
     if list.is_empty() {
         ui.weak(tr("No Custom Searches Configured"));
         ui.add_space(6.0);
     }
-    let problem = searches_problem(list);
+    let problem = kept.get(list.as_slice(), searches_problem);
     for (i, s) in list.iter_mut().enumerate() {
         card(ui, i, row, problem, |ui| {
             ui.horizontal(|ui| {
@@ -109,17 +131,19 @@ pub struct Bulk {
     /// The choices, and the name when `named`.
     like: CustomSearch,
     named: bool,
+    /// Whether the searches it makes are usable, kept while they are the same as before.
+    usable: Kept<CustomSearch, bool>,
 }
 
 impl Bulk {
     /// The searches it makes; `None` while something is missing or wrong.
-    fn searches(&self) -> Option<Vec<CustomSearch>> {
+    fn searches(&mut self) -> Option<Vec<CustomSearch>> {
         let terms: Vec<&str> = self.lines.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
         let base = self.like.name.trim();
         let named = |i: usize, term: &str| if self.named { format!("{base} {}", i + 1) } else { term.to_string() };
         let made: Vec<CustomSearch> =
             terms.iter().enumerate().map(|(i, t)| CustomSearch { name: named(i, t), query: (*t).to_string(), ..self.like.clone() }).collect();
-        let usable = made.iter().all(|s| searches_problem(std::slice::from_ref(s)).is_none());
+        let usable = self.usable.get(&made, |list| list.iter().all(|s| searches_problem(std::slice::from_ref(s)).is_none()));
         (!made.is_empty() && usable && !(self.named && base.is_empty())).then_some(made)
     }
 }
@@ -163,12 +187,12 @@ fn bulk_add(ctx: &egui::Context, list: &mut Vec<CustomSearch>, bulk: &mut Option
 }
 
 /// Configuration › Custom › Custom Extraction.
-pub fn extractors(ui: &mut Ui, list: &mut Vec<Extractor>, row: &mut Option<usize>) {
+pub fn extractors(ui: &mut Ui, list: &mut Vec<Extractor>, row: &mut Option<usize>, kept: &mut Kept<Extractor, Problem>) {
     if list.is_empty() {
         ui.weak(tr("No Custom Extractors Configured"));
         ui.add_space(6.0);
     }
-    let problem = extractors_problem(list);
+    let problem = kept.get(list.as_slice(), extractors_problem);
     for (i, e) in list.iter_mut().enumerate() {
         card(ui, i, row, problem, |ui| {
             ui.horizontal(|ui| {
@@ -203,16 +227,36 @@ mod tests {
 
     #[test]
     fn bulk_add_makes_a_search_for_each_line() {
-        let names = |b: &Bulk| b.searches().map(|l| l.into_iter().map(|s| (s.name, s.query)).collect::<Vec<_>>());
+        let names = |b: &mut Bulk| b.searches().map(|l| l.into_iter().map(|s| (s.name, s.query)).collect::<Vec<_>>());
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
         let mut b = Bulk { lines: "red shoes\n\n blue \n".into(), ..Bulk::default() };
-        assert_eq!(names(&b), Some(vec![pair("red shoes", "red shoes"), pair("blue", "blue")]));
+        assert_eq!(names(&mut b), Some(vec![pair("red shoes", "red shoes"), pair("blue", "blue")]));
         b.named = true;
-        assert_eq!(names(&b), None, "no name yet");
+        assert_eq!(names(&mut b), None, "no name yet");
         b.like.name = "Colour".into();
-        assert_eq!(names(&b), Some(vec![pair("Colour 1", "red shoes"), pair("Colour 2", "blue")]));
+        assert_eq!(names(&mut b), Some(vec![pair("Colour 1", "red shoes"), pair("Colour 2", "blue")]));
         b.like.regex = true;
         b.lines = "(".into();
-        assert_eq!(names(&b), None, "not a regular expression");
+        assert_eq!(names(&mut b), None, "not a regular expression");
+    }
+
+    #[test]
+    fn a_list_is_checked_again_only_when_it_changes() {
+        let search = |query: &str| CustomSearch { name: "a".into(), query: query.into(), ..CustomSearch::default() };
+        let mut kept: Kept<CustomSearch, Problem> = Kept::default();
+        let runs = std::cell::Cell::new(0);
+        let check = |kept: &mut Kept<CustomSearch, Problem>, list: &[CustomSearch]| {
+            kept.get(list, |l| {
+                runs.set(runs.get() + 1);
+                searches_problem(l)
+            })
+        };
+        let list = vec![search("x")];
+        assert_eq!(check(&mut kept, &list[..]), None);
+        assert_eq!(check(&mut kept, &list[..]), None);
+        assert_eq!(runs.get(), 1, "an unchanged list is not checked again");
+        let broken = vec![CustomSearch { regex: true, ..search("(") }];
+        assert!(check(&mut kept, &broken[..]).is_some(), "an edit is checked at once");
+        assert_eq!(runs.get(), 2);
     }
 }

@@ -192,22 +192,7 @@ impl Converter<'_> {
                     steps.push(Step::EndList);
                     steps.extend(self.children(n));
                 }
-                "li" if !one_line => {
-                    w.block(1);
-                    let first = match lists.last_mut() {
-                        Some(Some(number)) => {
-                            *number = number.saturating_add(1);
-                            format!("{}. ", number.saturating_sub(1))
-                        }
-                        _ => "- ".into(),
-                    };
-                    steps.push(if w.nest(Prefix { rest: " ".repeat(first.len()), first, used: false, heading: false }) {
-                        Step::EndPrefix(1)
-                    } else {
-                        Step::EndBlock(1)
-                    });
-                    steps.extend(self.children(n));
-                }
+                "li" if !one_line => self.list_item(n, &mut lists, &mut w, &mut steps),
                 "a" => self.link_open(n, whole, one_line, &mut w, &mut steps),
                 "b" | "strong" | "i" | "em" | "del" | "s" | "strike" | "sup" | "sub" => self.emphasis(n, tag, &mut w, &mut steps),
                 _ => {
@@ -245,6 +230,24 @@ impl Converter<'_> {
                 steps.push(Step::EndMark(format!("]({url})")));
             }
         }
+        steps.extend(self.children(n));
+    }
+
+    /// A list item: its number in an ordered list, else a bullet, and the prefix its lines take.
+    fn list_item(&self, n: usize, lists: &mut [Option<u64>], w: &mut Writer, steps: &mut Vec<Step>) {
+        w.block(1);
+        let first = match lists.last_mut() {
+            Some(Some(number)) => {
+                *number = number.saturating_add(1);
+                format!("{}. ", number.saturating_sub(1))
+            }
+            _ => "- ".into(),
+        };
+        steps.push(if w.nest(Prefix { rest: " ".repeat(first.len()), first, used: false, heading: false }) {
+            Step::EndPrefix(1)
+        } else {
+            Step::EndBlock(1)
+        });
         steps.extend(self.children(n));
     }
 

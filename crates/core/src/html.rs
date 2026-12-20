@@ -410,20 +410,7 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
             }
             amp_marks(&name, &attrs, &mut out.amp);
             if name == "script" || name == "style" {
-                if name == "script"
-                    && !placed.left_out
-                    && let Some(src) = attr(&attrs, "src")
-                {
-                    if src.trim_start().starts_with("//") {
-                        out.protocol_relative += 1;
-                    }
-                    let mut link = ScannedLink { href: src, kind: LinkKindSlot(Some(LinkKind::JavaScript)), ..ScannedLink::default() };
-                    placed.mark(&mut link, &attrs);
-                    out.links.push(link);
-                }
-                let close_tag = format!("</{name}");
-                let body_end = find_ci(html, i, &close_tag).unwrap_or(b.len());
-                i = body_end;
+                i = raw_element(html, i, &name, &attrs, &placed, &mut out);
             } else {
                 if place.content.alt_text
                     && matches!(name.as_str(), "img" | "amp-img")
@@ -587,6 +574,23 @@ pub(crate) fn attributes(s: &str) -> Vec<(String, String)> {
         out.push((name, decode_entities(&value)));
     }
     out
+}
+
+/// A script or style element: a script's `src` is a link, and its body is no HTML. Returns where the
+/// body ends.
+fn raw_element(html: &str, i: usize, name: &str, attrs: &[(String, String)], placed: &Placed, out: &mut Scanned) -> usize {
+    if name == "script"
+        && !placed.left_out
+        && let Some(src) = attr(attrs, "src")
+    {
+        if src.trim_start().starts_with("//") {
+            out.protocol_relative += 1;
+        }
+        let mut link = ScannedLink { href: src, kind: LinkKindSlot(Some(LinkKind::JavaScript)), ..ScannedLink::default() };
+        placed.mark(&mut link, attrs);
+        out.links.push(link);
+    }
+    find_ci(html, i, &format!("</{name}")).unwrap_or(html.len())
 }
 
 /// What AMP makes of one start tag: a script the AMP runtime loads, the AMP boilerplate style, and

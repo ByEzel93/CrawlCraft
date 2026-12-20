@@ -311,7 +311,6 @@ fn robots_txt_is_read_in_the_charset_its_header_names() {
     let base = serve_bytes("text/plain; charset=windows-1252", |_| b"User-agent: *\nDisallow: /caf\xE9\n".to_vec());
     let config = crawlcraft_core::CrawlConfig::default();
     let text = crawlcraft_engine::robots::download(&crawlcraft_engine::fetch::agent(&config).expect("a client"), &base, &config).expect("downloaded");
----ENDPATCH===
     assert!(text.contains("Disallow: /café"), "{text:?}");
 }
 
@@ -1305,7 +1304,6 @@ fn a_compressed_page_counts_as_what_came_over_the_network() {
         }
     });
     let client = crawlcraft_engine::fetch::agent(&crawlcraft_core::CrawlConfig::default()).expect("a client");
----ENDPATCH===
     for _ in 0..2 {
         let f = crawlcraft_engine::fetch::get(&client, &url, 1 << 20, &[]).expect("answers");
         assert_eq!((f.transferred, f.body.len() as u64), (size, plain), "the last answer's bytes aren't counted again");
@@ -1401,12 +1399,10 @@ fn a_site_signed_by_a_private_authority_is_crawled_once_its_certificate_is_trust
     let (url, pem) = serve_tls();
     let mut config = crawlcraft_core::CrawlConfig::default();
     assert!(fetch::get(&fetch::agent(&config).expect("a client"), &url, 1 << 20, &[]).is_err(), "an unknown authority is refused");
----ENDPATCH===
     let trusted = certs::read(pem.as_bytes()).expect("the PEM file reads");
     assert!(trusted.first().is_some_and(|c| !c.subject.is_empty()), "the certificate names who it was issued to");
     config.system.trusted_certs = trusted.into_iter().map(|c| c.der).collect();
     let page = fetch::get(&fetch::agent(&config).expect("a client"), &url, 1 << 20, &[]).expect("trusted now");
----ENDPATCH===
     assert!(String::from_utf8_lossy(&page.body).contains("private"));
 }
 
@@ -1421,7 +1417,6 @@ fn the_certificate_a_site_shows_is_found_and_makes_it_trusted() {
     let read = certs::read(certs::pem(&shown.chain).as_bytes()).expect("the PEM text reads");
     config.system.trusted_certs = read.into_iter().map(|c| c.der).collect();
     assert!(fetch::get(&fetch::agent(&config).expect("a client"), &url, 1 << 20, &[]).is_ok());
----ENDPATCH===
     assert!(certs::discover(&url, &config.system).expect("again").trusted);
 }
 

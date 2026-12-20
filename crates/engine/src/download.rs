@@ -31,5 +31,4 @@ pub(crate) fn follow(agent: &fetch::Client, url: &str, config: &CrawlConfig) -> 
 /// What `url` serves, for showing it. Blocks until it's there.
 pub fn file(url: &str, config: &CrawlConfig) -> Result<Vec<u8>, String> {
     follow(&fetch::agent(config)?, url, config).map(|(_, f)| f.body)
----ENDPATCH===
 }

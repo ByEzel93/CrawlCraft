@@ -662,7 +662,6 @@ impl Session {
             return Err(e);
         }
         // JavaScript mode needs a browser; without one the crawl doesn't start, and says why.
----ENDPATCH===
         let renderer = match config.render.mode {
             Rendering::JavaScript => match Renderer::launch(&config) {
                 Ok(r) => Some(Arc::new(r)),
@@ -1010,7 +1009,6 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
                     let Ok(client) = fetch::agent(&config) else { return };
                     agent = Some((config.user_agent.clone(), client));
                 }
----ENDPATCH===
                 let Some((_, a)) = agent.as_ref() else { return };
                 if job.role == Role::Discover {
                     if caught(|| discover(&shared, a, &job, &config, &start)).is_none() {

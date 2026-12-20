@@ -60,7 +60,6 @@ pub struct Client {
 
 pub fn agent(config: &CrawlConfig) -> Result<Client, String> {
     let sys = &config.system;
----ENDPATCH===
     let family = if sys.ipv4_only { ureq::config::IpFamily::Ipv4Only } else { ureq::config::IpFamily::Any };
     let mut builder = ureq::Agent::config_builder()
         .max_redirects(0)
@@ -71,12 +70,10 @@ pub fn agent(config: &CrawlConfig) -> Result<Client, String> {
     if let Some(p) = &sys.proxy {
         builder = builder.proxy(Some(proxy(p)?));
     }
----ENDPATCH===
     builder = builder.tls_config(ureq::tls::TlsConfig::builder().root_certs(crate::certs::roots(&sys.trusted_certs)).build());
     let wire = Wire::default();
     let connector = DefaultConnector::default().chain(wire.clone());
     Ok(Client { agent: ureq::Agent::with_parts(builder.build(), connector, DefaultResolver::default()), wire })
----ENDPATCH===
 }
 
 /// The proxy for the Settings' address. The Settings dialog refuses an address that doesn't make one,
@@ -88,7 +85,6 @@ fn proxy(p: &crawlcraft_core::ProxySettings) -> Result<ureq::Proxy, String> {
     }
     b.build().map_err(|e| format!("The proxy couldn't be used ({e})"))
 }
----ENDPATCH===
 
 /// GETs `url`. `Err` carries the reason there was no response (shown as the Status).
 pub fn get(client: &Client, url: &str, limit: u64, headers: &[(String, String)]) -> Result<Fetched, Failure> {
@@ -116,7 +112,6 @@ fn send(client: &Client, limit: u64, go: impl FnOnce() -> Result<ureq::http::Res
         let after = started.elapsed();
         Failure { kind: kind(&e, after), reason: describe(e, after) }
     })?;
----ENDPATCH===
     let status = resp.status();
     let reason = status.canonical_reason().unwrap_or("").to_string();
     let mut headers: Vec<(String, String)> = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
@@ -177,7 +172,6 @@ fn describe(e: ureq::Error, after: Duration) -> String {
         ureq::Error::HostNotFound => "DNS lookup failed".into(),
         ureq::Error::ConnectionFailed if after < crate::throttle::REFUSED_WITHIN => "Connection Refused".into(),
         ureq::Error::ConnectionFailed => "Connection Dropped".into(),
----ENDPATCH===
         // The I/O error's own text says why (a TLS certificate refused, a reset...); its kind
         // alone ("invalid data") doesn't.
         ureq::Error::Io(io) => format!("Connection Error ({})", io.get_ref().map_or_else(|| io.kind().to_string(), ToString::to_string)),
@@ -203,4 +197,3 @@ mod tests {
         assert!(agent(&config).is_err());
     }
 }
----ENDPATCH===

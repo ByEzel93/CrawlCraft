@@ -159,7 +159,6 @@ pub fn download_in_background(config: CrawlConfig, origin: String) -> mpsc::Rece
         let agent = fetch::agent(&config)?;
         download(&agent, &origin, &config).map_err(|e| e.why)
     })
----ENDPATCH===
 }
 
 /// Writes the characters a URL path can't hold raw as the escapes it uses (non-ASCII as its UTF-8 bytes),

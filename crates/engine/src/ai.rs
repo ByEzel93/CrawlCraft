@@ -104,7 +104,6 @@ fn to_ask(config: &CrawlConfig) -> Result<Vec<Provider>, String> {
 /// A connection to one provider.
 struct Asker {
     agent: Result<fetch::Client, String>,
----ENDPATCH===
     provider: Provider,
     key: Option<String>,
     not_ready: Option<String>,
@@ -218,7 +217,6 @@ impl Asker {
             Err(why) => return Verdict::Halt(why.clone()),
         };
         match fetch::post(agent, &url, MAX_ANSWER, &self.headers(), &body.to_string()) {
----ENDPATCH===
             Ok(f) => {
                 self.learn_pace(&f);
                 verdict(&f, self.provider, p.kind)
@@ -248,7 +246,6 @@ impl Asker {
         };
         let agent = self.agent.as_ref().map_err(String::clone)?;
         let f = fetch::get(agent, &url, MAX_ANSWER, &self.headers()).map_err(|e| e.reason)?;
----ENDPATCH===
         let v: Value = serde_json::from_slice(&f.body).unwrap_or_default();
         if f.status != 200 {
             return Err(explain(&f, &v, self.provider).0);
@@ -272,7 +269,6 @@ impl Api for Asker {
         }
         self.not_ready.clone().map_or(Ok(()), Err)
     }
----ENDPATCH===
 
     fn queue<'a>(&self, s: &'a mut Shared) -> &'a mut Queue<Job> {
         s.ai.of(self.provider)

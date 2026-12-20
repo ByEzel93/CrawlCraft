@@ -2136,6 +2136,8 @@ Name at least one part of the page in the prompt, such as {page_text}	İstemde s
 No part of a page has this name	Sayfanın bu adda bir parçası yok
 Choose what to send of the page	Sayfadan ne gönderileceğini seçin
 There is no segment of this name	Bu adda bir segment yok
+There is no segment {0}	{0} adında bir segment yok
+Couldn't read {0}: {1}	{0} okunamadı: {1}
 A parameter has no name, or its value is no number	Bir parametrenin adı yok ya da değeri sayı değil
 No AI prompts are set up	Hiç yapay zeka istemi yazılmamış
 There are no crawled pages to run the AI prompts on	Yapay zeka istemlerinin çalıştırılacağı taranmış sayfa yok

@@ -310,6 +310,16 @@ mod tests {
     }
 
     #[test]
+    fn startup_messages_are_in_the_catalogue() {
+        // The messages shown when `--segment` or `--list` cannot be used at startup.
+        for english in ["There is no segment {0}", "Couldn't read {0}: {1}"] {
+            let out = tr_in(Lang::Turkish, english);
+            assert_ne!(out, english);
+            assert!(out.contains("{0}"), "{out}");
+        }
+    }
+
+    #[test]
     fn numbers_move_into_the_translated_template() {
         // A threshold the catalog has no line for still translates, with its number kept.
         let out = tr_in(Lang::Turkish, "Over 61 Characters");

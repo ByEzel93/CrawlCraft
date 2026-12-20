@@ -49,7 +49,16 @@ impl ContentKind {
         } else {
             Some(ContentKind::Other)
         };
-        by_type.unwrap_or_else(|| Self::from_extension(url))
+        match by_type {
+            // A type the header doesn't name tells us little, so the extension may say more. A URL with no
+            // extension reads as a page, which a binary download isn't, so it stays `Other`.
+            Some(ContentKind::Other) => match Self::from_extension(url) {
+                ContentKind::Unknown | ContentKind::Html => ContentKind::Other,
+                named => named,
+            },
+            Some(kind) => kind,
+            None => Self::from_extension(url),
+        }
     }
 
     /// From the URL's extension alone (for URLs not fetched yet).
@@ -782,6 +791,14 @@ mod tests {
                 at.pop();
             }
         }
+    }
+
+    #[test]
+    fn an_unknown_type_falls_back_to_the_extension() {
+        assert_eq!(ContentKind::detect("application/octet-stream", "https://a.test/r.pdf"), ContentKind::Pdf);
+        assert_eq!(ContentKind::detect("application/octet-stream", "https://a.test/archive.zip"), ContentKind::Other);
+        assert_eq!(ContentKind::detect("application/octet-stream", "https://a.test/download"), ContentKind::Other);
+        assert_eq!(ContentKind::detect("text/css", "https://a.test/r.pdf"), ContentKind::Css, "a known type wins over the extension");
     }
 
     #[test]

@@ -572,7 +572,8 @@ fn handles(b: &mut Board, ui: &mut Ui, w: &Widget, rect: Rect, grip: Rect, title
         let step = ui.input_mut(|i| {
             let resize = i.modifiers.shift;
             let mods = egui::Modifiers { alt: true, shift: resize, ..Default::default() };
-            let arrows = [(egui::Key::ArrowLeft, -1.0, 0.0), (egui::Key::ArrowRight, 1.0, 0.0), (egui::Key::ArrowUp, 0.0, -1.0), (egui::Key::ArrowDown, 0.0, 1.0)];
+            let arrows =
+                [(egui::Key::ArrowLeft, -1.0, 0.0), (egui::Key::ArrowRight, 1.0, 0.0), (egui::Key::ArrowUp, 0.0, -1.0), (egui::Key::ArrowDown, 0.0, 1.0)];
             arrows.into_iter().find_map(|(key, dx, dy)| i.consume_key(mods, key).then_some((dx, dy))).map(|d| (d, resize))
         });
         if let Some(((dx, dy), resize)) = step {

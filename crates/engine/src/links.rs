@@ -369,7 +369,8 @@ mod tests {
             links: vec![
                 LinkRecord::declared("https://a.com/", "https://a.com/x", LinkKind::Uncrawlable),
                 LinkRecord::declared("https://a.com/", "https://a.com/x", LinkKind::Hyperlink),
-            ],
+            ]
+            .into(),
             ..CrawlData::default()
         };
         let got = rows(&d, LinkTable::Inlinks, &["https://a.com/x".to_string()], &LinkView::default(), usize::MAX);

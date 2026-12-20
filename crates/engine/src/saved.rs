@@ -95,10 +95,10 @@ impl Session {
                 mode: s.mode,
                 start: s.start.as_ref().map(ToString::to_string),
                 config: s.config.clone(),
-                records: s.data.records.clone(),
-                links: s.data.links.clone(),
-                left_out: s.data.left_out.clone(),
-                sitemaps: s.data.sitemaps.clone(),
+                records: s.data.records.to_vec(),
+                links: s.data.links.to_vec(),
+                left_out: s.data.left_out.to_vec(),
+                sitemaps: (*s.data.sitemaps).clone(),
                 list_order: s.data.list_order.clone(),
                 analysed: s.analysed.clone(),
             }
@@ -158,8 +158,15 @@ impl Session {
         let generation = s.data.generation + 1;
         let index: HashMap<String, usize> = saved.records.iter().enumerate().map(|(i, r)| (r.address.clone(), i)).collect();
         let n = saved.records.len();
-        s.data =
-            CrawlData { records: saved.records, index, links, left_out: saved.left_out, sitemaps: saved.sitemaps, list_order: saved.list_order, generation };
+        s.data = CrawlData {
+            records: Arc::new(saved.records),
+            index,
+            links: Arc::new(links),
+            left_out: Arc::new(saved.left_out),
+            sitemaps: Arc::new(saved.sitemaps),
+            list_order: saved.list_order,
+            generation,
+        };
         Ok(n)
     }
 }

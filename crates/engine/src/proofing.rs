@@ -266,7 +266,7 @@ fn language_of(tag: &str) -> Result<String, String> {
 /// Takes the errors `right` says aren't any off the pages in `language`; returns how many.
 fn take_off(s: &mut Shared, language: &str, right: impl Fn(&LanguageError) -> bool) -> usize {
     let mut gone = 0;
-    for l in s.data.records.iter_mut().filter_map(|r| r.audit.language.as_deref_mut()).filter(|l| primary(&l.language) == language) {
+    for l in Arc::make_mut(&mut s.data.records).iter_mut().filter_map(|r| r.audit.language.as_deref_mut()).filter(|l| primary(&l.language) == language) {
         let before = l.errors.len();
         l.errors.retain(|e| !right(e));
         gone += before - l.errors.len();
@@ -296,7 +296,7 @@ fn check_again(shared: &Mutex<Shared>, checker: &Checker, state: &Recheck, url: 
         return;
     }
     if let Some(&i) = s.data.index.get(url)
-        && let Some(r) = s.data.records.get_mut(i)
+        && let Some(r) = Arc::make_mut(&mut s.data.records).get_mut(i)
     {
         r.audit.language = found.map(Box::new);
     }

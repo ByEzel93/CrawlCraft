@@ -2109,6 +2109,19 @@ mod tests {
     }
 
     #[test]
+    fn resuming_after_a_manual_pause_keeps_the_holds() {
+        let (s, host, now) = (Session::default(), "a.test", Instant::now());
+        s.lock().throttle.note(host, Answer::RateLimited(Some(Duration::from_secs(60))), &CrawlConfig::default(), 0.0, now);
+        s.lock().state = SpiderState::Paused;
+        s.resume();
+        assert!(!s.lock().throttle.lets(host, now), "a manual pause keeps the wait the host asked for");
+        s.lock().state = SpiderState::Paused;
+        s.lock().unavailable = vec![(host.to_string(), GaveUp::Silent)];
+        s.resume();
+        assert!(s.lock().throttle.lets(host, now), "after a pause the crawl made itself, every host is tried again");
+    }
+
+    #[test]
     fn a_url_whose_reading_panics_is_listed_as_an_error() {
         assert_eq!(caught(|| 1), Some(1));
         assert!(caught(|| -> u8 { panic!("a fault in a parser") }).is_none());
@@ -2152,18 +2165,5 @@ mod tests {
         s.set_config(c);
         assert_eq!(over(&mut s), 1);
         assert_ne!(s.view_generation(), before, "so the tables filter again too");
-    }
-
-    #[test]
-    fn resuming_after_a_manual_pause_keeps_the_holds() {
-        let (s, host, now) = (Session::default(), "a.test", Instant::now());
-        s.lock().throttle.note(host, Answer::RateLimited(Some(Duration::from_secs(60))), &CrawlConfig::default(), 0.0, now);
-        s.lock().state = SpiderState::Paused;
-        s.resume();
-        assert!(!s.lock().throttle.lets(host, now), "a manual pause keeps the wait the host asked for");
-        s.lock().state = SpiderState::Paused;
-        s.lock().unavailable = vec![(host.to_string(), GaveUp::Silent)];
-        s.resume();
-        assert!(s.lock().throttle.lets(host, now), "after a pause the crawl made itself, every host is tried again");
     }
 }

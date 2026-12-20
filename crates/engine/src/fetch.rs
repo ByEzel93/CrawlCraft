@@ -108,10 +108,7 @@ fn with<B>(mut req: ureq::RequestBuilder<B>, headers: &[(String, String)]) -> ur
 fn send(client: &Client, limit: u64, go: impl FnOnce() -> Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Fetched, Failure> {
     let started = Instant::now();
     client.wire.reset();
-    let mut resp = go().map_err(|e| {
-        let after = started.elapsed();
-        Failure { kind: kind(&e, after), reason: describe(e, after) }
-    })?;
+    let mut resp = go().map_err(|e| Failure { kind: kind(&e, started.elapsed()), reason: describe(e) })?;
     let status = resp.status();
     let reason = status.canonical_reason().unwrap_or("").to_string();
     let mut headers: Vec<(String, String)> = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
@@ -166,12 +163,11 @@ fn kind(e: &ureq::Error, after: Duration) -> FailKind {
     }
 }
 
-fn describe(e: ureq::Error, after: Duration) -> String {
+fn describe(e: ureq::Error) -> String {
     match e {
         ureq::Error::Timeout(_) => "Connection Timeout".into(),
         ureq::Error::HostNotFound => "DNS lookup failed".into(),
-        ureq::Error::ConnectionFailed if after < crate::throttle::REFUSED_WITHIN => "Connection Refused".into(),
-        ureq::Error::ConnectionFailed => "Connection Dropped".into(),
+        ureq::Error::ConnectionFailed => "Connection Refused".into(),
         // The I/O error's own text says why (a TLS certificate refused, a reset...); its kind
         // alone ("invalid data") doesn't.
         ureq::Error::Io(io) => format!("Connection Error ({})", io.get_ref().map_or_else(|| io.kind().to_string(), ToString::to_string)),
@@ -183,12 +179,6 @@ fn describe(e: ureq::Error, after: Duration) -> String {
 mod tests {
     use super::*;
     use crawlcraft_core::ProxySettings;
-
-    #[test]
-    fn a_connection_dropped_after_a_while_is_not_called_refused() {
-        assert_eq!(describe(ureq::Error::ConnectionFailed, Duration::from_secs(5)), "Connection Dropped");
-        assert_eq!(describe(ureq::Error::ConnectionFailed, Duration::from_millis(10)), "Connection Refused");
-    }
 
     #[test]
     fn a_proxy_that_cannot_be_built_stops_the_agent_instead_of_going_direct() {

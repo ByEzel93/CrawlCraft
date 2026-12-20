@@ -49,9 +49,10 @@ pub fn page(html: &str, title: &str, address: &str, base: &Url, area: &ContentAr
     let mut holds = vec![Holds::default(); dom.nodes.len()];
     // Children come after their parents, so going backwards each is settled before it's passed on.
     for i in (1..dom.nodes.len()).rev() {
-        let (tag, own) = (dom.node(i).tag.as_str(), holds[i]);
+        let tag = dom.node(i).tag.as_str();
+        let own = holds.get(i).copied().unwrap_or_default();
         let structure = STRUCTURES.contains(&tag);
-        let parent = &mut holds[dom.node(i).parent];
+        let Some(parent) = holds.get_mut(dom.node(i).parent) else { continue };
         parent.blocks |= own.blocks || structure || tag == "li" || PARAGRAPHS.contains(&tag) || LINES.contains(&tag);
         parent.structures |= own.structures || structure;
     }
@@ -93,6 +94,11 @@ enum Step {
 }
 
 impl Converter<'_> {
+    /// What element `n` has inside it; nothing for an id the table doesn't hold.
+    fn held(&self, n: usize) -> Holds {
+        self.holds.get(n).copied().unwrap_or_default()
+    }
+
     /// Writes what's under `root`: as blocks, or on a single line (a table's cell).
     fn convert(&self, root: usize, one_line: bool) -> String {
         let mut w = Writer { one_line, ..Writer::default() };
@@ -133,7 +139,7 @@ impl Converter<'_> {
                     continue;
                 }
             };
-            let node = &self.dom.node(n);
+            let node = self.dom.node(n);
             let tag = node.tag.as_str();
             if tag.is_empty() {
                 if included > 0 {
@@ -158,12 +164,12 @@ impl Converter<'_> {
                     w.block(2);
                 }
                 "img" if whole => self.image(n, &mut w),
-                "code" | "kbd" | "samp" if whole && !self.holds[n].blocks => w.code(&crate::html::collapse(&self.raw_text(n))),
+                "code" | "kbd" | "samp" if whole && !self.held(n).blocks => w.code(&crate::html::collapse(&self.raw_text(n))),
                 "pre" if whole && !one_line => w.fence(&self.language(n), &self.raw_text(n)),
-                "table" if whole && !one_line && self.options.tables && !self.holds[n].structures => self.table(n, &mut w),
+                "table" if whole && !one_line && self.options.tables && !self.held(n).structures => self.table(n, &mut w),
                 "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if !one_line => {
                     w.block(2);
-                    let level = usize::from(tag.as_bytes()[1] - b'0');
+                    let level = tag.strip_prefix('h').and_then(|digits| digits.parse::<usize>().ok()).unwrap_or(1);
                     steps.push(if w.nest(Prefix { first: format!("{} ", "#".repeat(level)), rest: String::new(), used: false, heading: true }) {
                         Step::EndPrefix(2)
                     } else {
@@ -209,7 +215,7 @@ impl Converter<'_> {
                         .filter(|_| self.options.links && whole && !w.marks.iter().any(|m| m.start == "["))
                         .and_then(|h| self.address(h))
                     {
-                        if self.holds[n].blocks && !one_line {
+                        if self.held(n).blocks && !one_line {
                             steps.push(Step::Address(url));
                         } else {
                             w.open("[");
@@ -228,7 +234,7 @@ impl Converter<'_> {
                         _ => ("~~", "~~"),
                     };
                     // A mark can't reach over blocks, nor stand inside one like it.
-                    if !self.holds[n].blocks && !w.marks.iter().any(|m| m.start == mark) {
+                    if !self.held(n).blocks && !w.marks.iter().any(|m| m.start == mark) {
                         w.open(mark);
                         steps.push(Step::EndMark(end.into()));
                     }
@@ -280,7 +286,7 @@ impl Converter<'_> {
         let mut out = String::new();
         let mut left = vec![n];
         while let Some(n) = left.pop() {
-            let node = &self.dom.node(n);
+            let node = self.dom.node(n);
             match node.tag.as_str() {
                 "" => out.push_str(&node.text),
                 "br" => out.push('\n'),
@@ -317,7 +323,7 @@ impl Converter<'_> {
         let mut rows: Vec<Vec<String>> = Vec::new();
         let mut left = vec![table];
         while let Some(n) = left.pop() {
-            let node = &self.dom.node(n);
+            let node = self.dom.node(n);
             let excluded = self.leaves_out(n);
             match node.tag.as_str() {
                 _ if excluded && n != table => {}

@@ -542,7 +542,7 @@ pub fn problem(c: &crate::CrawlConfig) -> Option<(usize, String)> {
         let named: Vec<&str> = split(&p.text).filter_map(|x| if let Part::Named(id) = x { Some(id) } else { None }).collect();
         let why = if name.is_empty() {
             "Enter a name".into()
-        } else if list[..i].iter().any(|o| o.name.trim().eq_ignore_ascii_case(name)) {
+        } else if list.iter().take(i).any(|o| o.name.trim().eq_ignore_ascii_case(name)) {
             "Another prompt has this name".into()
         } else if !p.provider.kinds().contains(&p.kind) {
             "The provider has no such models".into()

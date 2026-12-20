@@ -31,28 +31,39 @@ struct Graph {
 pub fn compute(records: &[PageRecord], links: &[LinkRecord], max_redirects: usize) -> HashMap<String, u8> {
     let nodes: Vec<&PageRecord> = records.iter().filter(|r| r.internal).collect();
     let g = graph(&nodes, links);
-    let scored: Vec<usize> = (0..nodes.len()).filter(|&i| !g.hop[i] && g.linked[i]).collect();
+    let scored: Vec<usize> = (0..nodes.len()).filter(|&i| !g.hop.get(i).copied().unwrap_or(true) && g.linked.get(i).copied().unwrap_or(false)).collect();
     if scored.is_empty() {
         return HashMap::new();
     }
-    let outlinks: Vec<usize> = (0..nodes.len()).map(|i| g.out[i].iter().map(|&t| g.final_target(t)).collect::<HashSet<_>>().len()).collect();
+    let outlinks: Vec<usize> = (0..nodes.len())
+        .map(|i| g.out.get(i).map_or(0, |links| links.iter().map(|&t| g.final_target(t)).collect::<HashSet<_>>().len()))
+        .collect();
     let from: Vec<Vec<usize>> = scored.iter().map(|&t| g.senders(t, max_redirects)).collect();
     let base = (1.0 - DAMPING) / scored.len() as f64;
     let mut score = vec![0.0; nodes.len()];
     for &i in &scored {
-        score[i] = 1.0 / scored.len() as f64;
+        if let Some(s) = score.get_mut(i) {
+            *s = 1.0 / scored.len() as f64;
+        }
     }
     for _ in 0..ROUNDS {
         let mut next = vec![0.0; nodes.len()];
         for (&t, senders) in scored.iter().zip(&from) {
-            next[t] = base + DAMPING * senders.iter().map(|&s| score[s] / outlinks[s].max(1) as f64).sum::<f64>();
+            let passed: f64 = senders
+                .iter()
+                .map(|&s| score.get(s).copied().unwrap_or(0.0) / outlinks.get(s).copied().unwrap_or(0).max(1) as f64)
+                .sum();
+            if let Some(slot) = next.get_mut(t) {
+                *slot = base + DAMPING * passed;
+            }
         }
         score = next;
     }
-    let (low, high) = scored.iter().fold((f64::MAX, f64::MIN), |(l, h), &i| (l.min(score[i]), h.max(score[i])));
+    let at = |i: usize| score.get(i).copied().unwrap_or(0.0);
+    let (low, high) = scored.iter().fold((f64::MAX, f64::MIN), |(l, h), &i| (l.min(at(i)), h.max(at(i))));
     let range = high - low;
     let place = |s: f64| if range > f64::EPSILON { (1.0 + (s - low) / range * 99.0) as u8 } else { 100 };
-    scored.iter().map(|&i| (nodes[i].address.clone(), place(score[i]))).collect()
+    scored.iter().filter_map(|&i| nodes.get(i).map(|node| (node.address.clone(), place(at(i))))).collect()
 }
 
 fn graph(nodes: &[&PageRecord], links: &[LinkRecord]) -> Graph {
@@ -68,11 +79,16 @@ fn graph(nodes: &[&PageRecord], links: &[LinkRecord]) -> Graph {
     for l in links.iter().filter(|l| matches!(l.kind, LinkKind::Hyperlink | LinkKind::Canonical | LinkKind::Redirect)) {
         if let (Some(&from), Some(&to)) = (index.get(l.from.as_str()), index.get(l.to.as_str()))
             && from != to
+            && let Some(out) = g.out.get_mut(from)
         {
-            g.out[from].insert(to);
-            g.linked[to] = true;
-            if l.follow {
-                g.sources[to].insert(from);
+            out.insert(to);
+            if let Some(linked) = g.linked.get_mut(to) {
+                *linked = true;
+            }
+            if l.follow
+                && let Some(sources) = g.sources.get_mut(to)
+            {
+                sources.insert(from);
             }
         }
     }
@@ -83,7 +99,7 @@ impl Graph {
     /// Where a link to `i` ends up, after the redirects and canonicals.
     fn final_target(&self, i: usize) -> usize {
         let (mut at, mut seen) = (i, HashSet::new());
-        while let Some(next) = self.passes_to[at].filter(|_| seen.insert(at)) {
+        while let Some(next) = self.passes_to.get(at).copied().flatten().filter(|_| seen.insert(at)) {
             at = next;
         }
         at
@@ -97,13 +113,13 @@ impl Graph {
         for depth in 0..=max_hops {
             let mut hops = Vec::new();
             for &to in &level {
-                for &s in &self.sources[to] {
-                    if !self.hop[s] {
+                for &s in self.sources.get(to).into_iter().flatten() {
+                    if !self.hop.get(s).copied().unwrap_or(false) {
                         // Through a hop a page can lead to itself; that passes nothing.
                         if s != target && seen.insert(s) {
                             found.push(s);
                         }
-                    } else if self.passes_to[s] == Some(to) && depth < max_hops && seen.insert(s) {
+                    } else if self.passes_to.get(s).copied().flatten() == Some(to) && depth < max_hops && seen.insert(s) {
                         hops.push(s);
                     }
                 }

@@ -68,7 +68,9 @@ pub fn words(old: &str, new: &str) -> [Vec<Range<usize>>; 2] {
     for op in changed {
         for (side, r) in [op.old_range(), op.new_range()].into_iter().enumerate().filter(|(_, r)| !r.is_empty()) {
             let last = r.end - 1;
-            out[side].push(at[side][r.start]..at[side][last] + list[side][last].len());
+            let (Some(starts), Some(words), Some(kept)) = (at.get(side), list.get(side), out.get_mut(side)) else { continue };
+            let (Some(&from), Some(&to), Some(word)) = (starts.get(r.start), starts.get(last), words.get(last)) else { continue };
+            kept.push(from..to + word.len());
         }
     }
     out

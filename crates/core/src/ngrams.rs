@@ -48,7 +48,7 @@ pub struct Counts([u32; Source::ALL.len()]);
 
 impl Counts {
     pub fn of(&self, source: Source) -> u32 {
-        self.0[source as usize]
+        self.0.get(source as usize).copied().unwrap_or(0)
     }
 
     /// Every use once: headings and unlinked text are body text already.
@@ -98,7 +98,9 @@ impl Counter {
         let mut found: HashMap<String, Counts> = HashMap::new();
         let mut note = |source: Source, texts: &mut dyn Iterator<Item = &str>| {
             for gram in texts.flat_map(|t| reader.ngrams(t)) {
-                found.entry(gram).or_default().0[source as usize] += 1;
+                if let Some(uses) = found.entry(gram).or_default().0.get_mut(source as usize) {
+                    *uses += 1;
+                }
             }
         };
         note(Source::Body, &mut std::iter::once(plain_text_of(&dom, &self.area).as_str()));
@@ -114,7 +116,10 @@ impl Counter {
             }
         }
         for (gram, c) in &mut found {
-            c.0[Source::Unlinked as usize] = c.of(Source::Body).saturating_sub(linked.get(gram).copied().unwrap_or(0));
+            let unlinked = c.of(Source::Body).saturating_sub(linked.get(gram).copied().unwrap_or(0));
+            if let Some(slot) = c.0.get_mut(Source::Unlinked as usize) {
+                *slot = unlinked;
+            }
         }
         Some(found)
     }

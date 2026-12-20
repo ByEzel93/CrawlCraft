@@ -340,7 +340,7 @@ fn paragraphs_of(dom: &Dom, area: &ContentArea, language: &str) -> Vec<Paragraph
                 continue;
             }
         };
-        let node = &dom.node(n);
+        let node = dom.node(n);
         let tag = node.tag.as_str();
         if n != 0 && tag.is_empty() {
             if included > 0 {

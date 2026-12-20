@@ -139,13 +139,17 @@ pub fn script(code: &str) -> String {
     format!("{BEFORE}{code}\n}})();\n}})()")
 }
 
+/// Null, what an answer gives for a key it lacks.
+static NULL: Value = Value::Null;
+
 /// Reads the browser's answer to `Runtime.evaluate` for an extraction that runs `code`.
 pub fn read(answer: &Value, code: &str) -> Outcome {
     if let Some(e) = failure(answer, code) {
         return Outcome::Failed(e);
     }
-    let value = &answer["result"]["value"];
-    if answer["result"]["type"] == "undefined" {
+    let result = &answer["result"];
+    let value = result.get("value").unwrap_or(&NULL);
+    if result.get("type").and_then(Value::as_str) == Some("undefined") {
         return Outcome::Failed("The snippet gave no result; end it with `return`.".into());
     }
     let text = |k: &str| value[k].as_str().unwrap_or_default().to_string();

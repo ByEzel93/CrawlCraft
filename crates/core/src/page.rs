@@ -485,7 +485,7 @@ impl ConsoleEntry {
 
     /// Its level's name.
     pub fn level_name(&self) -> &'static str {
-        Self::LEVELS[self.rank()].1
+        Self::LEVELS.get(self.rank()).map_or("", |level| level.1)
     }
 
     pub fn occurrences(&self) -> usize {

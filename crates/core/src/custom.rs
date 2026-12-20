@@ -120,7 +120,7 @@ pub const MAX_CUSTOM: usize = 100;
 pub fn searches_problem(list: &[CustomSearch]) -> Option<(usize, &'static str)> {
     let names: Vec<&str> = list.iter().map(|s| s.name.trim()).collect();
     problem(&names, |i| {
-        let s = &list[i];
+        let s = list.get(i)?;
         if s.query.is_empty() {
             Some("Enter what to look for")
         } else if search_pattern(s).is_none() {
@@ -137,7 +137,7 @@ pub fn searches_problem(list: &[CustomSearch]) -> Option<(usize, &'static str)> 
 pub fn extractors_problem(list: &[Extractor]) -> Option<(usize, &'static str)> {
     let names: Vec<&str> = list.iter().map(|e| e.name.trim()).collect();
     problem(&names, |i| {
-        let e = &list[i];
+        let e = list.get(i)?;
         let empty = Dom::parse("");
         if e.expr.trim().is_empty() {
             return Some("Enter what to extract");
@@ -159,7 +159,7 @@ fn problem(names: &[&str], other: impl Fn(usize) -> Option<&'static str>) -> Opt
     names.iter().enumerate().find_map(|(i, name)| {
         let why = if name.is_empty() {
             Some("Enter a name")
-        } else if names[..i].iter().any(|n| n.eq_ignore_ascii_case(name)) {
+        } else if names.iter().take(i).any(|n| n.eq_ignore_ascii_case(name)) {
             Some("Another one has this name")
         } else {
             other(i)
@@ -212,7 +212,7 @@ fn haystack(html: &str, dom: &Dom, search: &CustomSearch) -> String {
             let Some(body) = dom.by_tag("body").next() else { return String::new() };
             let mut s = String::new();
             for d in dom.descendants(body) {
-                let n = &dom.node(d);
+                let n = dom.node(d);
                 let skipped = dom.ancestors(d).any(|a| matches!(dom.node(a).tag.as_str(), "a" | "script" | "style"));
                 if n.tag.is_empty() && !skipped {
                     s.push(' ');

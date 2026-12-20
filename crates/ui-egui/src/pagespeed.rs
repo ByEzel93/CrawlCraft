@@ -3,6 +3,7 @@
 use crate::api_account::{Connecting, key, parts};
 use crate::config_pages::section;
 use crate::i18n::tr;
+use crate::metric_tree::MetricTree;
 use crate::pages_dialog::{divider, field, number};
 use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
@@ -45,44 +46,17 @@ fn metrics(ui: &mut Ui, c: &mut PageSpeedConfig) {
             crate::custom_window::combo(ui, "cfg_pagespeed_device", &mut c.strategy, &Strategy::ALL, Strategy::label, 160.0);
         });
         divider(ui);
-        let all: Vec<Metric> = Metric::all().collect();
         let mut groups: Vec<&str> = METRICS.iter().map(|m| m.group).collect();
         groups.dedup();
-        branch(ui, c, "All Metric Groups", &all, true, |ui, c| {
-            for group in groups {
-                let own: Vec<Metric> = all.iter().copied().filter(|m| m.info().group == group).collect();
-                branch(ui, c, group, &own, false, |ui, c| {
-                    for m in &own {
-                        let mut on = c.shows(*m);
-                        if ui.checkbox(&mut on, tr(m.info().label)).changed() {
-                            set(c, *m, on);
-                        }
-                    }
-                });
-            }
-        });
+        let tree = MetricTree {
+            id: "pagespeed_metrics",
+            all: &Metric::all().collect::<Vec<_>>(),
+            groups: &groups,
+            group: |m| m.info().group,
+            label: |m| m.info().label,
+            fixed: |_| false,
+            chosen: &mut c.metrics,
+        };
+        tree.show(ui);
     });
-}
-
-/// A branch of the tree: its box ticks all of `own`, and shows a dash while only some are.
-fn branch(ui: &mut Ui, c: &mut PageSpeedConfig, label: &str, own: &[Metric], open: bool, inside: impl FnOnce(&mut Ui, &mut PageSpeedConfig)) {
-    let id = ui.make_persistent_id(("pagespeed_metrics", label));
-    let shown = own.iter().filter(|m| c.shows(**m)).count();
-    let header = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open).show_header(ui, |ui| {
-        let mut on = shown == own.len();
-        let text = format!("{} ({shown}/{})", tr(label), own.len());
-        if ui.add(egui::Checkbox::new(&mut on, text).indeterminate(shown > 0 && shown < own.len())).changed() {
-            own.iter().for_each(|m| set(c, *m, on));
-        }
-    });
-    header.body(|ui| inside(ui, c));
-}
-
-/// Shows or hides a measurement, keeping the list in the table's order.
-fn set(c: &mut PageSpeedConfig, m: Metric, on: bool) {
-    c.metrics.retain(|x| *x != m);
-    if on {
-        c.metrics.push(m);
-        c.metrics.sort();
-    }
 }

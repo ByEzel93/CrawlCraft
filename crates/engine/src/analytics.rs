@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crawlcraft_core::CrawlConfig;
-use crawlcraft_core::analytics::{Property, Quota, Report, Request, Visits};
+use crawlcraft_core::analytics::{AnalyticsConfig, Property, Quota, Report, Request, Visits};
 use crawlcraft_core::json::Field;
 
 use crate::google::{Account, SignIn, Trouble};
@@ -54,6 +54,14 @@ pub struct Owner {
     pub properties: Vec<(String, String)>,
 }
 
+/// A website of a property.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stream {
+    pub id: String,
+    pub title: String,
+    pub address: String,
+}
+
 /// Reads a list that comes in pages.
 fn list<T>(a: &Account, path: &str, key: &str, one: impl Fn(&serde_json::Value) -> Option<T>) -> Result<Vec<T>, String> {
     let (mut all, mut next) = (Vec::new(), String::new());
@@ -82,8 +90,8 @@ pub fn owners(config: &CrawlConfig) -> Result<Vec<Owner>, String> {
     if all.is_empty() { Err("This Google account has no Google Analytics accounts".into()) } else { Ok(all) }
 }
 
-/// The websites of a property, each a name, a title and an address. Blocks until Google answers.
-pub fn streams(config: &CrawlConfig, property: &str) -> Result<Vec<(String, String, String)>, String> {
+/// The websites of a property. Blocks until Google answers.
+pub fn streams(config: &CrawlConfig, property: &str) -> Result<Vec<Stream>, String> {
     // It becomes part of an address, so it must look like one of Google's names.
     let valid = property.strip_prefix("properties/").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
     if !valid {
@@ -91,7 +99,11 @@ pub fn streams(config: &CrawlConfig, property: &str) -> Result<Vec<(String, Stri
     }
     list(&account(config)?, &format!("{property}/dataStreams"), "dataStreams", |v| {
         // Apps have no pages.
-        (v.field("type").as_str() == Some("WEB_DATA_STREAM")).then(|| (text(v, "name"), text(v, "displayName"), text(v.field("webStreamData"), "defaultUri")))
+        (v.field("type").as_str() == Some("WEB_DATA_STREAM")).then(|| Stream {
+            id: text(v, "name"),
+            title: text(v, "displayName"),
+            address: text(v.field("webStreamData"), "defaultUri"),
+        })
     })
 }
 
@@ -104,6 +116,19 @@ pub fn find(config: &CrawlConfig, wanted: &str) -> Result<Property, String> {
         .find(|(id, title)| id.strip_prefix("properties/") == Some(number) || title == wanted)
         .ok_or_else(|| format!("Analytics property {wanted} not found"))?;
     Ok(Property { id, title, ..Property::default() })
+}
+
+/// Tries a small question, so that what is missing shows before a crawl. Blocks until Google answers.
+pub fn check(config: &CrawlConfig) -> Result<Option<Quota>, String> {
+    let c = &config.analytics;
+    let days = c.days(chrono::Local::now().date_naive())?;
+    let Some(request) = c.requests().into_iter().next() else { return Ok(None) };
+    let answer = run(&account(config)?, c, &request.body(c, days, None, 0, 1)).map_err(Trouble::words)?;
+    Ok(Report::read(&answer, &request).quota)
+}
+
+fn run(account: &Account, c: &AnalyticsConfig, body: &serde_json::Value) -> Result<serde_json::Value, Trouble> {
+    account.ask(DATA, &format!("v1beta/{}:runReport", c.property.id), Some(body))
 }
 
 /// Some rows of one request.
@@ -167,7 +192,7 @@ impl Api for Asker {
             Err(why) => return Verdict::Halt(why.into()),
         };
         let body = part.request.body(c, days, part.only.as_deref(), part.from, part.rows);
-        match account.ask(DATA, &format!("v1beta/{}:runReport", c.property.id), Some(&body)) {
+        match run(account, c, &body) {
             Ok(answer) => Verdict::Done(Report::read(&answer, &part.request)),
             Err(Trouble::Passing(why)) => Verdict::Later(why, Duration::ZERO),
             Err(Trouble::Lasting(why)) => Verdict::Halt(why),
@@ -181,10 +206,9 @@ impl Api for Asker {
         let had = part.from.saturating_add(report.came);
         // An answer without rows is the last one, whatever number it names.
         let more = self.config.analytics.next_rows(had, report.there).filter(|_| report.came > 0);
-        let first = s.data.visits.is_empty();
         let new = Arc::make_mut(&mut s.data.visits).take(report);
         match &part.only {
-            None => s.data.show_visits(first),
+            None => s.data.show_visits(),
             // Pages whose address holds this one's came along; only this one was asked about.
             Some(page) => {
                 let numbers = s.data.visits.of(page).cloned().map(Box::new);
@@ -212,7 +236,7 @@ impl Api for Asker {
 /// Asks for the whole site's numbers next to a crawl, if its settings say so. A crawl that goes on
 /// keeps those it has.
 pub(crate) fn join_crawl(shared: &Arc<Mutex<Shared>>, config: &CrawlConfig) {
-    if config.analytics.enabled && lock(shared).data.visits.is_empty() {
+    if config.analytics.enabled && !lock(shared).data.visits_read {
         let asker = Asker { crawling: true, ..Asker::new(config) };
         {
             let mut s = lock(shared);

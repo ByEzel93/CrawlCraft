@@ -33,6 +33,9 @@ enum Cmd {
     Languages(LanguageArgs),
     /// Show the certificates an HTTPS site presents, to trust a private authority with `crawl --trust-cert`.
     Certificates(CertificateArgs),
+    /// Sign in to Google in a browser and print the permission that `crawl --analytics` needs. Keep it
+    /// secret: with the app's client ID it reads your Google Analytics.
+    GoogleSignIn,
     /// Serve the crawler to an AI agent over MCP (stdio). Files are read only inside the read
     /// roots and written only inside the write roots; both are required.
     Mcp(McpArgs),
@@ -217,6 +220,7 @@ fn main() -> ExitCode {
         }
         Cmd::Languages(a) => ended(languages(&a)),
         Cmd::Certificates(a) => ended(certificates(&a)),
+        Cmd::GoogleSignIn => ended(google_sign_in()),
         Cmd::Crawl(args) => {
             let CrawlArgs {
                 url,
@@ -368,6 +372,19 @@ fn ended(r: Result<(), String>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The lasting permission goes to the standard output alone, so that it can be kept in a variable.
+fn google_sign_in() -> Result<(), String> {
+    use crawlcraft_engine::analytics::{KEY_VARIABLE, sign_in};
+    use crawlcraft_engine::google::{CLIENT_ID_VARIABLE, CLIENT_SECRET_VARIABLE, NO_CLIENT};
+    let config = crawlcraft_core::CrawlConfig::default();
+    let wait = sign_in(&config).map_err(|e| if e == NO_CLIENT { format!("{e}: set {CLIENT_ID_VARIABLE} and {CLIENT_SECRET_VARIABLE}") } else { e })?;
+    eprintln!("Open this address in a browser on this computer:\n\n{}\n", wait.url);
+    let lasting = wait.wait(&config, "CrawlCraft is signed in. You can close this page.", &Default::default())?;
+    eprintln!("Set this as {KEY_VARIABLE}:");
+    println!("{lasting}");
+    Ok(())
 }
 
 /// Lists what a site shows, and saves the one to trust if asked.

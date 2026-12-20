@@ -142,6 +142,9 @@ const METRICS: &[MetricInfo] = &[
     metric("wauPerMau", "GA4 WAU / MAU", Unit::Decimal, Scope::Landing, Group::User),
 ];
 
+/// What every metric's heading starts with, next to the columns of the crawl.
+pub const HEADING: &str = "GA4 ";
+
 /// A metric, by its place in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Metric(u8);
@@ -164,7 +167,7 @@ impl Metric {
     /// Its name next to the others of its service.
     pub fn label(self) -> &'static str {
         let heading = self.info().heading;
-        heading.strip_prefix("GA4 ").unwrap_or(heading)
+        heading.strip_prefix(HEADING).unwrap_or(heading)
     }
 
     /// Asked for whatever is chosen: the rows are sorted by it, and a filter needs it.
@@ -224,6 +227,15 @@ pub enum Dimension {
 
 impl Dimension {
     pub const ALL: [Dimension; 4] = [Dimension::LandingWithQuery, Dimension::Landing, Dimension::PageWithQuery, Dimension::FullUrl];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Dimension::LandingWithQuery => "Landing page + query string",
+            Dimension::Landing => "Landing page",
+            Dimension::PageWithQuery => "Page path + query string",
+            Dimension::FullUrl => "Full page URL",
+        }
+    }
 
     /// Google's name for it.
     pub fn id(self) -> &'static str {
@@ -617,11 +629,18 @@ impl PageNumbers {
 }
 
 /// Every page Analytics gave numbers for, and which spellings of an address count as one.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Visits {
     any_slash: bool,
     any_case: bool,
-    pages: HashMap<String, PageNumbers>,
+    pages: HashMap<String, Visited>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Visited {
+    /// The address as Analytics writes it: without a scheme.
+    address: String,
+    numbers: PageNumbers,
 }
 
 impl Visits {
@@ -651,11 +670,11 @@ impl Visits {
         let mut new = Vec::new();
         for (address, numbers) in report.rows {
             let page = self.pages.entry(self.key(&address)).or_insert_with(|| {
-                new.push(address);
-                PageNumbers::default()
+                new.push(address.clone());
+                Visited { address, numbers: PageNumbers::default() }
             });
             for (m, v) in numbers.0 {
-                page.0.entry(m).or_insert(v);
+                page.numbers.0.entry(m).or_insert(v);
             }
         }
         new
@@ -666,8 +685,20 @@ impl Visits {
         self.pages.remove(&self.key(address));
     }
 
+    /// Those that are none of `pages`.
+    pub fn besides<'a>(&self, pages: impl Iterator<Item = &'a str>) -> Visits {
+        let mut rest = self.clone();
+        pages.for_each(|p| rest.forget(p));
+        rest
+    }
+
+    /// The addresses, as Analytics writes them.
+    pub fn addresses(&self) -> impl Iterator<Item = &str> {
+        self.pages.values().map(|p| p.address.as_str())
+    }
+
     pub fn of(&self, address: &str) -> Option<&PageNumbers> {
-        self.pages.get(&self.key(address))
+        self.pages.get(&self.key(address)).map(|p| &p.numbers)
     }
 }
 

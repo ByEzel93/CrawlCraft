@@ -922,11 +922,16 @@ fn serp(d: &CrawlData, a: &Analysis) -> Table {
     columns(&cols, d.records.iter().filter(|r| r.internal && r.is_html() && r.indexability == Indexability::Indexable), a)
 }
 
-/// Pages listed in a sitemap that no crawled hyperlink points to.
+/// Pages no crawled hyperlink points to, and what knows them: Analytics or a sitemap. Those only
+/// Analytics knows are listed as it writes them, without a scheme.
 fn orphans(d: &CrawlData, a: &Analysis, th: &Thresholds) -> Table {
-    use Column as C;
-    let cols = [C::Address, C::StatusCode, C::Status, C::Indexability, C::IndexabilityStatus];
-    columns(&cols, shown(d, a, th, TabId::Sitemaps, FilterId::OrphanUrls), a)
+    let mut all: BTreeMap<String, Vec<&str>> = d.visits_elsewhere().addresses().map(|u| (u.to_string(), vec!["GA4"])).collect();
+    for (tab, source) in [(TabId::Analytics, "GA4"), (TabId::Sitemaps, "SITEMAP")] {
+        shown(d, a, th, tab, FilterId::OrphanUrls).for_each(|r| all.entry(r.address.clone()).or_default().push(source));
+    }
+    let mut t = Table::new(&["URL", "Source"]);
+    t.rows.extend(all.into_iter().map(|(url, sources)| vec![url, sources.join(", ")]));
+    t
 }
 
 /// Every issue CrawlCraft checks for, also those not found.

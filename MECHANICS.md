@@ -10,7 +10,7 @@ start script through `system()`, so all behaviour lives in the Java archive. "es
 
 Window 1470 × 846, right pane 615 wide, lower pane 315 high, light theme: taken from the original's saved window (CrawlCraft's own panes are 612 and 318 pt: `theme.rs` RIGHT_PANE and LOWER_PANE, see DESIGN.md)
 preferences on this computer. The original lists more tabs than CrawlCraft has (for example Dashboard, AMP, Social,
-Mobile, Accessibility, custom search and extraction, Analytics, Search Console, and several lower-pane tabs);
+Mobile, Accessibility, custom search and extraction, Search Console, and several lower-pane tabs);
 those are left out for now.
 
 | Part | What it does | Source |
@@ -24,7 +24,7 @@ those are left out for now.
 | Right pane | Overview, Issues, Site Structure, Segments, Response Times, API, Spelling & Grammar. Overview is a tree of Summary and Crawl Data → tab → filter with URLs and % of Total; clicking a row opens that tab and filter. | jar |
 | Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
 
-Not available yet: the Analytics, Search Console, Link Metrics and AI tabs;
+Not available yet: the Search Console and Link Metrics tabs;
 SERP, Compare and API modes; every visualisation but the Content Cluster Diagram. Each shows a plain note or a
 greyed-out item saying it isn't available.
 
@@ -728,6 +728,8 @@ and writes one CSV per supported tab, then prints the issues.
 
 - Our choice: each report is written straight to a CSV file in the downloads folder (named by
   the export file name setting), like Crawl Overview; the status bar says how many rows.
+- Orphan Pages lists each URL with what knows it, GA4 or SITEMAP (jar). Addresses only Google Analytics
+  knows, that weren't crawled, are listed without a scheme.
 - Our choice: a chain starts at a URL that no other crawled URL redirects (or canonicalises) to;
   a loop starts at its first URL in crawl order. A chain is cut after 64 steps. "All Redirects"
   lists every chain of one step or more, "Redirect Chains" two or more (or a loop), "Redirects to
@@ -1233,6 +1235,7 @@ crawling. Source: jar (`seo.spider.config.CrawlAnalysisConfig`, the filter list
 | Links | Follow & Nofollow Inlinks, Internal Nofollow Inlinks Only, High Crawl Depth, Non-Indexable Page Inlinks Only |
 | Content | Near Duplicates, Semantically Similar, Low Relevance Content |
 | Sitemaps | URLs in, not in and in multiple sitemaps, Orphan URLs, Non-Indexable URLs in Sitemap |
+| Analytics | Orphan URLs |
 | AMP | Non-200 Response, Missing Non-AMP Return Link |
 | Social | Non-200 and over 5MB images, for Open Graph and X Cards |
 
@@ -1409,6 +1412,40 @@ The reports (Reports › PageSpeed), and the tab's table:
   the pages it is on and the pages that use none of it (columns from the jar; a page counts as using
   none of a file when 99.95% or more goes unused, ours). Lighthouse names only files with some waste.
 - One report per audit, and Request Errors for pages without numbers.
+
+## Google Analytics 4
+
+Configuration › API Access › Google Analytics 4, from the jar unless noted. Not tried with a real
+property yet: the tests use a stand-in for Google.
+
+- The numbers of the whole site are asked for as the crawl starts, not page by page, and once more with
+  Request API Data; a URL's menu asks about that page only. One request for each dimension, with metrics
+  about items apart and at most nine metrics and sessions in each; 100,000 rows at a time, most sessions
+  first, up to Max Results.
+- A row belongs to the page whose address, without its scheme, is the row's host and path. A trailing
+  slash makes no difference, and with the switch on neither do capitals. When two rows fall on one page,
+  the one with more sessions counts.
+- Crawl New URLs Discovered in Google Analytics queues the internal addresses that no link gave, with
+  the scheme the crawl met their host with, else https.
+- Numbers have at most two decimals; durations are hours:minutes:seconds. Date ranges end yesterday,
+  and Last week is Monday to Sunday.
+- Filters: Sessions Above 0; Bounce Rate Above 70% (only when that metric is chosen, and it isn't by
+  default); No GA Data (once some data came); Non-Indexable with GA Data; Orphan URLs (visited, crawled,
+  no hyperlink to it; needs Crawl Analysis).
+- Left out: Universal Analytics, as Google switched it off, and the metrics Google has replaced
+  (conversions, now key events).
+
+Ours: signing in happens in the person's browser, which comes back to a port of this computer
+(OAuth with PKCE), and only reading is asked for. The permission is kept in memory until the app quits;
+the original stores several accounts.
+
+Signing in needs an app registered with Google. Until CrawlCraft comes with its own, make one: in
+[Google Cloud](https://console.cloud.google.com/) create a project, enable the Google Analytics Data API
+and the Google Analytics Admin API, fill in the consent screen with yourself as a test user, and create an
+OAuth client of the type Desktop app. Enter its ID and secret on the settings page or put them in
+`CRAWLCRAFT_GOOGLE_CLIENT_ID` and `CRAWLCRAFT_GOOGLE_CLIENT_SECRET` (set while building, they become part
+of the app). For the command line, `crawlcraft-cli google-sign-in` prints a permission for
+`CRAWLCRAFT_ANALYTICS_TOKEN`, and `crawl --analytics PROPERTY` uses it.
 
 ## AI
 

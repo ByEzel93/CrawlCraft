@@ -190,7 +190,10 @@ pub fn tr_in(lang: Lang, english: &str) -> String {
     {
         return fill(found, &nums);
     }
-    english.to_string()
+    // Google Analytics' columns are named after its metrics.
+    english
+        .strip_prefix(crawlcraft_core::analytics::HEADING)
+        .map_or_else(|| english.to_string(), |metric| format!("{}{}", crawlcraft_core::analytics::HEADING, tr_in(lang, metric)))
 }
 
 /// A table cell in the interface language: columns whose values are fixed words (indexability,

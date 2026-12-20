@@ -49,6 +49,9 @@ struct SavedCrawl {
     /// Whether Google Analytics gave numbers (absent in older files).
     #[serde(default)]
     visits_read: bool,
+    /// What it knows of pages that weren't crawled.
+    #[serde(default)]
+    visits: crawlcraft_core::analytics::Visits,
     /// The Crawl Analysis steps that ran. Older files don't have it: their analysis always ran.
     #[serde(default = "every_step")]
     analysed: Option<BTreeSet<Step>>,
@@ -108,6 +111,7 @@ impl Session {
                 sitemaps: (*s.data.sitemaps).clone(),
                 list_order: s.data.list_order.clone(),
                 visits_read: s.data.visits_read,
+                visits: s.data.visits_elsewhere(),
                 analysed: s.analysed.clone(),
                 uncrawled,
             }
@@ -175,7 +179,7 @@ impl Session {
             left_out: Arc::new(saved.left_out),
             sitemaps: Arc::new(saved.sitemaps),
             list_order: saved.list_order,
-            visits: Arc::default(),
+            visits: Arc::new(saved.visits),
             visits_read: saved.visits_read,
             generation,
         };

@@ -540,7 +540,8 @@ impl Session {
         let config = self.config();
         // A report is about the whole crawl: a chain or a missing link back can cross segments.
         let (a, counts) = self.whole();
-        if report == crate::reports::Report::OrphanPages && a.waits_for(TabId::Sitemaps, FilterId::OrphanUrls).is_some() {
+        if report == crate::reports::Report::OrphanPages && [TabId::Sitemaps, TabId::Analytics].iter().all(|t| a.waits_for(*t, FilterId::OrphanUrls).is_some())
+        {
             return Err("This report needs Crawl Analysis: run it first".into());
         }
         if report == crate::reports::Report::Segments && a.segments.is_empty() {

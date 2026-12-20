@@ -348,7 +348,7 @@ fn config_menu() -> Vec<Entry> {
         sub(
             "API Access",
             vec![
-                off("Google Analytics 4"),
+                page(P::AnalyticsApi),
                 off("Google Search Console"),
                 page(P::PageSpeedApi),
                 off("Majestic"),

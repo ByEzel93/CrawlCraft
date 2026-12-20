@@ -140,16 +140,16 @@ impl CrawlData {
         records.push(record);
     }
 
-    /// Writes what Google Analytics gave on the pages that are already here. With `anew`, pages it
-    /// says nothing about lose their earlier numbers.
-    pub(crate) fn show_visits(&mut self, anew: bool) {
+    /// What Google Analytics knows of pages that weren't crawled.
+    pub(crate) fn visits_elsewhere(&self) -> crawlcraft_core::analytics::Visits {
+        self.visits.besides(self.records.iter().map(|r| r.address.as_str()))
+    }
+
+    /// Writes what Google Analytics gave for the whole site on the pages that are already here.
+    pub(crate) fn show_visits(&mut self) {
         self.visits_read = true;
         for r in Arc::make_mut(&mut self.records).iter_mut().filter(|r| r.internal) {
-            match self.visits.of(&r.address) {
-                Some(n) => r.analytics = Some(Box::new(n.clone())),
-                None if anew => r.analytics = None,
-                None => {}
-            }
+            r.analytics = self.visits.of(&r.address).cloned().map(Box::new);
         }
         self.generation += 1;
     }

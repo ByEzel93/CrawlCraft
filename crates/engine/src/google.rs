@@ -86,8 +86,8 @@ impl SignIn {
         let g = &config.apis.google;
         let (id, _) = client(g).ok_or(NO_CLIENT)?;
         let listener = TcpListener::bind("127.0.0.1:0").and_then(|l| l.set_nonblocking(true).map(|()| l));
-        let listener = listener.map_err(|e| format!("The sign-in couldn't start ({e})"))?;
-        let port = listener.local_addr().map_err(|e| format!("The sign-in couldn't start ({e})"))?.port();
+        let listener = listener.map_err(|e| format!("The sign-in couldn't start: {e}"))?;
+        let port = listener.local_addr().map_err(|e| format!("The sign-in couldn't start: {e}"))?.port();
         let back = format!("http://127.0.0.1:{port}");
         let (state, proof) = (random()?, random()?);
         let query = form_urlencoded::Serializer::new(String::new())
@@ -162,7 +162,7 @@ impl SignIn {
         }
         match find("code") {
             Some(code) => Some(Ok(code)),
-            None => Some(Err(find("error").filter(|e| e != "access_denied").map_or_else(|| REFUSED.into(), |e| format!("{REFUSED} ({e})")))),
+            None => Some(Err(find("error").filter(|e| e != "access_denied").map_or_else(|| REFUSED.into(), |e| format!("{REFUSED}: {e}")))),
         }
     }
 }

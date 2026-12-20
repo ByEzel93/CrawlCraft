@@ -111,6 +111,24 @@ impl CrawlData {
         }
     }
 
+    /// Adds a page, in place of its earlier row if it has one.
+    fn put(&mut self, record: PageRecord) {
+        if let Some(old) = self.index.get(&record.address).and_then(|&i| self.records.get_mut(i)) {
+            *old = record;
+            return;
+        }
+        self.index.insert(record.address.clone(), self.records.len());
+        self.records.push(record);
+    }
+
+    /// Takes out a page's row, if it has one.
+    fn drop_row(&mut self, url: &str) {
+        if let Some(at) = self.index.remove(url) {
+            self.records.remove(at);
+            self.index.values_mut().filter(|i| **i > at).for_each(|i| *i -= 1);
+        }
+    }
+
     /// [`CrawlData::get`], or a page the Respect switches left out of the results.
     pub fn crawled(&self, url: &str) -> Option<&PageRecord> {
         self.get(url).or_else(|| self.left_out.iter().find(|r| r.address == url))
@@ -1743,8 +1761,9 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
 /// Folds one fetched URL into the crawl and queues what it links to.
 fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start: &Url) {
     if s.replacing.remove(&job.url) {
-        // The new row has been read, so the old one and its links go now.
-        take_out(&mut s.data, &HashSet::from([job.url.as_str()]));
+        // The new row has been read, so the old one's links go now; `put` writes over the row itself.
+        s.data.links.retain(|l| l.from != job.url);
+        s.data.left_out.retain(|r| r.address != job.url);
     }
     let Outcome { mut record, scanned, sitemap } = outcome;
     let rules = s.rules.clone();
@@ -1807,6 +1826,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     }
     if left_out {
         // Crawled and followed (or blocked), but the settings leave it out of the results.
+        s.data.drop_row(&record.address);
         s.data.left_out.push(record);
         s.data.generation += 1;
         s.finished.push_back(Instant::now());
@@ -1814,9 +1834,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     }
     crate::pagespeed::offer(s, &record);
     crate::ai::offer(s, &record, config);
-    let idx = s.data.records.len();
-    s.data.index.insert(record.address.clone(), idx);
-    s.data.records.push(record);
+    s.data.put(record);
     s.data.generation += 1;
     s.finished.push_back(Instant::now());
 }

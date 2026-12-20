@@ -2154,12 +2154,8 @@ mod tests {
     #[test]
     fn a_link_outside_the_folder_does_not_use_up_a_depth_limit() {
         use crawlcraft_core::config::Limit;
-        let c = CrawlConfig {
-            check_outside_folder: false,
-            crawl_outside_folder: false,
-            urls_per_depth: Limit { on: true, value: 1 },
-            ..CrawlConfig::default()
-        };
+        let c =
+            CrawlConfig { check_outside_folder: false, crawl_outside_folder: false, urls_per_depth: Limit { on: true, value: 1 }, ..CrawlConfig::default() };
         let mut s = Shared::new(c.clone());
         s.rules = Arc::new(UrlRules::compile(&c).expect("rules"));
         let start = Url::parse("https://a.test/blog/").expect("url");

@@ -1907,3 +1907,22 @@ From the original's panel classes and texts.
   crawled, it counts toward the crawl total limit, it is saved with the crawl and comes back
   when the crawl is opened, it can be crawled again by its address, and the list-mode export
   still writes its row so the file lines up with the uploaded list.
+
+## Link Metrics and Majestic
+
+The Link Metrics tab holds internal HTML pages and PDFs (and pages robots.txt blocks), with each link provider's
+metrics. Configuration › API Access › Majestic, off at first:
+
+- The user's own Majestic API key, entered or in `CRAWLCRAFT_MAJESTIC_KEY`, is sent as `app_api_key`. Connect asks
+  GetSubscriptionInfo and shows the units left.
+- Data Source: Fresh (at first) or Historic. Metrics are chosen at four levels: the URL as it is, the URL without its
+  scheme (HTTP and HTTPS together, which has no topics or anchors), its subdomain and its domain (an address by number
+  is its own domain). At first: External Backlinks, Referring Domains, Trust Flow and Citation Flow of the exact URL.
+- Each page is asked about as it's crawled. One GetIndexItemInfo carries the page's levels; Trust Flow Topics come
+  with it (five). Anchor Text asks GetAnchorText (ten, each with its referring domains), Topics GetTopics (five, six
+  columns each). A subdomain or domain is asked about once a crawl and shared by its pages.
+- An item Majestic doesn't know (Status other than Found or MayExist) leaves its cells empty. A refused key or
+  used-up units stop the requests; a server error is tried again.
+- Headings: "Majestic <metric> - <level>"; the status column says Success or why it failed.
+- Ours: the cost lines count index item units and anchor/topic requests a URL, best when every URL shares its
+  subdomain and domain, worst when none does. `crawl --majestic` uses the saved metrics.

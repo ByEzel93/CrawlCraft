@@ -482,6 +482,8 @@ pub struct PageRecord {
     pub search: Option<Box<crate::search_console::SearchNumbers>>,
     /// What Google's index holds about the page, when URL Inspection was asked.
     pub inspection: Option<Box<crate::url_inspection::Inspection>>,
+    /// What Majestic knows of the links to the page.
+    pub majestic: Option<Box<crate::majestic::Majestic>>,
     /// What AI providers answered about the page.
     pub ai: crate::ai::Answers,
     /// What the crawl was told not to read.
@@ -735,6 +737,7 @@ impl PageRecord {
             analytics: None,
             search: None,
             inspection: None,
+            majestic: None,
             ai: Default::default(),
             left_out: Default::default(),
             js: None,

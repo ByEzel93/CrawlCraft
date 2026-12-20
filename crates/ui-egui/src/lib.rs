@@ -34,6 +34,7 @@ mod link_panes;
 pub mod list_mode;
 pub mod login_panes;
 pub mod main_table;
+pub mod majestic;
 pub mod markdown;
 pub mod menu;
 pub mod metric_tree;

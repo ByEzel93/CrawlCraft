@@ -43,6 +43,7 @@ pub mod issue;
 pub mod json;
 pub mod link_header;
 pub mod link_score;
+pub mod majestic;
 pub mod markdown;
 pub mod ngrams;
 pub mod page;

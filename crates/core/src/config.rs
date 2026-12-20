@@ -404,6 +404,9 @@ pub struct ApiAccess {
     pub pagespeed_key: Secret,
     /// Where the PageSpeed API is, when not at Google (the tests' own server).
     pub pagespeed_endpoint: Option<String>,
+    pub majestic_key: Secret,
+    /// Where Majestic's API is, when not at Majestic (the tests' own server).
+    pub majestic_endpoint: Option<String>,
     /// The AI providers' keys.
     pub ai_keys: std::collections::BTreeMap<crate::ai::Provider, Secret>,
     pub google: GoogleAccess,
@@ -763,6 +766,7 @@ pub struct CrawlConfig {
     pub analytics: crate::analytics::AnalyticsConfig,
     /// Configuration › API Access › Google Search Console.
     pub search_console: crate::search_console::SearchConsoleConfig,
+    pub majestic: crate::majestic::MajesticConfig,
     pub ai: crate::ai::AiConfig,
     #[serde(skip)]
     pub apis: ApiAccess,
@@ -1082,6 +1086,7 @@ impl Default for CrawlConfig {
             pagespeed: Default::default(),
             analytics: Default::default(),
             search_console: Default::default(),
+            majestic: Default::default(),
             ai: Default::default(),
             apis: ApiAccess::default(),
             auth: Authentication::default(),

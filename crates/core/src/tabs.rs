@@ -2210,6 +2210,7 @@ mod tests {
         assert_eq!((why(&c, &reload), why(&strict, &reload)), (String::new(), "Self Referencing Meta Refresh".into()));
         assert_eq!(why(&c, &|r| r.meta_refresh = Some("0; url=/new".into())), "Redirected");
         assert_eq!(why(&c, &|r| r.meta_refresh = Some("30".into())), "", "a plain reload names no address");
+        assert_eq!(why(&c, &|r| r.x_robots_tag = Some("googlebot: noindex".into())), "noindex", "Google's own directives count too");
         for (value, gone) in [
             ("unavailable_after: 2010-06-25", true),
             ("unavailable_after: 25 Jun 2010 15:00:00 PST", true),

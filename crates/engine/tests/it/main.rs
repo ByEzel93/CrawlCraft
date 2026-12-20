@@ -1381,6 +1381,18 @@ fn a_site_signed_by_a_private_authority_is_crawled_once_its_certificate_is_trust
 }
 
 #[test]
+fn a_certificate_name_is_shown_without_control_characters() {
+    use crawlcraft_engine::certs;
+    let mut params = rcgen::CertificateParams::new(vec!["localhost".to_string()]).expect("params");
+    params.distinguished_name.push(rcgen::DnType::CommonName, rcgen::DnValue::Utf8String("evil\u{1b}]0;title\u{7}".to_string()));
+    let key = rcgen::KeyPair::generate().expect("key");
+    let cert = params.self_signed(&key).expect("certificate");
+    let info = certs::describe(cert.der()).expect("the certificate reads");
+    assert!(!info.subject.chars().any(char::is_control), "no raw control character reaches the output: {:?}", info.subject);
+    assert!(info.subject.contains("evil") && info.subject.contains("title"), "the name's text is kept");
+}
+
+#[test]
 fn the_certificate_a_site_shows_is_found_and_makes_it_trusted() {
     use crawlcraft_engine::{certs, fetch};
     let (url, _) = serve_tls();

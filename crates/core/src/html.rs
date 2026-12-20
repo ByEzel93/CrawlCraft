@@ -598,15 +598,15 @@ fn raw_element(html: &str, i: usize, name: &str, attrs: &[(String, String)], pla
 fn amp_marks(name: &str, attrs: &[(String, String)], amp: &mut AmpMarkup) {
     if name == "script"
         && !attrs.iter().any(|(n, v)| {
-            (n == "type" && v.trim().eq_ignore_ascii_case("application/ld+json")) || n == "custom-element" || n == "custom-template" || (n == "src" && v.contains("cdn.ampproject.org"))
+            (n == "type" && v.trim().eq_ignore_ascii_case("application/ld+json"))
+                || n == "custom-element"
+                || n == "custom-template"
+                || (n == "src" && v.contains("cdn.ampproject.org"))
         })
     {
         amp.disallowed += 1;
     }
-    if name == "script"
-        && attr(attrs, "src").is_some_and(|s| s.trim() == "https://cdn.ampproject.org/v0.js")
-        && attrs.iter().any(|(n, _)| n == "async")
-    {
+    if name == "script" && attr(attrs, "src").is_some_and(|s| s.trim() == "https://cdn.ampproject.org/v0.js") && attrs.iter().any(|(n, _)| n == "async") {
         amp.amp_script = true;
     }
     if name == "style" && attrs.iter().any(|(n, _)| n == "amp-boilerplate") {

@@ -217,11 +217,8 @@ impl Converter<'_> {
     /// A link's opening bracket. Its address follows the text, or sits on a line of its own when the
     /// link holds blocks.
     fn link_open(&self, n: usize, whole: bool, one_line: bool, w: &mut Writer, steps: &mut Vec<Step>) {
-        if let Some(url) = self
-            .dom
-            .attr(n, "href")
-            .filter(|_| self.options.links && whole && !w.marks.iter().any(|m| m.start == "["))
-            .and_then(|h| self.address(h))
+        if let Some(url) =
+            self.dom.attr(n, "href").filter(|_| self.options.links && whole && !w.marks.iter().any(|m| m.start == "[")).and_then(|h| self.address(h))
         {
             if self.held(n).blocks && !one_line {
                 steps.push(Step::Address(url));
@@ -243,11 +240,7 @@ impl Converter<'_> {
             }
             _ => "- ".into(),
         };
-        steps.push(if w.nest(Prefix { rest: " ".repeat(first.len()), first, used: false, heading: false }) {
-            Step::EndPrefix(1)
-        } else {
-            Step::EndBlock(1)
-        });
+        steps.push(if w.nest(Prefix { rest: " ".repeat(first.len()), first, used: false, heading: false }) { Step::EndPrefix(1) } else { Step::EndBlock(1) });
         steps.extend(self.children(n));
     }
 

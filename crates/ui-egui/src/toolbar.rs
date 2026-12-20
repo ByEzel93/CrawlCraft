@@ -313,7 +313,7 @@ fn url_field(shell: &mut Shell, ui: &mut Ui, rect: Rect) {
         .margin(egui::Margin::ZERO)
         .align(Align2::LEFT_CENTER);
     let resp = ui.put(edit_rect, edit);
-    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && shell.state() == SpiderState::Idle {
+    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && shell.state() == SpiderState::Idle && !shell.url_input.trim().is_empty() {
         let url = shell.url_input.clone();
         shell.run(Command::Start(url));
     }

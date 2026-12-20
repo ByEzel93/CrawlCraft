@@ -3315,3 +3315,294 @@ Find out where the visits come from. If people should find the page in search, m
 Google Analytics counted visits to these pages, but no crawled page links to them. They are found when Crawl New URLs Discovered in Google Analytics is on and Crawl Analysis has run.	Google Analytics bu sayfalara ziyaret saymış, ama taranan hiçbir sayfa bunlara bağlantı vermiyor. Google Analytics'te Bulunan Yeni URL'leri Tara açıksa ve Tarama Analizi çalıştıysa bulunurlar.
 Link to the pages that should rank from related ones. Keep those that shouldn't be found out of search with noindex, or remove them.	Sıralanması gereken sayfalara ilgili sayfalardan bağlantı verin. Bulunmaması gerekenleri noindex ile aramanın dışında tutun ya da kaldırın.
 Analytics Property	Analytics Mülkü
+Search Console has no clicks or impressions for these pages in the chosen date range, so they showed in no search results.	Search Console'da bu sayfalar için seçilen tarih aralığında tıklama ya da gösterim yok, yani hiçbir arama sonucunda görünmemişler.
+Check that the pages can be indexed and link to them from related pages. Merge or remove those nobody looks for.	Sayfaların dizine eklenebildiğini kontrol edin ve ilgili sayfalardan bağlantı verin. Kimsenin aramadıklarını birleştirin ya da kaldırın.
+These pages can't be indexed, yet Search Console counted impressions for them.	Bu sayfalar dizine eklenemiyor, ama Search Console bunlar için gösterim saymış.
+Find out since when they can't be indexed. If people should find the page in search, make it indexable; if not, Google drops it once it visits the page again.	Ne zamandan beri dizine eklenemediklerini bulun. Sayfa aramada bulunmalıysa dizine eklenebilir yapın; bulunmamalıysa Google sayfayı yeniden ziyaret edince düşürür.
+These pages showed in Google's results, but no crawled page links to them. They are found when Crawl New URLs Discovered in Search Console is on and Crawl Analysis has run.	Bu sayfalar Google sonuçlarında görünmüş, ama taranan hiçbir sayfa bunlara bağlantı vermiyor. Search Console'da Bulunan Yeni URL'leri Tara açıksa ve Tarama Analizi çalıştıysa bulunurlar.
+Link to the pages that should rank from related ones. Use noindex for those that shouldn't show in search, or remove them.	Sıralanması gereken sayfalara ilgili sayfalardan bağlantı verin. Aramada görünmemesi gerekenlerde noindex kullanın ya da kaldırın.
+Add the clicks, impressions and position each page had in Google's results. Results show in the Search Console tab.	Her sayfanın Google sonuçlarında aldığı tıklama, gösterim ve konumu ekler. Sonuçlar Search Console sekmesinde görünür.
+Search Analytics	Arama Analizi
+Sign in with a Google account that can see the site in Search Console. CrawlCraft only reads; the sign-in is kept until it quits.	Siteyi Search Console'da görebilen bir Google hesabıyla oturum açın. CrawlCraft yalnızca okur; oturum, uygulama kapanana kadar açık kalır.
+Select a Property	Bir Mülk Seçin
+Search Console Property	Search Console Mülkü
+Crawl New URLs Discovered in Search Console	Search Console'da Bulunan Yeni URL'leri Tara
+Pages in Google's results that no link leads to are crawled too, so that orphan pages show.	Google sonuçlarında olup hiçbir bağlantının götürmediği sayfalar da taranır; böylece yetim sayfalar görünür.
+Pages with the most clicks come first.	En çok tıklanan sayfalar önce gelir.
+Dimension Filter	Boyut Filtresi
+Counts only some of the searches, such as those made on a phone or in one country.	Aramaların yalnızca bir kısmını sayar; örneğin telefondan ya da tek bir ülkede yapılanları.
+Device Filter	Cihaz Filtresi
+Country Filter	Ülke Filtresi
+Type Filter	Tür Filtresi
+Search Query Filter	Arama Sorgusu Filtresi
+Google News	Google Haberler
+News	Haberler
+Doesn't Contain	İçermez
+Equals	Eşittir
+Not Equals	Eşit Değildir
+Including Regex	Regex'e Uyan
+Excluding Regex	Regex'e Uymayan
+Clicks	Tıklamalar
+Impressions	Gösterimler
+CTR	TO
+Position	Konum
+Clicks Above {}	{} Üzeri Tıklama
+No Search Analytics Data	Arama Analizi Verisi Yok
+Non-Indexable with Search Analytics Data	Arama Analizi Verisi Olan Dizinlenemeyen
+Finds pages in Google's results that no page links to.	Google sonuçlarında olup hiçbir sayfanın bağlantı vermediği sayfaları bulur.
+Connect to Google in Configuration › API Access › Google Search Console to fill this tab.	Bu sekmeyi doldurmak için Yapılandırma › API Erişimi › Google Search Console bölümünden Google'a bağlanın.
+Search Console isn't signed in	Search Console'da oturum açılmamış
+No Search Console property is chosen	Search Console mülkü seçilmemiş
+This Google account has no verified Search Console properties	Bu Google hesabında doğrulanmış Search Console mülkü yok
+There are no crawled pages to ask Search Console about	Search Console'a sorulacak taranmış sayfa yok
+Asking Search Console: {}	Search Console'a gönderilecek istek: {}
+Ask Google Search Console about the crawled site	Taranan siteyi Google Search Console'a sor
+Aruba	Aruba
+Afghanistan	Afganistan
+Angola	Angola
+Anguilla	Anguilla
+Åland Islands	Åland Adaları
+Albania	Arnavutluk
+Andorra	Andorra
+United Arab Emirates	Birleşik Arap Emirlikleri
+Argentina	Arjantin
+Armenia	Ermenistan
+American Samoa	Amerikan Samoası
+Antarctica	Antarktika
+French Southern Territories	Fransız Güney Toprakları
+Antigua & Barbuda	Antigua ve Barbuda
+Australia	Avustralya
+Austria	Avusturya
+Azerbaijan	Azerbaycan
+Burundi	Burundi
+Belgium	Belçika
+Benin	Benin
+Caribbean Netherlands	Karayip Hollandası
+Burkina Faso	Burkina Faso
+Bangladesh	Bangladeş
+Bulgaria	Bulgaristan
+Bahrain	Bahreyn
+Bahamas	Bahamalar
+Bosnia & Herzegovina	Bosna-Hersek
+St. Barthélemy	Saint Barthelemy
+Belarus	Belarus
+Belize	Belize
+Bermuda	Bermuda
+Bolivia	Bolivya
+Brazil	Brezilya
+Barbados	Barbados
+Brunei	Brunei
+Bhutan	Butan
+Bouvet Island	Bouvet Adası
+Botswana	Botsvana
+Central African Republic	Orta Afrika Cumhuriyeti
+Canada	Kanada
+Cocos (Keeling) Islands	Cocos (Keeling) Adaları
+Switzerland	İsviçre
+Chile	Şili
+China	Çin
+Côte d’Ivoire	Côte d’Ivoire
+Cameroon	Kamerun
+Congo - Kinshasa	Kongo - Kinşasa
+Congo - Brazzaville	Kongo - Brazavil
+Cook Islands	Cook Adaları
+Colombia	Kolombiya
+Comoros	Komorlar
+Cape Verde	Cape Verde
+Costa Rica	Kosta Rika
+Cuba	Küba
+Curaçao	Curaçao
+Christmas Island	Christmas Adası
+Cayman Islands	Cayman Adaları
+Cyprus	Kıbrıs
+Czechia	Çekya
+Germany	Almanya
+Djibouti	Cibuti
+Dominica	Dominika
+Denmark	Danimarka
+Dominican Republic	Dominik Cumhuriyeti
+Algeria	Cezayir
+Ecuador	Ekvador
+Egypt	Mısır
+Eritrea	Eritre
+Western Sahara	Batı Sahra
+Spain	İspanya
+Estonia	Estonya
+Ethiopia	Etiyopya
+Finland	Finlandiya
+Fiji	Fiji
+Falkland Islands	Falkland Adaları
+France	Fransa
+Faroe Islands	Faroe Adaları
+Micronesia	Mikronezya
+Gabon	Gabon
+United Kingdom	Birleşik Krallık
+Georgia	Gürcistan
+Guernsey	Guernsey
+Ghana	Gana
+Gibraltar	Cebelitarık
+Guinea	Gine
+Guadeloupe	Guadeloupe
+Gambia	Gambiya
+Guinea-Bissau	Gine-Bissau
+Equatorial Guinea	Ekvator Ginesi
+Greece	Yunanistan
+Grenada	Grenada
+Greenland	Grönland
+Guatemala	Guatemala
+French Guiana	Fransız Guyanası
+Guam	Guam
+Guyana	Guyana
+Hong Kong SAR China	Çin Hong Kong ÖİB
+Heard & McDonald Islands	Heard Adası ve McDonald Adaları
+Honduras	Honduras
+Croatia	Hırvatistan
+Haiti	Haiti
+Hungary	Macaristan
+Indonesia	Endonezya
+Isle of Man	Man Adası
+India	Hindistan
+British Indian Ocean Territory	Britanya Hint Okyanusu Toprakları
+Ireland	İrlanda
+Iran	İran
+Iraq	Irak
+Iceland	İzlanda
+Israel	İsrail
+Italy	İtalya
+Jamaica	Jamaika
+Jersey	Jersey
+Jordan	Ürdün
+Japan	Japonya
+Kazakhstan	Kazakistan
+Kenya	Kenya
+Kyrgyzstan	Kırgızistan
+Cambodia	Kamboçya
+Kiribati	Kiribati
+St. Kitts & Nevis	Saint Kitts ve Nevis
+South Korea	Güney Kore
+Kuwait	Kuveyt
+Laos	Laos
+Lebanon	Lübnan
+Liberia	Liberya
+Libya	Libya
+St. Lucia	Saint Lucia
+Liechtenstein	Liechtenstein
+Sri Lanka	Sri Lanka
+Lesotho	Lesotho
+Lithuania	Litvanya
+Luxembourg	Lüksemburg
+Latvia	Letonya
+Macao SAR China	Çin Makao ÖİB
+St. Martin	Saint Martin
+Morocco	Fas
+Monaco	Monako
+Moldova	Moldova
+Madagascar	Madagaskar
+Maldives	Maldivler
+Mexico	Meksika
+Marshall Islands	Marshall Adaları
+North Macedonia	Kuzey Makedonya
+Mali	Mali
+Malta	Malta
+Myanmar (Burma)	Myanmar (Burma)
+Montenegro	Karadağ
+Mongolia	Moğolistan
+Northern Mariana Islands	Kuzey Mariana Adaları
+Mozambique	Mozambik
+Mauritania	Moritanya
+Montserrat	Montserrat
+Martinique	Martinik
+Mauritius	Mauritius
+Malawi	Malavi
+Malaysia	Malezya
+Mayotte	Mayotte
+Namibia	Namibya
+New Caledonia	Yeni Kaledonya
+Niger	Nijer
+Norfolk Island	Norfolk Adası
+Nigeria	Nijerya
+Nicaragua	Nikaragua
+Niue	Niue
+Netherlands	Hollanda
+Norway	Norveç
+Nepal	Nepal
+Nauru	Nauru
+New Zealand	Yeni Zelanda
+Oman	Umman
+Pakistan	Pakistan
+Panama	Panama
+Pitcairn Islands	Pitcairn Adaları
+Peru	Peru
+Philippines	Filipinler
+Palau	Palau
+Papua New Guinea	Papua Yeni Gine
+Poland	Polonya
+Puerto Rico	Porto Riko
+North Korea	Kuzey Kore
+Portugal	Portekiz
+Paraguay	Paraguay
+Palestinian Territories	Filistin Bölgeleri
+French Polynesia	Fransız Polinezyası
+Qatar	Katar
+Réunion	Reunion
+Romania	Romanya
+Russia	Rusya
+Rwanda	Ruanda
+Saudi Arabia	Suudi Arabistan
+Sudan	Sudan
+Senegal	Senegal
+Singapore	Singapur
+South Georgia & South Sandwich Islands	Güney Georgia ve Güney Sandwich Adaları
+St. Helena	Saint Helena
+Svalbard & Jan Mayen	Svalbard ve Jan Mayen
+Solomon Islands	Solomon Adaları
+Sierra Leone	Sierra Leone
+El Salvador	El Salvador
+San Marino	San Marino
+Somalia	Somali
+St. Pierre & Miquelon	Saint Pierre ve Miquelon
+Serbia	Sırbistan
+South Sudan	Güney Sudan
+São Tomé & Príncipe	Sao Tome ve Principe
+Suriname	Surinam
+Slovakia	Slovakya
+Slovenia	Slovenya
+Sweden	İsveç
+Eswatini	Esvatini
+Sint Maarten	Sint Maarten
+Seychelles	Seyşeller
+Syria	Suriye
+Turks & Caicos Islands	Turks ve Caicos Adaları
+Chad	Çad
+Togo	Togo
+Thailand	Tayland
+Tajikistan	Tacikistan
+Tokelau	Tokelau
+Turkmenistan	Türkmenistan
+Timor-Leste	Timor-Leste
+Tonga	Tonga
+Trinidad & Tobago	Trinidad ve Tobago
+Tunisia	Tunus
+Türkiye	Türkiye
+Tuvalu	Tuvalu
+Taiwan	Tayvan
+Tanzania	Tanzanya
+Uganda	Uganda
+Ukraine	Ukrayna
+U.S. Outlying Islands	ABD Küçük Harici Adaları
+Uruguay	Uruguay
+United States	Amerika Birleşik Devletleri
+Uzbekistan	Özbekistan
+Vatican City	Vatikan
+St. Vincent & Grenadines	Saint Vincent ve Grenadinler
+Venezuela	Venezuela
+British Virgin Islands	Britanya Virjin Adaları
+U.S. Virgin Islands	ABD Virjin Adaları
+Vietnam	Vietnam
+Vanuatu	Vanuatu
+Wallis & Futuna	Wallis ve Futuna
+Samoa	Samoa
+Yemen	Yemen
+South Africa	Güney Afrika
+Zambia	Zambiya
+Zimbabwe	Zimbabve

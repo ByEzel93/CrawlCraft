@@ -11,14 +11,14 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use crawlcraft_core::CrawlConfig;
-use crawlcraft_core::config::GoogleAccess;
+use crawlcraft_core::config::{GoogleAccess, GoogleService};
 use crawlcraft_core::json::Field;
 use serde_json::Value;
 use sha2::Digest as _;
 use url::form_urlencoded;
 
 use crate::fetch::{self, Fetched};
-use crate::requests;
+use crate::requests::{self, Verdict};
 
 /// The environment variables that name the app registered with Google.
 pub const CLIENT_ID_VARIABLE: &str = "CRAWLCRAFT_GOOGLE_CLIENT_ID";
@@ -52,6 +52,35 @@ pub fn has_client() -> bool {
     client(&GoogleAccess::default()).is_some()
 }
 
+/// The environment variable that holds a lasting permission for `service`, where no window can ask
+/// for one.
+pub fn variable(service: GoogleService) -> &'static str {
+    match service {
+        GoogleService::Analytics => "CRAWLCRAFT_ANALYTICS_TOKEN",
+        GoogleService::SearchConsole => "CRAWLCRAFT_SEARCH_CONSOLE_TOKEN",
+    }
+}
+
+pub fn not_signed_in(service: GoogleService) -> &'static str {
+    match service {
+        GoogleService::Analytics => "Google Analytics isn't signed in",
+        GoogleService::SearchConsole => "Search Console isn't signed in",
+    }
+}
+
+fn permission(config: &CrawlConfig, service: GoogleService) -> Option<String> {
+    requests::key(config.apis.google.permissions.get(&service).map_or("", |p| p.0.as_str()), variable(service))
+}
+
+pub fn signed_in(config: &CrawlConfig, service: GoogleService) -> bool {
+    permission(config, service).is_some()
+}
+
+/// The person's account, for asking `service`.
+pub(crate) fn account(config: &CrawlConfig, service: GoogleService) -> Result<Account, String> {
+    Account::new(config, permission(config, service).ok_or_else(|| not_signed_in(service))?)
+}
+
 /// The address of one of Google's services, or of the tests' own server.
 pub(crate) fn address(g: &GoogleAccess, service: &str, path: &str) -> String {
     g.endpoint.as_ref().map_or_else(|| format!("https://{service}/{path}"), |own| format!("{own}/{service}/{path}"))
@@ -81,8 +110,12 @@ pub struct SignIn {
 }
 
 impl SignIn {
-    /// Gets ready to be called back for `scope`.
-    pub fn new(config: &CrawlConfig, scope: &str) -> Result<SignIn, String> {
+    /// Gets ready to be called back with the permission to read `service`.
+    pub fn new(config: &CrawlConfig, service: GoogleService) -> Result<SignIn, String> {
+        let scope = match service {
+            GoogleService::Analytics => "https://www.googleapis.com/auth/analytics.readonly",
+            GoogleService::SearchConsole => "https://www.googleapis.com/auth/webmasters.readonly",
+        };
         let g = &config.apis.google;
         let (id, _) = client(g).ok_or(NO_CLIENT)?;
         let listener = TcpListener::bind("127.0.0.1:0").and_then(|l| l.set_nonblocking(true).map(|()| l));
@@ -182,6 +215,15 @@ impl Trouble {
     pub(crate) fn words(self) -> String {
         match self {
             Trouble::Passing(w) | Trouble::Lasting(w) | Trouble::Question(w) => w,
+        }
+    }
+
+    /// What it means for the questions still waiting.
+    pub(crate) fn verdict<T>(self) -> Verdict<T, String> {
+        match self {
+            Trouble::Passing(why) => Verdict::Later(why, Duration::ZERO),
+            Trouble::Lasting(why) => Verdict::Halt(why),
+            Trouble::Question(why) => Verdict::Failed(why),
         }
     }
 }
@@ -292,10 +334,13 @@ mod tests {
 
     #[test]
     fn only_the_answer_to_this_sign_in_counts() {
-        let s = SignIn::new(&config(), "scope/read").unwrap();
+        let s = SignIn::new(&config(), GoogleService::SearchConsole).unwrap();
         let url = url::Url::parse(&s.url).unwrap();
         let given = |name: &str| url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned()).unwrap();
-        assert_eq!((given("scope"), given("redirect_uri"), given("code_challenge_method")), ("scope/read".into(), s.back.clone(), "S256".into()));
+        assert_eq!(
+            (given("scope"), given("redirect_uri"), given("code_challenge_method")),
+            ("https://www.googleapis.com/auth/webmasters.readonly".into(), s.back.clone(), "S256".into())
+        );
         assert!(given("state").len() >= 43 && given("code_challenge") != s.proof && !s.url.contains(&s.proof));
         let line = |query: &str| format!("GET /?{query} HTTP/1.1\r\n");
         assert_eq!(s.answer(&line(&format!("state={}&code=4%2Fabc", s.state))), Some(Ok("4/abc".into())));
@@ -307,7 +352,7 @@ mod tests {
 
     #[test]
     fn the_browser_is_waited_for_past_other_visitors() {
-        let s = SignIn::new(&config(), "scope").unwrap();
+        let s = SignIn::new(&config(), GoogleService::Analytics).unwrap();
         let (back, state) = (s.back.clone(), s.state.clone());
         let visit = move |path: String| {
             let mut c = TcpStream::connect(back.trim_start_matches("http://")).unwrap();
@@ -328,7 +373,7 @@ mod tests {
     #[test]
     fn signing_in_needs_an_app() {
         if !has_client() {
-            assert_eq!(SignIn::new(&CrawlConfig::default(), "scope").err(), Some(NO_CLIENT.into()));
+            assert_eq!(SignIn::new(&CrawlConfig::default(), GoogleService::Analytics).err(), Some(NO_CLIENT.into()));
         }
     }
 }

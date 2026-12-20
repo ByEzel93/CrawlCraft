@@ -1,0 +1,164 @@
+//! Google Search Console's settings page (Configuration › API Access › Google Search Console).
+
+use crate::api_account::{Connecting, parts};
+use crate::config_pages::section;
+use crate::custom_window::combo;
+use crate::google_account::{Asked, Login, SignIn, TypedDays, WIDE, explain, matching, period, pick};
+use crate::i18n::tr;
+use crate::pages_dialog::{divider, field};
+use crate::widgets::dropdown_item;
+use crawlcraft_core::CrawlConfig;
+use crawlcraft_core::config::GoogleService;
+use crawlcraft_core::search_console::{Device, QueryFilter, Results, SearchConsoleConfig, countries};
+use crawlcraft_engine::search_console;
+use egui::{ComboBox, PopupCloseBehavior, ScrollArea, TextEdit, Ui};
+
+const CRAWL_NEW: [&str; 2] =
+    ["Crawl New URLs Discovered in Search Console", "Pages in Google's results that no link leads to are crawled too, so that orphan pages show."];
+
+/// What the page keeps while the dialog is open.
+pub struct State {
+    part: usize,
+    sign_in: SignIn,
+    sites: Asked<Vec<String>>,
+    connecting: Connecting,
+    days: TypedDays,
+    /// What is typed to find a country.
+    country: String,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            part: 0,
+            sign_in: SignIn::to(GoogleService::SearchConsole),
+            sites: Asked::Not,
+            connecting: Connecting::default(),
+            days: None,
+            country: String::new(),
+        }
+    }
+}
+
+pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
+    parts(ui, "search_console_parts", &["Account", "Search Analytics"].map(tr), &mut st.part);
+    if st.part == 0 {
+        return section(ui, "Account", None, |ui| account(ui, c, st));
+    }
+    let c = &mut c.search_console;
+    section(ui, "Date Range", None, |ui| period(ui, &mut c.period, &mut st.days));
+    ui.add_space(8.0);
+    section(ui, "Dimension Filter", None, |ui| dimensions(ui, c, &mut st.country));
+    ui.add_space(8.0);
+    section(ui, "General", None, |ui| matching(ui, &mut c.matching, &CRAWL_NEW, "Pages with the most clicks come first."));
+}
+
+fn account(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
+    explain(ui, "Sign in with a Google account that can see the site in Search Console. CrawlCraft only reads; the sign-in is kept until it quits.");
+    match st.sign_in.show(ui, c) {
+        Login::Out => {}
+        Login::JustLeft => {
+            c.search_console.enabled = false;
+            *st = State { part: st.part, ..State::default() };
+        }
+        Login::In => property(ui, c, st),
+    }
+}
+
+/// Which property the numbers come from, and the connection to it.
+fn property(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
+    if matches!(st.sites, Asked::Not) {
+        let config = c.clone();
+        st.sites = Asked::start(move || search_console::properties(&config));
+    }
+    st.sites.receive(ui.ctx());
+    divider(ui);
+    if let Some(all) = st.sites.show(ui) {
+        let own = &mut c.search_console.property;
+        let shown = if own.is_empty() { tr("Select a Property") } else { own.clone() };
+        let picked = pick(ui, "Search Console Property", shown, all.iter().map(|s| (s.as_str(), s == own)));
+        if let Some(site) = picked.and_then(|i| all.get(i)).filter(|s| *s != own) {
+            own.clone_from(site);
+            // The other property isn't tried yet.
+            c.search_console.enabled = false;
+        }
+    } else if matches!(st.sites, Asked::Got(_)) && ui.button(tr("Try Again")).clicked() {
+        st.sites = Asked::Not;
+    }
+    let (missing, config) = (search_console::not_ready(c), c.clone());
+    st.connecting.show(ui, &mut c.search_console.enabled, missing, false, move || search_console::check(&config));
+}
+
+fn dimensions(ui: &mut Ui, c: &mut SearchConsoleConfig, typed: &mut String) {
+    explain(ui, "Counts only some of the searches, such as those made on a phone or in one country.");
+    field(ui, &tr("Device Filter"), "", |ui| combo(ui, "search_device", &mut c.device, &Device::ALL, Device::label, WIDE));
+    field(ui, &tr("Country Filter"), "", |ui| country(ui, &mut c.country, typed));
+    field(ui, &tr("Type Filter"), "", |ui| combo(ui, "search_results", &mut c.results, &Results::ALL, Results::label, WIDE));
+    field(ui, &tr("Search Query Filter"), "", |ui| combo(ui, "search_query", &mut c.query, &QueryFilter::ALL, QueryFilter::label, WIDE));
+    if c.query != QueryFilter::Nothing {
+        field(ui, &tr("Search Query"), "", |ui| {
+            let edit = ui.add(TextEdit::singleline(&mut c.query_text).desired_width(WIDE));
+            edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Search Query")));
+        });
+    }
+}
+
+/// A name in small letters without their marks, to find and sort it by: "Türkiye" is "turkiye".
+fn plain(name: &str) -> String {
+    let bare = |c| match c {
+        'à'..='å' => Some('a'),
+        'ç' => Some('c'),
+        'è'..='ë' => Some('e'),
+        'ì'..='ï' | 'ı' => Some('i'),
+        'ò'..='ö' => Some('o'),
+        'ù'..='ü' => Some('u'),
+        'ğ' => Some('g'),
+        'ş' => Some('s'),
+        // The dot a small "İ" keeps.
+        '\u{307}' => None,
+        c => Some(c),
+    };
+    name.to_lowercase().chars().filter_map(bare).collect()
+}
+
+/// The countries by their names in the window's language, with a box to find one.
+fn country(ui: &mut Ui, chosen: &mut String, typed: &mut String) {
+    let every = tr("All");
+    let shown = countries().find(|(id, _)| id == chosen).map_or_else(|| every.clone(), |(_, name)| tr(name));
+    let list =
+        ComboBox::from_id_salt("search_country").width(WIDE).truncate().selected_text(shown).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show_ui(
+            ui,
+            |ui| {
+                let find = ui.add(TextEdit::singleline(typed).hint_text(tr("Search")).desired_width(f32::INFINITY));
+                find.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Search")));
+                let wanted = plain(typed.trim());
+                let mut all: Vec<(&str, String)> = countries().map(|(id, name)| (id, tr(name))).collect();
+                all.sort_by_cached_key(|(_, name)| (plain(name), name.clone()));
+                all.insert(0, ("", every));
+                let mut picked = None;
+                ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                    for (id, name) in all.iter().filter(|(_, name)| plain(name).contains(&wanted)) {
+                        if dropdown_item(ui, id == chosen, name, None).clicked() {
+                            picked = Some(id.to_string());
+                        }
+                    }
+                });
+                if let Some(id) = picked {
+                    *chosen = id;
+                    typed.clear();
+                    ui.close();
+                }
+            },
+        );
+    list.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Country Filter")));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_country_is_found_without_its_marks() {
+        assert_eq!(["Türkiye", "İsveç", "Åland Adaları", "Çin"].map(plain), ["turkiye", "isvec", "aland adalari", "cin"]);
+    }
+}

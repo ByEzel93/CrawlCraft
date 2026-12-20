@@ -8,8 +8,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crawlcraft_core::analytics::PageNumbers;
 use crawlcraft_core::crawl_analysis::Step;
 use crawlcraft_core::crosspage::SitemapInfo;
+use crawlcraft_core::google::Known;
+use crawlcraft_core::search_console::SearchNumbers;
 use crawlcraft_core::{CrawlConfig, LinkRecord, PageRecord};
 use serde::{Deserialize, Serialize};
 
@@ -46,12 +49,12 @@ struct SavedCrawl {
     left_out: Vec<PageRecord>,
     sitemaps: SitemapInfo,
     list_order: Vec<String>,
-    /// Whether Google Analytics gave numbers (absent in older files).
+    /// What Google Analytics and Search Console know of pages that weren't crawled, and whether
+    /// they were asked (absent in older files).
     #[serde(default)]
-    visits_read: bool,
-    /// What it knows of pages that weren't crawled.
+    visits: Known<PageNumbers>,
     #[serde(default)]
-    visits: crawlcraft_core::analytics::Visits,
+    searches: Known<SearchNumbers>,
     /// The Crawl Analysis steps that ran. Older files don't have it: their analysis always ran.
     #[serde(default = "every_step")]
     analysed: Option<BTreeSet<Step>>,
@@ -110,8 +113,8 @@ impl Session {
                 left_out: s.data.left_out.to_vec(),
                 sitemaps: (*s.data.sitemaps).clone(),
                 list_order: s.data.list_order.clone(),
-                visits_read: s.data.visits_read,
-                visits: s.data.visits_elsewhere(),
+                visits: s.data.elsewhere(&s.data.visits),
+                searches: s.data.elsewhere(&s.data.searches),
                 analysed: s.analysed.clone(),
                 uncrawled,
             }
@@ -180,7 +183,7 @@ impl Session {
             sitemaps: Arc::new(saved.sitemaps),
             list_order: saved.list_order,
             visits: Arc::new(saved.visits),
-            visits_read: saved.visits_read,
+            searches: Arc::new(saved.searches),
             generation,
         };
         Ok(n)

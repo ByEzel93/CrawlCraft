@@ -5,46 +5,33 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crawlcraft_core::CrawlConfig;
-use crawlcraft_core::analytics::{AnalyticsConfig, Property, Quota, Report, Request, Visits};
+use crawlcraft_core::analytics::{AnalyticsConfig, PAGE_ROWS, PageNumbers, Property, Quota, Report, Request};
+use crawlcraft_core::config::GoogleService;
+use crawlcraft_core::google::{Matching, Period};
 use crawlcraft_core::json::Field;
 
-use crate::google::{Account, SignIn, Trouble};
-use crate::requests::{self, Api, Progress, Queue, Verdict};
-use crate::session::{Session, Shared, lock};
+use crate::google::{self, Account, Trouble};
+use crate::requests::{Api, Progress, Queue, Verdict};
+use crate::session::{Session, Shared};
+use crate::site_numbers::{self, SiteApi};
 
-/// The environment variable that holds a lasting permission, where no window can ask for one.
-pub const KEY_VARIABLE: &str = "CRAWLCRAFT_ANALYTICS_TOKEN";
-pub const NOT_SIGNED_IN: &str = "Google Analytics isn't signed in";
 pub const NO_PROPERTY: &str = "No Google Analytics property is chosen";
 
-const SCOPE: &str = "https://www.googleapis.com/auth/analytics.readonly";
 const ADMIN: &str = "analyticsadmin.googleapis.com";
 const DATA: &str = "analyticsdata.googleapis.com";
 /// The most pages of a list that are read.
 const MAX_LISTS: usize = 100;
 
-pub fn sign_in(config: &CrawlConfig) -> Result<SignIn, String> {
-    SignIn::new(config, SCOPE)
-}
-
-fn permission(config: &CrawlConfig) -> Option<String> {
-    requests::key(&config.apis.google.analytics.0, KEY_VARIABLE)
-}
-
-pub fn signed_in(config: &CrawlConfig) -> bool {
-    permission(config).is_some()
-}
-
 /// Why Analytics can't be asked; none when it can.
 pub fn not_ready(config: &CrawlConfig) -> Option<String> {
-    if !signed_in(config) {
-        return Some(NOT_SIGNED_IN.into());
+    if !google::signed_in(config, GoogleService::Analytics) {
+        return Some(google::not_signed_in(GoogleService::Analytics).into());
     }
     config.analytics.property.id.is_empty().then(|| NO_PROPERTY.into())
 }
 
 fn account(config: &CrawlConfig) -> Result<Account, String> {
-    Account::new(config, permission(config).ok_or(NOT_SIGNED_IN)?)
+    google::account(config, GoogleService::Analytics)
 }
 
 /// An Analytics account and its properties, each a name and a title.
@@ -121,7 +108,7 @@ pub fn find(config: &CrawlConfig, wanted: &str) -> Result<Property, String> {
 /// Tries a small question, so that what is missing shows before a crawl. Blocks until Google answers.
 pub fn check(config: &CrawlConfig) -> Result<Option<Quota>, String> {
     let c = &config.analytics;
-    let days = c.days(chrono::Local::now().date_naive())?;
+    let days = c.period.days(chrono::Local::now().date_naive())?;
     let Some(request) = c.requests().into_iter().next() else { return Ok(None) };
     let answer = run(&account(config)?, c, &request.body(c, days, None, 0, 1)).map_err(Trouble::words)?;
     Ok(Report::read(&answer, &request).quota)
@@ -149,22 +136,37 @@ pub(crate) struct Asked {
 }
 
 struct Asker {
-    config: CrawlConfig,
-    /// The crawl still takes new addresses.
+    config: AnalyticsConfig,
     crawling: bool,
     account: Result<Account, String>,
 }
 
 impl Asker {
     fn new(config: &CrawlConfig) -> Asker {
-        Asker { config: config.clone(), crawling: false, account: not_ready(config).map_or_else(|| account(config), Err) }
+        Asker { config: config.analytics.clone(), crawling: false, account: not_ready(config).map_or_else(|| account(config), Err) }
     }
+}
+
+impl SiteApi for Asker {
+    type Numbers = PageNumbers;
+    const NO_PAGES: &str = "There are no crawled pages to ask Google Analytics about";
 
     /// The first rows of every request.
-    fn parts(&self, only: Option<&String>) -> Vec<Part> {
-        let c = &self.config.analytics;
-        let rows = c.next_rows(0, u32::MAX).unwrap_or_default();
-        c.requests().into_iter().map(|request| Part { request, only: only.cloned(), from: 0, rows }).collect()
+    fn questions(&self, only: Option<&String>) -> Vec<Part> {
+        let rows = self.config.matching.next_rows(0, u32::MAX, PAGE_ROWS).unwrap_or_default();
+        self.config.requests().into_iter().map(|request| Part { request, only: only.cloned(), from: 0, rows }).collect()
+    }
+
+    fn matching(&self) -> &Matching {
+        &self.config.matching
+    }
+
+    fn period(&self) -> &Period {
+        &self.config.period
+    }
+
+    fn crawling(&self) -> bool {
+        self.crawling
     }
 }
 
@@ -182,22 +184,16 @@ impl Api for Asker {
     }
 
     fn ask(&self, _: &Mutex<Shared>, part: &Part) -> Verdict<Report, String> {
-        let c = &self.config.analytics;
         let account = match &self.account {
             Ok(a) => a,
             Err(why) => return Verdict::Halt(why.clone()),
         };
-        let days = match c.days(chrono::Local::now().date_naive()) {
+        let days = match self.days() {
             Ok(days) => days,
             Err(why) => return Verdict::Halt(why.into()),
         };
-        let body = part.request.body(c, days, part.only.as_deref(), part.from, part.rows);
-        match run(account, c, &body) {
-            Ok(answer) => Verdict::Done(Report::read(&answer, &part.request)),
-            Err(Trouble::Passing(why)) => Verdict::Later(why, Duration::ZERO),
-            Err(Trouble::Lasting(why)) => Verdict::Halt(why),
-            Err(Trouble::Question(why)) => Verdict::Failed(why),
-        }
+        let body = part.request.body(&self.config, days, part.only.as_deref(), part.from, part.rows);
+        run(account, &self.config, &body).map_or_else(Trouble::verdict, |v| Verdict::Done(Report::read(&v, &part.request)))
     }
 
     fn keep(&self, s: &mut Shared, part: &Part, answer: Result<Report, String>) {
@@ -205,22 +201,10 @@ impl Api for Asker {
         s.analytics.quota = report.quota.or(s.analytics.quota);
         let had = part.from.saturating_add(report.came);
         // An answer without rows is the last one, whatever number it names.
-        let more = self.config.analytics.next_rows(had, report.there).filter(|_| report.came > 0);
-        let new = Arc::make_mut(&mut s.data.visits).take(report);
-        match &part.only {
-            None => s.data.show_visits(),
-            // Pages whose address holds this one's came along; only this one was asked about.
-            Some(page) => {
-                let numbers = s.data.visits.of(page).cloned().map(Box::new);
-                s.data.visits_read = true;
-                s.data.change(page, |r| r.analytics = numbers);
-            }
-        }
+        let more = self.config.matching.next_rows(had, report.there, PAGE_ROWS).filter(|_| report.came > 0);
+        self.take(s, report.rows, part.only.as_deref());
         if let Some(rows) = more {
             s.analytics.queue.add(Part { from: had, rows, ..part.clone() });
-        }
-        if self.crawling && self.config.analytics.crawl_new {
-            s.crawl_visited(&new);
         }
     }
 
@@ -233,17 +217,10 @@ impl Api for Asker {
     }
 }
 
-/// Asks for the whole site's numbers next to a crawl, if its settings say so. A crawl that goes on
-/// keeps those it has.
+/// Asks for the whole site's numbers next to a crawl, if its settings say so.
 pub(crate) fn join_crawl(shared: &Arc<Mutex<Shared>>, config: &CrawlConfig) {
-    if config.analytics.enabled && !lock(shared).data.visits_read {
-        let asker = Asker { crawling: true, ..Asker::new(config) };
-        {
-            let mut s = lock(shared);
-            s.data.visits = Arc::new(Visits::new(&config.analytics));
-            s.analytics.queue.round(asker.parts(None));
-        }
-        requests::man(shared, asker);
+    if config.analytics.enabled {
+        site_numbers::join_crawl(shared, Asker { crawling: true, ..Asker::new(config) });
     }
 }
 
@@ -257,31 +234,9 @@ impl Session {
         self.lock().analytics.quota
     }
 
-    /// Asks Google Analytics about the crawled pages again: the one in `urls`, or the whole site.
+    /// Asks Google Analytics about the crawled pages again: those in `urls`, or the whole site.
     /// Returns how many requests that takes.
     pub fn request_analytics(&mut self, urls: &[String]) -> Result<usize, String> {
-        let config = self.config();
-        let asker = Asker::new(&config);
-        asker.ready()?;
-        config.analytics.days(chrono::Local::now().date_naive())?;
-        let n = {
-            let mut s = self.lock();
-            if s.data.records.is_empty() {
-                return Err("There are no crawled pages to ask Google Analytics about".into());
-            }
-            s.take_settings()?;
-            let parts: Vec<Part> = if urls.is_empty() { asker.parts(None) } else { urls.iter().flat_map(|u| asker.parts(Some(u))).collect() };
-            if urls.is_empty() || s.data.visits.is_empty() {
-                s.data.visits = Arc::new(Visits::new(&config.analytics));
-            } else {
-                urls.iter().for_each(|u| Arc::make_mut(&mut s.data.visits).forget(u));
-            }
-            let n = parts.len();
-            s.analytics.queue.round(parts);
-            s.reopen();
-            n
-        };
-        requests::man(&self.shared, asker);
-        Ok(n)
+        self.request_numbers(Asker::new(&self.config()), urls)
     }
 }

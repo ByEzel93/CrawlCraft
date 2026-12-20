@@ -132,6 +132,13 @@ impl Tools for Crawler {
                 Effect::Edits,
             ),
             tool(
+                "search_console_request",
+                "Ask Search Console",
+                "Ask Google Search Console again for the clicks, impressions, CTR and position of the crawled pages in `urls`, or of the whole site. `crawl_status` shows the progress and the search_console tab the results. The permission comes from the environment variable CRAWLCRAFT_SEARCH_CONSOLE_TOKEN of this server; the configuration's `search_console` names the `property` (an address, or \"sc-domain:DOMAIN\"), the dates and the filters, and asks as each crawl starts when `enabled`.",
+                object(json!({"urls": {"type": "array", "items": {"type": "string"}, "description": "Crawled URLs (default: the whole site)."}}), &[]),
+                Effect::Edits,
+            ),
+            tool(
                 "analytics_request",
                 "Ask Google Analytics",
                 "Ask Google Analytics 4 again for the numbers of the crawled pages in `urls`, or of the whole site. `crawl_status` shows the progress and the analytics tab the results. The permission comes from the environment variable CRAWLCRAFT_ANALYTICS_TOKEN of this server; the configuration's `analytics` names the `property` (its `id` is \"properties/NUMBER\"), the dates and the metrics, and asks as each crawl starts when `enabled`.",
@@ -598,6 +605,7 @@ impl Crawler {
             "crawl_resume" => command(s, Command::Resume),
             "crawl_stop" => command(s, Command::Stop),
             "crawl_analyse" => command(s, Command::Analyse),
+            "search_console_request" => command(s, Command::RequestSearchConsole(urls_arg(args))),
             "analytics_request" => command(s, Command::RequestAnalytics(urls_arg(args))),
             "ai_request" => command(s, Command::RequestAi(urls_arg(args), None)),
             "pagespeed_request" => command(s, Command::RequestPageSpeed(urls_arg(args))),
@@ -1029,10 +1037,12 @@ fn progress(s: &mut Session) -> Value {
     let api = |p: &crawlcraft_engine::requests::Progress| json!({"answered": p.done, "failed": p.failed, "being_asked": p.running, "waiting": p.waiting, "not_asked": p.skipped, "stopped_because": p.halted});
     let asked = |p: &crawlcraft_engine::requests::Progress| (p.total() > 0 || p.halted.is_some()).then(|| api(p));
     let (pagespeed, analytics) = (s.pagespeed_progress(), s.analytics_progress());
+    let search_console = s.search_console_progress();
     json!({
         "ai": s.ai_progress().iter().map(|(p, n)| (p.label().to_string(), api(n))).collect::<serde_json::Map<_, _>>(),
         "pagespeed": asked(&pagespeed),
         "analytics": asked(&analytics),
+        "search_console": asked(&search_console),
         "state": match s.state() {
             SpiderState::Idle if p.total == 0 => "idle",
             SpiderState::Idle => "finished",

@@ -922,11 +922,14 @@ fn serp(d: &CrawlData, a: &Analysis) -> Table {
     columns(&cols, d.records.iter().filter(|r| r.internal && r.is_html() && r.indexability == Indexability::Indexable), a)
 }
 
-/// Pages no crawled hyperlink points to, and what knows them: Analytics or a sitemap. Those only
-/// Analytics knows are listed as it writes them, without a scheme.
+/// Pages no crawled hyperlink points to, and what knows them: Analytics, Search Console or a
+/// sitemap. Those only Google knows are listed as it writes them: Analytics without a scheme.
 fn orphans(d: &CrawlData, a: &Analysis, th: &Thresholds) -> Table {
-    let mut all: BTreeMap<String, Vec<&str>> = d.visits_elsewhere().addresses().map(|u| (u.to_string(), vec!["GA4"])).collect();
-    for (tab, source) in [(TabId::Analytics, "GA4"), (TabId::Sitemaps, "SITEMAP")] {
+    let mut all: BTreeMap<String, Vec<&str>> = d.elsewhere(&d.visits).addresses().map(|u| (u.to_string(), vec!["GA4"])).collect();
+    for u in d.elsewhere(&d.searches).addresses() {
+        all.entry(u.to_string()).or_default().push("GSC");
+    }
+    for (tab, source) in [(TabId::Analytics, "GA4"), (TabId::SearchConsole, "GSC"), (TabId::Sitemaps, "SITEMAP")] {
         shown(d, a, th, tab, FilterId::OrphanUrls).for_each(|r| all.entry(r.address.clone()).or_default().push(source));
     }
     let mut t = Table::new(&["URL", "Source"]);

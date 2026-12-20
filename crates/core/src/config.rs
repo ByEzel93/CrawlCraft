@@ -409,6 +409,13 @@ pub struct ApiAccess {
     pub google: GoogleAccess,
 }
 
+/// A service of Google's that a person signs in for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GoogleService {
+    Analytics,
+    SearchConsole,
+}
+
 /// The connection to a person's Google account. Google asks the person in the browser, for the app
 /// the client id stands for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -416,8 +423,9 @@ pub struct GoogleAccess {
     /// The app registered with Google, when it isn't the one this version comes with.
     pub client_id: String,
     pub client_secret: Secret,
-    /// What Google gave for reading the person's Analytics; it gets a new pass for every hour.
-    pub analytics: Secret,
+    /// What Google gave for reading a service of the person's; it gets a new pass for every hour.
+    /// Each service can be another account's.
+    pub permissions: std::collections::BTreeMap<GoogleService, Secret>,
     /// Where Google's services are, when not at Google (the tests' own server).
     pub endpoint: Option<String>,
 }
@@ -753,6 +761,8 @@ pub struct CrawlConfig {
     pub pagespeed: crate::pagespeed::PageSpeedConfig,
     /// Configuration › API Access › Google Analytics 4.
     pub analytics: crate::analytics::AnalyticsConfig,
+    /// Configuration › API Access › Google Search Console.
+    pub search_console: crate::search_console::SearchConsoleConfig,
     pub ai: crate::ai::AiConfig,
     #[serde(skip)]
     pub apis: ApiAccess,
@@ -1071,6 +1081,7 @@ impl Default for CrawlConfig {
             cdns: Vec::new(),
             pagespeed: Default::default(),
             analytics: Default::default(),
+            search_console: Default::default(),
             ai: Default::default(),
             apis: ApiAccess::default(),
             auth: Authentication::default(),
@@ -1275,7 +1286,8 @@ mod tests {
         c.auth.credentials.push(Credential { target: "a.test".into(), username: "u".into(), password: "swordfish".into() });
         c.apis.pagespeed_key = Secret("swordfish".into());
         c.apis.ai_keys.insert(crate::ai::Provider::OpenAi, Secret("swordfish".into()));
-        (c.apis.google.client_secret, c.apis.google.analytics) = (Secret("swordfish".into()), Secret("swordfish".into()));
+        c.apis.google.client_secret = Secret("swordfish".into());
+        c.apis.google.permissions.insert(GoogleService::Analytics, Secret("swordfish".into()));
         c.ai.openai.headers.push(("Authorization".into(), "Bearer swordfish".into()));
         c.http_headers =
             [("Authorization", "Bearer swordfish"), ("X-Api-Key", "swordfish"), ("Accept-Language", "tr")].map(|(k, v)| (k.into(), v.into())).into();

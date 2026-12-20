@@ -3,6 +3,7 @@
 use crate::crawl_analysis::Step;
 use crate::page::{Hreflang, LinkKind, PageRecord, by_origin};
 use crate::pagespeed::Metric;
+use crate::search_console::Measure;
 use crate::spelling::ErrorKind;
 use crate::structured::Severity;
 use crate::tabs::{Analysis, FilterId, Resp, TabId, page_co2, page_rating, readability_band, readability_rank, refresh_target};
@@ -276,6 +277,8 @@ pub enum Column {
     PageSpeed(Metric),
     /// One of the page's numbers in Google Analytics.
     Analytics(crate::analytics::Metric),
+    /// One of its numbers in Search Console.
+    Search(crate::search_console::Measure),
     /// Whether the AI prompts were answered, and what failed.
     AiStatus,
     /// An AI prompt's answer.
@@ -449,6 +452,7 @@ impl TabId {
             }
             TabId::Ai => join(&[ADDRESS, &[C::AiStatus], &RESPONSE, &INDEXABILITY]),
             TabId::Analytics => join(&[&[C::Address, C::StatusCode, C::Nth(Many::Title, Part::Text, 0)], &INDEXABILITY]),
+            TabId::SearchConsole => join(&[&[C::Address, C::StatusCode, C::Nth(Many::Title, Part::Text, 0)], &INDEXABILITY, &SEARCH]),
             TabId::PageSpeed => join(&[ADDRESS, &[C::PageSpeedStatus], &INDEXABILITY]),
             TabId::CustomSearch | TabId::CustomExtraction | TabId::CustomJavaScript => join(&[ADDRESS, &RESPONSE]),
             _ => vec![C::Address, C::StatusCode, C::Status],
@@ -475,6 +479,9 @@ impl TabId {
                 }
                 if a.visits_read {
                     more.extend(visits(a));
+                }
+                if a.searches_read {
+                    more.extend(SEARCH);
                 }
                 more.extend(prompts(a));
                 if a.rendered {
@@ -633,6 +640,8 @@ fn speed(a: &Analysis) -> Vec<Column> {
     Metric::all().filter(|m| a.options.pagespeed_metrics.contains(m)).map(C::PageSpeed).collect()
 }
 
+const SEARCH: [Column; 4] = [C::Search(Measure::Clicks), C::Search(Measure::Impressions), C::Search(Measure::Ctr), C::Search(Measure::Position)];
+
 fn visits(a: &Analysis) -> impl Iterator<Item = Column> {
     a.options.analytics_metrics.iter().copied().map(C::Analytics)
 }
@@ -742,6 +751,7 @@ impl Column {
             C::Ai(_) => "Prompt",
             C::PageSpeed(m) => m.info().label,
             C::Analytics(m) => m.info().heading,
+            C::Search(m) => m.heading(),
             C::A11yAll => "All Violations",
             C::A11yLevel(l) => match l {
                 crate::a11y::Level::Wcag2A => "WCAG 2.0 A Violations",
@@ -913,6 +923,7 @@ impl Column {
                 | C::Co2
                 | C::A11yAll
                 | C::A11yLevel(_)
+                | C::Search(_)
                 | C::SearchHits(_)
                 | C::HtmlWordCount
                 | C::JsWordCount
@@ -1023,6 +1034,7 @@ impl Column {
             C::Ai(i) => a.prompts.get(usize::from(i)).and_then(|n| r.ai.get(n)).map(crate::ai::Answer::text).unwrap_or_default(),
             C::PageSpeedStatus => r.pagespeed.as_ref().map(|p| p.status()).unwrap_or_default(),
             C::Analytics(m) => r.analytics.as_ref().and_then(|n| n.value(m)).map(|v| m.text(v)).unwrap_or_default(),
+            C::Search(m) => r.search.as_ref().map(|n| m.text(n)).unwrap_or_default(),
             C::PageSpeed(m) => r.pagespeed.as_ref().and_then(|p| p.value(m)).map(|v| m.text(v)).unwrap_or_default(),
             C::A11yAll => r.audit.a11y.iter().map(|(_, n)| n).sum::<u32>().to_string(),
             C::A11yLevel(l) => r

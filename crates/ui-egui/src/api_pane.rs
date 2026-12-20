@@ -58,6 +58,7 @@ impl Api {
     fn progress(self, shell: &Shell) -> Progress {
         match self {
             Api::Analytics => shell.session.analytics_progress(),
+            Api::SearchConsole => shell.session.search_console_progress(),
             Api::PageSpeed => shell.session.pagespeed_progress(),
             Api::Ai(p) => shell.session.ai_progress().into_iter().find(|(q, _)| *q == p).map(|(_, n)| n).unwrap_or_default(),
             _ => Progress::default(),
@@ -68,6 +69,7 @@ impl Api {
     fn connected(self, c: &CrawlConfig) -> Option<bool> {
         match self {
             Api::Analytics => Some(c.analytics.enabled && crawlcraft_engine::analytics::not_ready(c).is_none()),
+            Api::SearchConsole => Some(c.search_console.enabled && crawlcraft_engine::search_console::not_ready(c).is_none()),
             Api::PageSpeed => Some(c.pagespeed.enabled && crawlcraft_engine::pagespeed::not_ready(c).is_none()),
             Api::Ai(p) => Some(connected(c, p)),
             _ => None,
@@ -77,6 +79,7 @@ impl Api {
     fn configure(self, shell: &mut Shell) {
         match self {
             Api::Analytics => crate::config_window::open(shell, Page::AnalyticsApi),
+            Api::SearchConsole => crate::config_window::open(shell, Page::SearchConsoleApi),
             Api::PageSpeed => crate::config_window::open(shell, Page::PageSpeedApi),
             Api::Ai(p) => {
                 crate::config_window::open(shell, Page::Ai);
@@ -255,12 +258,16 @@ impl Shell {
     pub fn request_api(&mut self) {
         let config = self.session.config();
         let ai = !config.ai.prompts.is_empty();
-        let visits = config.analytics.enabled;
+        let (visits, searches) = (config.analytics.enabled, config.search_console.enabled);
         // With nothing set up, PageSpeed says what is missing.
-        if config.pagespeed.enabled || !(ai || visits) {
+        if config.pagespeed.enabled || !(ai || visits || searches) {
             self.run(Command::RequestPageSpeed(Vec::new()));
         }
-        let more = [(visits, Command::RequestAnalytics(Vec::new())), (ai, Command::RequestAi(Vec::new(), None))];
+        let more = [
+            (visits, Command::RequestAnalytics(Vec::new())),
+            (searches, Command::RequestSearchConsole(Vec::new())),
+            (ai, Command::RequestAi(Vec::new(), None)),
+        ];
         for (_, command) in more.into_iter().filter(|(wanted, _)| *wanted) {
             let before = self.message.take();
             self.run(command);

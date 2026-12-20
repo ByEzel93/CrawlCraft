@@ -478,6 +478,8 @@ pub struct PageRecord {
     pub pagespeed: Option<Box<crate::pagespeed::PageSpeed>>,
     /// The page's numbers in Google Analytics.
     pub analytics: Option<Box<crate::analytics::PageNumbers>>,
+    /// How the page did in Google's results, by Search Console.
+    pub search: Option<Box<crate::search_console::SearchNumbers>>,
     /// What AI providers answered about the page.
     pub ai: crate::ai::Answers,
     /// What the crawl was told not to read.
@@ -729,6 +731,7 @@ impl PageRecord {
             source: None,
             pagespeed: None,
             analytics: None,
+            search: None,
             ai: Default::default(),
             left_out: Default::default(),
             js: None,

@@ -349,7 +349,7 @@ fn config_menu() -> Vec<Entry> {
             "API Access",
             vec![
                 page(P::AnalyticsApi),
-                off("Google Search Console"),
+                page(P::SearchConsoleApi),
                 page(P::PageSpeedApi),
                 off("Majestic"),
                 off("Ahrefs"),

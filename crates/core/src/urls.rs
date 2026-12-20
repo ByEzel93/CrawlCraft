@@ -122,7 +122,6 @@ pub fn escaped_fragment(u: &Url) -> Option<Url> {
             value.push_str(&format!("%{b:02X}"));
         }
     }
----END---
     let mut out = u.clone();
     out.set_fragment(None);
     let query = match u.query() {
@@ -155,7 +154,6 @@ fn percent_decode(s: &str) -> Vec<u8> {
 }
 
 /// Whether `u` is on `site`'s host, with or without `www.` and over http or https, or with
----END---
 /// `subdomains` anywhere on its domain. Another port is another site.
 pub fn same_site(site: &Url, u: &Url, subdomains: bool) -> bool {
     let (Some(a), Some(b)) = (site.host_str(), u.host_str()) else { return false };
@@ -338,9 +336,12 @@ mod tests {
         assert_eq!(form("https://a.test/page#!key=value&x").as_deref(), Some("https://a.test/page?_escaped_fragment_=key=value%26x"));
         assert_eq!(form("https://a.test/page?p=1#!s").as_deref(), Some("https://a.test/page?p=1&_escaped_fragment_=s"));
         assert_eq!(form("https://a.test/page#!a b").as_deref(), Some("https://a.test/page?_escaped_fragment_=a%20b"), "a space is escaped once");
-        assert_eq!(form("https://a.test/page#!100%25").as_deref(), Some("https://a.test/page?_escaped_fragment_=100%25"), "an escape is kept, not escaped again");
+        assert_eq!(
+            form("https://a.test/page#!100%25").as_deref(),
+            Some("https://a.test/page?_escaped_fragment_=100%25"),
+            "an escape is kept, not escaped again"
+        );
         assert_eq!(form("https://a.test/page#top"), None, "only #! states have one");
----END---
         let s = crate::html::scan(r#"<html><head><meta name="fragment" content="!"></head></html>"#);
         assert!(s.meta_fragment, "a page can say it has a snapshot");
     }

@@ -949,16 +949,10 @@ fn syllables(word: &str) -> usize {
     n.max(1)
 }
 
-/// Sentences in the body text: runs of `.`, `!` or `?` followed by whitespace or the end of the text, at least one.
+/// Sentences in the body text: what stands between `.`, `?`, `!`, `:` and line ends, blank parts
+/// left out; at least one. The original counts the same way, so `3.14` ends a sentence too.
 fn sentence_count(text: &str) -> usize {
-    let mut n = 0;
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if matches!(c, '.' | '!' | '?') && chars.peek().is_none_or(|next| next.is_whitespace()) {
-            n += 1;
-        }
-    }
-    n.max(1)
+    text.split(['.', '?', '!', ':', '\n', '\r']).filter(|s| !s.trim().is_empty()).count().max(1)
 }
 
 /// Collapses runs of whitespace into single spaces and trims the ends. Characters that only say
@@ -1188,9 +1182,9 @@ mod tests {
     }
 
     #[test]
-    fn a_decimal_point_does_not_end_a_sentence() {
-        assert_eq!(sentence_count("Pi is 3.14 exactly."), 1);
-        assert_eq!(sentence_count("Pi is 3.14 exactly. Wow!"), 2);
+    fn sentences_are_the_parts_between_the_marks_that_end_them() {
+        assert_eq!(sentence_count("One. Two! Three?... Four: five"), 5);
+        assert_eq!((sentence_count("No mark"), sentence_count("...")), (1, 1));
     }
 
     #[test]

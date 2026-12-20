@@ -717,6 +717,8 @@ impl PageRecord {
         for src in self.meta_robots.iter().chain(self.x_robots_tag.iter()) {
             for part in src.split(',') {
                 let p = part.trim().to_ascii_lowercase();
+                // `googlebot:` scopes a directive to Google, whose directives are honoured.
+                let p = p.strip_prefix("googlebot:").unwrap_or(&p).trim().to_string();
                 if !p.is_empty() {
                     d.push(p);
                 }

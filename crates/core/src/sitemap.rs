@@ -70,8 +70,15 @@ impl Prefixes {
 /// The next `<loc>` (or sitemap-namespace `<prefix:loc>`) start tag at or after `from`.
 fn find_loc(lower: &str, from: usize, prefixes: &Prefixes) -> Option<usize> {
     let mut at = from;
+    // The nearest `<` before the current match, carried forward so each byte is scanned once.
+    let mut scanned = from;
+    let mut tag_open = None;
     while let Some(p) = lower[at..].find("loc>").map(|q| at + q) {
-        if let Some(open) = lower[..p].rfind('<') {
+        if let Some(q) = lower[scanned..p].rfind('<') {
+            tag_open = Some(scanned + q);
+        }
+        scanned = p;
+        if let Some(open) = tag_open {
             let name = &lower[open + 1..p];
             let prefix = name.strip_suffix(':').filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
             if name.is_empty() || prefix.is_some_and(|n| prefixes.is_sitemap(n)) {
@@ -110,5 +117,13 @@ mod tests {
         assert_eq!(parse(&format!("<urlset>{undeclared}</urlset>")).locs, vec!["https://a.test/p"]);
         let bound = "<s:urlset xmlns:s=\"https://www.sitemaps.org/schemas/sitemap/0.9\"><s:url><s:loc>https://a.test/q</s:loc></s:url></s:urlset>";
         assert_eq!(parse(bound).locs, vec!["https://a.test/q"]);
+    }
+
+    #[test]
+    fn many_loc_fragments_without_tags_parse_quickly() {
+        let start = std::time::Instant::now();
+        assert!(parse(&"loc>".repeat(200_000)).locs.is_empty());
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(parse("<urlset><url><loc>https://a.test/z</loc></url></urlset>").locs, vec!["https://a.test/z"]);
     }
 }

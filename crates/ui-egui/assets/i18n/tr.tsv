@@ -3695,3 +3695,46 @@ Content wider than screen	İçerik ekrandan geniş
 Text too small to read	Yazı okunamayacak kadar küçük
 Clickable elements too close together	Tıklanan öğeler birbirine çok yakın
 Unknown issue	Bilinmeyen sorun
+Gather Majestic's link metrics for the crawled pages. They show in the Link Metrics tab.	Taranan sayfalar için Majestic'in bağlantı metriklerini toplar. Bunlar Bağlantı Metrikleri sekmesinde görünür.
+Majestic is asked about the links to each internal HTML page and PDF as it's crawled. Its metrics show in the Link Metrics tab. It takes a Majestic subscription with API access.	Her dahili HTML sayfası ve PDF tarandıkça, ona verilen bağlantılar Majestic'e sorulur. Metrikler Bağlantı Metrikleri sekmesinde görünür. API erişimi olan bir Majestic aboneliği gerekir.
+Index Item Units	Dizin Öğesi Birimi
+Analysis Units	Analiz Birimi
+Retrieval Units	Alma Birimi
+Data Source	Veri Kaynağı
+Fresh counts the links Majestic found lately; Historic also those of the last five years.	Taze, Majestic'in son zamanlarda bulduğu bağlantıları sayar; Geçmiş, son beş yılın bağlantılarını da sayar.
+Historic	Geçmiş
+Fresh	Taze
+URL (Exact URL)	URL (Tam URL)
+URL (HTTP + HTTPS URL)	URL (HTTP + HTTPS URL)
+External Backlinks	Harici Geri Bağlantılar
+Referring Domains	Yönlendiren Alan Adları
+Trust Flow	Trust Flow
+Citation Flow	Citation Flow
+Referring IPs	Yönlendiren IP'ler
+Referring Subnets	Yönlendiren Alt Ağlar
+Indexed URLs	Dizindeki URL'ler
+External Backlinks EDU	Harici Geri Bağlantılar EDU
+External Backlinks GOV	Harici Geri Bağlantılar GOV
+Referring Domains EDU	Yönlendiren Alan Adları EDU
+Referring Domains GOV	Yönlendiren Alan Adları GOV
+Trust Flow Topics	Trust Flow Konuları
+Topics	Konular
+Topical Trust Flow {}	Konu Trust Flow {}
+Topical Trust Flow Value {}	Konu Trust Flow Değeri {}
+Anchor Text {}	Bağlantı Metni {}
+Ref Domains {}	Yönlendiren Alan Adı {}
+Topic - Topic {}	Konu - Konu {}
+Topic - Links {}	Konu - Bağlantılar {}
+Topic - Trust Flow {}	Konu - Trust Flow {}
+Topic - Links From Ref Domains {}	Konu - Yönlendiren Alan Adlarından Bağlantılar {}
+Topic - Ref Domains {}	Konu - Yönlendiren Alan Adları {}
+Topic - Pages {}	Konu - Sayfalar {}
+Majestic Request Status	Majestic İstek Durumu
+Index item units a URL: {0} at best, {1} at worst	URL başına dizin öğesi birimi: en iyi {0}, en kötü {1}
+Anchor and topic requests a URL: {0} at best, {1} at worst	URL başına bağlantı metni ve konu isteği: en iyi {0}, en kötü {1}
+The units left are enough for about {0} URLs at best, {1} at worst	Kalan birimler en iyi yaklaşık {0}, en kötü {1} URL'ye yeter
+no limit	sınırsız
+At best every URL shares its subdomain and domain, which are asked about once; at worst none does.	En iyi durumda tüm URL'ler aynı alt alan adı ve alan adını paylaşır, bunlar bir kez sorulur; en kötü durumda hiçbiri paylaşmaz.
+No Majestic API key is set	Majestic API anahtarı girilmemiş
+There are no crawled pages to ask Majestic about	Majestic'e sorulacak taranmış sayfa yok
+Asking Majestic: {}	Majestic'e soruluyor: {}

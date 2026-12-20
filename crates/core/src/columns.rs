@@ -282,6 +282,8 @@ pub enum Column {
     Search(crate::search_console::Measure),
     /// A part of URL Inspection's answer about it.
     Inspection(Detail),
+    /// One of Majestic's metrics about it.
+    Majestic(crate::majestic::Cell),
     /// Whether the AI prompts were answered, and what failed.
     AiStatus,
     /// An AI prompt's answer.
@@ -457,6 +459,7 @@ impl TabId {
             TabId::Analytics => join(&[&[C::Address, C::StatusCode, C::Nth(Many::Title, Part::Text, 0)], &INDEXABILITY]),
             TabId::SearchConsole => join(&[&[C::Address, C::StatusCode, C::Nth(Many::Title, Part::Text, 0)], &INDEXABILITY, &SEARCH]),
             TabId::PageSpeed => join(&[ADDRESS, &[C::PageSpeedStatus], &INDEXABILITY]),
+            TabId::LinkMetrics => join(&[&[C::Address, C::StatusCode, C::Status], &INDEXABILITY]),
             TabId::CustomSearch | TabId::CustomExtraction | TabId::CustomJavaScript => join(&[ADDRESS, &RESPONSE]),
             _ => vec![C::Address, C::StatusCode, C::Status],
         }
@@ -469,6 +472,7 @@ impl TabId {
         match self {
             TabId::Analytics => v.extend(visits(a)),
             TabId::SearchConsole => v.extend(Detail::ALL.map(C::Inspection)),
+            TabId::LinkMetrics => v.extend(links(a)),
             TabId::PageSpeed => insert_after(&mut v, C::PageSpeedStatus, speed(a)),
             TabId::CustomSearch | TabId::CustomExtraction | TabId::CustomJavaScript => v.extend(custom(a, filter).filter(|c| self.owns(*c))),
             TabId::Ai => {
@@ -489,6 +493,9 @@ impl TabId {
                 }
                 if a.inspected {
                     more.extend(Detail::ALL.map(C::Inspection));
+                }
+                if a.majestic_read {
+                    more.extend(links(a));
                 }
                 more.extend(prompts(a));
                 if a.rendered {
@@ -653,6 +660,11 @@ fn visits(a: &Analysis) -> impl Iterator<Item = Column> {
     a.options.analytics_metrics.iter().copied().map(C::Analytics)
 }
 
+/// Majestic's columns, when it answered about a page.
+fn links(a: &Analysis) -> impl Iterator<Item = Column> {
+    a.majestic_read.then(|| crate::majestic::Cell::chosen(&a.options.majestic_metrics)).into_iter().flatten().map(C::Majestic)
+}
+
 fn prompts(a: &Analysis) -> impl Iterator<Item = Column> {
     small(a.prompts.len()).map(C::Ai)
 }
@@ -678,6 +690,9 @@ impl Column {
     pub fn header(self) -> String {
         if let C::Nth(m, part, i) = self {
             return m.header(part, usize::from(i) + 1);
+        }
+        if let C::Majestic(cell) = self {
+            return cell.heading();
         }
         self.name().into()
     }
@@ -760,6 +775,7 @@ impl Column {
             C::Analytics(m) => m.info().heading,
             C::Search(m) => m.heading(),
             C::Inspection(d) => d.heading(),
+            C::Majestic(_) => "",
             C::A11yAll => "All Violations",
             C::A11yLevel(l) => match l {
                 crate::a11y::Level::Wcag2A => "WCAG 2.0 A Violations",
@@ -865,6 +881,8 @@ impl Column {
             C::UniqueExternalOutlinks | C::UniqueExternalJsOutlinks => 180.0,
             C::CrawlTimestamp | C::ClosestSimilarity | C::ExternalOutlinks | C::Analytics(_) => 150.0,
             C::Indexability | C::Status => 135.0,
+            C::Majestic(c) if !c.numeric() => 200.0,
+            C::Majestic(_) => 150.0,
             C::Inspection(d) => d.width(),
             C::ClosestSimilar => 500.0,
             C::SimilarScore | C::Relevance => 70.0,
@@ -945,6 +963,7 @@ impl Column {
                 | C::SitemapEntries
         ) || matches!(self, C::PageSpeed(m) if m.numeric())
             || matches!(self, C::Analytics(m) if m.numeric())
+            || matches!(self, C::Majestic(c) if c.numeric())
     }
 
     /// What the column sorts record `r` by: its cell, or for Readability the band's place.
@@ -1045,6 +1064,7 @@ impl Column {
             C::PageSpeedStatus => r.pagespeed.as_ref().map(|p| p.status()).unwrap_or_default(),
             C::Analytics(m) => r.analytics.as_ref().and_then(|n| n.value(m)).map(|v| m.text(v)).unwrap_or_default(),
             C::Inspection(d) => r.inspection.as_ref().map(|i| d.text(i)).unwrap_or_default(),
+            C::Majestic(c) => r.majestic.as_ref().map(|m| c.text(m)).unwrap_or_default(),
             C::Search(m) => r.search.as_ref().map(|n| m.text(n)).unwrap_or_default(),
             C::PageSpeed(m) => r.pagespeed.as_ref().and_then(|p| p.value(m)).map(|v| m.text(v)).unwrap_or_default(),
             C::A11yAll => r.audit.a11y.iter().map(|(_, n)| n).sum::<u32>().to_string(),

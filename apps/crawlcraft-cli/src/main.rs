@@ -193,6 +193,11 @@ struct CrawlArgs {
     /// With --search-console: also ask Google what its index holds about each page (2,000 a day).
     #[arg(long, requires = "search_console")]
     inspect_urls: bool,
+    /// Get Majestic's link metrics for every internal HTML page and PDF (fills the Link Metrics tab),
+    /// as the saved settings choose them. Needs an API key in the environment variable
+    /// CRAWLCRAFT_MAJESTIC_KEY.
+    #[arg(long)]
+    majestic: bool,
     /// Also write every URL's links: `all_inlinks.csv`, `all_outlinks.csv`, `all_images.csv` and
     /// `all_resources.csv`.
     #[arg(long)]
@@ -273,6 +278,7 @@ fn main() -> ExitCode {
                 analytics,
                 search_console,
                 inspect_urls,
+                majestic,
                 links,
                 reports,
                 bulk,
@@ -368,6 +374,7 @@ fn main() -> ExitCode {
                 analytics,
                 search_console,
                 inspect_urls,
+                majestic,
                 links,
                 reports,
                 bulk,
@@ -486,6 +493,7 @@ struct Options {
     analytics: Option<String>,
     search_console: Option<String>,
     inspect_urls: bool,
+    majestic: bool,
     links: bool,
     reports: Vec<Report>,
     bulk: Vec<Bulk>,
@@ -614,10 +622,10 @@ fn report_stops(s: &mut Session) -> bool {
     if let Some(why) = &pagespeed_halted {
         eprintln!("PageSpeed requests stopped: {why}");
     }
-    let mut google_stopped = false;
-    for (name, p) in [("Google Analytics", s.analytics_progress()), ("Search Console", s.search_console_progress())] {
+    let mut api_stopped = false;
+    for (name, p) in [("Google Analytics", s.analytics_progress()), ("Search Console", s.search_console_progress()), ("Majestic", s.majestic_progress())] {
         if let Some(why) = p.halted.or_else(|| p.last_error.filter(|_| p.failed > 0)) {
-            google_stopped = true;
+            api_stopped = true;
             eprintln!("{name} requests stopped: {why}");
         }
     }
@@ -625,7 +633,7 @@ fn report_stops(s: &mut Session) -> bool {
         let how = download.map(|d| format!("; download it with `crawlcraft-cli languages --install {d}`")).unwrap_or_default();
         eprintln!("The spelling of {pages} page(s) wasn't checked: there's no dictionary for \"{tag}\"{how}");
     }
-    unavailable.is_empty() && pagespeed_halted.is_none() && !google_stopped
+    unavailable.is_empty() && pagespeed_halted.is_none() && !api_stopped
 }
 
 /// Switches on the services of Google's that the options name a property of.
@@ -706,6 +714,12 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
         }
     }
     c.search_console.inspection.enabled |= o.inspect_urls;
+    if o.majestic {
+        c.majestic.enabled = true;
+        if crawlcraft_engine::majestic::key(&c).is_none() {
+            return Err(format!("--majestic needs an API key in the environment variable {}", crawlcraft_engine::majestic::KEY_VARIABLE));
+        }
+    }
     google_services(&mut c, o.analytics.as_ref(), o.search_console.as_ref())?;
     c.green_hosting |= o.green_hosting;
     if o.javascript {

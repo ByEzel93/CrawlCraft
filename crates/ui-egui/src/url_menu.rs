@@ -183,7 +183,8 @@ fn request_api(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     let providers: Vec<Provider> = Provider::ALL.into_iter().filter(|p| ai::connected(&config, *p) && config.ai.prompts_of(*p).next().is_some()).collect();
     let visits = analytics::not_ready(&config).is_none();
     let searches = search_console::not_ready(&config).is_none();
-    if !(speed || visits || searches) && providers.is_empty() {
+    let links = config.majestic.enabled && crawlcraft_engine::majestic::not_ready(&config).is_none();
+    if !(speed || visits || searches || links) && providers.is_empty() {
         return;
     }
     ui.menu_button(tr("Request API Data"), |ui| {
@@ -195,6 +196,9 @@ fn request_api(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
         }
         if speed && ui.button("PageSpeed Insights").clicked() {
             shell.run(Command::RequestPageSpeed(urls.to_vec()));
+        }
+        if links && ui.button("Majestic").clicked() {
+            shell.run(Command::RequestMajestic(urls.to_vec()));
         }
         for p in providers {
             if ui.button(p.label()).clicked() {

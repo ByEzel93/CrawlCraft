@@ -190,6 +190,10 @@ pub fn tr_in(lang: Lang, english: &str) -> String {
     {
         return fill(found, &nums);
     }
+    // Majestic's: "Majestic <metric> - <level>".
+    if let Some((what, level)) = english.strip_prefix(crawlcraft_core::majestic::HEADING).and_then(|rest| rest.rsplit_once(" - ")) {
+        return format!("{}{} - {}", crawlcraft_core::majestic::HEADING, tr_in(lang, what), tr_in(lang, level));
+    }
     // Google Analytics' columns are named after its metrics.
     english
         .strip_prefix(crawlcraft_core::analytics::HEADING)
@@ -205,6 +209,7 @@ pub fn cell(col: crawlcraft_core::Column, value: String) -> String {
         C::IndexabilityStatus => value.split(',').map(tr).collect::<Vec<_>>().join(", "),
         C::Indexability | C::Status | C::Readability | C::RedirectType if !value.is_empty() => tr(&value),
         C::PageSpeedStatus => message(&value),
+        C::Majestic(crawlcraft_core::majestic::Cell::Status) => message(&value),
         C::Inspection(Detail::MobileIssues) => value.split(", ").map(tr).collect::<Vec<_>>().join(", "),
         C::Inspection(Detail::Error) => problem(&value),
         C::Inspection(d) if d.fixed() && !value.is_empty() => tr(&value),

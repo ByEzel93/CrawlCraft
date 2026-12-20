@@ -2705,3 +2705,101 @@ fn url_inspection_is_asked_about_each_page_until_the_allowance_ends() {
     assert!(progress.halted.is_some_and(|why| why.contains("quota for today")));
     assert_eq!(cell(&s, "/quiet", Detail::Status), "Success", "the earlier answer stays");
 }
+
+/// Majestic's API for the tests: it takes the key "k" and writes down each command with its items.
+fn serve_majestic(asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    use serde_json::json;
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let head: Vec<String> = (&mut reader).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
+            let path = head.first().and_then(|l| l.split(' ').nth(1)).unwrap_or_default();
+            let url = url::Url::parse(&format!("http://x{path}")).expect("url");
+            let q: std::collections::HashMap<String, String> = url.query_pairs().into_owned().collect();
+            let arg = |k: &str| q.get(k).cloned().unwrap_or_default();
+            let cmd = arg("cmd");
+            let items: Vec<String> = (0..arg("items").parse().unwrap_or(0)).map(|i| arg(&format!("item{i}"))).collect();
+            asked.lock().expect("lock").push(format!("{cmd} {}{}", arg("item"), items.join(" ")));
+            let answer = if arg("app_api_key") != "k" {
+                json!({"Code": "InvalidAPIKey", "ErrorMessage": "The key is wrong"})
+            } else if cmd == "GetSubscriptionInfo" {
+                json!({"Code": "OK", "DataTables": {"Subscriptions": {"Data": [{"IndexItemInfoResUnits": 900, "AnalysisResUnits": 50, "RetrievalResUnits": 7}]}}})
+            } else if cmd == "GetIndexItemInfo" {
+                let row = |item: &String| {
+                    let status = if item.ends_with("/gone") { "NotFound" } else { "Found" };
+                    json!({"Item": item, "Status": status, "ExtBackLinks": item.len(), "TrustFlow": "31", "TopicalTrustFlow_Topic_0": "Sports", "TopicalTrustFlow_Value_0": 12})
+                };
+                json!({"Code": "OK", "DataTables": {"Results": {"Data": items.iter().map(row).collect::<Vec<_>>()}}})
+            } else if cmd == "GetAnchorText" {
+                json!({"Code": "OK", "DataTables": {"AnchorText": {"Data": [{"AnchorText": "home", "RefDomains": 3}]}}})
+            } else {
+                json!({"Code": "UnknownCommand", "ErrorMessage": cmd})
+            };
+            let (mut s, answer) = (&stream, answer.to_string());
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+        }
+    });
+    format!("http://{addr}/api/json")
+}
+
+#[test]
+fn majestic_metrics_fill_the_link_metrics_tab() {
+    use crawlcraft_core::Column;
+    use crawlcraft_core::config::Secret;
+    use crawlcraft_core::majestic::{Cell, Group, Level, Metric};
+    use crawlcraft_engine::majestic;
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><title>Home</title></head><body><a href="/a">a</a><a href="/gone">g</a></body></html>"#.into(),
+        _ => "<html><head><title>Other</title></head><body>x</body></html>".into(),
+    });
+    let asked = std::sync::Arc::default();
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.apis.majestic_endpoint = Some(serve_majestic(std::sync::Arc::clone(&asked)));
+    c.apis.majestic_key = Secret("k".into());
+    let units = majestic::check(&c).expect("the key is taken");
+    assert_eq!((units.index_items, units.analyses, units.retrievals), (900, 50, 7));
+    c.majestic.enabled = true;
+    let group = |level, metric| Group { level, metric };
+    c.majestic.metrics = vec![
+        group(Level::Exact, Metric::ExternalBacklinks),
+        group(Level::Exact, Metric::TrustFlowTopics),
+        group(Level::Domain, Metric::TrustFlow),
+        group(Level::Domain, Metric::AnchorText),
+    ];
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let progress = s.majestic_progress();
+    assert_eq!((progress.done, progress.failed, progress.halted), (3, 0, None));
+    let a = s.analysis();
+    let cell = |s: &Session, path: &str, c: Cell| s.with_data(|d| d.get(&format!("{base}{path}")).map(|r| Column::Majestic(c).value(r, &a))).expect("page");
+    let exact = format!("{base}/a");
+    assert_eq!(cell(&s, "/a", Cell::Number(Level::Exact, Metric::ExternalBacklinks)), exact.len().to_string());
+    assert_eq!(cell(&s, "/a", Cell::TrustTopic(Level::Exact, 0, false)), "Sports");
+    assert_eq!(cell(&s, "/gone", Cell::Number(Level::Exact, Metric::ExternalBacklinks)), "", "Majestic doesn't know it");
+    assert_eq!(
+        (cell(&s, "/gone", Cell::Number(Level::Domain, Metric::TrustFlow)), cell(&s, "/", Cell::Anchor(Level::Domain, 0, false))),
+        ("31".into(), "home".into())
+    );
+    assert_eq!(cell(&s, "/", Cell::Status), "Success");
+    let headings: Vec<String> = crawlcraft_core::TabId::LinkMetrics.columns_in(crawlcraft_core::FilterId::All, &a).iter().map(|c| c.header()).collect();
+    assert!(
+        headings.contains(&"Majestic Trust Flow - Domain".to_string()) && headings.contains(&"Majestic Anchor Text 10 - Domain".to_string()),
+        "{headings:?}"
+    );
+    let asked: Vec<String> = asked.lock().expect("lock").clone();
+    let host = base.replace("http://", "").split(':').next().unwrap_or_default().to_string();
+    assert_eq!(asked.iter().filter(|a| a.contains("GetAnchorText")).count(), 1, "the domain is asked about once: {asked:?}");
+    assert_eq!(asked.iter().filter(|a| a.starts_with("GetIndexItemInfo") && a.ends_with(&format!(" {host}"))).count(), 1, "{asked:?}");
+
+    // A key Majestic refuses stops the requests.
+    c.apis.majestic_key = Secret("wrong".into());
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::RequestMajestic(vec![format!("{base}/a")])).expect("request");
+    s.wait(|_| {});
+    assert!(s.majestic_progress().halted.is_some_and(|why| why.contains("key is wrong")));
+    assert_eq!(cell(&s, "/a", Cell::Number(Level::Exact, Metric::ExternalBacklinks)), exact.len().to_string(), "the earlier answer stays");
+}

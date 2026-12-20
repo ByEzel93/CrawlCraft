@@ -21,6 +21,8 @@ pub const EXTENSION: &str = "crawlcraft";
 const FORMAT: &str = "crawlcraft-crawl";
 /// The newest file layout this build writes and reads.
 const VERSION: u32 = 1;
+/// The most a saved crawl may unpack to. A few megabytes of gzip can hold gigabytes of text.
+const MAX_UNPACKED: u64 = 1 << 30;
 
 #[derive(Serialize, Deserialize)]
 struct SavedCrawl {
@@ -49,6 +51,19 @@ struct SavedCrawl {
 
 fn every_step() -> Option<BTreeSet<Step>> {
     Some(Step::ALL.into())
+}
+
+/// The unpacked bytes of the gzip file at `path`, reading at most `limit` of them. Too large and
+/// damaged are told apart, so the user knows whether to look for a smaller file or a new copy.
+fn unpack(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+    let file = std::fs::File::open(path).map_err(|e| format!("Couldn't open {}: {e}", path.display()))?;
+    let mut text = Vec::new();
+    let read = flate2::read::GzDecoder::new(BufReader::new(file)).take(limit + 1).read_to_end(&mut text);
+    if text.len() as u64 > limit {
+        return Err(format!("{} is too large to open: it unpacks to more than {} MB", path.display(), limit >> 20));
+    }
+    read.map_err(|_| format!("{} is damaged or incomplete", path.display()))?;
+    Ok(text)
 }
 
 impl Session {
@@ -102,15 +117,15 @@ impl Session {
     /// Replaces the current crawl with the one saved in `path`; returns how many URLs it holds.
     /// Its configuration comes back too, keeping the current passwords and app settings.
     pub fn open_crawl(&mut self, path: &Path) -> Result<usize, String> {
-        let file = std::fs::File::open(path).map_err(|e| format!("Couldn't open {}: {e}", path.display()))?;
-        let mut text = Vec::new();
-        flate2::read::GzDecoder::new(BufReader::new(file)).read_to_end(&mut text).map_err(|_| format!("{} isn't a saved crawl", path.display()))?;
-        let head: serde_json::Value = serde_json::from_slice(&text).map_err(|_| format!("{} isn't a saved crawl", path.display()))?;
+        let text = unpack(path, MAX_UNPACKED)?;
+        let head: serde_json::Value = serde_json::from_slice(&text).map_err(|_| format!("{} is damaged or incomplete", path.display()))?;
         if head.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
             return Err(format!("{} isn't a saved crawl", path.display()));
         }
-        if head.get("version").and_then(serde_json::Value::as_u64).is_none_or(|v| v > u64::from(VERSION)) {
-            return Err(format!("{} was saved by a newer CrawlCraft; update to open it", path.display()));
+        match head.get("version").and_then(serde_json::Value::as_u64) {
+            None => return Err(format!("{} is damaged or incomplete: it has no version", path.display())),
+            Some(v) if v > u64::from(VERSION) => return Err(format!("{} was saved by a newer CrawlCraft; update to open it", path.display())),
+            Some(_) => {}
         }
         let saved: SavedCrawl = serde_json::from_value(head).map_err(|e| format!("{} is damaged: {e}", path.display()))?;
         let current = self.config();
@@ -141,5 +156,37 @@ impl Session {
         s.data =
             CrawlData { records: saved.records, index, links, left_out: saved.left_out, sitemaps: saved.sitemaps, list_order: saved.list_order, generation };
         Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unpacking_stops_at_the_limit_and_damage_is_named() {
+        let path = std::env::temp_dir().join(format!("crawlcraft-unpack-{}.crawlcraft", std::process::id()));
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(&[0u8; 4096]).expect("compress");
+        let packed = gz.finish().expect("compress");
+        std::fs::write(&path, &packed).expect("write");
+        let err = unpack(&path, 1024).expect_err("4 KB is over a 1 KB limit");
+        assert!(err.contains("too large"), "a bomb is refused as too large: {err}");
+        assert_eq!(unpack(&path, 4096).expect("fits").len(), 4096, "a file exactly at the limit is allowed");
+        std::fs::write(&path, &packed[..packed.len() / 2]).expect("write");
+        let err = unpack(&path, 1 << 20).expect_err("a cut-off file");
+        assert!(err.contains("damaged or incomplete") && !err.contains("too large"), "a truncated file is damaged: {err}");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_file_without_a_version_is_damaged_not_newer() {
+        let path = std::env::temp_dir().join(format!("crawlcraft-version-{}.crawlcraft", std::process::id()));
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(format!(r#"{{"format":"{FORMAT}"}}"#).as_bytes()).expect("compress");
+        std::fs::write(&path, gz.finish().expect("compress")).expect("write");
+        let err = Session::default().open_crawl(&path).expect_err("no version to read");
+        assert!(err.contains("damaged") && !err.contains("newer"), "no version is not a newer CrawlCraft: {err}");
+        let _ = std::fs::remove_file(&path);
     }
 }

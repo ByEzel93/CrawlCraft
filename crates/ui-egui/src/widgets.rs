@@ -999,6 +999,43 @@ impl DataTable<'_> {
         button.on_hover_text(name)
     }
 
+    /// The keys a focused table answers to: arrows, page, home and end, select-all and, in a tree,
+    /// the folder keys. `page` is the number of rows one page holds. The table must have rows.
+    fn keyboard(&self, ui: &Ui, resp: &Response, page: usize, ev: &mut TableEvents) {
+        ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { vertical_arrows: true, ..Default::default() }));
+        let at = self.selected;
+        let last_row = self.rows - 1;
+        ui.input_mut(|i| {
+            use egui::{Key, Modifiers};
+            let shift = i.modifiers.shift;
+            let mods = Modifiers { shift, ..Default::default() };
+            let moves = [
+                (Key::ArrowDown, at.map_or(0, |r| (r + 1).min(last_row))),
+                (Key::ArrowUp, at.map_or(0, |r| r.saturating_sub(1))),
+                (Key::PageDown, at.map_or(0, |r| (r + page).min(last_row))),
+                (Key::PageUp, at.map_or(0, |r| r.saturating_sub(page))),
+                (Key::Home, 0),
+                (Key::End, last_row),
+            ];
+            for (key, to) in moves {
+                if i.consume_key(mods, key) {
+                    ev.moved_to = Some(to);
+                    ev.modifiers = mods;
+                }
+            }
+            if i.consume_key(Modifiers::COMMAND, Key::A) {
+                ev.select_all = true;
+            }
+            // In a tree, Right opens the focused folder and Left closes it.
+            if let (Some(tree), Some(r)) = (self.tree, at) {
+                let t = tree(r);
+                if t.branch && ((!t.open && i.consume_key(Modifiers::NONE, Key::ArrowRight)) || (t.open && i.consume_key(Modifiers::NONE, Key::ArrowLeft))) {
+                    ev.toggled_row = Some(r);
+                }
+            }
+        });
+    }
+
     pub fn show(self, ui: &mut Ui, state: &mut TableState, cell: impl Fn(usize, usize) -> String) -> TableEvents {
         let mut ev = TableEvents::default();
         let widths = state.widths.clone();
@@ -1173,41 +1210,8 @@ impl DataTable<'_> {
                     state.menu_cell = Some((row, col.unwrap_or(0)));
                 }
                 if resp.has_focus() && self.rows > 0 {
-                    ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { vertical_arrows: true, ..Default::default() }));
                     let page = ((viewport.height() - hh) / rh).floor().max(1.0) as usize;
-                    let at = self.selected;
-                    let last_row = self.rows - 1;
-                    ui.input_mut(|i| {
-                        use egui::{Key, Modifiers};
-                        let shift = i.modifiers.shift;
-                        let mods = Modifiers { shift, ..Default::default() };
-                        let moves = [
-                            (Key::ArrowDown, at.map_or(0, |r| (r + 1).min(last_row))),
-                            (Key::ArrowUp, at.map_or(0, |r| r.saturating_sub(1))),
-                            (Key::PageDown, at.map_or(0, |r| (r + page).min(last_row))),
-                            (Key::PageUp, at.map_or(0, |r| r.saturating_sub(page))),
-                            (Key::Home, 0),
-                            (Key::End, last_row),
-                        ];
-                        for (key, to) in moves {
-                            if i.consume_key(mods, key) {
-                                ev.moved_to = Some(to);
-                                ev.modifiers = mods;
-                            }
-                        }
-                        if i.consume_key(Modifiers::COMMAND, Key::A) {
-                            ev.select_all = true;
-                        }
-                        // In a tree, Right opens the focused folder and Left closes it.
-                        if let (Some(tree), Some(r)) = (self.tree, at) {
-                            let t = tree(r);
-                            if t.branch
-                                && ((!t.open && i.consume_key(Modifiers::NONE, Key::ArrowRight)) || (t.open && i.consume_key(Modifiers::NONE, Key::ArrowLeft)))
-                            {
-                                ev.toggled_row = Some(r);
-                            }
-                        }
-                    });
+                    self.keyboard(ui, &resp, page, &mut ev);
                     if let Some(r) = ev.moved_to {
                         state.scroll_to = Some(r);
                     }

@@ -744,6 +744,10 @@ impl Session {
         if s.state != SpiderState::Idle {
             s.end();
         }
+        // A pause that the stop ends is over at the stop, as resume() would have it.
+        if let Some(p) = s.paused_at.take() {
+            s.paused_for += s.ended.unwrap_or_else(Instant::now).duration_since(p);
+        }
         s.state = SpiderState::Idle;
         s.queue.clear();
         s.in_flight = 0;
@@ -2141,5 +2145,24 @@ mod tests {
         s.set_config(c);
         assert_eq!(over(&mut s), 1);
         assert_ne!(s.view_generation(), before, "so the tables filter again too");
+    }
+
+    #[test]
+    fn a_crawl_stopped_while_paused_keeps_its_clock_on_a_re_spider() {
+        let mut s = Session::default();
+        {
+            let mut g = s.lock();
+            g.state = SpiderState::Active;
+            g.started = Some(Instant::now() - Duration::from_secs(30));
+        }
+        s.pause();
+        s.lock().paused_at = Some(Instant::now() - Duration::from_secs(10));
+        s.stop();
+        s.lock().reopen();
+        assert!(s.lock().paused_at.is_none(), "the pause ended with the stop");
+        let before = s.progress().elapsed_secs;
+        assert!(before >= 20, "the 10 seconds paused are not counted");
+        std::thread::sleep(Duration::from_millis(1100));
+        assert!(s.progress().elapsed_secs > before, "the clock runs on in the next run");
     }
 }

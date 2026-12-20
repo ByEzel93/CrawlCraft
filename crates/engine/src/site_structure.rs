@@ -93,10 +93,9 @@ pub fn depths(records: &[PageRecord], a: &Analysis) -> [[usize; RESPONSES.len()]
     for r in records.iter().filter(|r| r.internal && a.picked(r)) {
         if let Some(i) = segments::response(r)
             && (i != 0 || r.is_html())
+            && let Some(n) = out.get_mut(segments::depth(r)).and_then(|row| row.get_mut(i))
         {
-            if let Some(n) = out.get_mut(segments::depth(r)).and_then(|row| row.get_mut(i)) {
-                *n += 1;
-            }
+            *n += 1;
         }
     }
     out

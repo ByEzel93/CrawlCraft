@@ -32,10 +32,9 @@ impl Count {
             if l.kind == LinkKind::Hyperlink
                 && l.follow
                 && let Some(&page) = at.get(l.to.as_str())
+                && let Some(list) = links.get_mut(page)
             {
-                if let Some(list) = links.get_mut(page) {
-                    list.push(i);
-                }
+                list.push(i);
             }
         }
         Count { counter: Counter::new(words, area), urls, links, next: 0, wanted: None, found: HashMap::new(), by_page: Vec::new() }

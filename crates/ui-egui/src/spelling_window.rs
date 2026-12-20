@@ -27,13 +27,19 @@ pub struct State {
     error: Option<String>,
     /// The person's dictionary as it was and as edited here; saved with OK.
     dictionary: Option<(Dictionary, Dictionary)>,
+    /// Why it couldn't be read, if it couldn't: then it isn't written, so the file keeps what's in it.
+    unreadable: Option<String>,
 }
 
 impl State {
     /// Saves the dictionary, if it was changed.
     pub fn save(&mut self) -> Result<(), String> {
+        let unreadable = self.unreadable.take();
         match self.dictionary.take() {
             Some((was, mut now)) if was != now => {
+                if let Some(e) = unreadable {
+                    return Err(e);
+                }
                 tidy(&mut now);
                 spelling::save_dictionary(&now)
             }
@@ -172,21 +178,29 @@ fn words(ui: &mut Ui, c: &mut SpellingConfig, st: &mut State, languages: &[Langu
     let tag = primary(&c.language).to_string();
     let name = name_of(languages, &c.language);
     let name = name.split(" (").next().unwrap_or_default();
+    if st.dictionary.is_none() {
+        let read = spelling::dictionary();
+        st.unreadable = read.as_ref().err().cloned();
+        let d = read.unwrap_or_default();
+        st.dictionary = Some((d.clone(), d));
+    }
     section(ui, "Words to Accept", None, |ui| {
         let help = tr_args("Words and phrases in {0}, one a line. Capitals count, except that a word in lower case may also start a sentence.", &[name]);
         ui.add(egui::Label::new(RichText::new(help).color(Theme::c().text_muted)).wrap());
         ui.add_space(6.0);
-        let (_, dictionary) = st.dictionary.get_or_insert_with(|| {
-            let d = spelling::dictionary();
-            (d.clone(), d)
-        });
-        for (label, list) in [
-            ("In this configuration", c.ignored.entry(tag.clone()).or_default()),
-            ("In every crawl (your dictionary)", dictionary.entry(tag.clone()).or_default()),
-        ] {
-            let label = ui.label(tr(label));
-            lines(ui, list, 4, f32::INFINITY, "").labelled_by(label.id);
+        if let Some(e) = &st.unreadable {
+            ui.colored_label(Theme::c().danger, format!("{} {e}", tr("Your dictionary couldn't be read, so changes to it aren't saved:")));
             ui.add_space(6.0);
+        }
+        if let Some((_, dictionary)) = st.dictionary.as_mut() {
+            for (label, list) in [
+                ("In this configuration", c.ignored.entry(tag.clone()).or_default()),
+                ("In every crawl (your dictionary)", dictionary.entry(tag.clone()).or_default()),
+            ] {
+                let label = ui.label(tr(label));
+                lines(ui, list, 4, f32::INFINITY, "").labelled_by(label.id);
+                ui.add_space(6.0);
+            }
         }
     });
     // An empty list is the same as none.

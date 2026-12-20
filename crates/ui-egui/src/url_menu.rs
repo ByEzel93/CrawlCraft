@@ -4,9 +4,9 @@
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::mpsc::Receiver;
 
-use crawlcraft_core::Column;
 use crawlcraft_core::ai::Provider;
 use crawlcraft_core::url_tree;
+use crawlcraft_core::{Column, FilterId, TabId};
 use crawlcraft_engine::{Command, SpiderState, ai, pagespeed, reports};
 use egui::{Context, Ui};
 
@@ -96,6 +96,14 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, cell: &str) {
         None => {
             copy(ui, cell);
             open(shell, ui, &urls);
+        }
+    }
+    if shell.tab == TabId::Content && matches!(shell.filter(), FilterId::SemanticallySimilar | FilterId::LowRelevance) {
+        let closest = shell.analysis().semantic.similar.get(url).map(|s| s.address.clone());
+        if ui.add_enabled(closest.is_some(), egui::Button::new(tr("Open Closest Address in Browser"))).clicked()
+            && let Some(closest) = closest
+        {
+            widgets::open_in_browser(ui.ctx(), &[closest]);
         }
     }
     if let Some(file) = shell.session.archived(url)

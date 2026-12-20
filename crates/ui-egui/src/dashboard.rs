@@ -272,7 +272,7 @@ fn layout_menu(shell: &mut Shell, b: &mut Board, ui: &mut Ui) {
         b.layouts.push(Layout { name, widgets: Arc::new(Vec::new()) });
         b.switch_to(b.layouts.len() - 1);
     }
-    if ui.button(tr("Duplicate")).clicked() {
+    if ui.button(tr("Make a Copy")).clicked() {
         let name = b.new_name();
         let widgets = Arc::new(b.widgets().to_vec());
         b.layouts.push(Layout { name, widgets });

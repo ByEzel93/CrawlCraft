@@ -163,6 +163,9 @@ impl Page {
             P::ContentArea => "Choose which parts of a page count as its content. The word count, readability and near duplicates read only those.",
             P::Spelling => "Check the content area, title and meta description of each page. The Content tab shows what's found.",
             P::Duplicates => "Choose what the Content tab reports as duplicate content. A change applies to the results at once, without a new crawl.",
+            P::Embeddings => {
+                "Compare pages by what they mean, with the embeddings an AI prompt makes of them. The Content tab shows pages that are alike and pages far from the site's subject. A change applies to the results at once, without a new crawl."
+            }
             P::Segments => {
                 "Group the site's URLs by section, template or anything else the tables show, to see each group's issues on its own. A change applies to the results at once, without a new crawl."
             }
@@ -192,20 +195,14 @@ impl Page {
             }
             P::FormsAuth => "Log in to a site in a browser window, and crawl it as you see it there.",
             P::Profiles => "Save the configuration to a file, load one, or make it the default for new crawls. Passwords are never saved.",
-            _ => crate::widgets::NOT_YET,
         }
-    }
-
-    /// Whether this version has the page.
-    pub fn available(self) -> bool {
-        self != P::Embeddings
     }
 
     /// What of the page can be changed while a crawl is running or loaded: how fast it goes on, and
     /// how its results are read.
     fn while_loaded(self) -> Editable {
         match self {
-            P::Speed | P::Duplicates | P::Segments | P::CrawlAnalysis | P::PageSpeedApi | P::Ai => Editable::All,
+            P::Speed | P::Duplicates | P::Embeddings | P::Segments | P::CrawlAnalysis | P::PageSpeedApi | P::Ai => Editable::All,
             P::Preferences | P::Advanced => Editable::Some,
             _ => Editable::None,
         }
@@ -306,6 +303,7 @@ impl Page {
             P::ExcludeUrls => &["exclude"],
             P::ContentArea => &["content_area"],
             P::Duplicates => &["duplicates"],
+            P::Embeddings => &["embeddings"],
             P::CrawlAnalysis => &["crawl_analysis"],
             P::PageSpeedApi => &["pagespeed"],
             P::Ai => &["ai"],
@@ -495,6 +493,9 @@ pub fn errors(c: &CrawlConfig) -> Vec<(Page, String)> {
         let name = c.ai.prompts.get(i).map(|p| p.name.trim()).unwrap_or_default();
         out.push((P::Ai, format!("{name}: {}", crate::i18n::problem(&e))));
     }
+    if let Some(e) = c.embeddings.problem(&c.ai) {
+        out.push((P::Embeddings, tr(&e)));
+    }
     if let Some((i, e)) = crawlcraft_core::config::custom_robots_problem(&c.custom_robots) {
         let site = c.custom_robots.get(i).map(|s| s.site.trim()).unwrap_or_default();
         out.push((P::CustomRobots, format!("{site}: {}", tr(e))));
@@ -590,7 +591,6 @@ fn tree(shell: &mut Shell, ui: &mut Ui, values: &DraftValues) {
                 label: &label,
                 depth,
                 chosen: shell.config_ui.page == p,
-                available: p.available(),
                 error,
                 changed: modified(p, &shell.config_draft, now, default),
                 group,
@@ -617,7 +617,7 @@ fn toggle_group(collapsed: &mut HashSet<Page>, p: Page) {
 fn page(shell: &mut Shell, ui: &mut Ui) {
     let p = shell.config_ui.page;
     pages_dialog::header(ui, p.parent().map(|g| tr(g.label())).as_deref(), &tr(p.label()), &tr(p.intro()));
-    let editable = if locked(shell) && p.available() { p.while_loaded() } else { Editable::All };
+    let editable = if locked(shell) { p.while_loaded() } else { Editable::All };
     match editable {
         Editable::All => {}
         Editable::Some => {

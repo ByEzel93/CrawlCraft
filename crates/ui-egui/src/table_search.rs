@@ -83,6 +83,8 @@ pub enum Place {
     Tab(DetailTab),
     /// The anchor texts of a link tab.
     Anchors(DetailTab),
+    /// The pages alike in meaning, in Duplicate Details.
+    Similar,
     /// The pages beside the n-grams.
     NgramPages,
 }

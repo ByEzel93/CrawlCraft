@@ -205,6 +205,8 @@ const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
         (T::Canonicals, F::ContainsFragment, K::Issue, P::High),
         (T::Canonicals, F::OutsideHead, K::Issue, P::High),
         (T::Content, F::NearDuplicates, K::Warning, P::Medium),
+        (T::Content, F::SemanticallySimilar, K::Warning, P::Medium),
+        (T::Content, F::LowRelevance, K::Warning, P::Low),
         (T::Content, F::ReadabilityDifficult, K::Opportunity, P::Low),
         (T::Content, F::ReadabilityVeryDifficult, K::Opportunity, P::Low),
         (T::Content, F::LoremIpsum, K::Warning, P::High),

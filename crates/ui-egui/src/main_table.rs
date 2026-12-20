@@ -64,6 +64,26 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     table(shell, ui);
 }
 
+/// What `filter` still needs before it can list anything.
+pub(crate) fn waiting(shell: &mut Shell, tab: TabId, filter: FilterId) -> Option<String> {
+    let a = shell.analysis();
+    let checks = &a.options.embeddings;
+    let off = match filter {
+        FilterId::SemanticallySimilar if !checks.finds_similar() => Some("Semantic Similarity"),
+        FilterId::LowRelevance if !checks.scores_relevance() => Some("Low Relevance"),
+        _ => None,
+    };
+    if let Some(name) = off {
+        return Some(tr_args("Turn on {0} in Configuration > Content > Embeddings to fill this filter.", &[&tr(name)]));
+    }
+    let step = tr(a.waits_for(tab, filter)?.title());
+    Some(match shell.session.analysed() {
+        false => tr_args("This filter needs {0} from Crawl Analysis, which hasn't run yet.", &[&step]),
+        true if a.semantic_pending => tr("Comparing the pages' embeddings..."),
+        true => tr_args("{0} is switched off in Crawl Analysis.", &[&step]),
+    })
+}
+
 fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), Theme::FILTER_BAR_HEIGHT), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, Theme::c().background);
@@ -321,14 +341,10 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     };
     // What identifies a row in the selection: its URL, or a folder's prefix (`keys`).
     let status_h = Theme::TABLE_STATUS_HEIGHT;
-    let empty = match a.waits_for(tab, shell.filter()) {
-        Some(step) if !shell.session.analysed() => tr_args("This filter needs {0} from Crawl Analysis, which hasn't run yet.", &[&tr(step.title())]),
-        Some(step) => tr_args("{0} is switched off in Crawl Analysis.", &[&tr(step.title())]),
-        None => match shell.filter() {
-            FilterId::LanguageErrors(kind) if tab == TabId::Content => crate::spelling_window::why_empty(shell, kind),
-            _ => tr("No data"),
-        },
-    };
+    let empty = waiting(shell, tab, shell.filter()).unwrap_or_else(|| match shell.filter() {
+        FilterId::LanguageErrors(kind) if tab == TabId::Content => crate::spelling_window::why_empty(shell, kind),
+        _ => tr("No data"),
+    });
     let name = tr(tab.title());
     let area = ui.available_rect_before_wrap();
     // The table sits inside a faint 1 pt frame.

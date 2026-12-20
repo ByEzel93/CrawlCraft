@@ -222,7 +222,7 @@ fn list(ui: &mut Ui, w: &mut SitemapWindow) {
     for p in SitemapPage::ALL {
         let label = tr(p.label());
         let (error, changed) = (p.error(&w.draft).is_some(), p.changed(&w.draft));
-        let row = PageRow { label: &label, depth: 0, chosen: w.page == p, available: true, error, changed, group: None };
+        let row = PageRow { label: &label, depth: 0, chosen: w.page == p, error, changed, group: None };
         if page_row(ui, &row).chosen {
             w.page = p;
         }

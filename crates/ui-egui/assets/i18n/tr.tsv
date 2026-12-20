@@ -914,7 +914,7 @@ IDs	Kimlikler (id)
 Choose which parts of a page count as its content. The word count, readability and near duplicates read only those.	Sayfanın hangi bölümlerinin içerik sayılacağını seçin. Kelime sayısı, okunabilirlik ve benzer sayfa kontrolü yalnızca bunları okur.
 Only text inside these counts as content. With nothing here, the whole body does. One a line.	Yalnızca bunların içindeki metin içerik sayılır. Burası boşsa sayfa gövdesinin tamamı sayılır. Her satıra bir tane.
 Text inside these never counts as content, also within an included part. One a line.	Bunların içindeki metin, dahil edilen bir bölümün içinde bile olsa, hiçbir zaman içerik sayılmaz. Her satıra bir tane.
-Embeddings	Gömmeler (Embeddings)
+Embeddings	Gömmeler
 Markdown	Markdown
 Save each page's content as a Markdown file as it's crawled, for notes, search or AI tools. The Content Area settings decide what counts as content.	Taranan her sayfanın içeriğini notlar, arama ya da yapay zeka araçları için Markdown dosyası olarak kaydeder. Neyin içerik sayılacağını İçerik Alanı ayarları belirler.
 Save Pages as Markdown	Sayfaları Markdown Olarak Kaydet
@@ -1467,7 +1467,6 @@ Finds canonical URLs no page links to.	Hiçbir sayfanın bağlantı vermediği c
 Finds next and previous pages no page links to, and sequences that loop.	Hiçbir sayfanın bağlantı vermediği sonraki ve önceki sayfaları ve döngüye giren sıraları bulur.
 Finds language versions no page links to.	Hiçbir sayfanın bağlantı vermediği dil sürümlerini bulur.
 Finds pages deep in the site, and pages reached only through nofollow links or non-indexable pages.	Sitenin derinindeki sayfaları ve yalnızca nofollow bağlantılarla ya da dizine eklenemeyen sayfalardan ulaşılanları bulur.
-Finds pages with nearly the same content.	İçeriği neredeyse aynı olan sayfaları bulur.
 Compares the XML sitemaps with the crawl: orphan pages, missing pages and non-indexable ones.	XML site haritalarını taramayla karşılaştırır: yetim sayfalar, eksik sayfalar ve dizine eklenemeyenler.
 Finds AMP pages that fail, or that their main page doesn't name.	Açılmayan ya da ana sayfasının belirtmediği AMP sayfalarını bulur.
 Finds Open Graph and X Card images that fail or are too large.	Açılmayan ya da çok büyük olan Open Graph ve X Card görsellerini bulur.
@@ -2990,3 +2989,45 @@ These pages name a date after which search engines should no longer show them.	B
 Check the date. Remove it from pages that should stay in the results.	Tarihi kontrol et. Sonuçlarda kalması gereken sayfalardan kaldır.
 The robots meta tag of these pages isn't in the head. Search engines may not see it, or may read it from a place it wasn't meant for.	Bu sayfaların robots meta etiketi head içinde değil. Arama motorları onu görmeyebilir veya olmaması gereken bir yerden okuyabilir.
 Move the tag into the head. If it is there in the source, look for an element before it that ends the head too early.	Etiketi head içine taşı. Kaynakta zaten oradaysa, ondan önce head bölümünü erken bitiren bir öğe ara.
+Low Relevance Content	Alakası Düşük İçerik
+Low Relevance	Düşük Alaka
+Semantic Similarity	Anlamsal Benzerlik
+Closest Semantically Similar Address	Anlamca En Yakın Adres
+Semantic Similarity Score	Anlamsal Benzerlik Puanı
+No. Semantically Similar	Anlamca Benzer Sayısı
+Semantic Relevance Score	Anlamsal Alaka Puanı
+Finds pages with nearly the same content, and compares their embeddings.	İçeriği neredeyse aynı olan sayfaları bulur ve gömmelerini karşılaştırır.
+Enable Embeddings	Gömmeleri Etkinleştir
+The embeddings come from a prompt of that kind in Configuration > API Access > AI.	Gömmeler, Yapılandırma > API Erişimi > Yapay Zeka bölümündeki bu türden bir istemden gelir.
+Embedding Prompt	Gömme İstemi
+Enable Semantic Similarity	Anlamsal Benzerliği Etkinleştir
+Find pages that say much the same, even in other words.	Başka sözcüklerle bile olsa büyük ölçüde aynı şeyi anlatan sayfaları bulur.
+Semantic Similarity Threshold	Anlamsal Benzerlik Eşiği
+Only Check Indexable Pages for Semantic Similarity	Anlamsal Benzerlikte Yalnızca Dizine Eklenebilir Sayfaları Denetle
+Ignore Paginated Pages for Semantic Similarity	Anlamsal Benzerlikte Sayfalanmış Sayfaları Yok Say
+Leaves out page 2 and later of a series.	Bir dizinin 2. ve sonraki sayfalarını dışarıda bırakır.
+Embedding Filter Rules	Gömme Filtre Kuralları
+Pages whose URL matches the first expression are compared only with those that match the second. The first rule that matches a page counts.	URL'si ilk ifadeyle eşleşen sayfalar yalnızca ikinciyle eşleşenlerle karşılaştırılır. Bir sayfayla eşleşen ilk kural geçerlidir.
+Other Regex	Diğer Regex
+No filter rules configured	Yapılandırılmış filtre kuralı yok
+Enable Low Relevance	Düşük Alakayı Etkinleştir
+Find pages far from the average of the site's pages.	Sitenin sayfalarının ortalamasından uzak sayfaları bulur.
+Low Relevance Threshold	Düşük Alaka Eşiği
+Only Check Indexable Pages for Low Relevance	Düşük Alakada Yalnızca Dizine Eklenebilir Sayfaları Denetle
+Ignore Paginated Pages for Low Relevance	Düşük Alakada Sayfalanmış Sayfaları Yok Say
+Compare pages by what they mean, with the embeddings an AI prompt makes of them. The Content tab shows pages that are alike and pages far from the site's subject. A change applies to the results at once, without a new crawl.	Sayfaları, bir yapay zeka isteminin ürettiği gömmelerle anlamlarına göre karşılaştır. İçerik sekmesi birbirine benzeyen ve sitenin konusundan uzak olan sayfaları gösterir. Bir değişiklik, yeni tarama gerekmeden sonuçlara hemen uygulanır.
+Add a prompt of the kind Embeddings in Configuration > API Access > AI	Yapılandırma > API Erişimi > Yapay Zeka bölümünde Gömmeler türünde bir istem ekle
+Choose an embedding prompt	Bir gömme istemi seç
+A threshold is out of its range	Bir eşik izin verilen aralığın dışında
+Filter rule {0} needs two valid regular expressions	{0}. filtre kuralına iki geçerli düzenli ifade gerekiyor
+Turn on {0} in Configuration > Content > Embeddings to fill this filter.	Bu filtreyi doldurmak için Yapılandırma > İçerik > Gömmeler bölümünde {0} seçeneğini aç.
+Comparing the pages' embeddings...	Sayfaların gömmeleri karşılaştırılıyor...
+No semantically similar pages found	Anlamca benzer sayfa bulunamadı
+Open Closest Address in Browser	En Yakın Adresi Tarayıcıda Aç
+These pages say much the same as another, measured by their embeddings, even where the words differ. They may compete for the same searches.	Bu sayfalar, gömmelerine göre, sözcükler farklı olsa bile başka bir sayfayla büyük ölçüde aynı şeyi anlatıyor. Aynı aramalar için birbirleriyle yarışabilirler.
+Compare each page with its closest match in the Duplicate Details tab below. Join pages that answer the same question, or give each its own subject; closely related pages can stay and link to each other.	Her sayfayı alttaki Yinelenen Ayrıntılar sekmesinde en yakın eşiyle karşılaştır. Aynı soruyu yanıtlayan sayfaları birleştir veya her birine kendi konusunu ver; yakından ilişkili sayfalar kalabilir ve birbirine bağlantı verebilir.
+These pages are far from what the rest of the site is about, measured by their embeddings.	Bu sayfalar, gömmelerine göre, sitenin geri kalanının konusundan uzak.
+Check that each one belongs on the site. Rewrite or remove pages that are off topic; some, such as a privacy policy, are fine as they are.	Her birinin siteye ait olduğunu kontrol et. Konu dışı sayfaları yeniden yaz veya kaldır; gizlilik politikası gibi bazı sayfalar olduğu gibi kalabilir.
+General Settings	Genel Ayarlar
+No page selected	Sayfa seçilmedi
+Several pages selected	Birden çok sayfa seçildi

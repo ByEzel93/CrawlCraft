@@ -52,8 +52,6 @@ pub struct PageRow<'a> {
     /// How deep in the tree (0 for a top-level page).
     pub depth: usize,
     pub chosen: bool,
-    /// Built in this version; a page that isn't is greyed out.
-    pub available: bool,
     /// The page has something to fix.
     pub error: bool,
     /// The page differs from the defaults.
@@ -81,7 +79,7 @@ pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
     } else if resp.hovered() {
         p.rect_filled(pill, Theme::ROW_RADIUS, Theme::c().page_row_hover);
     }
-    let color = if row.available || row.chosen { Theme::c().text } else { Theme::c().text_disabled };
+    let color = Theme::c().text;
     let x = rect.left() + 6.0 + 14.0 * row.depth as f32;
     let arrow = Rect::from_min_size(pos2(x, rect.top()), vec2(14.0, rect.height()));
     match row.group {
@@ -275,7 +273,9 @@ pub fn number_with<T: egui::emath::Numeric>(ui: &mut Ui, label: &str, help: &str
 /// A number field whose tooltip gives its range.
 pub fn spin<T: egui::emath::Numeric>(ui: &mut Ui, v: &mut T, range: std::ops::RangeInclusive<T>) -> egui::Response {
     let tip = tr("Range: {0} to {1}").replace("{0}", &range.start().to_f64().to_string()).replace("{1}", &range.end().to_f64().to_string());
-    ui.add_sized([Theme::NUMBER_FIELD, 22.0], egui::DragValue::new(v).range(range)).on_hover_text(tip)
+    // A pixel is a hundredth of a range as small as a threshold's, and one of anything else.
+    let speed = if range.end().to_f64() - range.start().to_f64() <= 1.0 { 0.01 } else { 1.0 };
+    ui.add_sized([Theme::NUMBER_FIELD, 22.0], egui::DragValue::new(v).speed(speed).range(range)).on_hover_text(tip)
 }
 
 /// A setting whose control is a drop-down or anything else: name on the left, `control` right.
@@ -332,11 +332,6 @@ pub fn note(ui: &mut Ui, kind: Note, text: &str, add: impl FnOnce(&mut Ui)) {
         });
     });
     ui.add_space(14.0);
-}
-
-/// The note on a page this version doesn't have yet.
-pub fn not_yet(ui: &mut Ui) {
-    note(ui, Note::Warning, &tr(crate::widgets::NOT_YET), |_| {});
 }
 
 /// The footer's status line: valid, or how many errors, listed on hover.

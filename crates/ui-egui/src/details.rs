@@ -100,6 +100,9 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     if language {
         crate::proofing_panes::toolbar(shell, ui, &urls);
     }
+    if shell.detail_tab == DetailTab::DuplicateDetails {
+        crate::duplicate_pane::toolbar(shell, ui);
+    }
     if let Some(table) = table {
         crate::link_panes::toolbar(shell, ui, table);
     }
@@ -119,6 +122,7 @@ pub(crate) fn export(shell: &mut Shell, tab: DetailTab, urls: &[String]) {
         let view = shell.links.view(table);
         shell.run(Command::ExportLinks { table, urls, view, path });
     } else if let Some(table) = detail_table(tab) {
+        let table = if table == DetailTable::Duplicates && shell.duplicates.similar { DetailTable::Similar } else { table };
         let path = shell.export_path(table.id(), "csv");
         shell.run(Command::ExportDetails { table, urls, path });
     } else if tab == DetailTab::SpellingDetails {
@@ -134,6 +138,7 @@ pub(crate) fn export(shell: &mut Shell, tab: DetailTab, urls: &[String]) {
 pub(crate) fn columns(shell: &Shell, place: Place) -> (Vec<&'static str>, &'static str) {
     let tab = match place {
         Place::Tab(tab) => tab,
+        Place::Similar => return (reports::SIMILAR_HEADERS.to_vec(), "Closest Semantically Similar Address"),
         Place::Anchors(tab) => {
             let table = link_table(tab).unwrap_or(LinkTable::Inlinks);
             return (crawlcraft_engine::links::anchor_headers(table).to_vec(), "Anchor Text");
@@ -334,6 +339,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         2 => vec![260.0, 900.0],
         _ if shell.detail_tab == DetailTab::SpellingDetails => vec![80.0, 130.0, 330.0, 220.0, 260.0, 120.0, 300.0],
         3 => vec![500.0, 160.0, 120.0],
+        _ if names == reports::SIMILAR_HEADERS => vec![180.0, 180.0, 150.0, 120.0, 150.0],
         _ if shell.detail_tab == DetailTab::DuplicateDetails => vec![180.0, 180.0, 85.0, 120.0, 150.0, 130.0],
         _ if shell.detail_tab == DetailTab::ChromeConsoleLog => vec![170.0, 380.0, 110.0, 190.0, 240.0, 240.0],
         6 => vec![240.0, 90.0, 170.0, 100.0, 130.0, 170.0],
@@ -413,6 +419,7 @@ fn why_none(shell: &mut Shell, has_url: bool) -> String {
     let not_kept = shell.session.with_data(|d| urls.iter().filter_map(|u| d.get(u)).all(|r| !r.has(Item::Cookies)));
     match shell.detail_tab {
         DetailTab::SpellingDetails => crate::proofing_panes::why_none(shell),
+        DetailTab::DuplicateDetails if shell.duplicates.similar => crate::duplicate_pane::why_none(shell),
         DetailTab::DuplicateDetails => tr("No duplicate content found"),
         DetailTab::Cookies if not_kept => tr("Cookies weren't kept. Turn them on in Configuration > Crawl > Extraction."),
         DetailTab::Cookies => tr("No cookies found"),
@@ -469,7 +476,8 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
         return crate::proofing_panes::menu(shell, ui, &picked);
     }
     if let (DetailTab::DuplicateDetails, Rows::Shared(found)) = (shell.detail_tab, rows) {
-        for (col, label) in [(0, "Open Address in Browser"), (1, "Open Duplicate Address in Browser")] {
+        let other = if shell.duplicates.similar { "Open Closest Address in Browser" } else { "Open Duplicate Address in Browser" };
+        for (col, label) in [(0, "Open Address in Browser"), (1, other)] {
             if ui.button(tr(label)).clicked() {
                 let urls = picked.iter().filter_map(|&r| found.get(r)?.get(col).cloned());
                 shell.open_pages(ui.ctx(), distinct(urls));

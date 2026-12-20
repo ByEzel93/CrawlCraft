@@ -378,6 +378,14 @@ impl Comparison {
         Comparison { words, rows, prose: true, sides: [a, b].map(|side| side.into_iter().map(str::to_string).collect()), cut: Default::default() }
     }
 
+    /// Two texts in full beside each other, with nothing marked.
+    pub fn beside(texts: [&str; 2]) -> Self {
+        let mut sides = texts.map(|text| text.lines().map(str::to_string).collect::<Vec<_>>());
+        let lines = sides.iter().map(Vec::len).max().unwrap_or_default();
+        sides.iter_mut().for_each(|side| side.resize(lines, String::new()));
+        Comparison { words: Default::default(), rows: (0..lines).map(|i| compare::Row::Same(i, i)).collect(), prose: true, sides, cut: Default::default() }
+    }
+
     /// The width of one side of a comparison drawn in `width`.
     pub fn side_width(width: f32) -> f32 {
         (width - 14.0) / 2.0

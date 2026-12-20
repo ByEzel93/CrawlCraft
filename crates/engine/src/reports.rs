@@ -251,6 +251,7 @@ pub enum DetailTable {
     Cookies,
     Console,
     Duplicates,
+    Similar,
     StructuredData,
     Accessibility,
 }
@@ -265,6 +266,7 @@ impl DetailTable {
             DetailTable::Cookies => "cookies",
             DetailTable::Console => "chrome_console_log",
             DetailTable::Duplicates => "duplicates",
+            DetailTable::Similar => "semantic_similarity",
             DetailTable::StructuredData => "structured_data_details",
             DetailTable::Accessibility => "accessibility_details",
         }
@@ -280,6 +282,7 @@ impl DetailTable {
             DetailTable::Cookies => cookies_of(pages()),
             DetailTable::Console => console_of(pages(), false),
             DetailTable::Duplicates => duplicates(d, options, urls, usize::MAX),
+            DetailTable::Similar => similar(d, options, urls),
             DetailTable::StructuredData => structured_items(d, |r| urls.contains(&r.address)),
             DetailTable::Accessibility => accessibility_of(&pages().collect::<Vec<_>>()),
         }
@@ -460,6 +463,19 @@ pub fn duplicates(d: &CrawlData, options: &AnalysisOptions, urls: &[String], mos
     let same = same.into_iter().map(|p| row(p, 1.0, "Exact Duplicates"));
     let near = near.into_iter().map(|(alike, p)| row(p, alike, "Near Duplicates"));
     Table { rows: same.chain(near).take(most).collect(), ..Table::new(&DUPLICATE_HEADERS) }
+}
+
+pub const SIMILAR_HEADERS: [&str; 5] = ["Address", "Closest Semantically Similar Address", "Semantic Similarity Score", "Indexability", "Indexability Status"];
+
+/// The pages alike in meaning to each of `urls`, the closest first. The indexability is the other's.
+pub fn similar(d: &CrawlData, options: &AnalysisOptions, urls: &[String]) -> Table {
+    let mut t = Table::new(&SIMILAR_HEADERS);
+    for (page, others) in options.embeddings.similar_to(&d.records, urls) {
+        t.rows.extend(others.into_iter().map(|(other, score)| {
+            vec![page.address.clone(), other.address.clone(), format!("{score:.6}"), other.indexability.label().into(), other.indexability_status.clone()]
+        }));
+    }
+    t
 }
 
 /// Builds `report` from the crawl.

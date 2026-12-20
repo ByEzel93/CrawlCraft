@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher as _, RandomState};
 use std::io::Read as _;
+use std::io::Write as _;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -108,6 +109,24 @@ impl CrawlData {
         if let Some(r) = self.index.get(url).and_then(|&i| self.records.get_mut(i)) {
             how(r);
             self.generation += 1;
+        }
+    }
+
+    /// Adds a page, in place of its earlier row if it has one.
+    fn put(&mut self, record: PageRecord) {
+        if let Some(old) = self.index.get(&record.address).and_then(|&i| self.records.get_mut(i)) {
+            *old = record;
+            return;
+        }
+        self.index.insert(record.address.clone(), self.records.len());
+        self.records.push(record);
+    }
+
+    /// Takes out a page's row, if it has one.
+    fn drop_row(&mut self, url: &str) {
+        if let Some(at) = self.index.remove(url) {
+            self.records.remove(at);
+            self.index.values_mut().filter(|i| **i > at).for_each(|i| *i -= 1);
         }
     }
 
@@ -222,6 +241,8 @@ pub(crate) struct Shared {
     passwords_asked: HashSet<String>,
     /// The Crawl Analysis steps that ran on these results; `None` before it has run.
     pub(crate) analysed: Option<BTreeSet<Step>>,
+    /// URLs queued to be crawled again. Their old rows stay until the new ones are read.
+    replacing: HashSet<String>,
 }
 
 /// How often a site in trouble is asked for its robots.txt before the crawl goes on without one.
@@ -235,7 +256,7 @@ impl Shared {
         *n
     }
 
-    fn new(config: CrawlConfig) -> Shared {
+    pub(crate) fn new(config: CrawlConfig) -> Shared {
         Shared {
             data: CrawlData::default(),
             queue: Frontier::default(),
@@ -277,6 +298,7 @@ impl Shared {
             passwords_wanted: VecDeque::new(),
             passwords_asked: HashSet::new(),
             analysed: None,
+            replacing: HashSet::new(),
         }
     }
 
@@ -346,6 +368,7 @@ impl Shared {
             self.end();
             self.pagespeed.dismiss();
             self.ai.all().for_each(crate::requests::Queue::dismiss);
+            self.replacing.clear();
             self.state = SpiderState::Idle;
         }
         self.state == SpiderState::Idle
@@ -661,6 +684,7 @@ impl Session {
                     let mut s = self.lock();
                     s.state = SpiderState::Idle;
                     s.queue.clear();
+                    s.replacing.clear();
                     s.ended = Some(Instant::now());
                     return Err(e);
                 }
@@ -752,8 +776,14 @@ impl Session {
         if s.state != SpiderState::Idle {
             s.end();
         }
+        // A pause that the stop ends is over at the stop, as resume() would have it.
+        let ended = s.ended.unwrap_or_else(Instant::now);
+        if let Some(p) = s.paused_at.take() {
+            s.paused_for += ended.duration_since(p);
+        }
         s.state = SpiderState::Idle;
         s.queue.clear();
+        s.replacing.clear();
         s.in_flight = 0;
     }
 
@@ -826,15 +856,19 @@ impl Session {
                 return Err("There is no crawl to crawl URLs again in".into());
             }
             s.take_settings()?;
-            let jobs: Vec<Job> = addresses
-                .iter()
-                .filter_map(|a| s.data.crawled(a))
+            let mut jobs: Vec<Job> = Vec::new();
+            for a in addresses {
+                let Some(r) = s.data.crawled(a) else { continue };
                 // A malformed address can't be requested; its row (and the reason) stays as is.
-                .filter(|r| Url::parse(&r.address).is_ok())
-                .map(|r| Job { url: r.address.clone(), role: Role::Page, depth: r.crawl_depth, internal: r.internal, explore: true, hops: 0, tries: 0 })
-                .collect();
-            let gone: HashSet<&str> = jobs.iter().map(|j| j.url.as_str()).collect();
-            take_out(&mut s.data, &gone);
+                // One already queued to be crawled again is left to that crawl.
+                if Url::parse(&r.address).is_err() || s.replacing.contains(&r.address) {
+                    continue;
+                }
+                let job = Job { url: r.address.clone(), role: Role::Page, depth: r.crawl_depth, internal: r.internal, explore: true, hops: 0, tries: 0 };
+                // The old rows stay until the new ones are read, so a stop or a browser that won't start loses nothing.
+                s.replacing.insert(job.url.clone());
+                jobs.push(job);
+            }
             for j in &jobs {
                 s.throttle.forget(Some(host_of(&j.url)));
             }
@@ -1316,7 +1350,8 @@ fn fill(
     if !r.is_html() || f.body_error.is_some() {
         archive(shared, config, url, r.is_html(), f.status, body_of(&f));
     }
-    r.x_robots_tag = r.header("x-robots-tag").map(str::to_string);
+    let robots: Vec<&str> = r.header_lines("x-robots-tag").collect();
+    r.x_robots_tag = (!robots.is_empty()).then(|| robots.join(", "));
     r.last_modified = r.header("last-modified").map(str::to_string);
     if (300..400).contains(&r.status_code) {
         r.redirect_url = r.header("location").and_then(|l| urls::resolve(url, l)).map(|u| u.to_string());
@@ -1622,7 +1657,7 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
         out.links.push(LinkRecord::declared(&from, redirect, LinkKind::Redirect));
     }
     // A refresh sends on like a redirect does.
-    let header = record.header("refresh").map(str::to_string);
+    let header = record.http_refresh().map(str::to_string);
     for (value, kind) in [(&record.meta_refresh, LinkKind::MetaRefresh), (&header, LinkKind::HttpRefresh)] {
         let target = value.as_deref().and_then(crawlcraft_core::tabs::refresh_target);
         let Some(u) = target.and_then(|t| record.base().and_then(|b| urls::resolve(&b, t))).map(|u| rules.rewrite(&u)) else { continue };
@@ -1732,6 +1767,11 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
 
 /// Folds one fetched URL into the crawl and queues what it links to.
 fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start: &Url) {
+    if s.replacing.remove(&job.url) {
+        // The new row has been read, so the old one's links go now; `put` writes over the row itself.
+        s.data.links.retain(|l| l.from != job.url);
+        s.data.left_out.retain(|r| r.address != job.url);
+    }
     let Outcome { mut record, scanned, sitemap } = outcome;
     let rules = s.rules.clone();
     let from = record.address.clone();
@@ -1793,6 +1833,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     }
     if left_out {
         // Crawled and followed (or blocked), but the settings leave it out of the results.
+        s.data.drop_row(&record.address);
         s.data.left_out.push(record);
         s.data.generation += 1;
         s.finished.push_back(Instant::now());
@@ -1800,9 +1841,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     }
     crate::pagespeed::offer(s, &record);
     crate::ai::offer(s, &record, config);
-    let idx = s.data.records.len();
-    s.data.index.insert(record.address.clone(), idx);
-    s.data.records.push(record);
+    s.data.put(record);
     s.data.generation += 1;
     s.finished.push_back(Instant::now());
 }
@@ -1913,11 +1952,26 @@ fn save_response(shared: &Mutex<Shared>, folder: &str, path: &std::path::Path, u
 /// Writes a file and the folders it's in. It's written beside its place and then moved there, so an
 /// earlier copy stays whole until the new one is.
 pub(crate) fn write_whole(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| replace_file(path, |f| f.write_all(bytes))).map_err(|e| e.to_string())
+}
+
+/// Writes `path` through `write`, which gets a buffered writer for a file beside it. The file is
+/// synced and then moved over `path`, so an earlier copy stays whole until the new one is complete.
+/// A failed write removes the file beside it.
+pub(crate) fn replace_file<T>(path: &std::path::Path, write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> std::io::Result<T>) -> std::io::Result<T> {
     let part = path.with_extension(format!("{}.part", path.extension().and_then(|e| e.to_str()).unwrap_or("")));
-    path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&part, bytes)).and_then(|()| std::fs::rename(&part, path)).map_err(|e| {
+    let result = (|| -> std::io::Result<T> {
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&part)?);
+        let out = write(&mut f)?;
+        f.flush()?;
+        f.get_ref().sync_all()?;
+        std::fs::rename(&part, path)?;
+        Ok(out)
+    })();
+    if result.is_err() {
         let _ = std::fs::remove_file(&part);
-        e.to_string()
-    })
+    }
+    result
 }
 
 /// Whether the Respect noindex, Canonicals or Next/Prev switches leave this page out of the
@@ -2074,6 +2128,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_failed_write_leaves_the_earlier_file_whole() {
+        use std::io::Write as _;
+        let path = std::env::temp_dir().join(format!("crawlcraft-replace-{}.csv", std::process::id()));
+        std::fs::write(&path, "old\n").expect("write");
+        let failed: std::io::Result<()> = replace_file(&path, |f| {
+            writeln!(f, "new")?;
+            Err(std::io::Error::other("disk full"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "old\n");
+        assert!(!path.with_extension("csv.part").exists());
+        assert!(replace_file(&path, |f| writeln!(f, "new")).is_ok());
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "new\n");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn a_changed_report_setting_counts_at_once_during_a_crawl() {
         let mut s = Session::default();
         s.lock().state = SpiderState::Active;
@@ -2149,5 +2220,24 @@ mod tests {
         s.set_config(c);
         assert_eq!(over(&mut s), 1);
         assert_ne!(s.view_generation(), before, "so the tables filter again too");
+    }
+
+    #[test]
+    fn a_crawl_stopped_while_paused_keeps_its_clock_on_a_re_spider() {
+        let mut s = Session::default();
+        {
+            let mut g = s.lock();
+            g.state = SpiderState::Active;
+            g.started = Some(Instant::now() - Duration::from_secs(30));
+        }
+        s.pause();
+        s.lock().paused_at = Some(Instant::now() - Duration::from_secs(10));
+        s.stop();
+        s.lock().reopen();
+        assert!(s.lock().paused_at.is_none(), "the pause ended with the stop");
+        let before = s.progress().elapsed_secs;
+        assert!(before >= 20, "the 10 seconds paused are not counted");
+        std::thread::sleep(Duration::from_millis(1100));
+        assert!(s.progress().elapsed_secs > before, "the clock runs on in the next run");
     }
 }

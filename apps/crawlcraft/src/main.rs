@@ -366,6 +366,31 @@ fn app_icon() -> Option<egui::IconData> {
 
 #[cfg(test)]
 mod tests {
+    // The packaging sources, as text. A release build can't run in a unit test, so these guard
+    // what the scripts and the workflow ship: NOTICE travels with every licence text.
+    const MACOS_BUNDLE: &str = include_str!("../../../scripts/macos-bundle.sh");
+    const DMG_SETTINGS: &str = include_str!("../../../packaging/macos/dmg/settings.py");
+    const LINUX_PACKAGE: &str = include_str!("../../../scripts/linux-package.sh");
+    const RELEASE: &str = include_str!("../../../.github/workflows/release.yml");
+
+    #[test]
+    fn every_archive_ships_notice_with_the_licences() {
+        let sources = [("macos-bundle.sh", MACOS_BUNDLE), ("settings.py", DMG_SETTINGS), ("linux-package.sh", LINUX_PACKAGE), ("release.yml", RELEASE)];
+        for (name, source) in sources {
+            let licence_lines: Vec<&str> = source.lines().filter(|line| line.contains("LICENSE-APACHE")).collect();
+            assert!(!licence_lines.is_empty(), "{name} ships no licence text");
+            for line in licence_lines {
+                assert!(line.contains("NOTICE") && line.contains("LICENSE-MIT"), "{name} ships a licence without NOTICE: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn deb_installs_a_copyright_file() {
+        assert!(LINUX_PACKAGE.contains("usr/share/doc/crawlcraft/copyright"));
+    }
+    }
+
     /// Release builds take these from the file, so a missing one is found here rather than in Finder.
     #[test]
     fn info_plist_declares_its_versions() {

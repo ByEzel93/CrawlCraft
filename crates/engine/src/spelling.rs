@@ -97,8 +97,20 @@ pub fn uninstall(tag: &str) -> Result<(), String> {
 /// Words accepted in every crawl, by language (`en`).
 pub type Dictionary = BTreeMap<String, Vec<String>>;
 
-pub fn dictionary() -> Dictionary {
-    app_folder().and_then(|f| std::fs::read_to_string(f.join(DICTIONARY)).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+/// The person's dictionary. No file yet is an empty one; a file that can't be read or parsed is an error,
+/// so that saving can't write over it.
+pub fn dictionary() -> Result<Dictionary, String> {
+    let path = app_folder().ok_or("There is no folder for the app's files")?.join(DICTIONARY);
+    read_dictionary(&path)
+}
+
+/// The dictionary in `path`, as [`dictionary`] reads it.
+fn read_dictionary(path: &Path) -> Result<Dictionary, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{} can't be read: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Dictionary::new()),
+        Err(e) => Err(format!("{} can't be read: {e}", path.display())),
+    }
 }
 
 pub fn save_dictionary(words: &Dictionary) -> Result<(), String> {
@@ -144,7 +156,8 @@ impl Checker {
             return Checker::default();
         }
         ready();
-        let dictionary = dictionary();
+        // A dictionary that can't be read only means fewer words accepted here; nothing is written.
+        let dictionary = dictionary().unwrap_or_default();
         let accepted = config
             .ignored
             .keys()
@@ -256,4 +269,20 @@ pub fn missing(records: &[PageRecord]) -> Vec<(String, usize, Option<&'static st
     let download =
         |tag: &str| index().and_then(|i| i.pack(tag).or_else(|| i.packs.iter().find(|p| primary(&p.locale) == primary(tag)))).map(|p| p.locale.as_str());
     pages.into_iter().map(|(tag, n)| (tag.to_string(), n, download(tag))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_dictionary_is_an_error_not_an_empty_one() {
+        let dir = std::env::temp_dir().join(format!("crawlcraft-dictionary-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join(DICTIONARY);
+        assert_eq!(read_dictionary(&path), Ok(Dictionary::new()));
+        std::fs::write(&path, b"{\"en\": [\"crawlcraft\"").expect("write");
+        assert!(read_dictionary(&path).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

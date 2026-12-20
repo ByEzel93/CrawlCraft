@@ -41,7 +41,7 @@ tree() {
     install -Dm644 "$d/apps/crawlcraft.png" "$p/share/icons/hicolor/$size/apps/$id.png"
   done
   install -Dm644 "$root/assets/app-icon/crawlcraft.svg" "$p/share/icons/hicolor/scalable/apps/$id.svg"
-  for f in README.md LICENSE-MIT LICENSE-APACHE; do
+  for f in README.md LICENSE-MIT LICENSE-APACHE NOTICE; do
     install -Dm644 "$root/$f" "$p/share/doc/crawlcraft/$f"
   done
 }
@@ -53,6 +53,23 @@ tar -C "$work" -czf "$out/$name.tar.gz" "$name"
 # .deb
 deb="$work/deb"
 tree "$deb/usr"
+# Debian's copyright file goes where lintian looks for it: a DEP-5 header, then the NOTICE and licence texts.
+copyright="$deb/usr/share/doc/crawlcraft/copyright"
+cat > "$copyright" <<EOF
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: CrawlCraft
+Source: https://github.com/ByEzel93/CrawlCraft
+
+Files: *
+Copyright: CrawlCraft contributors
+License: MIT OR Apache-2.0
+
+The full texts of the NOTICE file and the licences follow.
+EOF
+for f in NOTICE LICENSE-MIT LICENSE-APACHE; do
+  printf '\n----- %s -----\n' "$f" >> "$copyright"
+  cat "$root/$f" >> "$copyright"
+done
 size=$(du -sk "$deb/usr" | cut -f1)
 mkdir -p "$deb/DEBIAN"
 cat > "$deb/DEBIAN/control" <<EOF

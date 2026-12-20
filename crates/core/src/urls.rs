@@ -26,26 +26,20 @@ pub struct UrlList {
     pub invalid: Vec<String>,
 }
 
-/// Reads a URL list: one URL a line, or lines of a CSV/TSV export, where every `http(s)://` cell
-/// counts. A line that is a single bare host ("example.com") is read as `https://`. Blank lines and
-/// `#` comments are skipped; repeats are counted and dropped.
+/// Reads a URL list: one URL a line, its `,` and `;` included, or lines of a CSV/TSV export, where
+/// every `http(s)://` cell counts. The text is an export when a line has cells but no URL (its
+/// headings) or opens with a quote; a file named as one goes through [`list_file_text`] first. A line that
+/// is a single bare host ("example.com") is read as `https://`. Blank lines and `#` comments are
+/// skipped; repeats are counted and dropped.
 pub fn read_url_list(text: &str) -> UrlList {
     let mut out = UrlList::default();
     let mut seen = std::collections::HashSet::new();
-    for line in text.lines() {
-        let t = line.trim().trim_start_matches('\u{feff}');
-        if t.is_empty() || t.starts_with('#') {
-            continue;
-        }
-        let cells: Vec<&str> = t
-            .split([',', '\t', ';', ' '])
-            .map(|c| c.trim().trim_matches(['"', '\'']))
-            .filter(|c| {
-                let l = c.to_ascii_lowercase();
-                l.starts_with("http://") || l.starts_with("https://")
-            })
-            .collect();
-        let found: Vec<Url> = if cells.is_empty() {
+    let is_export = list_lines(text).any(|t| t.starts_with('"') || (t.contains([',', '\t', ';']) && url_cells(t).is_empty()));
+    for t in list_lines(text) {
+        let cells = url_cells(t);
+        let found: Vec<Url> = if let Some(u) = whole_url(t).filter(|_| !is_export && cells.len() == 1) {
+            vec![u]
+        } else if cells.is_empty() {
             let single = !t.contains([',', '\t', ';', ' ']);
             if single { parse_start(t).into_iter().collect() } else { Vec::new() }
         } else {
@@ -63,6 +57,46 @@ pub fn read_url_list(text: &str) -> UrlList {
         }
     }
     out
+}
+
+/// The lines of a URL list that say something.
+fn list_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().map(|l| l.trim().trim_start_matches('\u{feff}')).filter(|t| !t.is_empty() && !t.starts_with('#'))
+}
+
+/// The `http(s)://` cells of a line of an export.
+fn url_cells(line: &str) -> Vec<&str> {
+    line.split([',', '\t', ';', ' ']).map(|c| c.trim().trim_matches(['"', '\''])).filter(|c| starts_as_url(c)).collect()
+}
+
+fn starts_as_url(t: &str) -> bool {
+    let has = |p: &str| t.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p));
+    has("http://") || has("https://")
+}
+
+/// The line as one `http(s)` URL, when it has no spaces or tabs: its `,` and `;` belong to the URL
+/// (`?ids=1,2`, `;jsessionid=…`), so it is not split into cells.
+fn whole_url(t: &str) -> Option<Url> {
+    if t.contains([' ', '\t']) || !starts_as_url(t) {
+        return None;
+    }
+    parse_start(t)
+}
+
+/// The text of a list file. Of a `.csv` or `.tsv` it's the `http(s)://` cells, one a line, so that
+/// the cells after a URL aren't read as a part of it.
+pub fn list_file_text(path: &std::path::Path, text: String) -> String {
+    let is_export = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv") || e.eq_ignore_ascii_case("tsv"));
+    if !is_export {
+        return text;
+    }
+    let lines: Vec<String> = list_lines(&text)
+        .map(|t| {
+            let cells = url_cells(t);
+            if cells.is_empty() { t.to_string() } else { cells.join("\n") }
+        })
+        .collect();
+    lines.join("\n")
 }
 
 /// Resolves `href` against `base`, dropping the fragment. Only http(s) results are kept.
@@ -159,7 +193,7 @@ pub fn in_folder(start: &Url, u: &Url) -> bool {
     let path = start.path();
     let (folder, last) = path.split_at(path.rfind('/').map_or(0, |i| i + 1));
     if last.is_empty() || last.contains('.') {
-        u.path().starts_with(folder)
+        u.path().starts_with(folder) || (last.is_empty() && u.path() == folder.trim_end_matches('/'))
     } else {
         u.path().strip_prefix(path).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     }
@@ -275,6 +309,10 @@ mod tests {
             assert!(kept(start, "a.test/blog/a/b") && !kept(start, "a.test/shop/") && !kept(start, "a.test/blogs/x"), "{start}");
         }
         assert!(kept("a.test/blog", "a.test/blog?p=2"));
+        assert!(
+            kept("a.test/blog/", "a.test/blog") && kept("a.test/blog/", "a.test/blog?p=2") && !kept("a.test/blog/", "a.test/blogs"),
+            "the bare folder URL is in a /blog/ folder"
+        );
         assert!(kept("a.test/blog/post.html", "a.test/blog/other") && !kept("a.test/blog/post.html", "a.test/"));
     }
 
@@ -288,6 +326,16 @@ mod tests {
         assert!(got[1].starts_with("https://a.example"));
         assert_eq!(l.duplicates, 1);
         assert_eq!(l.invalid.len(), 1);
+    }
+
+    #[test]
+    fn a_url_with_commas_or_semicolons_is_read_whole() {
+        let got = |text: &str| read_url_list(text).urls.iter().map(key).collect::<Vec<_>>();
+        assert_eq!(got("https://a.test/?ids=1,2\nhttps://a.test/x;jsessionid=abc"), ["https://a.test/?ids=1,2", "https://a.test/x;jsessionid=abc"]);
+        assert_eq!(got("Address,Status Code,Status\nhttps://a.test/x,200,OK"), ["https://a.test/x"], "an export is read by its cells");
+        let file = |name: &str| list_file_text(std::path::Path::new(name), "https://a.test/x,200,OK\na.test".into());
+        assert_eq!(got(&file("list.CSV")), ["https://a.test/x", "https://a.test/"]);
+        assert_eq!(got(&file("list.txt")).len(), 2);
     }
 
     #[test]

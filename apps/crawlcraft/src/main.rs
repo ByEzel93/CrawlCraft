@@ -164,6 +164,22 @@ impl eframe::App for App {
 
 fn main() -> eframe::Result<()> {
     let args = Args::parse();
+    // Screenshot mode keeps its settings, recent lists, usage counts and crawl library in a folder
+    // of its own, so the picture never reads or changes the person's files. The folder is removed at exit.
+    let scratch = if args.screenshot.is_some() {
+        match crawlcraft_engine::private_temp::folder("screenshot") {
+            Ok(dir) => {
+                crawlcraft_engine::library::set_app_folder(dir.clone());
+                Some(dir)
+            }
+            Err(e) => {
+                eprintln!("Couldn't make a folder for the screenshot: {e}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
     crawlcraft_ui_egui::debug_window::note_crashes();
     let quiet = args.screenshot.is_some();
     // The app id names the window to Linux desktops (Wayland app id, X11 class), so it matches
@@ -209,7 +225,8 @@ fn main() -> eframe::Result<()> {
     let crawl = args.crawl || list.is_some();
     let open = args.open.clone().or_else(|| args.file.clone());
     let screenshot = args.screenshot.clone();
-    let check_updates = args.check_updates;
+    // Screenshot mode makes no update check, not even when asked for.
+    let check_updates = args.check_updates && !quiet;
     let right_tab = args.right_tab.as_deref().and_then(|t| crawlcraft_ui_egui::OverviewTab::ALL.into_iter().find(|o| o.title().eq_ignore_ascii_case(t)));
     let lower_tab = args.lower_tab.as_deref().and_then(|t| crawlcraft_ui_egui::DetailTab::ALL.into_iter().find(|o| o.title().eq_ignore_ascii_case(t)));
     let select = args.select.clone();
@@ -235,7 +252,7 @@ fn main() -> eframe::Result<()> {
         Some((_, found)) => found,
         None => None,
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "CrawlCraft",
         options,
         Box::new(move |cc| {
@@ -246,6 +263,10 @@ fn main() -> eframe::Result<()> {
                 }
             }
             let mut shell = Shell::default();
+            if quiet {
+                // No check at start: a picture's run looks for no update.
+                shell.updates.prefs.auto = false;
+            }
             // After the shell: it holds the saved theme and accent the visuals are made from.
             shell.apply_theme(&cc.egui_ctx, true);
             if let Some(t) = tab {
@@ -323,7 +344,11 @@ fn main() -> eframe::Result<()> {
                 title_bar_styled: false,
             }))
         }),
-    )
+    );
+    if let Some(dir) = scratch {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    result
 }
 
 /// The app icon (window, Dock and taskbar). macOS gets the render padded onto Apple's icon grid

@@ -10,7 +10,7 @@ Thank you for helping. Before you start:
 
 ## Checks
 
-Run these before you open a pull request; CI runs them too, on macOS and Windows:
+Run these before you open a pull request; CI runs them too, on macOS, Windows and Linux:
 
 ```sh
 cargo fmt-check

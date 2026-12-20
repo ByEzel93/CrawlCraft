@@ -251,11 +251,11 @@ mod tests {
                 searches_problem(l)
             })
         };
-        let list = vec![search("x")];
+        let list = [search("x")];
         assert_eq!(check(&mut kept, &list[..]), None);
         assert_eq!(check(&mut kept, &list[..]), None);
         assert_eq!(runs.get(), 1, "an unchanged list is not checked again");
-        let broken = vec![CustomSearch { regex: true, ..search("(") }];
+        let broken = [CustomSearch { regex: true, ..search("(") }];
         assert!(check(&mut kept, &broken[..]).is_some(), "an edit is checked at once");
         assert_eq!(runs.get(), 2);
     }

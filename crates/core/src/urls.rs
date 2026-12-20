@@ -275,7 +275,10 @@ mod tests {
             assert!(kept(start, "a.test/blog/a/b") && !kept(start, "a.test/shop/") && !kept(start, "a.test/blogs/x"), "{start}");
         }
         assert!(kept("a.test/blog", "a.test/blog?p=2"));
-        assert!(kept("a.test/blog/", "a.test/blog") && kept("a.test/blog/", "a.test/blog?p=2") && !kept("a.test/blog/", "a.test/blogs"), "the bare folder URL is in a /blog/ folder");
+        assert!(
+            kept("a.test/blog/", "a.test/blog") && kept("a.test/blog/", "a.test/blog?p=2") && !kept("a.test/blog/", "a.test/blogs"),
+            "the bare folder URL is in a /blog/ folder"
+        );
         assert!(kept("a.test/blog/post.html", "a.test/blog/other") && !kept("a.test/blog/post.html", "a.test/"));
     }
 

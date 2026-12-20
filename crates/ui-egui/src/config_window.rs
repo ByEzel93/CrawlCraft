@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use crate::Shell;
-use crate::i18n::tr;
+use crate::i18n::{search_matches, tr};
 use crate::pages_dialog;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::ai::Target;
@@ -521,8 +521,8 @@ fn tree(shell: &mut Shell, ui: &mut Ui, errs: &[(Page, String)]) {
     pages_dialog::search(ui, &mut shell.config_ui.search);
     let now = serde_json::to_value(&shell.config_draft).unwrap_or_default();
     let default = serde_json::to_value(CrawlConfig::default()).unwrap_or_default();
-    let query = shell.config_ui.search.trim().to_lowercase();
-    let matches = |p: Page| query.is_empty() || tr(p.label()).to_lowercase().contains(&query) || p.label().to_lowercase().contains(&query);
+    let query = shell.config_ui.search.trim().to_string();
+    let matches = |p: Page| query.is_empty() || search_matches(&tr(p.label()), &query) || search_matches(p.label(), &query);
     // The rows to draw: (page, depth, Some(open) for a group).
     let mut rows: Vec<(Page, usize, Option<bool>)> = Vec::new();
     for (top, kids) in TREE {
@@ -633,6 +633,7 @@ fn clear_prompt(shell: &mut Shell, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, search_matches_in, tr_in};
 
     #[test]
     fn ok_keeps_a_setting_changed_elsewhere_while_the_dialog_is_open() {
@@ -645,5 +646,11 @@ mod tests {
         let saved = to_save(&shell);
         assert_eq!(saved.sitemap_export.noindex, elsewhere.sitemap_export.noindex, "the change made elsewhere stays");
         assert_eq!(saved.max_body_bytes, shell.config_draft.max_body_bytes, "and the dialog's edit is saved");
+    }
+
+    #[test]
+    fn a_turkish_search_finds_the_content_page() {
+        let label = tr_in(Lang::Turkish, Page::Content.label());
+        assert!(search_matches_in(Lang::Turkish, &label, "içerik"), "{label}");
     }
 }

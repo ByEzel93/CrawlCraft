@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 
-use crate::i18n::tr;
+use crate::i18n::{search_matches, tr};
 use crate::theme::Theme;
 use crate::widgets::{
     TabSpec, bold_text, header_background, header_cell, overflow_button, placeholder, row_rule, search_field, tab_strip, triangle_down, triangle_right,
@@ -67,7 +67,7 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
         ui.data_mut(|d| d.insert_temp(collapsed_id, collapsed.clone()));
     }
     // A search looks in the closed groups too.
-    let needle = shell.overview_search.trim().to_lowercase();
+    let needle = shell.overview_search.trim().to_string();
     let closed = if needle.is_empty() { collapsed.clone() } else { HashSet::new() };
     let mut rows: Vec<TreeRow> = Vec::new();
     let group = |rows: &mut Vec<TreeRow>, depth: usize, label: String, key: &str| {
@@ -140,7 +140,7 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
         }
     }
     if !needle.is_empty() {
-        let lines: Vec<(usize, bool)> = rows.iter().map(|r| (r.depth, r.label.to_lowercase().contains(&needle))).collect();
+        let lines: Vec<(usize, bool)> = rows.iter().map(|r| (r.depth, search_matches(&r.label, &needle))).collect();
         let mut keep = in_tree(&lines).into_iter();
         rows.retain(|_| keep.next().unwrap_or_default());
     }

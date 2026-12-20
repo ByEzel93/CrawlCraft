@@ -65,6 +65,31 @@ fn the_agent_server_writes_inside_its_write_root_and_nowhere_else() {
 }
 
 #[test]
+fn the_agent_server_says_when_a_saving_setting_has_no_folder() {
+    let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-no-folder-{}", std::process::id()));
+    let (read, write) = (dir.join("read"), dir.join("write"));
+    std::fs::create_dir_all(&read).expect("read root");
+    std::fs::create_dir_all(&write).expect("write root");
+    let mut profile = crawlcraft_core::CrawlConfig::default();
+    profile.markdown.save = true;
+    std::fs::write(read.join("profile.json"), profile.to_json()).expect("profile");
+    let replies = mcp(
+        &read,
+        &write,
+        &[
+            ("config_set", serde_json::json!({"settings": {"markdown": {"save": true, "folder": ""}}})),
+            ("config_set", serde_json::json!({"settings": {"markdown": {"save": true, "folder": write.join("notes").display().to_string()}}})),
+            ("config_load", serde_json::json!({"path": "profile.json"})),
+        ],
+    );
+    assert_eq!(replies.len(), 3, "every call is answered: {replies:?}");
+    assert!(!replies[0].0 && replies[0].1.contains("no folder is chosen"), "a saving setting with no folder is reported: {replies:?}");
+    assert!(!replies[1].0 && !replies[1].1.contains("no folder"), "with a folder in the write root there is no warning: {replies:?}");
+    assert!(!replies[2].0 && replies[2].1.contains("no folder is chosen"), "a profile that turns saving on with no folder is reported: {replies:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_agent_server_saves_pages_only_inside_its_write_root() {
     let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-archive-{}", std::process::id()));
     let (read, write) = (dir.join("read"), dir.join("write"));
@@ -99,6 +124,87 @@ fn the_agent_server_saves_pages_only_inside_its_write_root() {
     let now: serde_json::Value = serde_json::from_str(&replies[3].1).expect("settings");
     assert_eq!(now["render"]["archive_folder"], write.join("site").display().to_string(), "and the allowed folder stands: {now}");
     assert!(replies[4].0 && !replies[5].0, "the Markdown folder is held to the same root: {replies:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_agent_server_keeps_the_other_settings_of_a_nested_object() {
+    let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-nested-{}", std::process::id()));
+    let (read, write) = (dir.join("read"), dir.join("write"));
+    std::fs::create_dir_all(&read).expect("read root");
+    std::fs::create_dir_all(&write).expect("write root");
+    let site = write.join("site").display().to_string();
+    let replies = mcp(
+        &read,
+        &write,
+        &[
+            ("config_set", serde_json::json!({"settings": {"thresholds": {"title_over_chars": 70, "high_crawl_depth": 5}}})),
+            ("config_set", serde_json::json!({"settings": {"thresholds": {"title_over_chars": 75}}})),
+            ("config_set", serde_json::json!({"settings": {"render": {"archive": true, "archive_folder": site}}})),
+            ("config_set", serde_json::json!({"settings": {"render": {"mode": serde_json::to_value(crawlcraft_core::Rendering::JavaScript).expect("mode")}}})),
+            ("config_get", serde_json::json!({})),
+        ],
+    );
+    assert_eq!(replies.len(), 5, "every call is answered: {replies:?}");
+    assert!(replies[..4].iter().all(|r| !r.0), "each change is taken: {replies:?}");
+    let now: serde_json::Value = serde_json::from_str(&replies[4].1).expect("settings");
+    assert_eq!(now["thresholds"]["title_over_chars"], 75, "the changed threshold takes the new value: {now}");
+    assert_eq!(now["thresholds"]["high_crawl_depth"], 5, "a threshold left out keeps its value: {now}");
+    assert_eq!(now["render"]["archive"].as_bool(), Some(true), "a render setting left out keeps its value: {now}");
+    assert_eq!(now["render"]["archive_folder"], site, "a render setting left out keeps its value: {now}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_agent_server_reads_only_inside_its_read_root() {
+    let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-read-{}", std::process::id()));
+    let (read, write) = (dir.join("read"), dir.join("write"));
+    std::fs::create_dir_all(&read).expect("read root");
+    std::fs::create_dir_all(&write).expect("write root");
+    std::fs::write(dir.join("outside.json"), crawlcraft_core::CrawlConfig::default().to_json()).expect("profile");
+    std::fs::write(write.join("x.crawlcraft"), "").expect("crawl");
+    let replies = mcp(
+        &read,
+        &write,
+        &[
+            ("config_load", serde_json::json!({"path": dir.join("outside.json").to_string_lossy()})),
+            ("crawl_open", serde_json::json!({"path": "../write/x.crawlcraft"})),
+        ],
+    );
+    assert_eq!(replies.len(), 2, "every call is answered: {replies:?}");
+    assert!(replies[0].0 && replies[1].0, "reads outside the read root are refused: {replies:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_agent_server_exports_every_table_only_inside_its_write_root() {
+    let dir = std::env::temp_dir().join(format!("crawlcraft-mcp-exports-{}", std::process::id()));
+    let (read, write) = (dir.join("read"), dir.join("write"));
+    std::fs::create_dir_all(&read).expect("read root");
+    std::fs::create_dir_all(write.join("library")).expect("library");
+    let to = |name: &str| write.join(name).display().to_string();
+    let replies = mcp(
+        &read,
+        &write,
+        &[
+            ("crawl_list", serde_json::json!({"urls": ["http://127.0.0.1:1/a", "http://127.0.0.1:1/b"]})),
+            ("crawl_wait", serde_json::json!({})),
+            ("export_list", serde_json::json!({"path": to("list.csv")})),
+            ("export_rows", serde_json::json!({"tab": "internal", "urls": ["http://127.0.0.1:1/b"], "path": to("rows.csv")})),
+            ("export_language_errors", serde_json::json!({"path": to("errors.csv")})),
+            ("export_list", serde_json::json!({"path": dir.join("list.csv").display().to_string()})),
+            ("export_segments", serde_json::json!({"path": dir.join("segments.csv").display().to_string()})),
+            ("crawl_library", serde_json::json!({"action": "purge", "folder": to("library"), "days": 30})),
+            ("crawl_library", serde_json::json!({"action": "purge", "folder": to("library")})),
+        ],
+    );
+    assert_eq!(replies.len(), 9, "every call is answered: {replies:?}");
+    assert!(replies[..5].iter().all(|r| !r.0), "{replies:?}");
+    let lines = |name: &str| std::fs::read_to_string(write.join(name)).expect(name).lines().count();
+    assert_eq!((lines("list.csv"), lines("rows.csv")), (3, 2), "the headings and a line for each URL");
+    assert!(write.join("errors.csv").exists());
+    assert!(replies[5].0 && replies[6].0 && !dir.join("list.csv").exists(), "outside the write root is refused: {replies:?}");
+    assert!(!replies[7].0 && replies[8].0, "a purge needs its age: {replies:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

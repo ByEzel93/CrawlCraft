@@ -216,7 +216,7 @@ impl Session {
             }
         };
         if everywhere {
-            let mut d = spelling::dictionary();
+            let mut d = spelling::dictionary()?;
             add(d.entry(language.clone()).or_default());
             spelling::save_dictionary(&d)?;
         }
@@ -266,7 +266,7 @@ fn language_of(tag: &str) -> Result<String, String> {
 /// Takes the errors `right` says aren't any off the pages in `language`; returns how many.
 fn take_off(s: &mut Shared, language: &str, right: impl Fn(&LanguageError) -> bool) -> usize {
     let mut gone = 0;
-    for l in s.data.records.iter_mut().filter_map(|r| r.audit.language.as_deref_mut()).filter(|l| primary(&l.language) == language) {
+    for l in Arc::make_mut(&mut s.data.records).iter_mut().filter_map(|r| r.audit.language.as_deref_mut()).filter(|l| primary(&l.language) == language) {
         let before = l.errors.len();
         l.errors.retain(|e| !right(e));
         gone += before - l.errors.len();
@@ -288,14 +288,15 @@ fn check_again(shared: &Mutex<Shared>, checker: &Checker, state: &Recheck, url: 
         };
         (page, r.rendered_source.clone().or_else(|| r.source.clone()).unwrap_or_default())
     });
-    let found = page.and_then(|(page, html)| checker.check(&page, &html));
+    // A page whose check panics counts as checked with nothing found, so the count still ends.
+    let found = page.and_then(|(page, html)| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| checker.check(&page, &html))).ok().flatten());
     let mut s = lock(shared);
     // The results may be another crawl's by now.
     if state.cancelled.load(Ordering::Relaxed) {
         return;
     }
     if let Some(&i) = s.data.index.get(url)
-        && let Some(r) = s.data.records.get_mut(i)
+        && let Some(r) = Arc::make_mut(&mut s.data.records).get_mut(i)
     {
         r.audit.language = found.map(Box::new);
     }

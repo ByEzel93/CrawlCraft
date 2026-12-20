@@ -173,8 +173,12 @@ fn linux_suffix(arch: &str, kind: LinuxInstall) -> String {
 
 /// This platform's file in `release`.
 pub fn platform_asset(release: &Release) -> Option<&Asset> {
-    let suffix = platform_suffix()?;
-    let name = format!("CrawlCraft-{}{suffix}", release.version);
+    pick(release, platform_suffix().as_deref())
+}
+
+/// The file in `release` named `CrawlCraft-<version><suffix>`, if there is one and `suffix` is known.
+fn pick<'a>(release: &'a Release, suffix: Option<&str>) -> Option<&'a Asset> {
+    let name = format!("CrawlCraft-{}{}", release.version, suffix?);
     release.assets.iter().find(|a| a.name == name)
 }
 
@@ -339,15 +343,7 @@ fn place(file: &Path, dir: &Path, _release: &Release) -> Result<Status, String> 
     if !inner.join("crawlcraft.exe").is_file() {
         return Err("The download has no crawlcraft.exe.".into());
     }
-    for entry in std::fs::read_dir(&inner).map_err(|e| e.to_string())?.flatten() {
-        let dest = target.join(entry.file_name());
-        if dest.exists() {
-            let old = target.join(format!("{}.old", entry.file_name().to_string_lossy()));
-            let _ = std::fs::remove_file(&old);
-            std::fs::rename(&dest, &old).map_err(|e| e.to_string())?;
-        }
-        std::fs::copy(entry.path(), &dest).map_err(|e| e.to_string())?;
-    }
+    swap_in(&inner, &target)?;
     std::process::Command::new(target.join("crawlcraft.exe")).spawn().map_err(|e| e.to_string())?;
     Ok(Status::Restart)
 }
@@ -373,6 +369,57 @@ fn place(file: &Path, _dir: &Path, _release: &Release) -> Result<Status, String>
     }
     std::process::Command::new(&current).spawn().map_err(|e| e.to_string())?;
     Ok(Status::Restart)
+}
+
+/// Puts the files of `inner` in place of the same-named files in `target`. Every new copy is staged
+/// beside its old file first, and if any step fails the old files are put back as they were.
+#[cfg(any(windows, test))]
+fn swap_in(inner: &Path, target: &Path) -> Result<(), String> {
+    let names: Vec<std::ffi::OsString> = std::fs::read_dir(inner).map_err(|e| e.to_string())?.flatten().map(|e| e.file_name()).collect();
+    let mut staged = Vec::new();
+    for name in &names {
+        let new = target.join(format!("{}.new", name.to_string_lossy()));
+        staged.push(new.clone());
+        if let Err(e) = std::fs::copy(inner.join(name), &new) {
+            remove_files(&staged);
+            return Err(e.to_string());
+        }
+    }
+    // Each original is renamed to `.old` and its staged copy moved into its place; `aside` and `placed` record what to undo.
+    let mut aside = Vec::new();
+    let mut placed = Vec::new();
+    let mut failure = None;
+    for (name, new) in names.iter().zip(&staged) {
+        let dest = target.join(name);
+        let old = target.join(format!("{}.old", name.to_string_lossy()));
+        if dest.exists() {
+            let _ = std::fs::remove_file(&old);
+            if let Err(e) = std::fs::rename(&dest, &old) {
+                failure = Some(e.to_string());
+                break;
+            }
+            aside.push((dest.clone(), old));
+        }
+        if let Err(e) = std::fs::rename(new, &dest) {
+            failure = Some(e.to_string());
+            break;
+        }
+        placed.push(dest);
+    }
+    let Some(e) = failure else { return Ok(()) };
+    remove_files(&placed);
+    for (dest, old) in aside.iter().rev() {
+        let _ = std::fs::rename(old, dest);
+    }
+    remove_files(&staged);
+    Err(e)
+}
+
+#[cfg(any(windows, test))]
+fn remove_files(paths: &[std::path::PathBuf]) {
+    for path in paths {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// Removes the files a Windows update renamed out of the way (`*.old` beside the program).
@@ -452,18 +499,15 @@ impl Default for Prefs {
 
 impl Prefs {
     pub fn load() -> Prefs {
-        let Some(text) = crate::i18n::settings_file("updates.json").and_then(|p| std::fs::read_to_string(p).ok()) else { return Prefs::default() };
-        let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        let Some(path) = crate::i18n::settings_file("updates.json") else { return Prefs::default() };
+        let (v, _): (serde_json::Value, _) = crate::saved_file::load_json(&path);
         Prefs { auto: v["auto_check"].as_bool().unwrap_or(true), skipped: v["skipped"].as_str().map(str::to_string) }
     }
 
     pub fn save(&self) {
         let Some(path) = crate::i18n::settings_file("updates.json") else { return };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
         let v = serde_json::json!({ "auto_check": self.auto, "skipped": self.skipped });
-        let _ = std::fs::write(path, v.to_string());
+        let _ = crawlcraft_engine::session::write_whole(&path, v.to_string().as_bytes());
     }
 }
 
@@ -602,15 +646,17 @@ mod tests {
             "CrawlCraft-0.2.0-linux-aarch64.rpm",
             "CrawlCraft-0.2.0-linux-x86_64.tar.gz",
         ];
+        let r = release("v0.2.0", &names);
         for (arch, kind, want) in [
             ("x86_64", LinuxInstall::AppImage, names[0]),
             ("x86_64", LinuxInstall::Deb, names[1]),
             ("aarch64", LinuxInstall::Rpm, names[2]),
             ("x86_64", LinuxInstall::Tar, names[3]),
         ] {
-            let picked: Vec<_> = names.iter().filter(|n| n.ends_with(&linux_suffix(arch, kind))).collect();
-            assert_eq!(picked, [&want], "{arch} {kind:?}");
+            let picked = pick(&r, Some(linux_suffix(arch, kind).as_str())).map(|a| a.name.as_str());
+            assert_eq!(picked, Some(want), "{arch} {kind:?}");
         }
+        assert!(pick(&r, None).is_none());
     }
 
     #[test]
@@ -661,5 +707,26 @@ mod tests {
             assert_eq!(picked, Some("CrawlCraft-0.2.0-windows-x64.zip"));
         }
         assert!(platform_asset(&release("v0.3.0", &["CrawlCraft-0.2.0-macos-universal.dmg", "CrawlCraft-0.2.0-windows-x64.zip"])).is_none());
+    }
+
+    #[test]
+    fn a_failed_windows_update_puts_the_old_files_back() {
+        let base = std::env::temp_dir().join(format!("crawlcraft-swap-{}", std::process::id()));
+        let (inner, target) = (base.join("inner"), base.join("target"));
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(inner.join("crawlcraft.exe"), "new program").unwrap();
+        std::fs::write(inner.join("lib.dll"), "new library").unwrap();
+        std::fs::write(target.join("crawlcraft.exe"), "old program").unwrap();
+        std::fs::write(target.join("lib.dll"), "old library").unwrap();
+        // A folder where lib.dll's new copy has to go makes one of the copies fail, whichever comes first.
+        std::fs::create_dir(target.join("lib.dll.new")).unwrap();
+        assert!(swap_in(&inner, &target).is_err());
+        assert_eq!(std::fs::read_to_string(target.join("crawlcraft.exe")).unwrap(), "old program");
+        assert_eq!(std::fs::read_to_string(target.join("lib.dll")).unwrap(), "old library");
+        assert!(!target.join("crawlcraft.exe.new").exists());
+        assert!(!target.join("crawlcraft.exe.old").exists());
+        assert!(!target.join("lib.dll.old").exists());
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

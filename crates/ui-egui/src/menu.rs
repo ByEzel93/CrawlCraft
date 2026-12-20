@@ -252,19 +252,21 @@ fn sub_off(label: &str, items: &[&str]) -> Entry {
 /// the list is empty.
 fn recent_sub(label: &str, list: List) -> Entry {
     let items = recent::items(list);
-    if items.is_empty() {
-        return sub_off(label, &[]);
-    }
-    sub(label, items.into_iter().enumerate().map(|(i, item)| Entry::Action(item, MenuAction::Recent(list, i), None)).collect())
+    recent_menu(label, items.into_iter().enumerate().map(|(i, item)| Entry::Action(item, MenuAction::Recent(list, i), None)).collect())
 }
 
 /// File › Open Recent: the newest crawls of the library; disabled when it is empty.
 fn library_recent() -> Entry {
     let items = crate::crawls::recent();
-    if items.is_empty() {
-        return sub_off("Open Recent", &[]);
+    recent_menu("Open Recent", items.into_iter().enumerate().map(|(i, (_, label))| Entry::Action(label, MenuAction::LibraryRecent(i), None)).collect())
+}
+
+/// A submenu of `entries`, or a disabled entry when there are none.
+fn recent_menu(label: &str, entries: Vec<Entry>) -> Entry {
+    if entries.is_empty() {
+        return off(label);
     }
-    sub("Open Recent", items.into_iter().enumerate().map(|(i, (_, label))| Entry::Action(label, MenuAction::LibraryRecent(i), None)).collect())
+    sub(label, entries)
 }
 
 /// What the menus show changes with the language, the recently used lists and the crawl library;
@@ -789,4 +791,15 @@ pub fn about(shell: &mut Shell, ctx: &egui::Context) {
         ui.label(tr("A website crawler and on-page audit tool, written in Rust."));
     });
     shell.show_about = open;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_recent_list_is_a_disabled_entry() {
+        assert!(matches!(recent_menu("Open Recent", Vec::new()), Entry::Disabled(_, None)));
+        assert!(matches!(recent_menu("Open Recent", vec![Entry::Separator]), Entry::Sub(..)));
+    }
 }

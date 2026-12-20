@@ -331,7 +331,7 @@ impl Bulk {
             Bulk::Links(TabId::Links, _) => empty_anchors(c),
             Bulk::Links(TabId::Sitemaps, filter) => in_sitemaps(c, filter),
             Bulk::ResponseHeaders => headers(d),
-            Bulk::Cookies => reports::cookies_of(&d.records),
+            Bulk::Cookies => reports::cookies_of(d.records.iter()),
             Bulk::Structured(filter) => reports::structured_items(d, |r| c.shows(TabId::StructuredData, filter, r)),
             Bulk::ExactDuplicates => exact_duplicates(c),
             Bulk::NearDuplicates => near_duplicates(c),
@@ -341,7 +341,7 @@ impl Bulk {
                 let failed = |r: &PageRecord| r.js.iter().flat_map(|j| j.blocked_urls()).map(|u| vec![r.address.clone(), u.clone()]).collect::<Vec<_>>();
                 Table { rows: d.records.iter().flat_map(failed).collect(), ..Table::new(&["Source", "Destination"]) }
             }
-            Bulk::JavaScriptIssues => reports::console_of(&d.records, true),
+            Bulk::JavaScriptIssues => reports::console_of(d.records.iter(), true),
             Bulk::Violations(filter) => violations(c, filter),
             _ => Table::default(),
         }
@@ -535,7 +535,7 @@ fn near_duplicates(c: &Crawl<'_>) -> Table {
         near.entry(&b.address).or_default().push((alike, &a.address));
     });
     let mut t = Table::new(&["Address", "Near Duplicate Address", "Similarity"]);
-    for r in records {
+    for r in records.iter() {
         let mut others = near.remove(r.address.as_str()).unwrap_or_default();
         others.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1)));
         t.rows.extend(others.into_iter().map(|(alike, o)| vec![r.address.clone(), o.to_string(), format!("{:.2}", alike * 100.0)]));
@@ -551,7 +551,7 @@ fn violations(c: &Crawl<'_>, filter: FilterId) -> Table {
     };
     let mut t = Table::new(&["Issue", "Address", "Guidelines", "Elements"]);
     for (i, rule) in a11y::RULES.iter().enumerate().filter(|(i, rule)| wanted(*i as u16, rule.level)) {
-        for r in &c.data.records {
+        for r in c.data.records.iter() {
             let elements: u32 = r.audit.a11y.iter().filter(|(at, _)| usize::from(*at) == i).map(|(_, n)| n).sum();
             if elements > 0 {
                 t.rows.push(vec![rule.label.into(), r.address.clone(), rule.level.label().into(), elements.to_string()]);

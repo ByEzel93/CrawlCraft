@@ -110,7 +110,7 @@ fn read_file(path: &std::path::Path) -> Result<String, String> {
         return Err(tr("Spreadsheet workbooks can't be read yet: save the list as CSV or text."));
     }
     let bytes = std::fs::read(path).map_err(|e| format!("{} {e}", tr("The file couldn't be read:")))?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(crawlcraft_core::urls::list_file_text(path, String::from_utf8_lossy(&bytes).into_owned()))
 }
 
 fn from_file(shell: &mut Shell) {

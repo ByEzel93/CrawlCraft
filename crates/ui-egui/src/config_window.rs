@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::Shell;
-use crate::i18n::tr;
+use crate::i18n::{search_matches, tr};
 use crate::pages_dialog;
 use crate::rule_editor;
 use crawlcraft_core::CrawlConfig;
@@ -566,8 +566,8 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
 fn tree(shell: &mut Shell, ui: &mut Ui, values: &DraftValues) {
     pages_dialog::search(ui, &mut shell.config_ui.search);
     let (now, default) = (&values.now, &values.default);
-    let query = shell.config_ui.search.trim().to_lowercase();
-    let matches = |p: Page| query.is_empty() || tr(p.label()).to_lowercase().contains(&query) || p.label().to_lowercase().contains(&query);
+    let query = shell.config_ui.search.trim().to_string();
+    let matches = |p: Page| query.is_empty() || search_matches(&tr(p.label()), &query) || search_matches(p.label(), &query);
     // The rows to draw: (page, depth, Some(open) for a group).
     let mut rows: Vec<(Page, usize, Option<bool>)> = Vec::new();
     for (top, kids) in TREE {
@@ -678,6 +678,7 @@ fn clear_prompt(shell: &mut Shell, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, search_matches_in, tr_in};
 
     #[test]
     fn ok_keeps_a_setting_changed_elsewhere_while_the_dialog_is_open() {
@@ -712,5 +713,11 @@ mod tests {
         assert!(draft_values(&mut shell).errors.iter().any(|(p, _)| *p == Page::Crawl), "a bad sitemap URL is a problem at once");
         shell.config_draft.sitemap_urls.clear();
         assert!(!draft_values(&mut shell).errors.iter().any(|(p, _)| *p == Page::Crawl), "and goes once it is fixed");
+    }
+
+    #[test]
+    fn a_turkish_search_finds_the_content_page() {
+        let label = tr_in(Lang::Turkish, Page::Content.label());
+        assert!(search_matches_in(Lang::Turkish, &label, "içerik"), "{label}");
     }
 }

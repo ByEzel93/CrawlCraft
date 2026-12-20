@@ -116,11 +116,8 @@ impl Board {
 
     fn save(&self) -> Result<(), String> {
         let path = crate::i18n::settings_file("dashboard.json").ok_or_else(|| "no home folder".to_string())?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
         let v = serde_json::json!({"current": self.current, "layouts": self.layouts.iter().map(model::layout_json).collect::<Vec<_>>()});
-        std::fs::write(&path, v.to_string()).map_err(|e| e.to_string())
+        crawlcraft_engine::session::write_whole(&path, v.to_string().as_bytes())
     }
 
     fn widgets(&self) -> &[Widget] {
@@ -228,7 +225,8 @@ fn toolbar(shell: &mut Shell, b: &mut Board, ui: &mut Ui) {
     if let Some(i) = pick.filter(|i| *i != b.current) {
         b.switch_to(i);
     }
-    ui.menu_button("☰", |ui| layout_menu(shell, b, ui));
+    let menu = ui.menu_button("☰", |ui| layout_menu(shell, b, ui));
+    menu.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Dashboard layouts")));
     ui.add_space(12.0);
     if ui.button(tr("Save Image")).clicked() {
         let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -449,41 +447,53 @@ fn button_label(btn: Button, locked: bool) -> &'static str {
 /// The header buttons while the pointer is over the widget (a locked widget always shows its
 /// lock); returns the width they take.
 fn header_buttons(b: &mut Board, ui: &mut Ui, w: &Widget, head: Rect, hovered: bool) -> f32 {
-    let show = hovered || b.settings == Some(w.id);
-    if !show && !w.locked {
-        return 0.0;
-    }
     let mut list = vec![Button::Configure, Button::Duplicate, Button::Remove];
     if content::can_open(&w.kind).is_some() {
         list.push(Button::Open);
     }
     list.push(Button::Lock);
-    if !show {
-        list.retain(|b| *b == Button::Lock);
-    }
+    let n = list.len();
+    let ids: Vec<_> = list.iter().map(|btn| ui.scope_id().with(("dash_btn", w.id, *btn as u8))).collect();
+    // A button the keyboard has reached is drawn, so its focus shows.
+    let focused = ids.iter().any(|id| ui.memory(|m| m.has_focus(*id)));
+    let show = hovered || b.settings == Some(w.id) || focused;
     let size = 20.0;
-    let left = head.right() - 8.0 - size * list.len() as f32 - 2.0 * (list.len() as f32 - 1.0);
-    for (k, btn) in list.into_iter().enumerate() {
+    let left = head.right() - 8.0 - size * n as f32 - 2.0 * (n as f32 - 1.0);
+    // Every button is registered, drawn or not, so that Tab reaches each one.
+    for (k, (btn, id)) in list.into_iter().zip(ids).enumerate() {
+        let drawn = show || (w.locked && btn == Button::Lock);
         let r = Rect::from_min_size(pos2(left + k as f32 * (size + 2.0), head.center().y - size / 2.0), vec2(size, size));
         let label = tr(button_label(btn, w.locked));
-        let resp = ui.interact(r, ui.scope_id().with(("dash_btn", w.id, btn as u8)), Sense::click()).on_hover_text(&label);
+        let resp = ui.interact(r, id, Sense::click()).on_hover_text(&label);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
-        if resp.hovered() {
-            ui.painter().rect_filled(r, 3.0, Theme::c().table_row_alt);
+        if drawn {
+            if resp.hovered() {
+                ui.painter().rect_filled(r, 3.0, Theme::c().table_row_alt);
+            }
+            let colour = if resp.hovered() {
+                Theme::c().text
+            } else if btn == Button::Lock && w.locked {
+                Theme::c().dash_accent
+            } else {
+                Theme::c().text_muted
+            };
+            icon(ui.painter(), btn, r.center(), colour, w.locked);
+            if resp.has_focus() {
+                ui.painter().rect_stroke(r, 3.0, Stroke::new(1.5, Theme::c().dash_accent), egui::StrokeKind::Inside);
+            }
         }
-        let colour = if resp.hovered() {
-            Theme::c().text
-        } else if btn == Button::Lock && w.locked {
-            Theme::c().dash_accent
-        } else {
-            Theme::c().text_muted
-        };
-        icon(ui.painter(), btn, r.center(), colour, w.locked);
         if resp.clicked() {
             press(b, w, btn);
         }
     }
-    head.right() - left
+    let lock_left = left + (n - 1) as f32 * (size + 2.0);
+    if show {
+        head.right() - left
+    } else if w.locked {
+        head.right() - lock_left
+    } else {
+        0.0
+    }
 }
 
 fn press(b: &mut Board, w: &Widget, btn: Button) {
@@ -568,6 +578,29 @@ fn handles(b: &mut Board, ui: &mut Ui, w: &Widget, rect: Rect, grip: Rect, title
     }
     let mv = ui.interact(grip, ui.scope_id().with(("dash_move", w.id)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
     mv.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, true, title));
+    // With the keyboard on the grip, Alt and an arrow move the widget a cell; with Shift too, the
+    // arrow grows or shrinks its right and bottom edges.
+    if mv.has_focus() {
+        let step = ui.input_mut(|i| {
+            let resize = i.modifiers.shift;
+            let mods = egui::Modifiers { alt: true, shift: resize, ..Default::default() };
+            let arrows =
+                [(egui::Key::ArrowLeft, -1.0, 0.0), (egui::Key::ArrowRight, 1.0, 0.0), (egui::Key::ArrowUp, 0.0, -1.0), (egui::Key::ArrowDown, 0.0, 1.0)];
+            arrows.into_iter().find_map(|(key, dx, dy)| i.consume_key(mods, key).then_some((dx, dy))).map(|d| (d, resize))
+        });
+        if let Some(((dx, dy), resize)) = step {
+            let edges = Edges { right: resize, bottom: resize, ..Default::default() };
+            let d = Drag { id: w.id, edges, start: (w.col, w.row, w.cols, w.rows) };
+            let t = dragged_to(&d, vec2(dx * b.cell_w, dy * CELL), b.cell_w);
+            if t != d.start && b.fits(w.id, t) {
+                b.checkpoint();
+                if let Some(x) = b.widgets_mut().iter_mut().find(|x| x.id == w.id) {
+                    (x.col, x.row, x.cols, x.rows) = t;
+                }
+            }
+            b.selected = Some(w.id);
+        }
+    }
     if mv.clicked() {
         b.selected = Some(w.id);
     }
@@ -799,5 +832,19 @@ mod tests {
         b.add(Kind::Audit(Vec::new()), (4, 3));
         assert_eq!(before.len(), count, "the copy drawn this frame does not gain the new widget");
         assert_eq!(b.widgets().len(), count + 1, "the board does");
+    }
+
+    /// The layout menu's button has a name, so a screen reader doesn't read out only its "☰" glyph.
+    #[test]
+    fn the_layout_menu_is_named() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = crate::Shell::default();
+        let mut board = super::Board::default();
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 300.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| super::toolbar(&mut shell, &mut board, ui));
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("an accessibility tree");
+        assert!(tree.nodes.iter().any(|(_, n)| n.label() == Some("Dashboard layouts")), "the layout menu says what it is");
     }
 }

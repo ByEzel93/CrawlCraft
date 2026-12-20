@@ -78,7 +78,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) -> usize {
         return 0;
     }
     let now = shell.session.view_generation();
-    let needle = shell.detail_needle();
+    let needle = shell.lower_text(shell.lower_place()).trim().to_lowercase();
     let s = &mut shell.structured;
     if s.lines.as_ref().is_none_or(|((page, g), _)| *page != r.address || *g != now) {
         // During a crawl the data changes all the time; the same page keeps its place.
@@ -143,8 +143,10 @@ fn lines(r: &PageRecord) -> Vec<Line> {
         (l.branch, l.under) = (below.is_some(), below.flatten());
         let own = l.problems.first().map(Problem::severity);
         under.resize(l.depth + 1, None);
-        let beside = under[l.depth].flatten();
-        under[l.depth] = Some([own, l.under, beside].into_iter().flatten().min_by_key(|s| *s != Severity::Error));
+        let beside = under.get(l.depth).copied().flatten().flatten();
+        if let Some(slot) = under.get_mut(l.depth) {
+            *slot = Some([own, l.under, beside].into_iter().flatten().min_by_key(|s| *s != Severity::Error));
+        }
     }
     out
 }
@@ -183,9 +185,10 @@ fn tree(ui: &mut Ui, lines: &[Line], shown: &[usize], s: (&mut HashSet<usize>, &
     let (closed, picked, state) = s;
     state.ensure(&[230.0, 400.0]);
     let headers = ["Property", "Value"].map(tr);
-    let line = |row: usize| shown.get(row).map(|&i| &lines[i]);
+    let line = |row: usize| shown.get(row).and_then(|&i| lines.get(i));
     let place = |row: usize| {
-        let cell = |l: &Line| TreeCell { depth: l.depth, branch: l.branch, open: !closed.contains(&shown[row]), bare: true, ..Default::default() };
+        let open = shown.get(row).is_some_and(|i| !closed.contains(i));
+        let cell = |l: &Line| TreeCell { depth: l.depth, branch: l.branch, open, bare: true, ..Default::default() };
         line(row).map(cell).unwrap_or_default()
     };
     let mark = |row: usize, col: usize| {
@@ -260,7 +263,7 @@ fn issues(ui: &mut Ui, line: &Line, state: &mut TableState) {
         tree: None,
         marks: None,
     }
-    .show(ui, state, |row, col| cell(problems[row], col));
+    .show(ui, state, |row, col| problems.get(row).copied().map_or_else(String::new, |p| cell(p, col)));
     let menu_cell = state.menu_cell;
     if let Some(resp) = &ev.response {
         resp.context_menu(|ui| {

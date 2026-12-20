@@ -1,11 +1,11 @@
 //! The main tables' columns: which ones each tab and filter shows, and what a page's cells say.
 
 use crate::crawl_analysis::Step;
-use crate::page::{LinkKind, PageRecord};
+use crate::page::{Hreflang, LinkKind, PageRecord, by_origin};
 use crate::pagespeed::Metric;
 use crate::spelling::ErrorKind;
 use crate::structured::Severity;
-use crate::tabs::{Analysis, FilterId, Resp, TabId, page_co2, page_rating, readability_band, refresh_target};
+use crate::tabs::{Analysis, FilterId, Resp, TabId, page_co2, page_rating, readability_band, readability_rank, refresh_target};
 use crate::{pixels, urls};
 
 /// Which element an "Occurrences" column counts.
@@ -37,6 +37,11 @@ pub enum Many {
     Next,
     Prev,
     Hreflang,
+    /// The same four, as the `Link` response header names them.
+    HttpCanonical,
+    HttpNext,
+    HttpPrev,
+    HttpHreflang,
     /// The robots tags of the HTML as sent, and of the rendered page.
     HtmlRobots,
     JsRobots,
@@ -55,7 +60,7 @@ pub enum Part {
 }
 
 impl Many {
-    pub(crate) const ALL: [Many; 16] = [
+    pub(crate) const ALL: [Many; 20] = [
         Many::Title,
         Many::Meta,
         Many::Keywords,
@@ -68,6 +73,10 @@ impl Many {
         Many::Next,
         Many::Prev,
         Many::Hreflang,
+        Many::HttpCanonical,
+        Many::HttpNext,
+        Many::HttpPrev,
+        Many::HttpHreflang,
         Many::HtmlRobots,
         Many::JsRobots,
         Many::SchemaType,
@@ -77,10 +86,12 @@ impl Many {
     /// How many of them get columns at most.
     fn limit(self) -> usize {
         match self {
-            Many::Title | Many::H1 | Many::H2 | Many::Canonical | Many::Next | Many::Prev | Many::MetaRefresh => 2,
+            // Only the header's first counts.
+            Many::HttpCanonical => 1,
+            Many::Title | Many::H1 | Many::H2 | Many::Canonical | Many::Next | Many::Prev | Many::HttpNext | Many::HttpPrev | Many::MetaRefresh => 2,
             Many::Meta | Many::Keywords | Many::MetaRobots | Many::XRobots | Many::HtmlRobots | Many::JsRobots => 20,
             Many::SchemaType | Many::RichFeature => 30,
-            Many::Hreflang => 500,
+            Many::Hreflang | Many::HttpHreflang => 500,
         }
     }
 
@@ -95,20 +106,28 @@ impl Many {
             Many::MetaRobots => &r.meta_robots,
             Many::XRobots => r.x_robots_tag.as_slice(),
             Many::MetaRefresh => r.meta_refresh.as_slice(),
-            Many::Canonical => &r.canonicals,
-            Many::Next => &r.rel_next,
-            Many::Prev => &r.rel_prev,
+            Many::Canonical => by_origin(&r.canonicals, r.from_header.canonicals).0,
+            Many::HttpCanonical => by_origin(&r.canonicals, r.from_header.canonicals).1,
+            Many::Next => by_origin(&r.rel_next, r.from_header.next).0,
+            Many::HttpNext => by_origin(&r.rel_next, r.from_header.next).1,
+            Many::Prev => by_origin(&r.rel_prev, r.from_header.prev).0,
+            Many::HttpPrev => by_origin(&r.rel_prev, r.from_header.prev).1,
             Many::HtmlRobots => js.map_or(&r.meta_robots, |j| &j.raw_meta_robots),
             Many::JsRobots => js.map_or(&[], |_| &r.meta_robots),
             Many::SchemaType => &r.structured.types,
-            Many::Hreflang | Many::RichFeature => &[],
+            Many::Hreflang | Many::HttpHreflang | Many::RichFeature => &[],
         }
+    }
+
+    fn hreflang(self, r: &PageRecord) -> &[Hreflang] {
+        let (html, http) = by_origin(&r.hreflang, r.from_header.hreflang);
+        if self == Many::HttpHreflang { http } else { html }
     }
 
     /// How many of them `r` has.
     pub(crate) fn count(self, r: &PageRecord) -> usize {
         match self {
-            Many::Hreflang => r.hreflang.len(),
+            Many::Hreflang | Many::HttpHreflang => self.hreflang(r).len(),
             Many::RichFeature => r.structured.features.len(),
             _ => self.list(r).len(),
         }
@@ -116,7 +135,7 @@ impl Many {
 
     fn value(self, part: Part, i: usize, r: &PageRecord) -> String {
         let text = match self {
-            Many::Hreflang => r.hreflang.get(i).map(|h| if part == Part::Url { &h.url } else { &h.code }),
+            Many::Hreflang | Many::HttpHreflang => self.hreflang(r).get(i).map(|h| if part == Part::Url { &h.url } else { &h.code }),
             Many::RichFeature => r.structured.features.get(i).map(|f| &f.feature),
             _ => self.list(r).get(i),
         };
@@ -144,6 +163,10 @@ impl Many {
             Many::Next => format!("rel=\"next\" {n}"),
             Many::Prev => format!("rel=\"prev\" {n}"),
             Many::Hreflang => format!("HTML hreflang {n}"),
+            Many::HttpCanonical => "HTTP Canonical".into(),
+            Many::HttpNext => format!("HTTP rel=\"next\" {n}"),
+            Many::HttpPrev => format!("HTTP rel=\"prev\" {n}"),
+            Many::HttpHreflang => format!("HTTP hreflang {n}"),
             Many::HtmlRobots => format!("HTML Meta Robots {n}"),
             Many::JsRobots => format!("Rendered HTML Meta Robots {n}"),
             Many::SchemaType => format!("Type-{n}"),
@@ -302,7 +325,8 @@ const KEYWORDS: [Column; 2] = [nth(Many::Keywords), length(Many::Keywords)];
 const H1: [Column; 2] = [nth(Many::H1), length(Many::H1)];
 const H2: [Column; 2] = [nth(Many::H2), length(Many::H2)];
 const ROBOTS: [Column; 2] = [nth(Many::MetaRobots), nth(Many::XRobots)];
-const PAGINATION: [Column; 2] = [nth(Many::Next), nth(Many::Prev)];
+const PAGINATION: [Column; 4] = [nth(Many::Next), nth(Many::Prev), nth(Many::HttpNext), nth(Many::HttpPrev)];
+const CANONICALS: [Column; 2] = [nth(Many::Canonical), nth(Many::HttpCanonical)];
 const WEIGHT: [Column; 5] = [C::Size, C::Transferred, C::TotalTransferred, C::Co2, C::CarbonRating];
 const READING: [Column; 5] = [C::WordCount, C::SentenceCount, C::WordsPerSentence, C::ReadingEase, C::Readability];
 const OUTLINKS: [Column; 6] =
@@ -358,12 +382,13 @@ impl TabId {
             TabId::Images => {
                 join(&[ADDRESS, &[C::ContentType, C::Size, C::Transferred, C::ImageInlinks], &INDEXABILITY, &[C::StatusCode, C::Status, C::AltText]])
             }
-            TabId::Canonicals => join(&[ADDRESS, &count(Element::Canonical), &INDEXABILITY, &[nth(Many::Canonical)], &ROBOTS, &PAGINATION]),
-            TabId::Pagination => join(&[ADDRESS, &count(Element::Pagination), &INDEXABILITY, &PAGINATION, &[nth(Many::Canonical)], &ROBOTS]),
-            TabId::Directives => join(&[ADDRESS, &count(Element::Robots), &ROBOTS, &[nth(Many::MetaRefresh), nth(Many::Canonical)], &INDEXABILITY]),
+            TabId::Canonicals => join(&[ADDRESS, &count(Element::Canonical), &INDEXABILITY, &CANONICALS, &ROBOTS, &PAGINATION]),
+            TabId::Pagination => join(&[ADDRESS, &count(Element::Pagination), &INDEXABILITY, &PAGINATION, &CANONICALS, &ROBOTS]),
+            TabId::Directives => join(&[ADDRESS, &count(Element::Robots), &ROBOTS, &[nth(Many::MetaRefresh)], &CANONICALS, &INDEXABILITY]),
             TabId::Hreflang => join(&[
                 ADDRESS,
                 &[nth(Many::Title), C::Occurrences(Element::Hreflang), C::Language, nth(Many::Hreflang), C::Nth(Many::Hreflang, Part::Url, 0)],
+                &[nth(Many::HttpHreflang), C::Nth(Many::HttpHreflang, Part::Url, 0)],
                 &INDEXABILITY,
             ]),
             TabId::JavaScript => javascript(filter),
@@ -384,7 +409,7 @@ impl TabId {
                 &[C::ParseErrors, C::JsonLd, C::Microdata, C::Rdfa],
             ]),
             TabId::Social => {
-                const TAGS: [Column; 12] = [
+                const TAGS: [Column; 11] = [
                     C::SocialTag("og:url"),
                     C::SocialTag("og:title"),
                     C::SocialTag("og:description"),
@@ -396,9 +421,8 @@ impl TabId {
                     C::SocialTag("twitter:title"),
                     C::SocialTag("twitter:description"),
                     C::SocialTag("twitter:image"),
-                    nth(Many::Canonical),
                 ];
-                join(&[ADDRESS, &TAGS, &INDEXABILITY])
+                join(&[ADDRESS, &TAGS, &CANONICALS, &INDEXABILITY])
             }
             TabId::Sitemaps => join(&[ADDRESS, &RESPONSE, &INDEXABILITY, &[C::InSitemaps, C::SitemapEntries, C::Inlinks]]),
             TabId::Validation => join(&[ADDRESS, &RESPONSE, &INDEXABILITY, &WEIGHT]),
@@ -561,7 +585,7 @@ fn numbered(list: &[Column], a: &Analysis) -> Vec<Column> {
     let of = |c: &Column| if let C::Nth(m, ..) = c { Some(*m) } else { None };
     let mut out = Vec::with_capacity(list.len());
     for group in list.chunk_by(|x, y| of(x).is_some() && of(x) == of(y)) {
-        match of(&group[0]) {
+        match group.first().and_then(of) {
             None => out.extend(group),
             Some(m) => {
                 let most = a.most.get(m as usize).copied().unwrap_or(0).clamp(1, m.limit()) as u16;
@@ -800,6 +824,7 @@ impl Column {
         }
     }
 
+    /// Whether its cells stand on the right, as in the original: the numbers, and Readability.
     pub fn numeric(self) -> bool {
         matches!(
             self,
@@ -842,6 +867,7 @@ impl Column {
                 | C::Rdfa
                 | C::ParseErrors
                 | C::ReadingEase
+                | C::Readability
                 | C::AllLanguageErrors
                 | C::LanguageErrors(_)
                 | C::NearDuplicateCount
@@ -852,10 +878,20 @@ impl Column {
                 | C::HtmlWordCount
                 | C::JsWordCount
                 | C::WordCountChange
+                | C::JsWordPercent
+                | C::ClosestSimilarity
                 | C::JsConsole(_)
                 | C::InSitemaps
                 | C::SitemapEntries
         ) || matches!(self, C::PageSpeed(m) if m.numeric())
+    }
+
+    /// What the column sorts record `r` by: its cell, or for Readability the band's place.
+    pub fn sort_value(self, r: &PageRecord, a: &Analysis) -> String {
+        match (self, r.audit.reading_ease) {
+            (C::Readability, Some(score)) if r.shows(self) => readability_rank(score).to_string(),
+            _ => self.value(r, a),
+        }
     }
 
     /// The cell text for record `r`.
@@ -1064,7 +1100,7 @@ fn js_value(c: Column, r: &PageRecord) -> String {
             C::HtmlTitle => first(&r.titles),
             C::HtmlH1 => first(&r.h1),
             C::HtmlMeta => first(&r.meta_descriptions),
-            C::HtmlCanonical => first(&r.canonicals),
+            C::HtmlCanonical => first(Many::Canonical.list(r)),
             _ => String::new(),
         };
     };
@@ -1087,7 +1123,7 @@ fn js_value(c: Column, r: &PageRecord) -> String {
         C::HtmlMeta => first(&j.raw_metas),
         C::JsMeta => first(&r.meta_descriptions),
         C::HtmlCanonical => first(&j.raw_canonicals),
-        C::JsCanonical => first(&r.canonicals),
+        C::JsCanonical => first(Many::Canonical.list(r)),
         C::JsConsole(level) => j.count(level).to_string(),
         _ => String::new(),
     }
@@ -1121,6 +1157,21 @@ mod tests {
         assert_eq!([cell(&two, 5), cell(&two, 6)], ["Other", "5"]);
         assert_eq!([cell(&page("none"), 3), cell(&page("none"), 6)], ["0", ""]);
         assert!(headings(TabId::PageTitles, FilterId::All, &Analysis::default()).contains(&"Title 1".to_string()), "there is always a first");
+    }
+
+    #[test]
+    fn readability_sorts_from_the_easiest_to_the_hardest() {
+        let a = Analysis::default();
+        let bands = [95.0, 90.0, 85.0, 75.0, 65.0, 55.0, 30.0, 29.9, -5.0].map(|score| {
+            let mut r = page("text");
+            r.audit.reading_ease = Some(score);
+            (C::Readability.value(&r, &a), C::Readability.sort_value(&r, &a))
+        });
+        let expected = ["Very Easy", "Very Easy", "Easy", "Fairly Easy", "Normal", "Fairly Hard", "Hard", "Very Hard", "Very Hard"];
+        assert_eq!(bands.each_ref().map(|b| b.0.as_str()), expected);
+        assert_eq!(bands.each_ref().map(|b| b.1.as_str()), ["0", "0", "1", "2", "3", "4", "5", "6", "6"]);
+        assert_eq!(C::Readability.sort_value(&page("empty"), &a), "", "a page without a score stays last");
+        assert!([C::Readability, C::JsWordPercent, C::ClosestSimilarity].iter().all(|c| c.numeric()));
     }
 
     #[test]

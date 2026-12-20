@@ -268,7 +268,7 @@ pub(crate) fn check(all: &Items, case_sensitive: bool, today: NaiveDate) -> (Vec
     for feature in &RULES.features {
         let mut d = Detected { feature: feature.name.into(), items: 0, eligible: 0 };
         for i in 0..all.items.len() {
-            if c.first[i] != i || !c.asks_for(feature, i) {
+            if c.first_of(i) != i || !c.asks_for(feature, i) {
                 continue;
             }
             c.feature = feature.name;
@@ -316,11 +316,13 @@ impl<'a> Checker<'a> {
             items.iter().enumerate().map(|(i, it)| it.id.as_ref().and_then(|id| by_id.get(&(it.format, id.as_str())).copied()).unwrap_or(i)).collect();
         let mut same: HashMap<usize, Vec<usize>> = HashMap::new();
         let mut holders = vec![Vec::new(); items.len()];
-        for (i, it) in items.iter().enumerate() {
-            same.entry(first[i]).or_default().push(i);
+        for (i, (it, &f)) in items.iter().zip(&first).enumerate() {
+            same.entry(f).or_default().push(i);
             for (p, v) in &it.props {
-                if let Value::Item(v) = v {
-                    holders[first[*v]].push((first[i], p.as_str()));
+                if let Value::Item(v) = v
+                    && let Some(held) = first.get(*v).and_then(|&t| holders.get_mut(t))
+                {
+                    held.push((f, p.as_str()));
                 }
             }
         }
@@ -331,10 +333,15 @@ impl<'a> Checker<'a> {
         if self.case_sensitive { name == other } else { name.eq_ignore_ascii_case(other) }
     }
 
+    /// The first item with the same address that says what `i` is; `i` itself when there is none.
+    fn first_of(&self, i: usize) -> usize {
+        self.first.get(i).copied().unwrap_or(i)
+    }
+
     fn types(&self, i: usize) -> impl Iterator<Item = &'a String> + use<'a> {
         let items = self.items;
         let same = self.same.get(&i).cloned().unwrap_or_default();
-        same.into_iter().flat_map(move |m| &items[m].types)
+        same.into_iter().flat_map(move |m| items.get(m).into_iter().flat_map(|it| &it.types))
     }
 
     fn is_one_of(&self, i: usize, on: &[&str], not: &[&str]) -> bool {
@@ -343,8 +350,7 @@ impl<'a> Checker<'a> {
 
     /// Whether it only points at something this page doesn't describe.
     fn is_elsewhere(&self, i: usize) -> bool {
-        let it = &self.items[i];
-        it.id.is_some() && it.types.is_empty() && it.props.is_empty()
+        self.items.get(i).is_some_and(|it| it.id.is_some() && it.types.is_empty() && it.props.is_empty())
     }
 
     fn asks_for(&mut self, f: &Feature, i: usize) -> bool {
@@ -357,19 +363,19 @@ impl<'a> Checker<'a> {
         let Some((name, rest)) = path.split_first() else { return Vec::new() };
         let mut out = Vec::new();
         for m in self.same.get(&i).cloned().unwrap_or_default() {
-            let props = &self.items[m].props;
+            let Some(props) = self.items.get(m).map(|it| &it.props) else { continue };
             self.budget = self.budget.saturating_sub(props.len() + 1);
             if self.budget == 0 {
                 break;
             }
-            for (at, (_, v)) in props.iter().enumerate() {
-                if !self.is(&props[at].0, name) {
+            for (at, (prop, v)) in props.iter().enumerate() {
+                if !self.is(prop, name) {
                     continue;
                 }
                 match v {
                     Value::Text(t) if t.trim().is_empty() => {}
                     _ if rest.is_empty() => out.push(((m, at), v)),
-                    Value::Item(inner) => out.extend(self.values(self.first[*inner], rest).into_iter().map(|(_, v)| ((m, at), v))),
+                    Value::Item(inner) => out.extend(self.values(self.first_of(*inner), rest).into_iter().map(|(_, v)| ((m, at), v))),
                     Value::Text(_) => {}
                 }
             }
@@ -382,17 +388,17 @@ impl<'a> Checker<'a> {
             Condition::Has(paths) => paths.iter().any(|p| !self.values(i, p).is_empty()),
             Condition::Is(path, word) => self.values(i, path).into_iter().any(|(_, v)| match v {
                 Value::Text(t) => short(t).eq_ignore_ascii_case(word),
-                Value::Item(v) => self.types(self.first[*v]).any(|t| t.eq_ignore_ascii_case(word)),
+                Value::Item(v) => self.types(self.first_of(*v)).any(|t| t.eq_ignore_ascii_case(word)),
             }),
             Condition::HeldBy(props) => self.held_by(i, props).is_some(),
             // One with its own address is described for itself, whatever else points at it.
-            Condition::Top => self.holders[i].is_empty() || self.items[i].id.is_some(),
+            Condition::Top => self.holders.get(i).is_none_or(Vec::is_empty) || self.items.get(i).is_some_and(|it| it.id.is_some()),
             Condition::Last => self.is_last(i),
         }
     }
 
     fn held_by(&self, i: usize, props: &[&str]) -> Option<usize> {
-        self.holders[i].iter().find(|(_, p)| props.iter().any(|q| self.is(p, q))).map(|(h, _)| *h)
+        self.holders.get(i).into_iter().flatten().find(|(_, p)| props.iter().any(|q| self.is(p, q))).map(|(h, _)| *h)
     }
 
     /// Whether it has the highest position of its list.
@@ -401,7 +407,7 @@ impl<'a> Checker<'a> {
         let mut last = None;
         for (_, v) in self.values(list, &["itemListElement"]) {
             let Value::Item(v) = v else { continue };
-            let v = self.first[*v];
+            let v = self.first_of(*v);
             let position = self.values(v, &["position"]).first().and_then(|(_, p)| if let Value::Text(t) = p { t.trim().parse::<u32>().ok() } else { None });
             if last.is_none_or(|(top, _)| position >= top) {
                 last = Some((position, v));
@@ -426,7 +432,7 @@ impl<'a> Checker<'a> {
                 let Some(h) = self.held_by(i, &names) else { continue };
                 let on: Vec<&str> = r.values.iter().filter_map(|v| if let Want::Type(t, _) = v { Some(*t) } else { None }).collect();
                 if !self.is_one_of(h, &on, &[]) {
-                    let problem = Problem::NotFor { feature: feature(), holder: self.items[h].name() };
+                    let problem = Problem::NotFor { feature: feature(), holder: self.items.get(h).map(Item::name).unwrap_or_default() };
                     self.spots.push(Spot { item: i, at: (i, None), problem });
                 } else if self.values(h, &["name"]).is_empty() {
                     let problem = Problem::Missing { feature: feature(), property: "name".into(), required: needed };
@@ -467,7 +473,7 @@ impl<'a> Checker<'a> {
         for want in wants {
             match (want, v) {
                 (Want::Type(t, shape), Value::Item(v)) => {
-                    let v = self.first[*v];
+                    let v = self.first_of(*v);
                     if self.is_elsewhere(v) {
                         return Ok(());
                     }
@@ -484,15 +490,15 @@ impl<'a> Checker<'a> {
                 (Want::Word(words), v) => {
                     let said = match v {
                         Value::Text(t) => t.clone(),
-                        Value::Item(v) => self.items[*v].name(),
+                        Value::Item(v) => self.items.get(*v).map(Item::name).unwrap_or_default(),
                     };
                     if words.iter().any(|w| self.is(short(said.trim()), w)) {
                         return Ok(());
                     }
                 }
                 (Want::Kind(Kind::Url), Value::Item(v)) => {
-                    let v = self.first[*v];
-                    if self.items[v].id.is_some() || !self.values(v, &["url"]).is_empty() {
+                    let v = self.first_of(*v);
+                    if self.items.get(v).is_some_and(|it| it.id.is_some()) || !self.values(v, &["url"]).is_empty() {
                         return Ok(());
                     }
                 }

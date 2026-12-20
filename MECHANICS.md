@@ -131,7 +131,7 @@ cross-page filter decides is ours, written from the filter names, except where a
 | Tab | Filters and rules | Source |
 |---|---|---|
 | Pagination | Contains Pagination; First Page (next, no prev); Paginated 2+ Pages (has prev); Not in Anchor Tag (a next/prev URL the page doesn't also link with `<a>`); Non-200 (a next/prev URL that was crawled and didn't answer 200); Unlinked (no `<a>` anywhere links to it); Non-Indexable; Multiple (more than one next or prev); Loop (points at itself, or next's next points back); Sequence Error (next's prev, or prev's next, isn't this page) | names: jar; rules estimated |
-| Hreflang | Contains hreflang; Non-200 and Unlinked hreflang URLs; Missing Return Links (a crawled 200 alternate doesn't list this page back); Inconsistent Language & Region Return Links (the code it lists this page under differs from this page's own); Non-Canonical and Noindex Return Links (the alternate is canonicalised / noindex); Incorrect Language & Region Codes (not ISO 639-1, optional four-letter script, optional ISO 3166-1 alpha-2 region, joined by `-`, or `x-default`); Multiple Entries (a code twice); Missing Self Reference; Self Reference Only; Mismatch with HTML Lang Attribute; Not Using Canonical (the page's canonical isn't among its hreflang URLs); Missing X-Default; Missing; Outside `<head>`. Read from `<link>` tags only, not HTTP headers or sitemaps. | names: jar; rules estimated |
+| Hreflang | Contains hreflang; Non-200 and Unlinked hreflang URLs; Missing Return Links (a crawled 200 alternate doesn't list this page back); Inconsistent Language & Region Return Links (the code it lists this page under differs from this page's own); Non-Canonical and Noindex Return Links (the alternate is canonicalised / noindex); Incorrect Language & Region Codes (not ISO 639-1, optional four-letter script, optional ISO 3166-1 alpha-2 region, joined by `-`, or `x-default`); Multiple Entries (a code twice); Missing Self Reference; Self Reference Only; Mismatch with HTML Lang Attribute; Not Using Canonical (the page's canonical isn't among its hreflang URLs); Missing X-Default; Missing; Outside `<head>`. Read from `<link>` tags and the `Link` header, not from sitemaps. | names: jar; rules estimated |
 | Links | Pages Without Internal Outlinks; Internal Nofollow Outlinks; Internal Outlinks With No Anchor Text (alt text counts as anchor text); Non-Descriptive Anchor Text (the whole anchor, ignoring case, surrounding spaces and `" ' ! .`, equals one of: click here, click this, find out more, go, here, learn more, more, over here, read here, read more, right here, start, this; internal outlinks only, self links skipped); High External / Internal Outlinks; Follow & Nofollow Internal Inlinks; Internal Nofollow Inlinks Only; High Crawl Depth; Outlinks To Localhost; Non-Indexable Page Inlinks Only; Uncrawlable Internal Outlinks (`javascript:` links); Empty Anchor Tags (`href=""`) | word list and matching rule: `seo.spider.config.LinksFilterConfig.<clinit>`; others estimated |
 | Structured Data | Contains Structured Data; Missing; Validation Errors; Validation Warnings; Parse Errors; Microdata URLs (`itemscope`); JSON-LD URLs; RDFa URLs (`typeof`). Rich Result Validation Errors; Rich Result Validation Warnings; Rich Result Feature Detected. See Structured data. | names: jar; rules estimated |
 | Sitemaps | URLs in Sitemap; URLs not in Sitemap (indexable 200 pages no sitemap lists); Orphan URLs (listed, crawled, no internal hyperlink to them); Non-Indexable URLs in Sitemap; URLs in Multiple Sitemaps; XML Sitemap with over 50k URLs; XML Sitemap over 50MB (52,428,800 bytes). Empty until a sitemap has been read. | names: jar; rules estimated |
@@ -145,21 +145,20 @@ order estimated). CrawlCraft uses these pairs for every filter it has:
 
 | Type | Priority | Filters |
 |---|---|---|
-| Issue | High | Response Codes: No Response, Client Error (4xx), Server Error (5xx); Security: HTTP URLs, Mixed Content, Form URL Insecure, Form on HTTP URL; Page Titles: Missing, Multiple; Content: Exact Duplicates |
-| Issue | Medium | Meta Description: Multiple; H1: Missing |
-| Issue | Low | URL: Multiple Slashes; Images: Missing Alt Text, Missing Alt Attribute |
-| Warning | High | Response Codes: Blocked by robots.txt; Directives: Noindex, Nofollow, None; Canonicals: Canonicalised |
-| Warning | Medium | H1: Multiple; Canonicals: Missing |
-| Warning | Low | Response Codes: Redirection (3xx); Directives: Nosnippet; Canonicals: Multiple; H2: Missing, Multiple; Security: missing HSTS, CSP, X-Content-Type-Options, X-Frame-Options, secure Referrer-Policy; URL: Non ASCII, Uppercase, Parameters |
+| Issue | High | Response Codes, Internal: No Response, Redirect Loop, Client Error (4xx), Server Error (5xx); Security: HTTP URLs, Mixed Content, Form URL Insecure, Form on HTTP URL; Page Titles: Missing, Multiple, Outside head; Content: Exact Duplicates; Directives: Outside head; Structured Data: errors and Validation Warnings |
+| Issue | Medium | Meta Description: Multiple, Outside head; H1: Missing |
+| Issue | Low | URL: Multiple Slashes, Contains Space, Broken Bookmark; Images: Missing Alt Text, Missing Alt Attribute; Social: images that fail, are relative or too large, tags outside the head |
+| Warning | High | Response Codes, Internal: Blocked by robots.txt, Blocked Resource; Directives: Noindex, Nofollow, None; Canonicals: Canonicalised; Content: Lorem Ipsum, Soft 404; Validation: elements before or not meant for the head |
+| Warning | Medium | Response Codes: Internal Redirect Chain, External Blocked Resource; H1: Multiple; Canonicals: Missing, Unlinked; Content: Near Duplicates; Directives: Unavailable After |
+| Warning | Low | Response Codes: Internal Redirection (3xx, Meta Refresh, HTTP Refresh), External No Response, Client Error, Server Error; Directives: Nosnippet, NoImageIndex, NoODP, NoYDIR, NoTranslate; Canonicals: Multiple, relative; H2: Missing, Multiple; Security: missing HSTS, CSP, X-Content-Type-Options, X-Frame-Options, secure Referrer-Policy; URL: Non ASCII, Uppercase, Parameters, Repetitive Path |
 | Opportunity | Medium | Page Titles: Duplicate, Over/Below characters, Over/Below pixels; Content: Low Content Pages; Images: Over 100 KB |
-| Opportunity | Low | Page Titles: Same as H1; Meta Description: Missing, Duplicate, Over/Below characters, Over/Below pixels; H1, H2: Duplicate, Over characters; Images: Alt Text Over characters, Missing Size Attributes; URL: Underscores, Over characters |
+| Opportunity | Low | Page Titles: Same as H1; Meta Description: Missing, Duplicate, Over/Below characters, Over/Below pixels; H1, H2: Duplicate, Over characters; Images: Alt Text Over characters, Missing Size Attributes; URL: Underscores, Over characters; Structured Data: Rich Result warnings |
 
-Pagination, hreflang, links, structured data and sitemap filters use the same table (for example Pagination Non-200
-and Hreflang Missing Return Links are Issue/High, Links High Crawl Depth is Opportunity/Medium, Sitemaps Orphan URLs is
-Issue/Medium, Structured Data Missing is Opportunity/Low).
+The other tabs use the same table, read row by row from the jar on 2026-12-20. Accessibility has one issue for each WCAG
+level; the original has one for each rule (#445).
 
-The original splits response codes into internal ones (Issue, High) and external ones (Warning, Low). CrawlCraft's
-response-code filters don't split them yet, so all of them get the internal pair.
+Internal and external response codes are issues apart, so a broken link to another site is only a Warning. A change a
+person saved when they were one (0.1.7 and before) goes to both.
 
 ## List mode
 
@@ -556,9 +555,9 @@ and writes one CSV per supported tab, then prints the issues.
       Reset to default; Focus mode, see below), Language (System follows the
       computer's language, or a fixed one), Network (an HTTP proxy with address, port and optional
       user name and password, for the crawl and the browser alike; Use IPv4 only, on by default), Export Filename (a pattern with the
-      tokens Date, Date and Time, Domain, Crawl Name and Report Name, an example line and Reset),
+      tokens Date, Date and Time, Domain, Crawl Name, Project and Report Name, an example line and Reset),
       Storage Mode (two options: Crawl library, the default, which saves each crawl to a folder you choose, or Memory only) and Embedded Browser (find Chrome or
-      Chromium, or use a chosen file; used for JavaScript rendering) and Trusted Certificates
+      Chromium, use a chosen file, or use none; used for JavaScript rendering and logging in) and Trusted Certificates
       (add PEM or DER files, one or more certificates each; each is listed with who it was issued
       to, its issuer and its expiry, and can be removed; crawls trust them on top of Mozilla's
       root list, so intranet sites signed by a private authority crawl over HTTPS; JavaScript
@@ -584,7 +583,10 @@ and writes one CSV per supported tab, then prints the issues.
   - Scheduling is the only File item that is disabled. Saved crawls (Crawls…, Close, Rename, Delete, Import, Export) are enabled.
   - Start, Pause, Stop and Clear are no longer in File (the original has them only on the toolbar).
   - The old Scope menu is gone: Crawl Outside of Start Folder on the Crawl page sets it.
-  - Mode items are disabled while a crawl runs.
+  - What can be picked when (jar): exports, reports, Crawl Analysis and Close need a crawl that stands still; New, Crawls,
+    Rename, Delete and the sitemaps wait until a running one pauses; modes, imports, recent crawls and loading a
+    profile until it ends. Ours: New Window and Exit always work (the original turns the whole File menu off).
+  - Crawl Analysis has the original's Stop, always off: our analysis runs in one go (#100).
   - Bulk Export keeps our per-tab exports; its structure doesn't follow the original yet.
 - The desktop app takes `--config-page ID` and `--settings-page ID` to open those dialogs at a page (for screenshots).
 
@@ -627,16 +629,12 @@ and writes one CSV per supported tab, then prints the issues.
     after the other, repeats kept. The lower window's Export writes all those rows, whatever is
     selected inside it. The main table's Export writes the whole filter, not the selection.
   - A right-click on the main table offers copying, opening in a browser, crawling again,
-    removing, exporting the selected URLs' lower-window tables, and links to outside services
-    (index checks, validators, archived copies, page speed). On the inlinks and outlinks tabs it
-    offers copying, opening the source or the target in a browser and crawling either again.
+    removing, exporting the selected URLs' lower-window tables, and links to outside services.
   - Response Codes has a second list, only on that tab, that picks internal and external URLs,
     internal only or external only; the filter list then shows the same checks for that side.
     In the Overview tree the tab holds three groups: both, internal, external.
 - What we do (ours or estimated):
-  - Our menu wording is our own; the outside services are public pages opened with the URL
-    (a `site:` search on four search engines, the W3C HTML checker, the Schema.org and rich
-    results validators, the Wayback Machine, PageSpeed Insights). At most 20 tabs open at once.
+  - Our menu wording is our own; the outside services are public pages opened with the URL.
   - A right-click outside the selection selects that row alone; inside it, the menu acts on the
     whole selection. Remove works when the crawl is paused or stopped; removed URLs keep their
     "seen" mark, so the crawl doesn't fetch them again. Crawling again replaces a URL's row and
@@ -652,6 +650,25 @@ and writes one CSV per supported tab, then prints the issues.
     again at most once a second (on a 1,389-URL test crawl one recount took about 18 ms). They
     used to be worked out every frame, which made the window lag on bigger sites.
 
+### Right-click menus (jar: the context menu classes; the wording is ours)
+
+- The entries and their order are the original's, also what makes an entry appear. `crates/ui-egui/src/url_menu.rs`.
+  - A URL of the old AJAX scheme is copied and opened in either of its two forms.
+  - Request API Data lists the APIs that are set up, and isn't there without one.
+  - Opening takes 50 URLs at most and asks from 10 on. Remove always asks.
+  - Check Index searches Google for `site:` and Yahoo, Bing and Yandex for `url:`. Other Domains on This IP looks
+    up the site's address and searches Bing for it.
+  - In the tree view, a line with others below it opens or closes them all; a site's line also to a level.
+- Open Archived Page in Browser opens the saved file. Only a copy whose name ends in `.html` or `.htm` is offered
+  (ours): the site chooses the other endings, and the system could run such a file.
+- Export > Crawl Path: the links that lead to the URL from pages one level above, then the links to those, up to
+  where the crawl began, with an empty row between two levels. What a redirect leads to has the depth of the URL
+  that redirected here, so that link is followed on the same level (ours). A URL no page one level above links to
+  is listed as an orphan: with every page that leads there, at any depth.
+- Links show their place in a browser window or in View Source. The element is the one with the link's path and
+  target, else the first with its target, else the first at its path (estimated).
+- With several links selected the original offers Copy alone; opening and crawling them again stay (ours).
+
 ### Columns of the main tabs (jar: the column lists and column classes)
 
 - A tab's columns stand in the original's order (`crates/core/src/columns.rs`). Response Codes, Content and JavaScript
@@ -663,12 +680,17 @@ and writes one CSV per supported tab, then prints the issues.
 - Filters for duplicates open sorted, so that equal ones stand together: by the first title, description, keywords, H1
   or H2, by the card's title or description, Exact Duplicates by hash and Near Duplicates by the closest match, the
   highest first (jar). A sort the user picked stays instead while its column does.
+- Numbers stand on the right, and so does Readability, which sorts from Very Easy to Very Hard (jar).
 - % of Total: the unique inlinks over the site's HTML pages that answered 200. Folder Depth: the folders in the path.
   Text Ratio: the body text's characters over all of the HTML's. The unique JS counts are links only the rendered page has.
 - Redirect URL and Redirect Type are of what sends the visitor on first: HTTP, HSTS, an HTTP refresh or a meta refresh.
 - **Our extras**, after the original's: status and alt text in Images, sitemap counts in Sitemaps, the formats and
   parse errors in Structured Data, the viewport in Mobile.
-- **Not yet:** canonical, pagination and hreflang links of the HTTP `Link` header, hreflang of XML sitemaps, PDF details,
+- The `Link` response header of the site's own 2xx answers (jar): its canonical, `next`, `prev`/`previous` and `alternate`
+  links with a `hreflang` have columns and link types of their own ("HTTP Canonical") and count in the filters after those
+  of the HTML. Only the first canonical counts; with `hreflang`, `lang`, `media` or `type` it is an invalid one instead.
+  The Canonicals tab holds PDFs too.
+- **Not yet:** hreflang of XML sitemaps, PDF details,
   response header columns, image dimensions, choosing columns with the "+".
 
 ## App identity on macOS
@@ -722,13 +744,28 @@ and writes one CSV per supported tab, then prints the issues.
   Our choice: crawls are still held in memory while they run, and with "Crawl library" storage
   (the default) each one is saved as a `.crawlcraft` file in the library folder when it stops or
   pauses, and when the window closes. `library.json` next to the files holds each crawl's name,
-  start URL, mode, save time, URL count, size and Keep mark, so the list opens without reading
-  every file. Crawling more than memory holds is not part of this.
-- File › Crawls lists the library newest first: Open (or a double-click), Rename..., Keep / Don't
-  Keep, Delete... (asks first) and Show Folder. Open Recent lists the ten newest. Close saves and
+  start URL, mode, save time, URL count, size, status, project, lock and the version that saved it,
+  so the list opens without reading every file; `projects.json` holds the projects. Crawling more
+  than memory holds is not part of this.
+- File › Crawls is a tree, newest first: projects (open at first) with their crawls, and the crawls
+  in no project. Over it: Collapse All, Expand All, read again, a search in project names, crawl
+  names and URLs, and the filters Mode, Status and Run as, each choice with how many crawls it
+  leaves given the other filters. With a filter or a search, projects without a match are left
+  out, and a project found by its name shows all its crawls. Under it: crawls shown and in all,
+  projects, space used and free. Trigger comes with scheduling and Compare with crawl comparison.
+- Status: Paused, Finished, Interrupted (stopped with URLs left) or Unknown (saved by a version
+  that didn't note it). % Complete is URLs crawled of those found, cut to two decimals. Headless
+  is a crawl saved without a window (by an agent).
+- Version: a tick for this version, an arrow for an older one, "!" for a newer one, "?" for unknown.
+- Enter or a double-click opens a crawl (Enter folds a project), Delete asks and then deletes.
+  Crawls dragged onto a project, or onto a crawl in it, move there; onto a crawl in none, out of it.
+  The row menu can also open a crawl in a new window, copy it, export it and copy its id. A
+  project is deleted with its crawls, except the one that is being crawled.
+- A locked crawl, and every crawl in a locked project, is never deleted by Crawl Retention.
+  Deleting it by hand still works. Open Recent lists the ten newest. File › Close saves and
   clears; Rename... and Delete act on the crawl shown once it is in the library.
 - Crawl Retention: Never (default), 30 Days, 7 Days or Custom (days). It applies at start and as
-  soon as the setting changes, by last save time; kept crawls and the one open are never deleted.
+  soon as the setting changes, by last save time; locked crawls and the one open are never deleted.
 
 ## Graph colours
 
@@ -816,7 +853,8 @@ From a static reading of the original's robots.txt classes and settings. `crates
   covers only the directive it is written before, up to the next comma. Other agents' prefixes are ignored.
 - Unavailable After: the date of the `unavailable_after` directive has passed. It is read as ISO 8601
   or as day, month name and year; without a time the day's end counts, without a zone UTC.
-- Directives count for files that aren't HTML too, from their X-Robots-Tag.
+- Directives count for files that aren't HTML too, from their X-Robots-Tag. The Directives, Custom JavaScript, AI and
+  Validation tabs hold every internal URL that answered 2xx, whatever its type; the other page tabs hold HTML only.
 - A refresh header that names the page's own URL still counts as Redirected (estimated).
 
 ## Crawl and Store
@@ -1008,8 +1046,9 @@ when a Retry-After is over two minutes (on).
 - Several tabs' filters, bulk exports and reports, the two sitemaps and the crawl are written in one go: sitemaps
   first, then tabs, bulk exports, reports and the crawl. One that fails doesn't hold up the others.
 - By default they go to a new folder named after the date and time; or over the files of the folder itself.
-- File names follow a pattern, as every export's do: the tokens date, datetime, domain, crawlname and report, in any
-  letter case. An unknown token stays as written; one with nothing to say takes a `-`, `_` or `.` beside it along.
+- File names follow a pattern, as every export's do: the tokens date, datetime, domain, crawlname, project and report, in
+  any letter case. The date is when the crawl started; the name and the project are those of File › Crawls (a crawl that was
+  never renamed is named after its start address); for a list the domain is `list`. An unknown token stays as written; one with nothing to say takes a `-`, `_` or `.` beside it along.
   Here the pattern must hold the report's name.
 - "All" issues includes the files of each kind, so those aren't written twice.
 - Our choices: presets are kept in `export_presets.json` in the settings folder, and one saved to a file is what
@@ -1101,7 +1140,7 @@ own words, unless marked as our choice.
 - Configuration › Content › Markdown: Save Pages as Markdown (off) with a folder, and what to keep:
   links, images and tables (all on). Each internal HTML page answered with a 2xx that has content
   is saved as it's crawled, under the same host and path as Archive Website would use, with the
-  extension `.md`; in JavaScript mode, as rendered. Two URLs that come to one name get their own
+  extension `.md` (in place of `.html`, after any other: `docs/1.0.md`); in JavaScript mode, as rendered. Two URLs that come to one name get their own
   files, as in Archive Website (`about.md`, `about~2.md`).
 - A file starts with a front matter block holding the page's title and address. Then comes the text
   of the Content Area as CommonMark: headings, paragraphs, lists, quotes, code blocks, rules,
@@ -1472,6 +1511,18 @@ From the original's settings classes, its texts and its checker's bytecode; the 
 - The button in the field opens Advanced Table Search: the rule editor of the segments, with the columns the table shows.
   OK writes the rules into the field (jar).
 - Ours: the table follows while typing (the original waits for Enter), and rules may be about a hidden column.
+
+## Searching the lower tables
+
+- Each lower table has a search field of its own, with the same texts and rules as the main table's; the rules are
+  about the table's columns. HTTP Headers searches both its tables at once (ours). The n-grams and the pages beside them
+  have a field each, and so have the links and the anchor texts of Inlinks and Outlinks (jar).
+- A plain text looks in one column (jar): Inlinks `From`; Outlinks, Resources and Image Details `To`; URL Details `Name`;
+  HTTP Headers `Header Name`; Cookies `Cookie Name`; Chrome Console Log `Description`; Rendered Page `Resource`;
+  Duplicate Details the duplicate's address; anchors the anchor text; N-grams the n-gram or the page's URL. In
+  Accessibility Details and PageSpeed Details it's the first column of the table on the right; their trees stay whole.
+- Spelling & Grammar Details (the error's text) and Structured Data Details (a plain search of the tree) have no field
+  in the original.
 
 ## Site Structure and Response Times tabs
 

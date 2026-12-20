@@ -2,11 +2,14 @@
 
 use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
+use crate::show_element;
+use crate::table_search::{Place, RowSearch};
 use crate::theme::Theme;
 use crate::widgets::{DataTable, Glyph, TabSpec, TableState, light_button, overflow_button, placeholder, search_field, tab_strip};
 use crate::{DetailTab, Shell};
 use crawlcraft_core::TabId;
+use crawlcraft_core::dom::Sought;
 use crawlcraft_core::extraction::Item;
 use crawlcraft_engine::proofing::OnPage;
 use crawlcraft_engine::reports::{self, DetailTable, Report};
@@ -52,8 +55,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let titles: Vec<String> = shown.iter().map(|t| tr(t.title())).collect();
     let specs: Vec<TabSpec<'_>> = shown.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.detail_tab }).collect();
     let (clicked, rest) = tab_strip(&mut child, "detail_tabs", &specs, false, 28.0);
-    if let Some(i) = clicked {
-        shell.detail_tab = shown[i];
+    if let Some(&tab) = clicked.and_then(|i| shown.get(i)) {
+        shell.detail_tab = tab;
     }
     let more = overflow_button(&mut child, rest, false, "more_detail_tabs");
     crate::widgets::dropdown(&more, |ui| {
@@ -70,7 +73,6 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
 fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     let urls = shell.selected_urls();
     let table = link_table(shell.detail_tab);
-    let details = detail_table(shell.detail_tab);
     let language = shell.detail_tab == DetailTab::SpellingDetails;
     if shell.detail_tab == DetailTab::RenderedPage {
         crate::rendered_pane::toolbar(shell, ui, &urls);
@@ -84,7 +86,7 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
         crate::ngram_pane::toolbar(shell, ui, &urls);
         return search(shell, ui);
     }
-    let exportable = !urls.is_empty() && (table.is_some() || language || details.is_some() || shell.detail_tab == DetailTab::UrlDetails);
+    let exportable = !urls.is_empty() && exportable(shell.detail_tab);
     let tip = if urls.is_empty() {
         tr("No URL selected")
     } else if exportable {
@@ -93,25 +95,7 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
         tr("Exporting this table isn't available in this version yet.")
     };
     if light_button(ui, &tr("Export"), 94.5, Glyph::Upload, exportable).on_hover_text(tip).clicked() {
-        match table {
-            Some(table) => {
-                let path = shell.export_path(table.id(), "csv");
-                let view = shell.links.view(table);
-                shell.run(Command::ExportLinks { table, urls: urls.clone(), view, path });
-            }
-            None if language => {
-                let path = shell.export_path(Report::LanguageErrors.id(), "csv");
-                shell.run(Command::ExportLanguageErrors { urls: urls.clone(), path });
-            }
-            None if let Some(table) = details => {
-                let path = shell.export_path(table.id(), "csv");
-                shell.run(Command::ExportDetails { table, urls: urls.clone(), path });
-            }
-            None => {
-                let path = shell.export_path("url_details", "csv");
-                shell.run(Command::ExportRows { tab: TabId::Internal, filter: crawlcraft_core::FilterId::All, urls: urls.clone(), path });
-            }
-        }
+        export(shell, shell.detail_tab, &urls);
     }
     if language {
         crate::proofing_panes::toolbar(shell, ui, &urls);
@@ -122,11 +106,72 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     search(shell, ui);
 }
 
+/// Whether the tab's table can be exported for the selected URLs.
+pub(crate) fn exportable(tab: DetailTab) -> bool {
+    matches!(tab, DetailTab::UrlDetails | DetailTab::SpellingDetails) || link_table(tab).is_some() || detail_table(tab).is_some()
+}
+
+/// Writes what the tab lists for `urls` to a CSV file.
+pub(crate) fn export(shell: &mut Shell, tab: DetailTab, urls: &[String]) {
+    let urls = urls.to_vec();
+    if let Some(table) = link_table(tab) {
+        let path = shell.export_path(table.id(), "csv");
+        let view = shell.links.view(table);
+        shell.run(Command::ExportLinks { table, urls, view, path });
+    } else if let Some(table) = detail_table(tab) {
+        let path = shell.export_path(table.id(), "csv");
+        shell.run(Command::ExportDetails { table, urls, path });
+    } else if tab == DetailTab::SpellingDetails {
+        let path = shell.export_path(Report::LanguageErrors.id(), "csv");
+        shell.run(Command::ExportLanguageErrors { urls, path });
+    } else {
+        let path = shell.export_path("url_details", "csv");
+        shell.run(Command::ExportRows { tab: TabId::Internal, filter: crawlcraft_core::FilterId::All, urls, path });
+    }
+}
+
+/// The columns of a lower table, and the one a text is looked for in.
+pub(crate) fn columns(shell: &Shell, place: Place) -> (Vec<&'static str>, &'static str) {
+    let tab = match place {
+        Place::Tab(tab) => tab,
+        Place::Anchors(tab) => {
+            let table = link_table(tab).unwrap_or(LinkTable::Inlinks);
+            return (crawlcraft_engine::links::anchor_headers(table).to_vec(), "Anchor Text");
+        }
+        Place::NgramPages => return (crate::ngram_pane::PAGE_HEADERS.to_vec(), "URL"),
+    };
+    match tab {
+        DetailTab::Inlinks => (LINK_HEADERS.to_vec(), "From"),
+        DetailTab::Outlinks | DetailTab::ImageDetails | DetailTab::Resources => (LINK_HEADERS.to_vec(), "To"),
+        DetailTab::UrlDetails => (vec!["Name", "Value"], "Name"),
+        DetailTab::RenderedPage => (reports::RESOURCE_HEADERS.to_vec(), "Resource"),
+        DetailTab::ChromeConsoleLog => (reports::CONSOLE_HEADERS.to_vec(), "Description"),
+        DetailTab::Cookies => (reports::COOKIE_HEADERS.to_vec(), "Cookie Name"),
+        DetailTab::HttpHeaders => (crate::headers_pane::HEADERS.to_vec(), "Header Name"),
+        DetailTab::DuplicateDetails => (reports::DUPLICATE_HEADERS.to_vec(), "Duplicate Address"),
+        DetailTab::AccessibilityDetails => (crate::accessibility_pane::PLACES.to_vec(), "Address"),
+        DetailTab::SpellingDetails => (crate::proofing_panes::DETAILS.to_vec(), "Error"),
+        DetailTab::Ngrams => (crate::ngram_pane::HEADERS.to_vec(), "N-gram"),
+        DetailTab::PageSpeedDetails => {
+            let names = shell.pagespeed_details.columns().0;
+            let first = names.first().copied().unwrap_or_default();
+            (names, first)
+        }
+        DetailTab::StructuredDataDetails | DetailTab::SerpSnippet | DetailTab::ViewSource => (Vec::new(), ""),
+    }
+}
+
 /// The search field over the right half.
 fn search(shell: &mut Shell, ui: &mut Ui) {
     let half = (ui.max_rect().width() / 2.0 - 8.0).min(ui.available_width() - 6.0).max(80.0);
     ui.add_space((ui.available_width() - half).max(0.0));
-    search_field(ui, &mut shell.detail_search, half, "detail_search", &tr("Search..."));
+    let place = shell.lower_place();
+    if shell.detail_tab == DetailTab::StructuredDataDetails {
+        // A tree, with no columns to write rules about.
+        search_field(ui, &mut shell.lower_searches.entry(place).or_default().text, half, "structured_search", &tr("Search..."));
+        return;
+    }
+    crate::table_search::lower_field(shell, ui, half, place);
 }
 
 /// The table a lower tab exports for the selected URLs, if it isn't one of links.
@@ -143,7 +188,7 @@ fn detail_table(tab: DetailTab) -> Option<DetailTable> {
 }
 
 /// The link table a lower tab shows, if it is one.
-fn link_table(tab: DetailTab) -> Option<LinkTable> {
+pub(crate) fn link_table(tab: DetailTab) -> Option<LinkTable> {
     match tab {
         DetailTab::Inlinks => Some(LinkTable::Inlinks),
         DetailTab::Outlinks => Some(LinkTable::Outlinks),
@@ -161,7 +206,7 @@ pub(crate) enum Rows {
     Shared(std::sync::Arc<TextRows>),
     Links(std::sync::Arc<Vec<LinkRow>>),
     /// Links put together by anchor text.
-    Anchors(LinkTable, std::sync::Arc<TextRows>),
+    Anchors(std::sync::Arc<TextRows>),
     Language(std::sync::Arc<Vec<OnPage>>),
 }
 
@@ -169,7 +214,7 @@ impl Rows {
     fn len(&self) -> usize {
         match self {
             Rows::Text(r) => r.len(),
-            Rows::Shared(r) | Rows::Anchors(_, r) => r.len(),
+            Rows::Shared(r) | Rows::Anchors(r) => r.len(),
             Rows::Links(r) => r.len(),
             Rows::Language(r) => r.len(),
         }
@@ -178,22 +223,16 @@ impl Rows {
     fn cell(&self, row: usize, col: usize) -> String {
         match self {
             Rows::Text(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
-            Rows::Shared(r) | Rows::Anchors(_, r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
+            Rows::Shared(r) | Rows::Anchors(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
             Rows::Language(r) => r.get(row).map(|e| crate::proofing_panes::cell(e, col)).unwrap_or_default(),
             Rows::Links(r) => r.get(row).map(|l| crate::link_panes::cell(l, col)).unwrap_or_default(),
         }
     }
 }
 
-/// The rows with a cell that contains `needle` (in lower case).
-pub(crate) fn containing(mut rows: TextRows, needle: &str) -> TextRows {
-    rows.retain(|r| needle.is_empty() || r.iter().any(|c| c.to_lowercase().contains(needle)));
-    rows
-}
-
-/// Those rows in the order of the column the table is sorted by.
-pub(crate) fn arranged(rows: TextRows, needle: &str, sort: Option<(usize, bool)>) -> TextRows {
-    let mut rows = containing(rows, needle);
+/// The rows the search wants, in the order of the column the table is sorted by.
+pub(crate) fn arranged(mut rows: TextRows, search: &RowSearch, sort: Option<(usize, bool)>) -> TextRows {
+    rows.retain(|r| search.wants(|c| r.get(c).cloned().unwrap_or_default()));
     crate::widgets::sort_by_column(&mut rows, sort, |r, col| r.get(col).cloned().unwrap_or_default());
     rows
 }
@@ -274,28 +313,16 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
         (DetailTab::HttpHeaders, Some(r)) => return crate::headers_pane::show(shell, ui, r),
         _ => Vec::new(),
     };
-    let rows = Rows::Text(arranged(rows, &shell.detail_needle(), shell.detail_table.sort));
+    let rows = Rows::Text(arranged(rows, &shell.lower_searched(shell.lower_place()), shell.detail_table.sort));
     table_of(shell, ui, &rows, record.is_some())
 }
 
 /// Draws the lower table with its selection, keys and context menu; returns how many rows it has.
 pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize {
-    let anchors;
-    let (audit, audit_widths) = shell.pagespeed_details.columns();
-    let names: &[&str] = match shell.detail_tab {
-        _ if matches!(rows, Rows::Links(_)) => &LINK_HEADERS,
-        _ if let Rows::Anchors(table, _) = rows => {
-            anchors = crawlcraft_engine::links::anchor_headers(*table);
-            &anchors
-        }
-        DetailTab::UrlDetails | DetailTab::SerpSnippet | DetailTab::ViewSource | DetailTab::AccessibilityDetails => &["Name", "Value"],
-        DetailTab::RenderedPage => &crawlcraft_engine::reports::RESOURCE_HEADERS,
-        DetailTab::ChromeConsoleLog => &reports::CONSOLE_HEADERS,
-        DetailTab::Cookies => &reports::COOKIE_HEADERS,
-        DetailTab::DuplicateDetails => &crawlcraft_engine::reports::DUPLICATE_HEADERS,
-        DetailTab::PageSpeedDetails => &audit,
-        DetailTab::SpellingDetails => &crate::proofing_panes::DETAILS,
-        _ => &LINK_HEADERS,
+    let audit_widths = shell.pagespeed_details.columns().1;
+    let names = match rows {
+        Rows::Links(_) => LINK_HEADERS.to_vec(),
+        _ => columns(shell, shell.lower_place()).0,
     };
     let headers: Vec<String> = names.iter().map(|h| tr(h)).collect();
     let widths: Vec<f32> = match names.len() {
@@ -379,7 +406,7 @@ fn why_none(shell: &mut Shell, has_url: bool) -> String {
     if !has_url {
         return tr("No URL selected");
     }
-    if !shell.detail_needle().is_empty() {
+    if shell.lower_searched(shell.lower_place()).on() {
         return tr("Nothing matches the search");
     }
     let urls = shell.selected_urls();
@@ -421,52 +448,82 @@ fn console_missing(shell: &Shell, urls: &[String]) -> String {
     })
 }
 
-/// The lower table's context menu: Copy for every table; for link tables also opening and
-/// crawling again the source or the target of the selected links.
+/// The lower table's context menu: Copy for every table, a cookie's parts, the pages of a duplicate,
+/// and for links their two ends and, of a single one, its place on the page.
 fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, usize)>) {
+    let picked = shell.detail_selection.rows.clone();
+    if let (DetailTab::Cookies, Rows::Shared(found), 1, Some((row, _))) = (shell.detail_tab, rows, picked.len(), cell) {
+        let parts = ["Cookie Name", "Cookie Value", "Domain", "Path"];
+        for (part, text) in parts.iter().filter_map(|p| Some((p, found.get(row)?.get(reports::COOKIE_HEADERS.iter().position(|h| h == p)?)?))) {
+            if ui.button(tr_args("Copy {0}", &[&tr(part)])).clicked() {
+                ui.ctx().copy_text(text.clone());
+            }
+        }
+        return;
+    }
     if ui.button(tr("Copy")).clicked() {
         ui.ctx().copy_text(cell.map(|(r, c)| rows.cell(r, c)).unwrap_or_default());
     }
     if let Rows::Language(errors) = rows {
-        let picked: Vec<OnPage> = shell.detail_selection.rows.iter().filter_map(|&r| errors.get(r)).cloned().collect();
+        let picked: Vec<OnPage> = picked.iter().filter_map(|&r| errors.get(r)).cloned().collect();
         return crate::proofing_panes::menu(shell, ui, &picked);
     }
     if let (DetailTab::DuplicateDetails, Rows::Shared(found)) = (shell.detail_tab, rows) {
         for (col, label) in [(0, "Open Address in Browser"), (1, "Open Duplicate Address in Browser")] {
             if ui.button(tr(label)).clicked() {
-                let mut urls: Vec<&str> = shell.detail_selection.rows.iter().filter_map(|&r| found.get(r)).map(|r| r[col].as_str()).collect();
-                urls.dedup();
-                crate::widgets::open_in_browser(ui.ctx(), &urls);
+                let urls = picked.iter().filter_map(|&r| found.get(r)?.get(col).cloned());
+                shell.open_pages(ui.ctx(), distinct(urls));
             }
         }
         return;
     }
     let Rows::Links(links) = rows else { return };
-    let picked: Vec<&LinkRow> = shell.detail_selection.rows.iter().filter_map(|&r| links.get(r)).collect();
-    let ends = |to: bool| -> Vec<String> {
-        let mut seen = std::collections::HashSet::new();
-        picked.iter().map(|l| if to { l.link.to.clone() } else { l.link.from.clone() }).filter(|u| seen.insert(u.clone())).collect()
-    };
-    let (sources, targets) = (ends(false), ends(true));
-    if ui.button(tr("Open Source in Browser")).clicked() {
-        crate::widgets::open_in_browser(ui.ctx(), &sources);
+    let picked: Vec<&LinkRow> = picked.iter().filter_map(|&r| links.get(r)).collect();
+    let (from, to) = (distinct(picked.iter().map(|l| l.link.from.clone())), distinct(picked.iter().map(|l| l.link.to.clone())));
+    ui.separator();
+    for (urls, label) in [(&from, "Open Source in Browser"), (&to, "Open Target in Browser")] {
+        if ui.button(tr(label)).clicked() {
+            shell.open_pages(ui.ctx(), urls.clone());
+        }
     }
-    if ui.button(tr("Open Target in Browser")).clicked() {
-        crate::widgets::open_in_browser(ui.ctx(), &targets);
+    // An image's table has no entries for its place; a redirect has no element on a page.
+    if let [l] = picked.as_slice()
+        && shell.detail_tab != DetailTab::ImageDetails
+        && !l.link.path.is_empty()
+    {
+        ui.separator();
+        let sought = || Sought::Link { path: l.link.path.to_string(), to: l.link.to.clone() };
+        if let Some(chosen) = show_element::buttons(ui, ["Show Link in Browser", "Show Link in View Source"], &l.link.from, sought) {
+            show_element::act(shell, ui.ctx(), chosen);
+        }
     }
-    if ui.button(tr("Crawl Source Again")).clicked() {
-        shell.run(Command::Respider(sources));
+    let known = |urls: Vec<String>| shell.session.with_data(|d| urls.into_iter().filter(|u| d.crawled(u).is_some()).collect::<Vec<_>>());
+    let again = [(known(from), "Crawl Source Again"), (known(to), "Crawl Target Again")];
+    if again.iter().any(|(urls, _)| !urls.is_empty()) {
+        ui.separator();
     }
-    if ui.button(tr("Crawl Target Again")).clicked() {
-        shell.run(Command::Respider(targets));
+    for (urls, label) in again {
+        if !urls.is_empty() && ui.button(tr(label)).clicked() {
+            shell.run(Command::Respider(urls));
+        }
     }
+}
+
+/// Each address once, in the order given.
+fn distinct(urls: impl Iterator<Item = String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    urls.filter(|u| seen.insert(u.clone())).collect()
 }
 
 /// What the browser's console said on these pages.
 fn console(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
     shell.detail_rows(urls, |d, _| {
         let mut rows = reports::console_of(urls.iter().filter_map(|u| d.get(u)), false).rows;
-        rows.iter_mut().for_each(|row| row[0] = tr(&row[0]));
+        rows.iter_mut().for_each(|row| {
+            if let Some(cell) = row.first_mut() {
+                *cell = tr(cell.as_str());
+            }
+        });
         rows
     })
 }
@@ -475,7 +532,7 @@ fn console(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
 fn cookies(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
     shell.detail_rows(urls, |d, _| {
         let mut rows = reports::cookies_of(urls.iter().filter_map(|u| d.get(u))).rows;
-        rows.iter_mut().flat_map(|row| &mut row[5..8]).for_each(|text| *text = tr(text));
+        rows.iter_mut().flat_map(|row| row.get_mut(5..8).into_iter().flatten()).for_each(|text| *text = tr(text));
         rows
     })
 }
@@ -483,6 +540,22 @@ fn cookies(shell: &mut Shell, urls: &[String]) -> std::sync::Arc<TextRows> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_lower_table_has_the_column_its_search_looks_in() {
+        let mut shell = Shell::default();
+        for tab in DetailTab::ALL {
+            let (names, column) = columns(&shell, Place::Tab(tab));
+            assert!(names.is_empty() || names.contains(&column), "{tab:?}");
+        }
+        for place in [Place::Anchors(DetailTab::Inlinks), Place::Anchors(DetailTab::Outlinks), Place::NgramPages] {
+            let (names, column) = columns(&shell, place);
+            assert!(names.contains(&column), "{place:?}");
+        }
+        shell.lower_searches.entry(Place::Tab(DetailTab::Cookies)).or_default().text = "id".into();
+        assert!(shell.lower_searched(Place::Tab(DetailTab::Cookies)).on());
+        assert!(!shell.lower_searched(Place::Tab(DetailTab::Inlinks)).on(), "every table has a search of its own");
+    }
 
     #[test]
     fn the_lower_tables_follow_the_column_they_are_sorted_by() {

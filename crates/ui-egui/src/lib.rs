@@ -13,6 +13,7 @@ pub mod config_more;
 pub mod config_pages;
 pub mod config_window;
 pub mod crawls;
+pub mod crawls_window;
 pub mod custom_window;
 pub mod dashboard;
 pub mod dashboard_model;
@@ -47,6 +48,7 @@ pub mod saved_file;
 pub mod segments_pane;
 pub mod segments_window;
 pub mod settings_window;
+pub mod show_element;
 pub mod site_pane;
 pub mod sitemap_window;
 pub mod snippet_pane;
@@ -61,6 +63,7 @@ pub mod throttle_panes;
 pub mod toolbar;
 pub mod update_window;
 pub mod updates;
+pub mod url_menu;
 pub mod usage;
 pub mod widgets;
 mod word_cloud;
@@ -77,7 +80,7 @@ pub use theme::Theme;
 use widgets::TableState;
 
 /// Lower window tabs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DetailTab {
     UrlDetails,
     Inlinks,
@@ -236,7 +239,8 @@ pub struct Shell {
     search_read: table_search::Read,
     pub search_window: Option<table_search::Draft>,
     /// Text in the lower pane's and the right pane's search fields.
-    pub detail_search: String,
+    /// The search fields of the lower tables.
+    lower_searches: HashMap<table_search::Place, table_search::Lower>,
     pub overview_search: String,
     pub tables: HashMap<TabId, TableState>,
     /// The main table shows its URLs as a tree of sites and folders.
@@ -280,6 +284,9 @@ pub struct Shell {
     pub duplicates: duplicate_pane::State,
     pub structured: structured_pane::State,
     pub accessibility: accessibility_pane::State,
+    pub shown_element: show_element::State,
+    /// What the menus of URLs wait for.
+    pub url_menu: url_menu::State,
     pagespeed_details: pagespeed_pane::State,
     pub ngrams: ngram_pane::State,
     pub headers: headers_pane::State,
@@ -351,7 +358,7 @@ impl Default for Shell {
             search: String::new(),
             search_read: table_search::Read::default(),
             search_window: None,
-            detail_search: String::new(),
+            lower_searches: HashMap::new(),
             overview_search: String::new(),
             tables: HashMap::new(),
             tree_view: false,
@@ -381,6 +388,8 @@ impl Default for Shell {
             duplicates: Default::default(),
             structured: Default::default(),
             accessibility: Default::default(),
+            shown_element: Default::default(),
+            url_menu: Default::default(),
             pagespeed_details: Default::default(),
             ngrams: Default::default(),
             headers: Default::default(),
@@ -530,7 +539,7 @@ impl Shell {
             if let Some((_, asc)) = sort
                 && let Some(col) = cols.iter().copied().find(|c| heading.as_ref().is_some_and(|h| *h == i18n::tr(&c.header_in(&a))))
             {
-                widgets::sort_by_column(&mut v, Some((0, asc)), |&i, _| col.value(&d.records[i], &a));
+                widgets::sort_by_column(&mut v, Some((0, asc)), |&i, _| d.records.get(i).map(|r| col.sort_value(r, &a)).unwrap_or_default());
             }
             v
         });
@@ -581,8 +590,7 @@ impl Shell {
     /// Where an export of `report` goes (a folder when `ext` is empty): the Downloads folder, named as Settings › Export File
     /// Name says.
     pub fn export_path(&self, report: &str, ext: &str) -> std::path::PathBuf {
-        let start = self.session.start_url();
-        let parts = export_name::NameParts { report, start: start.as_deref(), now: chrono::Local::now() };
+        let parts = export_name::NameParts { report, crawl: &self.session.names() };
         menu::downloads().join(export_name::file_name(&self.app.export_name, &parts, ext))
     }
 
@@ -598,13 +606,21 @@ impl Shell {
         self.session.with_data(|d| rows.iter().filter_map(|&i| d.records.get(i)).filter(|r| sel.contains(&r.address)).map(|r| r.address.clone()).collect())
     }
 
+    /// Selects one URL, or a folder of the tree view, in the main table.
+    pub(crate) fn select_url(&mut self, key: &str) {
+        self.selection = [key.to_string()].into();
+        self.anchor_url = Some(key.to_string());
+        self.selected_url = Some(key.to_string());
+    }
+
     /// The lower tab's lines about these pages, worked out by `make` again only when they change.
     fn detail_rows(
         &mut self,
         urls: &[String],
         make: impl FnOnce(&crawlcraft_engine::session::CrawlData, &crawlcraft_core::AnalysisOptions) -> details::TextRows,
     ) -> Arc<details::TextRows> {
-        let key = (self.detail_tab, self.session.view_generation(), urls.to_vec(), self.detail_needle(), self.detail_table.sort);
+        let place = self.lower_place();
+        let key = (self.detail_tab, self.session.view_generation(), urls.to_vec(), self.lower_text(place), self.detail_table.sort);
         if let Some((k, rows)) = &self.detail_rows
             && *k == key
         {
@@ -612,7 +628,7 @@ impl Shell {
         }
         let analysis = self.analysis();
         let found = self.session.with_data(|d| make(d, &analysis.options));
-        let rows = Arc::new(details::arranged(found, &key.3, key.4));
+        let rows = Arc::new(details::arranged(found, &self.lower_searched(place), key.4));
         self.detail_rows = Some((key, rows.clone()));
         rows
     }
@@ -661,14 +677,15 @@ impl Shell {
         }
     }
 
-    /// What the lower search field asks for, in lower case.
-    pub(crate) fn detail_needle(&self) -> String {
-        self.detail_search.trim().to_lowercase()
+    /// The lower table that is open, or the first when a tab has two.
+    pub(crate) fn lower_place(&self) -> table_search::Place {
+        let tab = self.detail_tab;
+        if link_panes::by_anchor(self, tab) { table_search::Place::Anchors(tab) } else { table_search::Place::Tab(tab) }
     }
 
     /// Forgets the lower table's selection when it shows something else.
     pub fn detail_context(&mut self, (tab, urls): (DetailTab, Vec<String>)) {
-        let context = (tab, urls, self.detail_needle());
+        let context = (tab, urls, self.lower_text(self.lower_place()));
         if self.detail_context.as_ref() != Some(&context) {
             // Another tab has other columns.
             if self.detail_context.as_ref().is_some_and(|c| c.0 != tab) {
@@ -759,7 +776,8 @@ impl Shell {
         login_panes::ask_password(self, ui.ctx());
         cell_popup(self, ui.ctx());
         structured_pane::window(self, ui.ctx());
-        accessibility_pane::arrive(self, ui.ctx());
+        show_element::arrive(self, ui.ctx());
+        url_menu::tick(self, ui.ctx());
     }
 }
 

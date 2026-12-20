@@ -242,7 +242,7 @@ pub fn normalise_escapes(s: &str, upper: bool) -> String {
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
     while i < bytes.len() {
-        let hex = bytes.get(i + 1..i + 3).filter(|h| bytes[i] == b'%' && h.iter().all(u8::is_ascii_hexdigit));
+        let hex = bytes.get(i + 1..i + 3).filter(|h| bytes.get(i) == Some(&b'%') && h.iter().all(u8::is_ascii_hexdigit));
         match hex.and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok().map(|v| (h, v))) {
             Some((_, v)) if v.is_ascii_alphanumeric() || b"-._~".contains(&v) => {
                 out.push(char::from(v));

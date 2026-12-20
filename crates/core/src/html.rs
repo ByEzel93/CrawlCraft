@@ -48,7 +48,7 @@ pub struct ScanRules<'a> {
 }
 
 /// One step of a link path: the tag, then `[@id='…']` and `[@class='…']` when it has them.
-fn element_label(name: &str, attrs: &[(String, String)]) -> String {
+pub(crate) fn element_label(name: &str, attrs: &[(String, String)]) -> String {
     let mut s = name.to_string();
     for key in ["id", "class"] {
         if let Some(v) = attr(attrs, key) {
@@ -259,6 +259,8 @@ pub struct Scanned {
     pub meta_outside_head: bool,
     /// A canonical link in `<body>`.
     pub canonical_outside_head: bool,
+    /// A robots meta tag isn't in the head.
+    pub robots_outside_head: bool,
     /// A canonical link carrying `hreflang`, `media`, `lang` or `type`, which a canonical must not.
     pub canonical_invalid_attr: bool,
     /// Open Graph tags (`<meta property="og:...">`): (property, content).
@@ -374,7 +376,7 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
     };
     let mut place = OpenElements { rules, content, open: Vec::new(), tags: Default::default(), included: 0, excluded: 0, path: String::new() };
     while i < b.len() {
-        if b[i] != b'<' {
+        if b.get(i) != Some(&b'<') {
             i += 1;
             continue;
         }
@@ -392,7 +394,7 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
             close(&name, &mut cap, &mut out, &mut in_head);
             place.close(&name);
             i = end;
-        } else if rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
+        } else if rest.as_bytes().get(1).is_some_and(|c| c.is_ascii_alphabetic()) {
             let end = tag_end(b, i + 1);
             let inner = tag_body(&html[i + 1..end]);
             let name = tag_name(inner);
@@ -408,40 +410,9 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
             {
                 placed = place.place(&label, out.links.len());
             }
-            if name == "script"
-                && !attrs.iter().any(|(n, v)| {
-                    (n == "type" && v.trim().eq_ignore_ascii_case("application/ld+json"))
-                        || n == "custom-element"
-                        || n == "custom-template"
-                        || (n == "src" && v.contains("cdn.ampproject.org"))
-                })
-            {
-                out.amp.disallowed += 1;
-            }
-            if name == "script"
-                && attr(&attrs, "src").is_some_and(|s| s.trim() == "https://cdn.ampproject.org/v0.js")
-                && attrs.iter().any(|(n, _)| n == "async")
-            {
-                out.amp.amp_script = true;
-            }
-            if name == "style" && attrs.iter().any(|(n, _)| n == "amp-boilerplate") {
-                out.amp.amp_boilerplate = true;
-            }
+            amp_marks(&name, &attrs, &mut out.amp);
             if name == "script" || name == "style" {
-                if name == "script"
-                    && !placed.left_out
-                    && let Some(src) = attr(&attrs, "src")
-                {
-                    if src.trim_start().starts_with("//") {
-                        out.protocol_relative += 1;
-                    }
-                    let mut link = ScannedLink { href: src, kind: LinkKindSlot(Some(LinkKind::JavaScript)), ..ScannedLink::default() };
-                    placed.mark(&mut link, &attrs);
-                    out.links.push(link);
-                }
-                let close_tag = format!("</{name}");
-                let body_end = find_ci(html, i, &close_tag).unwrap_or(b.len());
-                i = body_end;
+                i = raw_element(html, i, &name, &attrs, &placed, &mut out);
             } else {
                 if place.content.alt_text
                     && matches!(name.as_str(), "img" | "amp-img")
@@ -470,8 +441,10 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
                 } else {
                     let media = [("video", LinkKind::Video), ("audio", LinkKind::Audio)].into_iter().find(|(t, _)| *t == name || place.is_open(t));
                     out.links.extend(embedded(&name, &attrs, media.map(|(_, k)| k)));
-                    for l in &mut out.links[before.0..] {
-                        placed.mark(l, &attrs);
+                    if let Some(added) = out.links.get_mut(before.0..) {
+                        for l in added {
+                            placed.mark(l, &attrs);
+                        }
                     }
                 }
                 if !placed.left_out {
@@ -531,8 +504,7 @@ pub(crate) fn tag_end(b: &[u8], from: usize) -> usize {
     // Inside an unquoted value, which runs to whitespace or `>`.
     let mut unquoted = false;
     let mut j = from;
-    while j < b.len() {
-        let c = b[j];
+    while let Some(&c) = b.get(j) {
         match quote {
             Some(q) if c == q => quote = None,
             Some(_) => {}
@@ -561,7 +533,7 @@ pub(crate) fn find_ci(hay: &str, from: usize, needle: &str) -> Option<usize> {
     if n.is_empty() || h.len() < n.len() {
         return None;
     }
-    (from..=h.len() - n.len()).find(|&k| h[k..k + n.len()].eq_ignore_ascii_case(n))
+    (from..=h.len() - n.len()).find(|&k| h.get(k..k + n.len()).is_some_and(|window| window.eq_ignore_ascii_case(n)))
 }
 
 pub(crate) fn tag_name(inner: &str) -> String {
@@ -572,49 +544,90 @@ pub(crate) fn tag_name(inner: &str) -> String {
 pub(crate) fn attributes(s: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let c: Vec<char> = s.chars().collect();
+    // The character at `i`, if the string reaches that far; the scan below reads through this.
+    let at = |i: usize| c.get(i).copied();
+    // The characters from `from` up to `to`.
+    let span = |from: usize, to: usize| c.get(from..to).unwrap_or_default().iter().collect::<String>();
     let mut i = 0;
     while i < c.len() {
-        while i < c.len() && (c[i].is_whitespace() || c[i] == '/') {
+        while at(i).is_some_and(|ch| ch.is_whitespace() || ch == '/') {
             i += 1;
         }
         let start = i;
-        while i < c.len() && !c[i].is_whitespace() && c[i] != '=' && c[i] != '>' && c[i] != '/' {
+        while at(i).is_some_and(|ch| !ch.is_whitespace() && ch != '=' && ch != '>' && ch != '/') {
             i += 1;
         }
         if i == start {
             i += 1;
             continue;
         }
-        let name: String = c[start..i].iter().collect::<String>().to_ascii_lowercase();
-        while i < c.len() && c[i].is_whitespace() {
+        let name = span(start, i).to_ascii_lowercase();
+        while at(i).is_some_and(char::is_whitespace) {
             i += 1;
         }
         let mut value = String::new();
-        if i < c.len() && c[i] == '=' {
+        if at(i) == Some('=') {
             i += 1;
-            while i < c.len() && c[i].is_whitespace() {
+            while at(i).is_some_and(char::is_whitespace) {
                 i += 1;
             }
-            if i < c.len() && (c[i] == '"' || c[i] == '\'') {
-                let q = c[i];
+            if let Some(q) = at(i).filter(|&ch| ch == '"' || ch == '\'') {
                 i += 1;
                 let vs = i;
-                while i < c.len() && c[i] != q {
+                while at(i).is_some_and(|ch| ch != q) {
                     i += 1;
                 }
-                value = c[vs..i].iter().collect();
+                value = span(vs, i);
                 i += 1;
             } else {
                 let vs = i;
-                while i < c.len() && !c[i].is_whitespace() && c[i] != '>' {
+                while at(i).is_some_and(|ch| !ch.is_whitespace() && ch != '>') {
                     i += 1;
                 }
-                value = c[vs..i].iter().collect();
+                value = span(vs, i);
             }
         }
         out.push((name, decode_entities(&value)));
     }
     out
+}
+
+/// A script or style element: a script's `src` is a link, and its body is no HTML. Returns where the
+/// body ends.
+fn raw_element(html: &str, i: usize, name: &str, attrs: &[(String, String)], placed: &Placed, out: &mut Scanned) -> usize {
+    if name == "script"
+        && !placed.left_out
+        && let Some(src) = attr(attrs, "src")
+    {
+        if src.trim_start().starts_with("//") {
+            out.protocol_relative += 1;
+        }
+        let mut link = ScannedLink { href: src, kind: LinkKindSlot(Some(LinkKind::JavaScript)), ..ScannedLink::default() };
+        placed.mark(&mut link, attrs);
+        out.links.push(link);
+    }
+    find_ci(html, i, &format!("</{name}")).unwrap_or(html.len())
+}
+
+/// What AMP makes of one start tag: a script the AMP runtime loads, the AMP boilerplate style, and
+/// any script that AMP does not allow.
+fn amp_marks(name: &str, attrs: &[(String, String)], amp: &mut AmpMarkup) {
+    if name == "script"
+        && !attrs.iter().any(|(n, v)| {
+            (n == "type" && v.trim().eq_ignore_ascii_case("application/ld+json"))
+                || n == "custom-element"
+                || n == "custom-template"
+                || (n == "src" && v.contains("cdn.ampproject.org"))
+        })
+    {
+        amp.disallowed += 1;
+    }
+    if name == "script" && attr(attrs, "src").is_some_and(|s| s.trim() == "https://cdn.ampproject.org/v0.js") && attrs.iter().any(|(n, _)| n == "async") {
+        amp.amp_script = true;
+    }
+    if name == "style" && attrs.iter().any(|(n, _)| n == "amp-boilerplate") {
+        amp.amp_boilerplate = true;
+    }
 }
 
 fn attr(attrs: &[(String, String)], name: &str) -> Option<String> {
@@ -838,7 +851,10 @@ fn meta(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
                 out.meta_descriptions.push(collapse(&content));
             }
             "keywords" => out.meta_keywords.push(collapse(&content)),
-            "robots" | "googlebot" => out.meta_robots.push(collapse(&content)),
+            "robots" | "googlebot" => {
+                out.meta_robots.push(collapse(&content));
+                out.robots_outside_head |= !in_head;
+            }
             "fragment" => out.meta_fragment |= content.trim() == "!",
             _ => {}
         }
@@ -847,6 +863,9 @@ fn meta(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
         out.meta_refresh = Some(content);
     }
 }
+
+/// What a canonical link may not carry: it would then be about another version of the page.
+pub const CANONICAL_INVALID: [&str; 4] = ["hreflang", "media", "lang", "type"];
 
 fn link_tag(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
     let rel = attr(attrs, "rel").unwrap_or_default().to_ascii_lowercase();
@@ -871,7 +890,7 @@ fn link_tag(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
     }
     if has("canonical") {
         out.canonical_outside_head |= !in_head;
-        out.canonical_invalid_attr |= ["hreflang", "media", "lang", "type"].iter().any(|a| attr(attrs, a).is_some());
+        out.canonical_invalid_attr |= CANONICAL_INVALID.iter().any(|a| attr(attrs, a).is_some());
         out.canonicals.push(href);
     } else if has("preload") && attr(attrs, "as").is_some_and(|a| a.trim().eq_ignore_ascii_case("font")) {
         out.links.push(ScannedLink { href, kind: LinkKindSlot(Some(LinkKind::Font)), ..ScannedLink::default() });
@@ -1218,13 +1237,13 @@ mod tests {
         let s = scan(
             r#"<html><head><meta property="og:title" content="T"><meta property="twitter:card" content="summary"></head>
             <body><h2>first</h2><h1><img src="a.png" alt="Logo"></h1><title>late</title>
-            <link rel="canonical" href="/c"><a href="https://other.test/" target="_blank">x</a>
+            <link rel="canonical" href="/c"><meta name="robots" content="noindex"><a href="https://other.test/" target="_blank">x</a>
             <script src="//cdn.test/a.js"></script></body></html>"#,
         );
         assert_eq!(PageAudit::tag(&s.og, "og:title"), Some("T"));
         assert!(s.x_cards_by_property);
         assert_eq!(s.heading_levels.first(), Some(&2));
-        assert!(s.h1_alt_text && s.title_outside_head && s.canonical_outside_head);
+        assert!(s.h1_alt_text && s.title_outside_head && s.canonical_outside_head && s.robots_outside_head);
         assert!(s.links.iter().any(|l| l.blank_unsafe));
         assert!(s.protocol_relative > 0);
     }

@@ -11,8 +11,9 @@ use crawlcraft_core::crosspage::{HreflangCheck, hreflang_checks};
 use crawlcraft_core::pagespeed::{Audit, PageSpeed, Row, Saved};
 use crawlcraft_core::structured::{Finding, Problem, Severity};
 use crawlcraft_core::tabs::{Column, near_pairs};
-use crawlcraft_core::{Analysis, AnalysisOptions, CrawlConfig, Duplicate, FilterId, Indexability, LinkKind, PageRecord, TabId, Thresholds};
+use crawlcraft_core::{Analysis, AnalysisOptions, CrawlConfig, Duplicate, FilterId, Indexability, LinkKind, LinkRecord, PageRecord, TabId, Thresholds};
 
+use crate::LinkRow;
 use crate::export::{BOM, field, shown};
 use crate::overview::FilterCounts;
 use crate::session::{CrawlData, replace_file};
@@ -290,7 +291,7 @@ fn accessibility_of(pages: &[&PageRecord]) -> Table {
     let mut t = Table::new(&["Address", "Result", "Issue", "Guidelines", "Impact", "Location on Page", "Elements Not Listed", "Help"]);
     for (outcome, rules) in a11y::outcomes(pages.iter().copied()).into_iter().filter(|(o, _)| matches!(o, Outcome::Fail | Outcome::Incomplete)) {
         for i in rules {
-            let rule = &a11y::RULES[usize::from(i)];
+            let Some(rule) = a11y::RULES.get(usize::from(i)) else { continue };
             t.rows.extend(a11y::places(pages.iter().copied(), outcome, i, usize::MAX).into_iter().map(|p| {
                 let more = if p.more > 0 { p.more.to_string() } else { String::new() };
                 let [label, level, impact] = [rule.label, rule.level.label(), rule.impact.label()].map(str::to_string);
@@ -365,6 +366,59 @@ pub fn page_resources(r: &PageRecord, all: bool) -> Table {
     Table { rows: js.map(row).chain(old).collect(), ..Table::new(&RESOURCE_HEADERS) }
 }
 
+/// How the crawl came to `url`: the links to it from the pages a level above, then the links to
+/// those, and so on up to a page the crawl began with. There's an empty row between two levels.
+/// A page no such link leads to (one from a sitemap, say) has the links of every page that leads
+/// there, whatever their depth.
+pub fn crawl_path(d: &CrawlData, url: &str) -> Table {
+    let mut inlinks: HashMap<&str, Vec<&LinkRecord>> = HashMap::new();
+    for l in d.links.iter().filter(|l| l.crawlable()) {
+        inlinks.entry(&l.to).or_default().push(l);
+    }
+    let to = |page: &str| inlinks.get(page).into_iter().flatten().copied();
+    // What a redirect leads to is at the depth of the URL that redirected.
+    let above = |l: &LinkRecord| {
+        let (Some(from), Some(to)) = (d.crawled(&l.from), d.crawled(&l.to)) else { return false };
+        let redirects = matches!(l.kind, LinkKind::Redirect | LinkKind::MetaRefresh | LinkKind::HttpRefresh);
+        from.crawl_depth + u32::from(!redirects) == to.crawl_depth
+    };
+    let orphan = d.crawled(url).is_some_and(|r| r.crawl_depth > 0) && !to(url).any(above);
+    let (mut seen, mut pages) = (HashSet::from([url]), vec![url]);
+    let mut levels: Vec<Vec<&LinkRecord>> = Vec::new();
+    while !pages.is_empty() {
+        let links: Vec<&LinkRecord> = pages.iter().flat_map(|page| to(page)).filter(|l| !seen.contains(l.from.as_str()) && (orphan || above(l))).collect();
+        pages = links.iter().map(|l| l.from.as_str()).filter(|from| seen.insert(from)).collect();
+        if !links.is_empty() {
+            levels.push(links);
+        }
+    }
+    let mut table = Table::new(&[
+        if orphan { "Orphan Depth" } else { "Crawl Depth" },
+        "Type",
+        "Source",
+        "Destination",
+        "Alt Text",
+        "Anchor",
+        "Status Code",
+        "Status",
+        "Follow",
+    ]);
+    let last = levels.len();
+    for (i, links) in levels.iter().enumerate() {
+        if i > 0 {
+            table.rows.push(Vec::new());
+        }
+        table.rows.extend(links.iter().map(|l| {
+            let depth = if orphan { (last - i - 1).to_string() } else { d.crawled(&l.from).map(|r| r.crawl_depth.to_string()).unwrap_or_default() };
+            let mut row = vec![depth];
+            let shown = LinkRow::new(d, l);
+            row.extend(["Type", "From", "To", "Alt Text", "Anchor Text", "Status Code", "Status", "Follow"].map(|c| shown.named(c).to_string()));
+            row
+        }));
+    }
+    table
+}
+
 /// The column names of [`duplicates`], in English.
 pub const DUPLICATE_HEADERS: [&str; 6] = ["Address", "Duplicate Address", "Similarity", "Indexability", "Indexability Status", "Type"];
 
@@ -392,7 +446,7 @@ pub fn duplicates(d: &CrawlData, options: &AnalysisOptions, urls: &[String], mos
             by_hash.entry(r.hash).or_default().push(r);
         }
         let alike = |a: &PageRecord, b: &PageRecord| a.address != b.address && options.duplicate(a, b) == Some(Duplicate::Exact);
-        let pairs = chosen.iter().filter(|a| a.hash != 0).flat_map(|a| by_hash[&a.hash].iter().filter(|b| alike(a, b)).map(|b| [*a, *b]));
+        let pairs = chosen.iter().filter(|a| a.hash != 0).flat_map(|a| by_hash.get(&a.hash).into_iter().flatten().filter(|b| alike(a, b)).map(|b| [*a, *b]));
         same.extend(pairs.take(most));
         let chosen: HashSet<&str> = chosen.iter().map(|r| r.address.as_str()).collect();
         near_pairs(&d.records, options, |a, b, alike| {
@@ -781,7 +835,9 @@ fn structured_summary(d: &CrawlData) -> Table {
                 found.push((f, 0, &r.address));
                 found.len() - 1
             });
-            found[i].1 += 1;
+            if let Some(entry) = found.get_mut(i) {
+                entry.1 += 1;
+            }
         }
     }
     found.sort_by_key(|(_, urls, _)| std::cmp::Reverse(*urls));
@@ -829,7 +885,7 @@ fn insecure(d: &CrawlData) -> Table {
     let mut t = Table::new(&["Source", "Destination", "Type", "Status Code", "Status"]);
     for l in d.links.iter().filter(|l| l.from.starts_with("https://") && l.to.starts_with("http://")) {
         let (code, status) = status_text(d.get(&l.to));
-        t.rows.push(vec![l.from.clone(), l.to.clone(), l.kind.label().into(), code, status]);
+        t.rows.push(vec![l.from.clone(), l.to.clone(), l.type_label().into(), code, status]);
     }
     t
 }
@@ -892,9 +948,9 @@ fn console(d: &CrawlData) -> Table {
         }
     }
     let mut t = Table::new(&["Type", "Message", "Pages", "First Found At"]);
-    order.sort_by_key(|k| std::cmp::Reverse(seen[k].0));
+    order.sort_by_key(|k| std::cmp::Reverse(seen.get(k).map_or(0, |e| e.0)));
     for k in order {
-        let (n, first) = seen[&k];
+        let Some(&(n, first)) = seen.get(&k) else { continue };
         t.rows.push(vec![k.0.into(), k.1.into(), n.to_string(), first.into()]);
     }
     t
@@ -1066,7 +1122,7 @@ fn cookies(d: &CrawlData) -> Table {
     let yes_no = |b: bool| if b { "True" } else { "False" }.to_string();
     let mut t = Table::new(&["Cookie Name", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite", "URLs", "First Found At"]);
     for key in order {
-        let (c, n, first) = &seen[&key];
+        let Some((c, n, first)) = seen.get(&key) else { continue };
         t.rows.push(vec![
             key.0.clone(),
             key.1.clone(),
@@ -1117,6 +1173,39 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert!(bytes.starts_with(BOM), "{bytes:?}");
         assert_eq!(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').lines().collect::<Vec<_>>(), ["Title", "Şehir rehberi"]);
+    }
+
+    #[test]
+    fn the_crawl_path_goes_up_one_level_at_a_time() {
+        let at = |address: &str, depth: u32| PageRecord { crawl_depth: depth, ..page(address, 200, None, None) };
+        let link = |from: &str, to: &str, kind: LinkKind| LinkRecord::declared(from, to, kind);
+        let mut d = data(vec![at("/", 0), at("/a", 1), at("/b", 1), at("/old", 2), at("/new", 2), at("/lost", 1), at("/leads", 3)]);
+        d.links = vec![
+            link("/", "/a", LinkKind::Hyperlink),
+            link("/", "/b", LinkKind::Hyperlink),
+            link("/a", "/old", LinkKind::Hyperlink),
+            link("/b", "/old", LinkKind::Uncrawlable),
+            link("/old", "/new", LinkKind::Redirect),
+            link("/leads", "/new", LinkKind::Hyperlink),
+            link("/new", "/leads", LinkKind::Hyperlink),
+            link("/leads", "/lost", LinkKind::Hyperlink),
+        ]
+        .into();
+        let path = |url: &str| {
+            let t = crawl_path(&d, url);
+            let rows: Vec<String> = t.rows.iter().map(|r| r.iter().take(4).map(String::as_str).collect::<Vec<_>>().join(" ")).collect();
+            (t.headers.first().cloned().unwrap_or_default(), rows)
+        };
+        let (head, rows) = path("/new");
+        assert_eq!(
+            (head.as_str(), rows.as_slice()),
+            ("Crawl Depth", ["2 HTTP Redirect /old /new", "", "1 Hyperlink /a /old", "", "0 Hyperlink / /a"].map(String::from).as_slice())
+        );
+        let (head, rows) = path("/lost");
+        assert_eq!(head, "Orphan Depth", "no page a level above it links to it");
+        assert_eq!(rows.first().map(String::as_str), Some("4 Hyperlink /leads /lost"));
+        assert_eq!(rows.last().map(String::as_str), Some("0 Hyperlink / /a"));
+        assert!(path("/").1.is_empty(), "the crawl began there");
     }
 
     #[test]

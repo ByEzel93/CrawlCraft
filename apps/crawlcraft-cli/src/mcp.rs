@@ -184,13 +184,15 @@ impl Tools for Crawler {
             tool(
                 "crawl_library",
                 "Use a crawl library folder",
-                "A crawl library is a folder of saved crawls with an index (the CrawlCraft window keeps one; Settings › Storage Mode shows where). `list` shows its crawls; `save` saves the current crawl under `id` (a new id when left out); `open` replaces the results with crawl `id` (fails while a crawl is running: stop it first); `rename`, `keep`, `unkeep` and `delete` change crawl `id`; `purge` deletes the crawls last saved more than `days` days ago, except those kept. The folder must be inside the allowed folders.",
+                "A crawl library is a folder of saved crawls with an index (the CrawlCraft window keeps one; Settings › Storage Mode shows where). `list` shows its crawls; `save` saves the current crawl under `id` (a new id when left out); `open` replaces the results with crawl `id` (fails while a crawl is running: stop it first); `rename`, `keep`, `unkeep` and `delete` change crawl `id`, `duplicate` copies it and `export` writes it to the file `path`; `purge` deletes the crawls last saved more than `days` days ago, except those kept. Crawls can be in projects: `projects` lists them, `new_project` makes `project` (with crawl `id` in it, when given), `move` puts crawl `id` in `project` (in none when left out), `rename_project` calls `project` `name`, `keep_project` and `unkeep_project` do for its crawls what `keep` does for one, and `delete_project` deletes it with its crawls. The folder must be inside the allowed folders.",
                 object(
                     json!({
-                        "action": {"type": "string", "enum": ["list", "save", "open", "rename", "keep", "unkeep", "delete", "purge"], "description": "What to do."},
+                        "action": {"type": "string", "enum": ["list", "save", "open", "rename", "keep", "unkeep", "delete", "duplicate", "export", "purge", "projects", "new_project", "move", "rename_project", "keep_project", "unkeep_project", "delete_project"], "description": "What to do."},
                         "folder": string("The library folder."),
                         "id": string("The crawl's id, as `list` shows it."),
-                        "name": string("The new name, for `rename`."),
+                        "name": string("The new name, for `rename` and `rename_project`."),
+                        "project": string("The project's name."),
+                        "path": string("The file to write, for `export`."),
                         "days": {"type": "integer", "minimum": 1, "description": "The age in days, for `purge`."}
                     }),
                     &["action", "folder"],
@@ -589,7 +591,7 @@ impl Crawler {
             "crawl_resume" => command(s, Command::Resume),
             "crawl_stop" => command(s, Command::Stop),
             "crawl_analyse" => command(s, Command::Analyse),
-            "ai_request" => command(s, Command::RequestAi(urls_arg(args))),
+            "ai_request" => command(s, Command::RequestAi(urls_arg(args), None)),
             "pagespeed_request" => command(s, Command::RequestPageSpeed(urls_arg(args))),
             "snippet_try" => {
                 let text = |k: &str| str_arg(args, k).unwrap_or_default();
@@ -613,25 +615,45 @@ impl Crawler {
             }
             "crawl_library" => {
                 let action = str_arg(args, "action").unwrap_or_default();
-                let access = if matches!(action, "list" | "open") { Access::Read } else { Access::Write };
+                let access = if matches!(action, "list" | "open" | "projects") { Access::Read } else { Access::Write };
                 let folder = Path::new(str_arg(args, "folder").unwrap_or_default());
                 let dir = self.roots.check(folder, access).map_err(|e| e.to_string())?;
                 let id = || str_arg(args, "id").map(str::to_string).ok_or_else(|| format!("`{action}` needs an `id`"));
+                let project = || str_arg(args, "project").map(str::to_string).ok_or_else(|| format!("`{action}` needs a `project`"));
+                let name = || str_arg(args, "name").map(str::to_string).ok_or_else(|| format!("`{action}` needs a `name`"));
                 match action {
                     "list" => Ok(json!(crawlcraft_engine::library::list(&dir)
                         .into_iter()
-                        .map(|(id, e)| json!({"id": id, "name": e.name, "start": e.start, "mode": e.mode.label(), "saved_at": e.saved_at, "urls": e.urls, "bytes": e.bytes, "keep": e.keep}))
+                        .map(|(id, e)| json!({"id": id, "name": e.name, "start": e.start, "mode": e.mode.label(), "saved_at": e.saved_at, "urls": e.urls, "bytes": e.bytes, "keep": e.keep, "project": e.project, "status": e.status.label(), "percent_complete": e.percent, "version": e.version, "headless": e.headless}))
                         .collect::<Vec<_>>())),
                     "save" => {
                         let id = str_arg(args, "id").map_or_else(crawlcraft_engine::library::new_id, str::to_string);
-                        let msg = command(&mut self.session, Command::LibrarySave { dir, id: id.clone() })?;
+                        let msg = command(&mut self.session, Command::LibrarySave { dir, id: id.clone(), headless: true })?;
                         Ok(json!({"id": id, "result": msg}))
                     }
                     "open" => command(&mut self.session, Command::LibraryOpen { dir, id: id()? }),
-                    "rename" => {
-                        let name = str_arg(args, "name").ok_or("`rename` needs a `name`")?.to_string();
-                        command(&mut self.session, Command::LibraryRename { dir, id: id()?, name })
+                    "rename" => command(&mut self.session, Command::LibraryRename { dir, id: id()?, name: name()? }),
+                    "duplicate" => command(&mut self.session, Command::LibraryDuplicate { dir, id: id()? }),
+                    "export" => {
+                        let to = self.path(args, Access::Write)?;
+                        command(&mut self.session, Command::LibraryExport { dir, id: id()?, to })
                     }
+                    "projects" => Ok(json!(
+                        crawlcraft_engine::library::projects(&dir).into_iter().map(|(name, p)| json!({"project": name, "keep": p.keep})).collect::<Vec<_>>()
+                    )),
+                    "new_project" => {
+                        let ids = str_arg(args, "id").map(str::to_string).into_iter().collect();
+                        command(&mut self.session, Command::LibraryNewProject { dir, name: project()?, ids })
+                    }
+                    "move" => {
+                        let project = str_arg(args, "project").map(str::to_string);
+                        command(&mut self.session, Command::LibraryMove { dir, ids: vec![id()?], project })
+                    }
+                    "rename_project" => command(&mut self.session, Command::LibraryRenameProject { dir, from: project()?, to: name()? }),
+                    "keep_project" | "unkeep_project" => {
+                        command(&mut self.session, Command::LibraryKeepProject { dir, name: project()?, keep: action == "keep_project" })
+                    }
+                    "delete_project" => command(&mut self.session, Command::LibraryDeleteProject { dir, name: project()?, except: None }),
                     "keep" | "unkeep" => command(&mut self.session, Command::LibraryKeep { dir, id: id()?, keep: action == "keep" }),
                     "delete" => command(&mut self.session, Command::LibraryDelete { dir, id: id()? }),
                     "purge" => {
@@ -649,14 +671,14 @@ impl Crawler {
                     return Err("`settings` must be an object".into());
                 };
                 for (k, v) in changes {
-                    if current.get(k).is_none() {
+                    let Some(setting) = current.get_mut(k) else {
                         return Err(format!("There is no setting `{k}`; `config_get` lists them."));
-                    }
+                    };
                     // `issue_changes` is a set of keys, so it is given whole; the other settings merge.
                     if k == "issue_changes" {
-                        current[k] = v.clone();
+                        *setting = v.clone();
                     } else {
-                        merge_settings(&mut current[k], v);
+                        merge_settings(setting, v);
                     }
                 }
                 let c = CrawlConfig::from_json(&current.to_string()).map_err(|e| format!("Those settings don't fit: {e}"))?;
@@ -746,10 +768,12 @@ impl Crawler {
                 let explain = args.get("help").and_then(Value::as_bool).unwrap_or(false);
                 let line = |i: issues::Issue| {
                     let mut v = json!({"issue": i.name, "key": i.key(), "type": i.kind.label(), "priority": i.priority.label(), "disabled": i.disabled, "urls": i.urls, "percent": i.percent, "tab": i.tab.id()});
-                    if let Some(h) = issues::help(&i.key()).filter(|_| explain) {
-                        v["about"] = h.about.into();
-                        v["fix"] = h.fix.into();
-                        v["link"] = h.link.into();
+                    if let Some(h) = issues::help(&i.key()).filter(|_| explain)
+                        && let Some(map) = v.as_object_mut()
+                    {
+                        map.insert("about".into(), h.about.into());
+                        map.insert("fix".into(), h.fix.into());
+                        map.insert("link".into(), h.link.into());
                     }
                     v
                 };
@@ -965,7 +989,11 @@ fn language_errors(s: &Session, args: &Value) -> Result<Value, String> {
         all.retain(|f| of_kind(&f.error));
         let shown = all.iter().skip(offset).take(limit).map(|f| {
             let mut v = line(&f.language, &f.error);
-            (v["count"], v["urls"], v["first_url"]) = (json!(f.count), json!(f.urls), json!(f.first));
+            if let Some(map) = v.as_object_mut() {
+                map.insert("count".into(), json!(f.count));
+                map.insert("urls".into(), json!(f.urls));
+                map.insert("first_url".into(), json!(f.first));
+            }
             v
         });
         (all.len(), shown.collect())
@@ -977,7 +1005,9 @@ fn language_errors(s: &Session, args: &Value) -> Result<Value, String> {
         all.retain(|p| of_kind(&p.error));
         let shown = all.iter().skip(offset).take(limit).map(|p| {
             let mut v = line(&p.language, &p.error);
-            v["url"] = json!(p.url);
+            if let Some(map) = v.as_object_mut() {
+                map.insert("url".into(), json!(p.url));
+            }
             v
         });
         (all.len(), shown.collect())

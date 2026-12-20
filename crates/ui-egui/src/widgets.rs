@@ -90,8 +90,8 @@ fn strip_offset(ui: &Ui, id: &str, rect: Rect, limit: f32, widths: &[f32], selec
     if selected != last
         && let Some(i) = selected
     {
-        let start: f32 = widths[..i].iter().map(|w| w + Theme::TAB_GAP).sum();
-        let end = start + widths[i];
+        let start: f32 = widths.iter().take(i).map(|w| w + Theme::TAB_GAP).sum();
+        let end = start + widths.get(i).copied().unwrap_or(0.0);
         if start < offset {
             offset = start;
         } else if end > offset + room {
@@ -217,15 +217,7 @@ pub fn check_menu_with(button: &Response, actions: &[String], items: &[(String, 
                 if resp.hovered() {
                     ui.painter().rect_filled(r, Theme::radius(), Theme::c().control_hover);
                 }
-                let b = Rect::from_center_size(pos2(r.left() + 18.0, r.center().y), vec2(16.0, 16.0));
-                if *on {
-                    ui.painter().rect_filled(b, Theme::radius(), Theme::accent());
-                    let tick = [b.left_top() + vec2(3.5, 8.5), b.left_top() + vec2(6.5, 12.0), b.left_top() + vec2(13.0, 4.0)];
-                    ui.painter().line(tick.to_vec(), Stroke::new(1.6, Theme::c().text_on_accent));
-                } else {
-                    ui.painter().rect_filled(b, Theme::radius(), Theme::c().surface);
-                    ui.painter().rect_stroke(b, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), StrokeKind::Inside);
-                }
+                check_box(ui.painter(), pos2(r.left() + 18.0, r.center().y), *on, Theme::accent());
                 ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font.clone(), Theme::c().text);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, label));
                 if resp.clicked() {
@@ -271,13 +263,14 @@ fn elide_with(text: String, max_w: f32, width: impl Fn(&str) -> f32) -> String {
     let (mut lo, mut hi) = (0usize, ends.len());
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
-        if width(&format!("{}...", &text[..ends[mid - 1]])) <= max_w {
+        let fits = ends.get(mid - 1).is_some_and(|&end| width(&format!("{}...", text.get(..end).unwrap_or_default())) <= max_w);
+        if fits {
             lo = mid;
         } else {
             hi = mid - 1;
         }
     }
-    if lo == 0 { "...".to_owned() } else { format!("{}...", &text[..ends[lo - 1]]) }
+    if lo == 0 { "...".to_owned() } else { format!("{}...", ends.get(lo - 1).and_then(|&end| text.get(..end)).unwrap_or_default()) }
 }
 
 /// Byte offsets just after each grapheme cluster in `text`.
@@ -287,6 +280,21 @@ fn grapheme_ends(text: &str) -> Vec<usize> {
 }
 
 /// A dialog window that opens in the middle of the app window.
+/// Asks a question over the window. Returns `Some(true)` for OK, `Some(false)` for Cancel.
+pub fn confirm(ctx: &egui::Context, title: Option<&str>, text: &str) -> Option<bool> {
+    let mut answer = None;
+    egui::Modal::new(egui::Id::unique(("confirm", text))).show(ctx, |ui| {
+        ui.set_max_width(380.0);
+        if let Some(title) = title {
+            ui.label(egui::RichText::new(title).strong());
+        }
+        ui.label(text);
+        ui.add_space(10.0);
+        answer = ok_cancel(ui, true);
+    });
+    answer
+}
+
 /// A dialog's OK and Cancel buttons, right-aligned with OK last; OK is off unless `ok_enabled`.
 /// Returns `Some(true)` for OK, `Some(false)` for Cancel.
 pub fn ok_cancel(ui: &mut egui::Ui, ok_enabled: bool) -> Option<bool> {
@@ -346,7 +354,7 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
 }
 
 /// The most browser tabs one action opens, so a big selection doesn't flood the browser.
-pub const MAX_TABS: usize = 20;
+pub const MAX_TABS: usize = 50;
 
 /// Whether `url` is a web address. The system would open any other kind with whatever program claims it.
 fn is_web(url: &str) -> bool {
@@ -598,6 +606,10 @@ pub struct TableEvents {
     pub moved_column: Option<(usize, usize)>,
     /// The header's "+", to open the column menu under.
     pub chooser: Option<egui::Response>,
+    /// The cell under the pointer (row, column).
+    pub hovered: Option<(usize, usize)>,
+    /// A row dropped on another (with [`TableState::drags`]): the one dragged, and the one under it.
+    pub dropped: Option<(usize, usize)>,
     /// A tree folder opened or closed (its arrow, a double-click, or Left and Right).
     pub toggled_row: Option<usize>,
     /// The table's response, for a context menu.
@@ -615,6 +627,10 @@ pub struct TableState {
     pub menu_cell: Option<(usize, usize)>,
     /// A row to bring into view next frame (after a keyboard move).
     pub scroll_to: Option<usize>,
+    /// Rows can be dragged onto others.
+    pub drags: bool,
+    /// The row being dragged.
+    pub dragged: Option<usize>,
     /// The headings the widths and the sort are for ([`TableState::follow`]).
     pub headings: Vec<String>,
 }
@@ -636,6 +652,14 @@ impl TableState {
         if self.usual || self.sort.is_none() {
             self.sort = sort;
             self.usual = sort.is_some();
+        }
+    }
+
+    /// Makes the columns fill `width`, each keeping its share of it.
+    pub fn fill(&mut self, width: f32) {
+        let now: f32 = self.widths.iter().sum();
+        if now > 0.0 && width > 0.0 {
+            self.widths.iter_mut().for_each(|w| *w = (*w * width / now).max(30.0));
         }
     }
 
@@ -856,6 +880,17 @@ pub enum CellMark {
     High,
     Medium,
     Low,
+    /// A filled circle with a tick: this version.
+    Current,
+    /// A filled circle with a chevron up: an older version.
+    Older,
+    /// A filled circle with "?".
+    Question,
+    /// A tick box, in the middle of its cell.
+    Tick {
+        on: bool,
+        enabled: bool,
+    },
 }
 
 impl CellMark {
@@ -865,9 +900,12 @@ impl CellMark {
     pub fn colour(self) -> Color32 {
         match self {
             CellMark::Issue | CellMark::High => Theme::c().danger,
-            CellMark::Warning | CellMark::Inside | CellMark::Medium => Theme::MARK_AMBER,
+            CellMark::Warning | CellMark::Inside | CellMark::Medium | CellMark::Older => Theme::MARK_AMBER,
             CellMark::Opportunity => Theme::MARK_BLUE,
-            CellMark::Low => Theme::MARK_GREEN,
+            CellMark::Low | CellMark::Current => Theme::MARK_GREEN,
+            CellMark::Question => Theme::c().text_muted,
+            CellMark::Tick { enabled: true, .. } => Theme::accent(),
+            CellMark::Tick { enabled: false, .. } => Theme::c().text_disabled,
         }
     }
 
@@ -896,6 +934,19 @@ impl CellMark {
                 p.circle_filled(c + vec2(0.0, -3.6), 1.1, white);
                 p.line_segment([c + vec2(0.0, -1.2), c + vec2(0.0, 4.2)], Stroke::new(1.8, white));
             }
+            CellMark::Current => {
+                p.circle_filled(c, 7.0, col);
+                p.line(vec![c + vec2(-3.5, 0.2), c + vec2(-1.0, 3.0), c + vec2(3.5, -2.6)], Stroke::new(1.8, white));
+            }
+            CellMark::Older => {
+                p.circle_filled(c, 7.0, col);
+                p.line(vec![c + vec2(-3.4, 1.4), c + vec2(0.0, -2.2), c + vec2(3.4, 1.4)], Stroke::new(1.8, white));
+            }
+            CellMark::Question => {
+                p.circle_filled(c, 7.0, col);
+                p.text(c, Align2::CENTER_CENTER, "?", Theme::bold(Theme::FONT_SMALL), Theme::c().surface);
+            }
+            CellMark::Tick { on, .. } => check_box(p, c, on, col),
             CellMark::High | CellMark::Medium | CellMark::Low => {
                 let st = Stroke::new(1.5, col);
                 p.circle_stroke(c, 6.5, st);
@@ -919,6 +970,33 @@ impl CellMark {
     }
 }
 
+/// A tick box centred on `c`, filled with `fill` when it is on.
+fn check_box(p: &egui::Painter, c: Pos2, on: bool, fill: Color32) {
+    let b = Rect::from_center_size(c, vec2(16.0, 16.0));
+    if on {
+        p.rect_filled(b, Theme::radius(), fill);
+        let tick = [b.left_top() + vec2(3.5, 8.5), b.left_top() + vec2(6.5, 12.0), b.left_top() + vec2(13.0, 4.0)];
+        p.line(tick.to_vec(), Stroke::new(1.6, Theme::c().text_on_accent));
+    } else {
+        p.rect_filled(b, Theme::radius(), Theme::c().surface);
+        p.rect_stroke(b, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), StrokeKind::Inside);
+    }
+}
+
+/// Draws a cell's text in its inner rectangle, elided to fit: on the right for a number, else on the left.
+fn cell_text(painter: &egui::Painter, inner: Rect, text: String, numeric: bool, colour: egui::Color32) {
+    if text.is_empty() {
+        return;
+    }
+    let p = painter.with_clip_rect(inner);
+    let text = elide(&p, text, inner.width());
+    if numeric {
+        p.text(pos2(inner.right(), inner.center().y), Align2::RIGHT_CENTER, text, Theme::font(Theme::FONT), colour);
+    } else {
+        p.text(pos2(inner.left(), inner.center().y), Align2::LEFT_CENTER, text, Theme::font(Theme::FONT), colour);
+    }
+}
+
 impl DataTable<'_> {
     /// Draws a cell's tree place and mark, if it has them, and returns where its text goes.
     fn cell_signs(&self, painter: &egui::Painter, mut inner: Rect, row: usize, col: usize, color: Color32) -> Rect {
@@ -930,7 +1008,8 @@ impl DataTable<'_> {
             inner.min.x = (inner.min.x + t.text_x()).min(inner.max.x);
         }
         if let Some(mark) = self.marks.and_then(|m| m(row, col)) {
-            mark.paint(&painter.with_clip_rect(inner), pos2(inner.left() + 8.0, inner.center().y));
+            let x = if matches!(mark, CellMark::Tick { .. }) { inner.center().x } else { inner.left() + 8.0 };
+            mark.paint(&painter.with_clip_rect(inner), pos2(x, inner.center().y));
             inner.min.x = (inner.min.x + CellMark::WIDTH).min(inner.max.x);
         }
         inner
@@ -984,6 +1063,78 @@ impl DataTable<'_> {
         button.on_hover_text(name)
     }
 
+    /// The keys a focused table answers to: arrows, page, home and end, select-all and, in a tree,
+    /// the folder keys. `page` is the number of rows one page holds. The table must have rows.
+    fn keyboard(&self, ui: &Ui, resp: &Response, page: usize, ev: &mut TableEvents) {
+        ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { vertical_arrows: true, ..Default::default() }));
+        let at = self.selected;
+        let last_row = self.rows - 1;
+        ui.input_mut(|i| {
+            use egui::{Key, Modifiers};
+            let shift = i.modifiers.shift;
+            let mods = Modifiers { shift, ..Default::default() };
+            let moves = [
+                (Key::ArrowDown, at.map_or(0, |r| (r + 1).min(last_row))),
+                (Key::ArrowUp, at.map_or(0, |r| r.saturating_sub(1))),
+                (Key::PageDown, at.map_or(0, |r| (r + page).min(last_row))),
+                (Key::PageUp, at.map_or(0, |r| r.saturating_sub(page))),
+                (Key::Home, 0),
+                (Key::End, last_row),
+            ];
+            for (key, to) in moves {
+                if i.consume_key(mods, key) {
+                    ev.moved_to = Some(to);
+                    ev.modifiers = mods;
+                }
+            }
+            if i.consume_key(Modifiers::COMMAND, Key::A) {
+                ev.select_all = true;
+            }
+            // In a tree, Right opens the focused folder and Left closes it.
+            if let (Some(tree), Some(r)) = (self.tree, at) {
+                let t = tree(r);
+                if t.branch && ((!t.open && i.consume_key(Modifiers::NONE, Key::ArrowRight)) || (t.open && i.consume_key(Modifiers::NONE, Key::ArrowLeft))) {
+                    ev.toggled_row = Some(r);
+                }
+            }
+        });
+    }
+
+    /// Draws the column headings and their resize handles, the first column's top left at `start`.
+    /// Returns the column being dragged, with where the pointer is and the column it would go before.
+    fn header_cells(&self, ui: &Ui, state: &mut TableState, widths: &[f32], resp: &Response, start: Pos2, ev: &mut TableEvents) -> Option<(usize, f32, usize)> {
+        let painter = ui.painter();
+        let hh = Theme::HEADER_HEIGHT;
+        let mut x = start.x;
+        let mut dragged = None;
+        for (c, w) in widths.iter().enumerate() {
+            let hr = Rect::from_min_size(pos2(x, start.y), vec2(*w, hh));
+            let label = self.headers.get(c).map(String::as_str).unwrap_or("");
+            let numeric = self.numeric.get(c).copied().unwrap_or(false);
+            header_cell(painter, hr, label, numeric, state.sort.is_some_and(|(sc, _)| sc == c));
+            if let Some((_, up)) = state.sort.filter(|(sorted, _)| *sorted == c) {
+                sort_arrow(&painter.with_clip_rect(hr), hr, numeric, up);
+            }
+            if self.chooser {
+                let dragged_to = self.heading(ui, hr, c, resp, widths, ev);
+                dragged = dragged.or(dragged_to.map(|(at, to)| (c, at, to)));
+            }
+            // Resize handle.
+            let handle = Rect::from_center_size(pos2(hr.right(), hr.center().y), vec2(6.0, hh));
+            let h = ui.interact(handle, ui.scope_id().with(self.id).with("resize").with(c), Sense::drag());
+            if h.hovered() || h.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeColumn);
+            }
+            if h.dragged()
+                && let Some(width) = state.widths.get_mut(c)
+            {
+                *width = (*width + h.drag_delta().x).max(30.0);
+            }
+            x += w;
+        }
+        dragged
+    }
+
     pub fn show(self, ui: &mut Ui, state: &mut TableState, cell: impl Fn(usize, usize) -> String) -> TableEvents {
         let mut ev = TableEvents::default();
         let widths = state.widths.clone();
@@ -1013,7 +1164,7 @@ impl DataTable<'_> {
             })
             .show_viewport(ui, |ui, viewport| {
                 let content = vec2((total_w + chooser_w).max(viewport.width()), (hh + rh * self.rows as f32).max(viewport.height()));
-                let (rect, resp) = ui.allocate_exact_size(content, Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(content, if state.drags { Sense::click_and_drag() } else { Sense::click() });
                 let painter = ui.painter().clone();
                 let origin = rect.min;
                 if let Some(r) = state.scroll_to.take().filter(|&r| r < self.rows) {
@@ -1060,15 +1211,7 @@ impl DataTable<'_> {
                         let cell_rect = Rect::from_min_size(pos2(x, y), vec2(*w, rh));
                         let text = one_line(&cell(row, c));
                         let inner = self.cell_signs(&painter, cell_rect.shrink2(vec2(Theme::CELL_PAD, 0.0)), row, c, color);
-                        if !text.is_empty() {
-                            let p = painter.with_clip_rect(inner);
-                            let text = elide(&p, text, inner.width());
-                            if self.numeric.get(c).copied().unwrap_or(false) {
-                                p.text(pos2(inner.right(), inner.center().y), Align2::RIGHT_CENTER, text, Theme::font(Theme::FONT), color);
-                            } else {
-                                p.text(pos2(inner.left(), inner.center().y), Align2::LEFT_CENTER, text, Theme::font(Theme::FONT), color);
-                            }
-                        }
+                        cell_text(&painter, inner, text, self.numeric.get(c).copied().unwrap_or(false), color);
                         x += w;
                     }
                 }
@@ -1085,33 +1228,7 @@ impl DataTable<'_> {
                 let hy = origin.y + viewport.min.y;
                 let header_rect = Rect::from_min_size(pos2(origin.x, hy), vec2(content.x, hh));
                 header_background(&painter, header_rect);
-                let mut x = origin.x + lead;
-                let mut dragged = None;
-                for (c, w) in widths.iter().enumerate() {
-                    let hr = Rect::from_min_size(pos2(x, hy), vec2(*w, hh));
-                    let label = self.headers.get(c).map(String::as_str).unwrap_or("");
-                    let numeric = self.numeric.get(c).copied().unwrap_or(false);
-                    header_cell(&painter, hr, label, numeric, state.sort.is_some_and(|(sc, _)| sc == c));
-                    if let Some((_, up)) = state.sort.filter(|(sorted, _)| *sorted == c) {
-                        sort_arrow(&painter.with_clip_rect(hr), hr, numeric, up);
-                    }
-                    if self.chooser {
-                        let dragged_to = self.heading(ui, hr, c, &resp, &widths, &mut ev);
-                        dragged = dragged.or(dragged_to.map(|(at, to)| (c, at, to)));
-                    }
-                    // Resize handle.
-                    let handle = Rect::from_center_size(pos2(hr.right(), hr.center().y), vec2(6.0, hh));
-                    let h = ui.interact(handle, ui.scope_id().with(self.id).with("resize").with(c), Sense::drag());
-                    if h.hovered() || h.dragged() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeColumn);
-                    }
-                    if h.dragged()
-                        && let Some(width) = state.widths.get_mut(c)
-                    {
-                        *width = (*width + h.drag_delta().x).max(30.0);
-                    }
-                    x += w;
-                }
+                let dragged = self.header_cells(ui, state, &widths, &resp, pos2(origin.x + lead, hy), &mut ev);
                 if let Some((c, at, to)) = dragged {
                     let end = (hh + rh * self.rows as f32).min(viewport.height());
                     self.drop_mark(ui, Rect::from_min_size(pos2(origin.x + lead, hy), vec2(0.0, end)), &widths, (c, at, to));
@@ -1127,6 +1244,13 @@ impl DataTable<'_> {
                     let row = ((local.y - hh) / rh).floor();
                     (row >= 0.0 && (row as usize) < self.rows).then(|| (row as usize, if local.x >= lead { column_at(&widths, local.x - lead) } else { None }))
                 };
+                ev.hovered = resp.hover_pos().filter(|p| p.y >= hy + hh).and_then(cell_at).and_then(|(r, c)| Some((r, c?)));
+                if state.drags {
+                    let row_at = |p: egui::Pos2| Some(p).filter(|p| p.y >= hy + hh).and_then(cell_at).map(|(r, _)| r);
+                    ev.dropped = drag_row(ui, &resp, &mut state.dragged, row_at, |r| {
+                        Rect::from_min_size(pos2(origin.x, origin.y + hh + r as f32 * rh), vec2(content.x, rh))
+                    });
+                }
                 if let Some(pos) = resp.interact_pointer_pos() {
                     let on_header = pos.y < hy + hh;
                     let modifiers = ui.input(|i| i.modifiers);
@@ -1166,41 +1290,8 @@ impl DataTable<'_> {
                     state.menu_cell = Some((row, col.unwrap_or(0)));
                 }
                 if resp.has_focus() && self.rows > 0 {
-                    ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { vertical_arrows: true, ..Default::default() }));
                     let page = ((viewport.height() - hh) / rh).floor().max(1.0) as usize;
-                    let at = self.selected;
-                    let last_row = self.rows - 1;
-                    ui.input_mut(|i| {
-                        use egui::{Key, Modifiers};
-                        let shift = i.modifiers.shift;
-                        let mods = Modifiers { shift, ..Default::default() };
-                        let moves = [
-                            (Key::ArrowDown, at.map_or(0, |r| (r + 1).min(last_row))),
-                            (Key::ArrowUp, at.map_or(0, |r| r.saturating_sub(1))),
-                            (Key::PageDown, at.map_or(0, |r| (r + page).min(last_row))),
-                            (Key::PageUp, at.map_or(0, |r| r.saturating_sub(page))),
-                            (Key::Home, 0),
-                            (Key::End, last_row),
-                        ];
-                        for (key, to) in moves {
-                            if i.consume_key(mods, key) {
-                                ev.moved_to = Some(to);
-                                ev.modifiers = mods;
-                            }
-                        }
-                        if i.consume_key(Modifiers::COMMAND, Key::A) {
-                            ev.select_all = true;
-                        }
-                        // In a tree, Right opens the focused folder and Left closes it.
-                        if let (Some(tree), Some(r)) = (self.tree, at) {
-                            let t = tree(r);
-                            if t.branch
-                                && ((!t.open && i.consume_key(Modifiers::NONE, Key::ArrowRight)) || (t.open && i.consume_key(Modifiers::NONE, Key::ArrowLeft)))
-                            {
-                                ev.toggled_row = Some(r);
-                            }
-                        }
-                    });
+                    self.keyboard(ui, &resp, page, &mut ev);
                     if let Some(r) = ev.moved_to {
                         state.scroll_to = Some(r);
                     }
@@ -1222,6 +1313,31 @@ impl DataTable<'_> {
         }
         ev
     }
+}
+
+/// Follows a row dragged in a table: outlines the row it would be dropped on, and returns both once
+/// it is let go on another. `place` is where a row is drawn.
+fn drag_row(
+    ui: &Ui,
+    resp: &Response,
+    dragged: &mut Option<usize>,
+    row_at: impl Fn(Pos2) -> Option<usize>,
+    place: impl Fn(usize) -> Rect,
+) -> Option<(usize, usize)> {
+    if resp.drag_started_by(egui::PointerButton::Primary) {
+        *dragged = ui.input(|i| i.pointer.press_origin()).and_then(&row_at);
+    }
+    let from = (*dragged)?;
+    let to = ui.input(|i| i.pointer.latest_pos()).and_then(&row_at).filter(|to| *to != from);
+    if resp.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        if let Some(to) = to {
+            ui.painter().rect_stroke(place(to), 0.0, Stroke::new(2.0, Theme::accent()), StrokeKind::Inside);
+        }
+        return None;
+    }
+    *dragged = None;
+    if resp.drag_stopped() { to.map(|to| (from, to)) } else { None }
 }
 
 /// The arrow in the heading of the sorted column, on the side its text leaves free.
@@ -1299,11 +1415,21 @@ pub enum Glyph {
     Reset,
     /// Two sheets, one behind the other.
     Copy,
+    /// A box with a plus or a minus in it (opening and folding a whole tree).
+    Plus,
+    Minus,
 }
 
 pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
     let s = Stroke::new(1.3, color);
     match g {
+        Glyph::Plus | Glyph::Minus => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(12.0, 12.0)), 1.5, s, StrokeKind::Middle);
+            p.line_segment([c - vec2(3.0, 0.0), c + vec2(3.0, 0.0)], s);
+            if g == Glyph::Plus {
+                p.line_segment([c - vec2(0.0, 3.0), c + vec2(0.0, 3.0)], s);
+            }
+        }
         Glyph::Copy => {
             let sheet = |at: Vec2| Rect::from_center_size(c + at, vec2(7.0, 8.0));
             let back = sheet(vec2(-2.0, -2.0));
@@ -1478,6 +1604,13 @@ pub fn light_button(ui: &mut Ui, label: &str, width: f32, g: Glyph, enabled: boo
     ui.painter().text(pos2(rect.left() + 26.0, rect.center().y), Align2::LEFT_CENTER, label, Theme::font(Theme::FONT), text);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     resp
+}
+
+/// A button with a glyph only; `name` is its tip, and what screen readers call it.
+pub fn icon_button(ui: &mut Ui, g: Glyph, name: &str) -> Response {
+    let resp = light_button(ui, "", 30.0, g, true);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    resp.on_hover_text(name)
 }
 
 /// A rounded search field with a magnifying glass and a grey prompt; its border takes the accent

@@ -11,6 +11,7 @@ use crate::pages_dialog::{NamedList, field};
 use crate::rule_editor::{self, Fields};
 use crate::theme::Theme;
 use crawlcraft_core::Thresholds;
+use crawlcraft_core::query::Rule;
 use crawlcraft_core::segments::{MAX_SEGMENTS, Segment, count};
 
 pub fn page(shell: &mut Shell, ui: &mut Ui) {
@@ -66,7 +67,7 @@ fn editor(ui: &mut Ui, s: &mut Segment, fields: &Fields, search: &mut String) {
     });
     section(ui, "Rules", None, |ui| {
         ui.label(RichText::new(tr("A URL is in the segment when every rule of one group holds.")).color(Theme::c().text_muted));
-        rule_editor::show(ui, &mut s.groups, fields, search);
+        rule_editor::show(ui, &mut s.groups, fields, &Rule::default(), search);
     });
 }
 

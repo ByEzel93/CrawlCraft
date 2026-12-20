@@ -43,7 +43,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
     let mut side = ui.new_child(egui::UiBuilder::new().max_rect(right));
     match picked.as_slice() {
         [] => placeholder(&mut side, &tr("No duplicate selected")),
-        [row] => texts(shell, &mut side, [row[0].clone(), row[1].clone()]),
+        [row] => texts(shell, &mut side, [row.first().cloned().unwrap_or_default(), row.get(1).cloned().unwrap_or_default()]),
         _ => placeholder(&mut side, &tr("Several duplicates selected")),
     }
     shown
@@ -53,9 +53,15 @@ fn rows(shell: &mut Shell, urls: &[String]) -> Arc<TextRows> {
     shell.detail_rows(urls, |d, options| {
         let mut found = reports::duplicates(d, options, urls, SHOWN).rows;
         for row in &mut found {
-            row[3] = cell(Column::Indexability, std::mem::take(&mut row[3]));
-            row[4] = cell(Column::IndexabilityStatus, std::mem::take(&mut row[4]));
-            row[5] = tr(&row[5]);
+            if let Some(c) = row.get_mut(3) {
+                *c = cell(Column::Indexability, std::mem::take(c));
+            }
+            if let Some(c) = row.get_mut(4) {
+                *c = cell(Column::IndexabilityStatus, std::mem::take(c));
+            }
+            if let Some(c) = row.get_mut(5) {
+                *c = tr(c.as_str());
+            }
         }
         found
     })

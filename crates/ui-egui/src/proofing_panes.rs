@@ -55,17 +55,20 @@ fn has(e: &LanguageError, needle: &str) -> bool {
 /// The errors of the selected URLs, in the chosen part of the page.
 pub fn details(shell: &mut Shell, mut urls: Vec<String>) -> Arc<Vec<OnPage>> {
     urls.truncate(MAX_URLS);
-    let key = (shell.session.view_generation(), urls, shell.proofing.section, shell.detail_needle(), shell.detail_table.sort);
+    let key = (shell.session.view_generation(), urls, shell.proofing.section, shell.lower_text(shell.lower_place()), shell.detail_table.sort);
     if let Some((k, rows)) = &shell.proofing.details
         && *k == key
     {
         return rows.clone();
     }
     let mut rows = shell.session.with_data(|d| proofing::on_pages(key.1.iter().filter_map(|u| d.get(u))));
-    rows.retain(|r| key.2.is_none_or(|s| r.error.section == s) && has(&r.error, &key.3));
-    if key.4.is_some_and(|s| s.0 == 4) {
+    let search = shell.lower_searched(shell.lower_place());
+    rows.retain(|r| key.2.is_none_or(|s| r.error.section == s));
+    // Suggestions are looked up only when something goes by them.
+    if search.reads(4) || key.4.is_some_and(|s| s.0 == 4) {
         proofing::look_up(rows.iter().map(|r| (r.language.as_str(), &r.error)));
     }
+    rows.retain(|r| search.wants(|col| cell(r, col)));
     sort_by_column(&mut rows, key.4, cell);
     let rows = Arc::new(rows);
     shell.proofing.details = Some((key, rows.clone()));
@@ -155,7 +158,7 @@ pub fn menu(shell: &mut Shell, ui: &mut Ui, picked: &[OnPage]) {
     ui.separator();
     if ui.button(tr("Show in Browser")).clicked() {
         let urls: Vec<String> = picked.iter().map(|p| link_to(&p.url, &p.error)).collect();
-        crate::widgets::open_in_browser(ui.ctx(), &urls);
+        shell.open_pages(ui.ctx(), urls);
     }
 }
 
@@ -164,7 +167,7 @@ fn link_to(url: &str, e: &LanguageError) -> String {
     if e.section != Section::Body {
         return url.to_string();
     }
-    let coded = |t: &str| crate::main_table::encode(t.trim()).replace('+', "%20").replace('-', "%2D");
+    let coded = |t: &str| crate::url_menu::encode(t.trim()).replace('+', "%20").replace('-', "%2D");
     let before = if e.before.trim().is_empty() { String::new() } else { format!("{}-,", coded(&e.before)) };
     let after = if e.after.trim().is_empty() { String::new() } else { format!(",-{}", coded(&e.after)) };
     let mark = if url.contains('#') { "" } else { "#" };
@@ -193,13 +196,14 @@ fn listed(shell: &mut Shell, found: &[Found]) -> Arc<Vec<usize>> {
     {
         return rows.clone();
     }
-    let mut rows: Vec<usize> = (0..found.len()).filter(|&i| key.1.is_none_or(|k| found[i].error.kind == k) && has(&found[i].error, &key.2)).collect();
+    let mut rows: Vec<usize> =
+        (0..found.len()).filter(|&i| found.get(i).is_some_and(|f| key.1.is_none_or(|k| f.error.kind == k) && has(&f.error, &key.2))).collect();
     if let Some((col, asc)) = key.3 {
         match col {
-            0 => rows.sort_by_cached_key(|&i| found[i].error.text.to_lowercase()),
-            1 => rows.sort_by_key(|&i| found[i].error.kind),
-            2 => rows.sort_by_key(|&i| found[i].count),
-            _ => rows.sort_by_key(|&i| found[i].urls),
+            0 => rows.sort_by_cached_key(|&i| found.get(i).map(|f| f.error.text.to_lowercase())),
+            1 => rows.sort_by_key(|&i| found.get(i).map(|f| f.error.kind)),
+            2 => rows.sort_by_key(|&i| found.get(i).map(|f| f.count)),
+            _ => rows.sort_by_key(|&i| found.get(i).map(|f| f.urls)),
         }
         if !asc {
             rows.reverse();
@@ -251,12 +255,12 @@ pub fn pane(shell: &mut Shell, ui: &mut Ui) {
     let rows = listed(shell, &found);
     let picked = shell.proofing.picked.clone();
     let same = |e: &LanguageError| picked.as_ref().is_some_and(|p| (p.kind, &p.text, &p.detail) == (e.kind, &e.text, &e.detail));
-    let selected = rows.iter().position(|&i| same(&found[i].error));
+    let selected = rows.iter().position(|&i| found.get(i).is_some_and(|f| same(&f.error)));
     let area = ui.available_rect_before_wrap();
     let sample = if selected.is_some() { SAMPLE.min(area.height() * 0.5) } else { 0.0 };
     let table_rect = Rect::from_min_max(pos2(area.left() + 6.5, area.top()), pos2(area.right() - 6.5, area.bottom() - 6.5 - sample));
     table(shell, ui, table_rect, &found, &rows, pages, selected);
-    if let Some(f) = selected.and_then(|r| rows.get(r)).map(|&i| &found[i]) {
+    if let Some(f) = selected.and_then(|r| rows.get(r)).and_then(|&i| found.get(i)) {
         let rect = Rect::from_min_max(pos2(table_rect.left(), table_rect.bottom() + 6.5), pos2(table_rect.right(), area.bottom() - 6.5));
         one(shell, ui, rect, f);
     }
@@ -268,7 +272,7 @@ fn table(shell: &mut Shell, ui: &mut Ui, rect: Rect, found: &[Found], rows: &[us
     let mut state = std::mem::take(&mut shell.proofing.table);
     state.ensure(&[200.0, 90.0, 65.0, 65.0, 110.0]);
     let cell = |r: usize, c: usize| {
-        let Some(f) = rows.get(r).map(|&i| &found[i]) else { return String::new() };
+        let Some(f) = rows.get(r).and_then(|&i| found.get(i)) else { return String::new() };
         match c {
             0 if f.error.kind == ErrorKind::Grammar => format!("{} · {}", f.error.text, f.error.detail),
             0 => f.error.text.clone(),
@@ -301,11 +305,11 @@ fn table(shell: &mut Shell, ui: &mut Ui, rect: Rect, found: &[Found], rows: &[us
     let menu_row = state.menu_cell.map(|(r, _)| r);
     shell.proofing.table = state;
     ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Theme::c().border_faint), egui::StrokeKind::Outside);
-    if let Some(&i) = ev.clicked_row.or(ev.secondary_row).or(ev.moved_to).and_then(|r| rows.get(r)) {
-        shell.proofing.picked = Some(found[i].error.clone());
+    if let Some(f) = ev.clicked_row.or(ev.secondary_row).or(ev.moved_to).and_then(|r| rows.get(r)).and_then(|&i| found.get(i)) {
+        shell.proofing.picked = Some(f.error.clone());
     }
     if let Some(resp) = &ev.response
-        && let Some(f) = menu_row.and_then(|r| rows.get(r)).map(|&i| &found[i])
+        && let Some(f) = menu_row.and_then(|r| rows.get(r)).and_then(|&i| found.get(i))
     {
         resp.context_menu(|ui| {
             if ui.button(tr("Copy")).clicked() {

@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use crawlcraft_core::ProxySettings;
 use crawlcraft_core::config::Credential;
+use crawlcraft_core::json::Field;
 use serde_json::{Value, json};
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Message, WebSocket};
@@ -159,7 +160,7 @@ impl Browser {
         let url = format!("http://127.0.0.1:{}/json/new?about:blank", self.port);
         let text = self.http.put(&url).send_empty().and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| format!("Chrome couldn't open a tab: {e}"))?;
         let target: Value = serde_json::from_str(&text).map_err(|e| format!("Chrome couldn't open a tab: {e}"))?;
-        let close = target["id"].as_str().map(|id| format!("http://127.0.0.1:{}/json/close/{id}", self.port));
+        let close = target.field("id").as_str().map(|id| format!("http://127.0.0.1:{}/json/close/{id}", self.port));
         self.connect(&target, close, timeout)
     }
 
@@ -240,9 +241,9 @@ pub(crate) fn keep_event(events: &mut Vec<Value>, received: &mut HashMap<String,
     if msg.get("method").is_none() {
         return;
     }
-    if msg["method"] == "Network.dataReceived" {
-        if let Some(id) = msg["params"]["requestId"].as_str() {
-            *received.entry(id.to_string()).or_default() += msg["params"]["dataLength"].as_u64().unwrap_or(0);
+    if msg.field("method") == "Network.dataReceived" {
+        if let Some(id) = msg.field("params").field("requestId").as_str() {
+            *received.entry(id.to_string()).or_default() += msg.field("params").field("dataLength").as_u64().unwrap_or(0);
         }
     } else {
         events.push(msg);
@@ -296,7 +297,7 @@ impl<'g> Page<'g> {
             let Some(msg) = self.read(deadline).map_err(|e| format!("{method}: {e}"))? else {
                 return Err(format!("{method}: Chrome didn't answer in time"));
             };
-            if msg["id"].as_u64() == Some(id) {
+            if msg.field("id").as_u64() == Some(id) {
                 if let Some(err) = msg.get("error") {
                     return Err(format!("{method}: {}", err["message"].as_str().unwrap_or("failed")));
                 }
@@ -348,12 +349,13 @@ impl<'g> Page<'g> {
         let id = &p["requestId"];
         match event["method"].as_str()? {
             "Fetch.requestPaused"
-                if self.blocked.iter().any(|b| p["resourceType"] == b.as_str()) || p["request"]["url"].as_str().is_some_and(|u| u.ends_with(FAVICON)) =>
+                if self.blocked.iter().any(|b| p.field("resourceType") == b.as_str())
+                    || p.field("request").field("url").as_str().is_some_and(|u| u.ends_with(FAVICON)) =>
             {
                 Some(("Fetch.failRequest", json!({ "requestId": id, "errorReason": "BlockedByClient" })))
             }
             "Fetch.requestPaused"
-                if let Some(url) = p["request"]["url"].as_str().filter(|u| u.starts_with("http"))
+                if let Some(url) = p.field("request").field("url").as_str().filter(|u| u.starts_with("http"))
                     && let Some(refusal) = self.gate.map(|pass| pass(url)).filter(|p| *p != Pass::Yes) =>
             {
                 if refusal == Pass::Disallowed {
@@ -363,11 +365,11 @@ impl<'g> Page<'g> {
             }
             "Fetch.requestPaused" => Some(("Fetch.continueRequest", json!({ "requestId": id }))),
             "Fetch.authRequired" => {
-                let by_proxy = p["authChallenge"]["source"] == "Proxy";
+                let by_proxy = p.field("authChallenge").field("source") == "Proxy";
                 let known = if by_proxy {
                     self.proxy_login.clone()
                 } else {
-                    let url = p["request"]["url"].as_str().unwrap_or_default();
+                    let url = p.field("request").field("url").as_str().unwrap_or_default();
                     crate::auth::credential_for(&self.credentials, url).map(|c| (c.username.clone(), c.password.clone()))
                 };
                 // Asked for the same request again, it was the wrong one.
@@ -430,10 +432,10 @@ impl<'g> Page<'g> {
     pub fn evaluate(&mut self, expression: &str) -> Result<Value, String> {
         let r = self.call("Runtime.evaluate", json!({ "expression": expression, "returnByValue": true }))?;
         if let Some(d) = r.get("exceptionDetails") {
-            let text = d["exception"]["description"].as_str().or_else(|| d["text"].as_str()).unwrap_or("script error");
+            let text = d.field("exception").field("description").as_str().or_else(|| d.field("text").as_str()).unwrap_or("script error");
             return Err(format!("Runtime.evaluate: {text}"));
         }
-        Ok(r["result"]["value"].clone())
+        Ok(r.field("result").field("value").clone())
     }
 
     /// The next JSON message, or `None` once `deadline` passed.

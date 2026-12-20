@@ -49,9 +49,10 @@ pub fn page(html: &str, title: &str, address: &str, base: &Url, area: &ContentAr
     let mut holds = vec![Holds::default(); dom.nodes.len()];
     // Children come after their parents, so going backwards each is settled before it's passed on.
     for i in (1..dom.nodes.len()).rev() {
-        let (tag, own) = (dom.nodes[i].tag.as_str(), holds[i]);
+        let tag = dom.node(i).tag.as_str();
+        let own = holds.get(i).copied().unwrap_or_default();
         let structure = STRUCTURES.contains(&tag);
-        let parent = &mut holds[dom.nodes[i].parent];
+        let Some(parent) = holds.get_mut(dom.node(i).parent) else { continue };
         parent.blocks |= own.blocks || structure || tag == "li" || PARAGRAPHS.contains(&tag) || LINES.contains(&tag);
         parent.structures |= own.structures || structure;
     }
@@ -93,6 +94,11 @@ enum Step {
 }
 
 impl Converter<'_> {
+    /// What element `n` has inside it; nothing for an id the table doesn't hold.
+    fn held(&self, n: usize) -> Holds {
+        self.holds.get(n).copied().unwrap_or_default()
+    }
+
     /// Writes what's under `root`: as blocks, or on a single line (a table's cell).
     fn convert(&self, root: usize, one_line: bool) -> String {
         let mut w = Writer { one_line, ..Writer::default() };
@@ -133,7 +139,7 @@ impl Converter<'_> {
                     continue;
                 }
             };
-            let node = &self.dom.nodes[n];
+            let node = self.dom.node(n);
             let tag = node.tag.as_str();
             if tag.is_empty() {
                 if included > 0 {
@@ -158,12 +164,12 @@ impl Converter<'_> {
                     w.block(2);
                 }
                 "img" if whole => self.image(n, &mut w),
-                "code" | "kbd" | "samp" if whole && !self.holds[n].blocks => w.code(&crate::html::collapse(&self.raw_text(n))),
+                "code" | "kbd" | "samp" if whole && !self.held(n).blocks => w.code(&crate::html::collapse(&self.raw_text(n))),
                 "pre" if whole && !one_line => w.fence(&self.language(n), &self.raw_text(n)),
-                "table" if whole && !one_line && self.options.tables && !self.holds[n].structures => self.table(n, &mut w),
+                "table" if whole && !one_line && self.options.tables && !self.held(n).structures => self.table(n, &mut w),
                 "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if !one_line => {
                     w.block(2);
-                    let level = usize::from(tag.as_bytes()[1] - b'0');
+                    let level = tag.strip_prefix('h').and_then(|digits| digits.parse::<usize>().ok()).unwrap_or(1);
                     steps.push(if w.nest(Prefix { first: format!("{} ", "#".repeat(level)), rest: String::new(), used: false, heading: true }) {
                         Step::EndPrefix(2)
                     } else {
@@ -186,54 +192,9 @@ impl Converter<'_> {
                     steps.push(Step::EndList);
                     steps.extend(self.children(n));
                 }
-                "li" if !one_line => {
-                    w.block(1);
-                    let first = match lists.last_mut() {
-                        Some(Some(number)) => {
-                            *number = number.saturating_add(1);
-                            format!("{}. ", number.saturating_sub(1))
-                        }
-                        _ => "- ".into(),
-                    };
-                    steps.push(if w.nest(Prefix { rest: " ".repeat(first.len()), first, used: false, heading: false }) {
-                        Step::EndPrefix(1)
-                    } else {
-                        Step::EndBlock(1)
-                    });
-                    steps.extend(self.children(n));
-                }
-                "a" => {
-                    if let Some(url) = self
-                        .dom
-                        .attr(n, "href")
-                        .filter(|_| self.options.links && whole && !w.marks.iter().any(|m| m.start == "["))
-                        .and_then(|h| self.address(h))
-                    {
-                        if self.holds[n].blocks && !one_line {
-                            steps.push(Step::Address(url));
-                        } else {
-                            w.open("[");
-                            steps.push(Step::EndMark(format!("]({url})")));
-                        }
-                    }
-                    steps.extend(self.children(n));
-                }
-                "b" | "strong" | "i" | "em" | "del" | "s" | "strike" | "sup" | "sub" => {
-                    // Markdown has no raised or lowered text, but takes HTML's: 2<sup>7</sup> isn't 27.
-                    let (mark, end) = match tag {
-                        "b" | "strong" => ("**", "**"),
-                        "i" | "em" => ("*", "*"),
-                        "sup" => ("<sup>", "</sup>"),
-                        "sub" => ("<sub>", "</sub>"),
-                        _ => ("~~", "~~"),
-                    };
-                    // A mark can't reach over blocks, nor stand inside one like it.
-                    if !self.holds[n].blocks && !w.marks.iter().any(|m| m.start == mark) {
-                        w.open(mark);
-                        steps.push(Step::EndMark(end.into()));
-                    }
-                    steps.extend(self.children(n));
-                }
+                "li" if !one_line => self.list_item(n, &mut lists, &mut w, &mut steps),
+                "a" => self.link_open(n, whole, one_line, &mut w, &mut steps),
+                "b" | "strong" | "i" | "em" | "del" | "s" | "strike" | "sup" | "sub" => self.emphasis(n, tag, &mut w, &mut steps),
                 _ => {
                     let lines = match tag {
                         t if PARAGRAPHS.contains(&t) || STRUCTURES.contains(&t) => 2,
@@ -253,8 +214,56 @@ impl Converter<'_> {
         w.out
     }
 
+    /// A link's opening bracket. Its address follows the text, or sits on a line of its own when the
+    /// link holds blocks.
+    fn link_open(&self, n: usize, whole: bool, one_line: bool, w: &mut Writer, steps: &mut Vec<Step>) {
+        if let Some(url) =
+            self.dom.attr(n, "href").filter(|_| self.options.links && whole && !w.marks.iter().any(|m| m.start == "[")).and_then(|h| self.address(h))
+        {
+            if self.held(n).blocks && !one_line {
+                steps.push(Step::Address(url));
+            } else {
+                w.open("[");
+                steps.push(Step::EndMark(format!("]({url})")));
+            }
+        }
+        steps.extend(self.children(n));
+    }
+
+    /// A list item: its number in an ordered list, else a bullet, and the prefix its lines take.
+    fn list_item(&self, n: usize, lists: &mut [Option<u64>], w: &mut Writer, steps: &mut Vec<Step>) {
+        w.block(1);
+        let first = match lists.last_mut() {
+            Some(Some(number)) => {
+                *number = number.saturating_add(1);
+                format!("{}. ", number.saturating_sub(1))
+            }
+            _ => "- ".into(),
+        };
+        steps.push(if w.nest(Prefix { rest: " ".repeat(first.len()), first, used: false, heading: false }) { Step::EndPrefix(1) } else { Step::EndBlock(1) });
+        steps.extend(self.children(n));
+    }
+
+    /// Bold, italic and the other marks.
+    fn emphasis(&self, n: usize, tag: &str, w: &mut Writer, steps: &mut Vec<Step>) {
+        // Markdown has no raised or lowered text, but takes HTML's: 2<sup>7</sup> isn't 27.
+        let (mark, end) = match tag {
+            "b" | "strong" => ("**", "**"),
+            "i" | "em" => ("*", "*"),
+            "sup" => ("<sup>", "</sup>"),
+            "sub" => ("<sub>", "</sub>"),
+            _ => ("~~", "~~"),
+        };
+        // A mark can't reach over blocks, nor stand inside one like it.
+        if !self.held(n).blocks && !w.marks.iter().any(|m| m.start == mark) {
+            w.open(mark);
+            steps.push(Step::EndMark(end.into()));
+        }
+        steps.extend(self.children(n));
+    }
+
     fn children(&self, n: usize) -> Vec<Step> {
-        self.dom.nodes[n].children.iter().rev().map(|&c| Step::Enter(c)).collect()
+        self.dom.node(n).children.iter().rev().map(|&c| Step::Enter(c)).collect()
     }
 
     /// An `http(s)` address in full, safe inside Markdown's brackets.
@@ -280,7 +289,7 @@ impl Converter<'_> {
         let mut out = String::new();
         let mut left = vec![n];
         while let Some(n) = left.pop() {
-            let node = &self.dom.nodes[n];
+            let node = self.dom.node(n);
             match node.tag.as_str() {
                 "" => out.push_str(&node.text),
                 "br" => out.push('\n'),
@@ -293,7 +302,7 @@ impl Converter<'_> {
 
     /// The language a code block names (`class="language-rust"`), on itself or its `code`.
     fn language(&self, pre: usize) -> String {
-        let code = self.dom.nodes[pre].children.iter().copied().find(|&c| self.dom.nodes[c].tag == "code");
+        let code = self.dom.node(pre).children.iter().copied().find(|&c| self.dom.node(c).tag == "code");
         [Some(pre), code]
             .into_iter()
             .flatten()
@@ -309,7 +318,7 @@ impl Converter<'_> {
     /// Whether an element isn't written, nor anything in it.
     fn leaves_out(&self, n: usize) -> bool {
         (!self.options.hidden && self.dom.attr(n, "hidden").is_some())
-            || self.area.exclude.picks(&self.dom.nodes[n].tag, self.dom.attr(n, "class"), self.dom.attr(n, "id"))
+            || self.area.exclude.picks(&self.dom.node(n).tag, self.dom.attr(n, "class"), self.dom.attr(n, "id"))
     }
 
     /// A table with its first row as the header, as Markdown needs one.
@@ -317,7 +326,7 @@ impl Converter<'_> {
         let mut rows: Vec<Vec<String>> = Vec::new();
         let mut left = vec![table];
         while let Some(n) = left.pop() {
-            let node = &self.dom.nodes[n];
+            let node = self.dom.node(n);
             let excluded = self.leaves_out(n);
             match node.tag.as_str() {
                 _ if excluded && n != table => {}
@@ -330,7 +339,7 @@ impl Converter<'_> {
                 }
                 "tr" => {
                     let mut row = Vec::new();
-                    for &c in node.children.iter().filter(|&&c| matches!(self.dom.nodes[c].tag.as_str(), "td" | "th")) {
+                    for &c in node.children.iter().filter(|&&c| matches!(self.dom.node(c).tag.as_str(), "td" | "th")) {
                         if self.leaves_out(c) {
                             continue;
                         }

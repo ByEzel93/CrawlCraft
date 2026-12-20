@@ -12,6 +12,7 @@ use crawlcraft_core::config::Credential;
 use crawlcraft_core::crawl_analysis::Step;
 use crawlcraft_core::crosspage::SitemapFile;
 use crawlcraft_core::dom::Dom;
+use crawlcraft_core::page::{FromHeader, LinkOrigin, by_origin};
 use crawlcraft_core::rules::{self, UrlRules};
 use crawlcraft_core::segments::Pick;
 use crawlcraft_core::{ConsoleEntry, JsAudit, Rendering};
@@ -28,6 +29,7 @@ use url::Url;
 use crate::auth;
 use crate::cdp::{Gate, Pass};
 use crate::charset;
+use crate::export_name::CrawlNames;
 use crate::fetch::{self, Failure, Fetched};
 use crate::frontier::{Frontier, host_of};
 use crate::overview::FilterCounts;
@@ -42,6 +44,9 @@ pub enum CrawlMode {
     Spider,
     List,
 }
+
+/// How [`Shared::started_at`] is written.
+const STARTED_AT: &str = "%Y-%m-%d %H:%M:%S";
 
 impl CrawlMode {
     pub const ALL: [CrawlMode; 2] = [CrawlMode::Spider, CrawlMode::List];
@@ -219,6 +224,8 @@ pub(crate) struct Shared {
     pub(crate) started: Option<Instant>,
     /// Wall-clock start of the crawl, "YYYY-MM-DD HH:MM:SS".
     pub(crate) started_at: Option<String>,
+    /// The library folder and id the crawl is saved as, once it is in the library.
+    pub(crate) in_library: Option<(std::path::PathBuf, String)>,
     /// When the crawl stopped or ran out of URLs; the clock stops there.
     pub(crate) ended: Option<Instant>,
     paused_for: Duration,
@@ -253,6 +260,8 @@ pub(crate) struct Shared {
     passwords_asked: HashSet<String>,
     /// The Crawl Analysis steps that ran on these results; `None` before it has run.
     pub(crate) analysed: Option<BTreeSet<Step>>,
+    /// URLs found and not crawled when the crawl was stopped; none when a file doesn't say.
+    pub(crate) uncrawled: Option<usize>,
     /// URLs queued to be crawled again. Their old rows stay until the new ones are read.
     replacing: HashSet<String>,
 }
@@ -272,6 +281,7 @@ impl Shared {
         Shared {
             data: CrawlData::default(),
             queue: Frontier::default(),
+            uncrawled: Some(0),
             seen: HashSet::new(),
             in_flight: 0,
             state: SpiderState::Idle,
@@ -290,6 +300,7 @@ impl Shared {
             cookies: crawlcraft_core::cookies::Jar::default(),
             started: None,
             started_at: None,
+            in_library: None,
             ended: None,
             paused_for: Duration::ZERO,
             paused_at: None,
@@ -495,12 +506,31 @@ impl Session {
         self.lock().start.as_ref().map(|u| u.to_string())
     }
 
-    /// Reads the crawl data under the lock.
     /// When the crawl started ("YYYY-MM-DD HH:MM:SS"), if one has.
     pub fn started_at(&self) -> Option<String> {
         self.lock().started_at.clone()
     }
 
+    /// What an export's file name can say about the crawl.
+    pub fn names(&self) -> CrawlNames {
+        let (start, mode, started, saved) = {
+            let s = self.lock();
+            (s.start.clone(), s.mode, s.started_at.clone(), s.in_library.clone())
+        };
+        let entry = saved.and_then(|(dir, id)| crate::library::entry(&dir, &id));
+        let given = entry.as_ref().filter(|e| e.is_named()).map(|e| e.name.clone());
+        CrawlNames {
+            domain: match (mode, &start) {
+                (CrawlMode::List, Some(_)) => mode.label().to_lowercase(),
+                (_, start) => start.as_ref().and_then(Url::host_str).unwrap_or_default().to_string(),
+            },
+            name: given.or_else(|| start.map(|u| crate::export_name::crawl_name(u.as_str()))).unwrap_or_default(),
+            project: entry.and_then(|e| e.project).unwrap_or_default(),
+            started: started.and_then(|t| chrono::NaiveDateTime::parse_from_str(&t, STARTED_AT).ok()).unwrap_or_else(|| chrono::Local::now().naive_local()),
+        }
+    }
+
+    /// Reads the crawl data under the lock.
     pub fn with_data<R>(&self, f: impl FnOnce(&CrawlData) -> R) -> R {
         f(&self.lock().data)
     }
@@ -610,6 +640,13 @@ impl Session {
         self.counts.1.clone()
     }
 
+    /// How many URLs were found and not crawled when the crawl stopped or paused; unknown for a
+    /// crawl opened from a file that doesn't say.
+    pub fn uncrawled(&self) -> Option<usize> {
+        let s = self.lock();
+        s.uncrawled.map(|n| n + s.queue.jobs().count() + s.in_flight)
+    }
+
     pub fn progress(&self) -> Progress {
         let mut s = self.lock();
         let clock = s.ended.unwrap_or_else(Instant::now);
@@ -629,6 +666,21 @@ impl Session {
             current_rate: if active { s.finished.len() as f64 / 5.0 } else { 0.0 },
             elapsed_secs: elapsed.as_secs(),
         }
+    }
+
+    /// The page's saved copy in the website archive, when archiving is on. Only one a browser opens:
+    /// a name the site chose (`/setup.command`) can make the system run the file.
+    pub fn archived(&self, url: &str) -> Option<std::path::PathBuf> {
+        let s = self.lock();
+        let r = &s.config.render;
+        if !r.archive || r.archive_folder.trim().is_empty() || !s.data.get(url)?.is_html() {
+            return None;
+        }
+        // A crawl opened from a file doesn't have the paths it was saved under.
+        let path = s.archive_paths.of(url).map(Into::into).or_else(|| Some(crawlcraft_core::archive::path_for(&Url::parse(url).ok()?, true)))?;
+        let opens = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
+        let file = std::path::Path::new(&r.archive_folder).join(path);
+        (opens && file.is_file()).then_some(file)
     }
 
     /// Archive Website and Markdown: how many files couldn't be saved in this crawl, and the first
@@ -860,6 +912,8 @@ impl Session {
             s.paused_for += ended.duration_since(p);
         }
         s.state = SpiderState::Idle;
+        let left = s.queue.jobs().count() + s.in_flight;
+        s.uncrawled = s.uncrawled.map(|n| n + left);
         s.queue.clear();
         s.replacing.clear();
         s.in_flight = 0;
@@ -1043,7 +1097,8 @@ fn begin(s: &mut Shared, mode: CrawlMode, start: &Url) -> Result<(), String> {
     s.stop = false;
     s.state = SpiderState::Active;
     s.started = Some(Instant::now());
-    s.started_at = Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
+    s.started_at = Some(chrono::Local::now().format(STARTED_AT).to_string());
+    s.in_library = None;
     Ok(())
 }
 
@@ -1129,7 +1184,8 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
                 let mut s = lock(&shared);
                 s.done(&job);
                 match outcome {
-                    _ if s.stop => {}
+                    // Not crawled: stop() counts it with what is left.
+                    _ if s.stop => s.queue.push_back(job),
                     Some(outcome) => apply(&mut s, job, outcome, &config, &start),
                     None => {
                         job.tries += 1;
@@ -1523,11 +1579,38 @@ fn fill(
         }
     }
     r.audit.snippets = snippets;
+    from_link_headers(&mut r, url);
     r.leave_out(&config.not_extracted);
     let (i, s) = indexability_of(&r, config);
     r.indexability = i;
     r.indexability_status = s;
     Outcome { record: r, scanned, sitemap: None }
+}
+
+/// Adds the canonical, pagination and hreflang links of the `Link` response header after those of the HTML.
+fn from_link_headers(r: &mut PageRecord, url: &Url) {
+    if !r.internal || !(200..300).contains(&r.status_code) {
+        return;
+    }
+    let links: Vec<_> = r.header_lines("link").flat_map(crawlcraft_core::link_header::parse).collect();
+    let resolved =
+        |names: &[&str]| -> Vec<String> { links.iter().filter(|l| l.is(names)).filter_map(|l| urls::resolve(url, &l.target)).map(|u| urls::key(&u)).collect() };
+    let (next, prev) = (resolved(&["next"]), resolved(&["prev", "previous"]));
+    let hreflang: Vec<Hreflang> = links
+        .iter()
+        .filter(|l| l.is(&["alternate"]))
+        .filter_map(|l| Some(Hreflang { code: l.param("hreflang")?.to_string(), url: urls::key(&urls::resolve(url, &l.target)?) }))
+        .collect();
+    // Only the first canonical counts, and not when it is about another version of the page.
+    let canonical = links.iter().find(|l| l.is(&["canonical"])).and_then(|l| Some((l, urls::resolve(url, &l.target)?)));
+    let invalid = canonical.as_ref().is_some_and(|(l, _)| html::CANONICAL_INVALID.iter().any(|a| l.param(a).is_some()));
+    r.audit.canonical_invalid_attr |= invalid;
+    let canonical = canonical.filter(|_| !invalid).map(|(_, u)| u.to_string());
+    r.from_header = FromHeader { canonicals: usize::from(canonical.is_some()), next: next.len(), prev: prev.len(), hreflang: hreflang.len() };
+    r.canonicals.extend(canonical);
+    r.rel_next.extend(next);
+    r.rel_prev.extend(prev);
+    r.hreflang.extend(hreflang);
 }
 
 /// Reads a page, without the links Exclude Link Paths leaves out, with each link's position and the text of the content area.
@@ -1610,7 +1693,7 @@ fn tree_checks(r: &mut PageRecord, text: &str, base: &Url, config: &CrawlConfig)
         ["shockwave", ".swf", "silverlight", "x-java", ".jar", "flash"].iter().any(|k| v.contains(k))
     };
     r.audit.plugins =
-        dom.elements().filter(|&n| dom.nodes[n].tag == "applet" || (matches!(dom.nodes[n].tag.as_str(), "object" | "embed") && plugin(n))).count() as u32;
+        dom.elements().filter(|&n| dom.node(n).tag == "applet" || (matches!(dom.node(n).tag.as_str(), "object" | "embed") && plugin(n))).count() as u32;
     r.audit.mobile_alt = dom
         .by_tag("link")
         .find(|&n| {
@@ -1676,6 +1759,7 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
         title_outside_head: s.title_outside_head,
         meta_outside_head: s.meta_outside_head,
         canonical_outside_head: s.canonical_outside_head,
+        robots_outside_head: s.robots_outside_head,
         canonical_invalid_attr: s.canonical_invalid_attr,
         canonical_relative: s.canonicals.iter().any(|c| Url::parse(c.trim()).is_err()),
         canonical_fragment: s.canonicals.iter().any(|c| c.contains('#')),
@@ -1690,7 +1774,7 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
         h1_non_sequential: first_h1.is_some_and(|i| i > 0),
         h2_non_sequential: levels.contains(&2)
             && (levels.iter().position(|&l| l == 2).is_some_and(|i2| first_h1.is_none_or(|i1| i2 < i1))
-                || first_h1.and_then(|i1| levels[i1 + 1..].iter().find(|&&l| l != 1)).is_some_and(|&l| l > 2)),
+                || first_h1.and_then(|i1| levels.get(i1 + 1..).unwrap_or_default().iter().find(|&&l| l != 1)).is_some_and(|&l| l > 2)),
         unsafe_cross_origin: s
             .links
             .iter()
@@ -1818,8 +1902,7 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
                 out.targets.push((u, LinkKind::Image, true));
             }
         }
-        let declared = record.canonicals.iter().map(|c| (c, LinkKind::Canonical));
-        let declared = declared.chain(record.audit.amphtml.iter().map(|u| (u, LinkKind::Amp)));
+        let declared = record.audit.amphtml.iter().map(|u| (u, LinkKind::Amp));
         for (to, kind) in declared.chain(record.audit.mobile_alt.iter().map(|u| (u, LinkKind::MobileAlternate))) {
             if let Ok(u) = Url::parse(to) {
                 if config.stores(kind, is_internal(&u)) {
@@ -1829,23 +1912,27 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
             }
         }
     }
-    for (list, kind) in [(&record.rel_next, LinkKind::RelNext), (&record.rel_prev, LinkKind::RelPrev)] {
-        for to in list {
-            if config.store_pagination {
-                out.links.push(LinkRecord::declared(&from, to, kind));
-            }
-            if let Ok(u) = Url::parse(to) {
-                out.targets.push((u, kind, true));
-            }
+    // Any response can name these in its headers, also one that isn't a page.
+    let here = record.from_header;
+    let hreflang = |h: &Hreflang, origin| (h.url.clone(), h.code.clone(), LinkKind::Hreflang, origin);
+    let (html, http) = by_origin(&record.hreflang, here.hreflang);
+    let alternates: Vec<_> = html.iter().map(|h| hreflang(h, LinkOrigin::Html)).chain(http.iter().map(|h| hreflang(h, LinkOrigin::Http))).collect();
+    let named = [
+        (&record.canonicals, here.canonicals, LinkKind::Canonical),
+        (&record.rel_next, here.next, LinkKind::RelNext),
+        (&record.rel_prev, here.prev, LinkKind::RelPrev),
+    ];
+    let named = named.into_iter().flat_map(|(list, from_header, kind)| {
+        let (html, http) = by_origin(list, from_header);
+        let of = move |to: &String, origin| (to.clone(), String::new(), kind, origin);
+        html.iter().map(move |to| of(to, LinkOrigin::Html)).chain(http.iter().map(move |to| of(to, LinkOrigin::Http)))
+    });
+    for (to, anchor, kind, origin) in named.chain(alternates) {
+        let Ok(u) = Url::parse(&to) else { continue };
+        if config.stores(kind, is_internal(&u)) {
+            out.links.push(LinkRecord { anchor, origin, ..LinkRecord::declared(&from, &to, kind) });
         }
-    }
-    for h in &record.hreflang {
-        if config.store_hreflang {
-            out.links.push(LinkRecord { anchor: h.code.clone(), ..LinkRecord::declared(&from, &h.url, LinkKind::Hreflang) });
-        }
-        if let Ok(u) = Url::parse(&h.url) {
-            out.targets.push((u, LinkKind::Hreflang, true));
-        }
+        out.targets.push((u, kind, true));
     }
     out
 }
@@ -2011,7 +2098,7 @@ fn save_markdown(shared: &Mutex<Shared>, config: &CrawlConfig, area: &crawlcraft
     }
     let title = r.titles.first().map(String::as_str).unwrap_or_default();
     if let Some(text) = crawlcraft_core::markdown::page(html, title, &r.address, base, area, options) {
-        let path = lock(shared).markdown_paths.claim(url.as_str(), crawlcraft_core::archive::path_for(url, true).with_extension("md"));
+        let path = lock(shared).markdown_paths.claim(url.as_str(), crawlcraft_core::archive::markdown_path_for(url));
         save_response(shared, &options.folder, &path, url, Ok(text.as_bytes()));
     }
 }

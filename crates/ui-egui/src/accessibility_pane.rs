@@ -2,20 +2,23 @@
 //! and beside them where on the pages the picked one found it.
 
 use std::collections::HashSet;
-use std::sync::mpsc::Receiver;
 
 use crawlcraft_core::a11y::{self, Outcome, RULES};
+use crawlcraft_core::dom::Sought;
 use crawlcraft_core::extraction::Item;
-use crawlcraft_engine::locate::ShownPage;
 use egui::{Stroke, Ui, vec2};
 
+use crate::Shell;
 use crate::i18n::{tr, tr_args};
+use crate::show_element::{self, Show};
 use crate::theme::Theme;
 use crate::widgets::{self, DataTable, TableState, TreeCell, placeholder};
-use crate::{DetailTab, Shell};
 
 /// The most places listed on screen; an export has them all.
 const SHOWN: usize = 1000;
+
+/// The columns of the places.
+pub const PLACES: [&str; 2] = ["Address", "Location on Page"];
 
 /// What the tables are from: the data's generation and the pages.
 type Key = (u64, Vec<String>);
@@ -31,14 +34,11 @@ pub struct State {
     rules: Option<(Key, a11y::ByOutcome)>,
     /// The places of a picked rule.
     places: Option<(Key, Line, Vec<a11y::Place>)>,
-    /// The order the places are in.
-    order: Option<(usize, bool)>,
+    /// The order the places are in, and the search they were found with.
+    order: (Option<(usize, bool)>, String),
     place: Option<usize>,
     tree: TableState,
     table: TableState,
-    opening: Option<Receiver<Result<ShownPage, String>>>,
-    /// The browser window opened last.
-    shown: Option<ShownPage>,
 }
 
 impl Default for State {
@@ -49,20 +49,12 @@ impl Default for State {
             picked: None,
             rules: None,
             places: None,
-            order: None,
+            order: (None, String::new()),
             place: None,
             tree: TableState::default(),
             table: TableState::default(),
-            opening: None,
-            shown: None,
         }
     }
-}
-
-/// What is chosen from the places' menu.
-enum Show {
-    InBrowser(String, String),
-    InHtml(String, String),
 }
 
 /// Draws the tree and the places; returns how many rules the tree shows.
@@ -72,7 +64,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
         let found = shell.session.with_data(|d| a11y::outcomes(urls.iter().filter_map(|u| d.get(u))));
         shell.accessibility.rules = Some((key.clone(), found));
     }
-    let needle = shell.detail_needle();
+    let place = shell.lower_place();
+    let (search, text) = (shell.lower_searched(place), shell.lower_text(place));
     let s = &mut shell.accessibility;
     let rules = s.rules.as_ref().map(|(_, r)| r.as_slice()).unwrap_or_default();
     if rules.is_empty() {
@@ -81,10 +74,10 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
         placeholder(ui, &tr(why));
         return 0;
     }
-    let lines = lines(rules, &s.open, &needle, s.tree.sort);
+    let lines = lines(rules, &s.open, s.tree.sort);
     let area = ui.available_rect_before_wrap();
     let (left, right) = widgets::split(ui, "accessibility_edge", area, &mut s.share, true);
-    tree(&mut ui.new_child(egui::UiBuilder::new().max_rect(left)), &lines, s, !needle.is_empty());
+    tree(&mut ui.new_child(egui::UiBuilder::new().max_rect(left)), &lines, s);
     ui.painter().vline(right.left(), right.y_range(), Stroke::new(1.0, Theme::c().border));
     let mut side = ui.new_child(egui::UiBuilder::new().max_rect(right));
     let count = lines.iter().filter(|l| l.1.is_some()).count();
@@ -93,39 +86,43 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
         return count;
     };
     let line = (outcome, Some(rule));
-    if s.order != s.table.sort || s.places.as_ref().is_none_or(|(k, l, _)| (k, *l) != (&key, line)) {
+    let order = (s.table.sort, text);
+    if s.order != order || s.places.as_ref().is_none_or(|(k, l, _)| (k, *l) != (&key, line)) {
         // During a crawl the data changes all the time; the same pages keep their place.
-        if s.places.as_ref().is_none_or(|(k, l, _)| (&k.1, *l) != (&key.1, line)) {
+        if s.order.1 != order.1 || s.places.as_ref().is_none_or(|(k, l, _)| (&k.1, *l) != (&key.1, line)) {
             s.place = None;
         }
-        let limit = if s.table.sort.is_some() { usize::MAX } else { SHOWN };
+        let limit = if s.table.sort.is_some() || search.on() { usize::MAX } else { SHOWN };
         let mut found = shell.session.with_data(|d| a11y::places(urls.iter().filter_map(|u| d.get(u)), outcome, rule, limit));
+        found.retain(|p| search.wants(|col| place_cell(p, col)));
         widgets::sort_by_column(&mut found, s.table.sort, place_cell);
         found.truncate(SHOWN);
-        s.order = s.table.sort;
+        s.order = order;
         s.places = Some((key, line, found));
     }
     if let Some(chosen) = places(&mut side, rule, s) {
-        act(shell, ui.ctx(), chosen);
+        show_element::act(shell, ui.ctx(), chosen);
     }
     count
 }
 
-/// The rows on screen. A search opens every outcome and leaves the rules that match.
-fn lines(rules: &[(Outcome, Vec<u16>)], open: &HashSet<Outcome>, needle: &str, sort: Option<(usize, bool)>) -> Vec<Line> {
+/// The rule a table index names. Every index comes from `RULES` itself, so it is in range.
+#[allow(clippy::indexing_slicing, reason = "every rule index is built from RULES by this module, so it is in range")]
+fn rule_at(i: u16) -> &'static a11y::Rule {
+    &RULES[usize::from(i)]
+}
+
+/// The rows on screen.
+fn lines(rules: &[(Outcome, Vec<u16>)], open: &HashSet<Outcome>, sort: Option<(usize, bool)>) -> Vec<Line> {
     let mut out = Vec::new();
     for (outcome, rules) in rules {
-        let fits = |i: &&u16| {
-            let r = &RULES[usize::from(**i)];
-            needle.is_empty() || [r.label, r.level.label(), r.impact.label()].iter().any(|t| tr(t).to_lowercase().contains(needle))
-        };
-        let mut found: Vec<u16> = rules.iter().filter(fits).copied().collect();
+        let mut found = rules.clone();
         widgets::sort_by_column(&mut found, sort, |&i, col| rule_cell(i, col));
         if found.is_empty() {
             continue;
         }
         out.push((*outcome, None));
-        if open.contains(outcome) || !needle.is_empty() {
+        if open.contains(outcome) {
             out.extend(found.into_iter().map(|i| (*outcome, Some(i))));
         }
     }
@@ -133,7 +130,7 @@ fn lines(rules: &[(Outcome, Vec<u16>)], open: &HashSet<Outcome>, needle: &str, s
 }
 
 fn rule_cell(i: u16, col: usize) -> String {
-    let r = &RULES[usize::from(i)];
+    let r = rule_at(i);
     tr(match col {
         0 => r.label,
         1 => r.level.label(),
@@ -150,10 +147,10 @@ fn group(outcome: Outcome) -> String {
     })
 }
 
-fn tree(ui: &mut Ui, lines: &[Line], s: &mut State, searching: bool) {
+fn tree(ui: &mut Ui, lines: &[Line], s: &mut State) {
     s.tree.ensure(&[290.0, 105.0, 80.0]);
     let place = |row: usize| match lines.get(row) {
-        Some((outcome, None)) => TreeCell { branch: true, open: searching || s.open.contains(outcome), bare: true, ..Default::default() },
+        Some((outcome, None)) => TreeCell { branch: true, open: s.open.contains(outcome), bare: true, ..Default::default() },
         _ => TreeCell { depth: 1, bare: true, ..Default::default() },
     };
     let cell = |(outcome, rule): Line, col: usize| match rule {
@@ -171,7 +168,7 @@ fn tree(ui: &mut Ui, lines: &[Line], s: &mut State, searching: bool) {
         marked: None,
         row_numbers: false,
         chooser: false,
-        empty: Some(&tr("Nothing matches the search")),
+        empty: None,
         tree: Some(&place),
         marks: None,
     }
@@ -194,7 +191,7 @@ fn tree(ui: &mut Ui, lines: &[Line], s: &mut State, searching: bool) {
         if let Some(i) = line.1
             && ui.button(tr("Open the Rule's Help in Browser")).clicked()
         {
-            widgets::open_in_browser(ui.ctx(), &[RULES[usize::from(i)].help()]);
+            widgets::open_in_browser(ui.ctx(), &[rule_at(i).help()]);
         }
     });
 }
@@ -222,24 +219,24 @@ fn place_cell(p: &a11y::Place, col: usize) -> String {
 }
 
 fn places(ui: &mut Ui, rule: u16, s: &mut State) -> Option<Show> {
-    header(ui, &RULES[usize::from(rule)]);
+    header(ui, rule_at(rule));
     let found = s.places.as_ref().map(|(_, _, p)| p.as_slice()).unwrap_or_default();
     s.table.ensure(&[230.0, 420.0]);
     let ev = DataTable {
         id: "accessibility_places",
         name: &tr("Location on Page"),
-        headers: &["Address", "Location on Page"].map(tr),
+        headers: &PLACES.map(tr),
         numeric: &[false; 2],
         rows: found.len(),
         selected: s.place,
         marked: None,
         row_numbers: false,
         chooser: false,
-        empty: None,
+        empty: Some(&tr("Nothing matches the search")),
         tree: None,
         marks: None,
     }
-    .show(ui, &mut s.table, |row, col| place_cell(&found[row], col));
+    .show(ui, &mut s.table, |row, col| found.get(row).map_or_else(String::new, |p| place_cell(p, col)));
     s.place = ev.clicked_row.or(ev.moved_to).or(ev.secondary_row).or(s.place.filter(|_| ev.sort_column.is_none()));
     let menu_cell = s.table.menu_cell;
     let mut chosen = None;
@@ -250,43 +247,9 @@ fn places(ui: &mut Ui, rule: u16, s: &mut State) -> Option<Show> {
         }
         let Some(selector) = &p.selector else { return };
         ui.separator();
-        if ui.button(tr("Show Element in Browser")).clicked() {
-            chosen = Some(Show::InBrowser(p.address.clone(), selector.clone()));
-        }
-        if ui.button(tr("Show Element in View Source")).clicked() {
-            chosen = Some(Show::InHtml(p.address.clone(), selector.clone()));
-        }
+        chosen = show_element::buttons(ui, ["Show Element in Browser", "Show Element in View Source"], &p.address, || Sought::Selector(selector.clone()));
     });
     chosen
-}
-
-fn act(shell: &mut Shell, ctx: &egui::Context, chosen: Show) {
-    match chosen {
-        Show::InBrowser(url, selector) => {
-            let config = shell.session.config();
-            shell.accessibility.shown = None;
-            shell.accessibility.opening = Some(crate::login_panes::start(ctx, move || ShownPage::open(&url, &selector, &config)));
-            shell.message = Some(("Opening the page in a browser...".into(), false));
-        }
-        Show::InHtml(url, selector) => {
-            shell.selection = std::iter::once(url.clone()).collect();
-            shell.selected_url = Some(url.clone());
-            shell.source.point_at(url, selector);
-            shell.detail_tab = DetailTab::ViewSource;
-        }
-    }
-}
-
-/// Takes the browser window that was being opened, whichever tab is shown.
-pub fn arrive(shell: &mut Shell, ctx: &egui::Context) {
-    let Some(result) = shell.accessibility.opening.as_ref().and_then(|from| crate::login_panes::arrived(from, ctx)) else { return };
-    shell.accessibility.opening = None;
-    shell.message = Some(match &result {
-        Ok(page) if page.found => ("The element has a frame around it in the browser".into(), false),
-        Ok(_) => ("The element can't be seen on the page as it is now".into(), true),
-        Err(e) => (e.clone(), true),
-    });
-    shell.accessibility.shown = result.ok();
 }
 
 #[cfg(test)]
@@ -294,11 +257,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn closed_outcomes_hide_their_rules_until_a_search_finds_them() {
+    fn closed_outcomes_hide_their_rules() {
         let rules = [(Outcome::Fail, vec![0, 1]), (Outcome::Pass, vec![2])];
         let open = HashSet::from([Outcome::Fail]);
-        assert_eq!(lines(&rules, &open, "", None), [(Outcome::Fail, None), (Outcome::Fail, Some(0)), (Outcome::Fail, Some(1)), (Outcome::Pass, None)]);
-        let needle = RULES[2].label.to_lowercase();
-        assert_eq!(lines(&rules, &open, &needle, None), [(Outcome::Pass, None), (Outcome::Pass, Some(2))]);
+        assert_eq!(lines(&rules, &open, None), [(Outcome::Fail, None), (Outcome::Fail, Some(0)), (Outcome::Fail, Some(1)), (Outcome::Pass, None)]);
     }
 }

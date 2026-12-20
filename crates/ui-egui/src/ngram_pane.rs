@@ -2,6 +2,7 @@
 //! the pages that use the picked ones, or a word cloud.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crawlcraft_core::extraction::Item;
@@ -14,6 +15,7 @@ use egui::{Stroke, Ui};
 
 use crate::Shell;
 use crate::i18n::{tr, tr_args};
+use crate::table_search::{self, Place, RowSearch};
 use crate::theme::Theme;
 use crate::widgets::{self, DataTable, Glyph, RowSelection, TabSpec, TableState, placeholder};
 use crate::word_cloud::{self, Cloud};
@@ -25,9 +27,10 @@ const FEW: usize = 20;
 /// The column of the text's own count: the one the table is first sorted by.
 const BODY: usize = 3;
 
-const HEADERS: [&str; 9] = ["N-gram", "Total", "Density", "Body Text", "Body Text (Unlinked)", "Headings", "Title", "Inlinks Anchor Text", "Inlinks Alt Text"];
+pub const HEADERS: [&str; 9] =
+    ["N-gram", "Total", "Density", "Body Text", "Body Text (Unlinked)", "Headings", "Title", "Inlinks Anchor Text", "Inlinks Alt Text"];
 const WIDTHS: [f32; HEADERS.len()] = [160.0, 70.0, 80.0, 95.0, 160.0, 85.0, 60.0, 150.0, 170.0];
-const PAGE_HEADERS: [&str; 15] = [
+pub const PAGE_HEADERS: [&str; 15] = [
     "URL",
     "N-gram",
     "Total",
@@ -124,28 +127,31 @@ impl Rows {
     }
 
     /// Works out the rows to show, when something changed; tells whether it did.
-    fn arrange(&mut self, source: Option<Source>, needle: &str, sort: Option<(usize, bool)>) -> bool {
-        let now = (source, needle.to_string(), sort);
+    fn arrange(&mut self, source: Option<Source>, (text, search): &(String, Arc<RowSearch>), sort: Option<(usize, bool)>) -> bool {
+        let now = (source, text.clone(), sort);
         if self.made.as_ref() == Some(&now) {
             return false;
         }
         let fits = |(cells, counts): &(Vec<String>, Counts)| {
-            (source.is_none() || counts.uses(source) > 0) && (needle.is_empty() || cells.iter().any(|c| c.to_lowercase().contains(needle)))
+            (source.is_none() || counts.uses(source) > 0) && search.wants(|c| cells.get(c).cloned().unwrap_or_default())
         };
-        self.shown = (0..self.all.len()).filter(|&i| fits(&self.all[i])).collect();
+        self.shown = (0..self.all.len()).filter(|&i| self.all.get(i).is_some_and(fits)).collect();
         // Equal rows follow the first column.
-        self.shown.sort_by(|&a, &b| self.all[a].0.cmp(&self.all[b].0));
-        widgets::sort_by_column(&mut self.shown, sort, |&i, col| self.all[i].0.get(col).cloned().unwrap_or_default());
+        self.shown.sort_by(|&a, &b| self.all.get(a).map(|row| &row.0).cmp(&self.all.get(b).map(|row| &row.0)));
+        widgets::sort_by_column(&mut self.shown, sort, |&i, col| self.all.get(i).and_then(|row| row.0.get(col)).cloned().unwrap_or_default());
         self.made = Some(now);
         true
     }
 
     fn cell(&self, row: usize, col: usize) -> String {
-        self.shown.get(row).and_then(|&i| self.all[i].0.get(col)).cloned().unwrap_or_default()
+        self.shown.get(row).and_then(|&i| self.all.get(i)).and_then(|row| row.0.get(col)).cloned().unwrap_or_default()
     }
 
     fn export(&self, headers: &[&str]) -> Table {
-        Table { headers: headers.iter().map(|h| (*h).to_string()).collect(), rows: self.shown.iter().map(|&i| self.all[i].0.clone()).collect() }
+        Table {
+            headers: headers.iter().map(|h| (*h).to_string()).collect(),
+            rows: self.shown.iter().filter_map(|&i| self.all.get(i)).map(|row| row.0.clone()).collect(),
+        }
     }
 }
 
@@ -193,7 +199,7 @@ fn source_choice(ui: &mut Ui, id: &str, source: &mut Option<Source>) {
 /// Draws the tab; returns how many n-grams are listed.
 pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
     count(shell, ui.ctx(), urls);
-    let needle = shell.detail_needle();
+    let search = searched(shell, shell.lower_place());
     let s = &mut shell.ngrams;
     if s.counted.as_ref().is_none_or(|k| k.0 != urls || k.1 != s.words) {
         let done = s.counting.as_ref().map_or(0.0, |(_, c)| c.progress());
@@ -210,7 +216,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
         return 0;
     }
     let before: Vec<String> = s.selection.rows.iter().map(|&r| s.grams.cell(r, 0)).collect();
-    if s.grams.arrange(s.source, &needle, s.table.sort) {
+    if s.grams.arrange(s.source, &search, s.table.sort) {
         // The picked n-grams stay picked wherever they are now.
         let picked: HashSet<&str> = before.iter().map(String::as_str).collect();
         s.selection.rows = (0..s.grams.shown.len()).filter(|&r| picked.contains(s.grams.cell(r, 0).as_str())).collect();
@@ -225,6 +231,11 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
     let shown = s.grams.shown.len();
     side(shell, &mut ui.new_child(egui::UiBuilder::new().max_rect(right)), urls);
     shown
+}
+
+/// The text in the search field of one of the two tables, and what it asks for.
+fn searched(shell: &mut Shell, place: Place) -> (String, Arc<RowSearch>) {
+    (shell.lower_text(place), shell.lower_searched(place))
 }
 
 /// Goes on counting, or starts when the pages, the length or the crawl changed.
@@ -276,7 +287,10 @@ fn side(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     }
     row.add_space(6.0);
     source_choice(&mut row, "ngram_page_source", &mut shell.ngrams.page_source);
+    let width = (row.available_width() - 2.0).max(80.0);
+    table_search::lower_field(shell, &mut row, width, Place::NgramPages);
     list_pages(shell, ui.ctx(), urls);
+    let search = searched(shell, Place::NgramPages);
     let s = &mut shell.ngrams;
     if s.selection.rows.is_empty() {
         return placeholder(ui, &tr("No n-gram selected"));
@@ -284,10 +298,11 @@ fn side(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     if s.listed.is_none() {
         return placeholder(ui, &tr("Counting n-grams..."));
     }
-    if s.pages.arrange(s.page_source, "", s.page_table.sort) {
+    if s.pages.arrange(s.page_source, &search, s.page_table.sort) {
         s.page_selection.clear();
     }
-    table(ui, "URLs", &PAGE_HEADERS, (&s.pages, &mut s.page_selection, &mut s.page_table), 1);
+    let opened = table(ui, "URLs", &PAGE_HEADERS, (&s.pages, &mut s.page_selection, &mut s.page_table), 1);
+    shell.open_pages(ui.ctx(), opened);
 }
 
 /// Finds the pages that use the picked n-grams, again only when those change.
@@ -333,8 +348,14 @@ fn list_pages(shell: &mut Shell, ctx: &egui::Context, urls: &[String]) {
 }
 
 fn show_cloud(s: &mut State, ui: &mut Ui) {
-    let mut words: Vec<(usize, &str, u32)> =
-        s.grams.shown.iter().enumerate().map(|(row, &i)| (row, s.grams.all[i].0[0].as_str(), s.grams.all[i].1.uses(s.source))).filter(|w| w.2 > 0).collect();
+    let mut words: Vec<(usize, &str, u32)> = s
+        .grams
+        .shown
+        .iter()
+        .enumerate()
+        .filter_map(|(row, &i)| s.grams.all.get(i).map(|(cells, counts)| (row, cells.first().map_or("", String::as_str), counts.uses(s.source))))
+        .filter(|w| w.2 > 0)
+        .collect();
     words.sort_by(|a, b| b.2.cmp(&a.2).then(a.1.cmp(b.1)));
     words.truncate(word_cloud::WORDS);
     let given: Vec<(&str, u32)> = words.iter().map(|w| (w.1, w.2)).collect();
@@ -346,7 +367,8 @@ fn show_cloud(s: &mut State, ui: &mut Ui) {
 }
 
 /// Draws one of the two tables with its menu. The columns up to `texts` hold no numbers.
-fn table(ui: &mut Ui, title: &str, headers: &[&str], (rows, selection, state): (&Rows, &mut RowSelection, &mut TableState), texts: usize) {
+/// Returns the pages to open in the browser.
+fn table(ui: &mut Ui, title: &str, headers: &[&str], (rows, selection, state): (&Rows, &mut RowSelection, &mut TableState), texts: usize) -> Vec<String> {
     let shown: Vec<String> = headers.iter().map(|h| tr(h)).collect();
     let numeric: Vec<bool> = (0..headers.len()).map(|c| c > texts).collect();
     let picked = selection.clone();
@@ -368,16 +390,18 @@ fn table(ui: &mut Ui, title: &str, headers: &[&str], (rows, selection, state): (
     .show(ui, state, |r, c| rows.cell(r, c));
     selection.apply(&ev, rows.shown.len());
     let at = state.menu_cell;
-    let Some(resp) = &ev.response else { return };
-    resp.context_menu(|ui| {
-        if ui.button(tr("Copy")).clicked() {
-            ui.ctx().copy_text(at.map(|(r, c)| rows.cell(r, c)).unwrap_or_default());
-        }
-        if texts > 0 && ui.button(tr("Open in Browser")).clicked() {
-            let urls: Vec<String> = selection.rows.iter().map(|&r| rows.cell(r, 0)).collect();
-            widgets::open_in_browser(ui.ctx(), &urls);
-        }
-    });
+    let mut opened = Vec::new();
+    if let Some(resp) = &ev.response {
+        resp.context_menu(|ui| {
+            if ui.button(tr("Copy")).clicked() {
+                ui.ctx().copy_text(at.map(|(r, c)| rows.cell(r, c)).unwrap_or_default());
+            }
+            if texts > 0 && ui.button(tr("Open in Browser")).clicked() {
+                opened = selection.rows.iter().map(|&r| rows.cell(r, 0)).collect();
+            }
+        });
+    }
+    opened
 }
 
 #[cfg(test)]
@@ -389,10 +413,11 @@ mod tests {
         let row = |name: &str, n: &str| (vec![name.to_string(), n.to_string()], Counts::default());
         let mut rows = Rows::default();
         rows.set(vec![row("b", "9"), row("c", "10"), row("a", "9")]);
-        assert!(rows.arrange(None, "", Some((1, false))));
+        let all = Default::default();
+        assert!(rows.arrange(None, &all, Some((1, false))));
         assert_eq!((0..3).map(|r| rows.cell(r, 0)).collect::<String>(), "cab");
-        assert!(!rows.arrange(None, "", Some((1, false))), "nothing changed");
-        rows.arrange(Some(Source::Title), "", None);
+        assert!(!rows.arrange(None, &all, Some((1, false))), "nothing changed");
+        rows.arrange(Some(Source::Title), &all, None);
         assert!(rows.shown.is_empty(), "none is used in a title");
         assert_eq!((percent(1, 8), percent(1, 0)), ("12.50%".to_string(), "0.00%".to_string()));
     }

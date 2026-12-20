@@ -48,7 +48,7 @@ pub struct Counts([u32; Source::ALL.len()]);
 
 impl Counts {
     pub fn of(&self, source: Source) -> u32 {
-        self.0[source as usize]
+        self.0.get(source as usize).copied().unwrap_or(0)
     }
 
     /// Every use once: headings and unlinked text are body text already.
@@ -98,7 +98,9 @@ impl Counter {
         let mut found: HashMap<String, Counts> = HashMap::new();
         let mut note = |source: Source, texts: &mut dyn Iterator<Item = &str>| {
             for gram in texts.flat_map(|t| reader.ngrams(t)) {
-                found.entry(gram).or_default().0[source as usize] += 1;
+                if let Some(uses) = found.entry(gram).or_default().0.get_mut(source as usize) {
+                    *uses += 1;
+                }
             }
         };
         note(Source::Body, &mut std::iter::once(plain_text_of(&dom, &self.area).as_str()));
@@ -114,7 +116,10 @@ impl Counter {
             }
         }
         for (gram, c) in &mut found {
-            c.0[Source::Unlinked as usize] = c.of(Source::Body).saturating_sub(linked.get(gram).copied().unwrap_or(0));
+            let unlinked = c.of(Source::Body).saturating_sub(linked.get(gram).copied().unwrap_or(0));
+            if let Some(slot) = c.0.get_mut(Source::Unlinked as usize) {
+                *slot = unlinked;
+            }
         }
         Some(found)
     }
@@ -130,6 +135,8 @@ struct Reader<'a> {
 impl Reader<'_> {
     /// The n-grams of a text. None goes over the end of a sentence or a line.
     fn ngrams(&self, text: &str) -> Vec<String> {
+        // A constant pattern: it compiles, and the unit tests below run it.
+        #[allow(clippy::expect_used, reason = "constant pattern, checked by the unit tests")]
         static END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n|[.?!]\s").expect("a valid pattern"));
         let mut out = Vec::new();
         for sentence in END.split(text) {
@@ -145,6 +152,8 @@ impl Reader<'_> {
 
     /// The words of a sentence in lower case, without the marks around them.
     fn words_of(&self, sentence: &str) -> Vec<String> {
+        // A constant pattern: it compiles, and the unit tests below run it.
+        #[allow(clippy::expect_used, reason = "constant pattern, checked by the unit tests")]
         static MARKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[\[\](){}<>:;,"“”‘?!]|\B['’]|['’]\B"#).expect("a valid pattern"));
         let plain = MARKS.replace_all(sentence, " ");
         let ends = |c: char| c.is_whitespace() || "•-'‘’.".contains(c);

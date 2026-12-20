@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use crawlcraft_engine::export_name::{self, NameParts};
+use crawlcraft_engine::export_name::{self, CrawlNames, NameParts};
 use crawlcraft_engine::multi::{MultiExport, Run, tab_id};
 use egui::{RichText, Ui};
 use serde::{Deserialize, Serialize};
@@ -210,7 +210,9 @@ fn footer(ui: &mut Ui, w: &MultiWindow) -> Option<Done> {
                 ui.add(egui::ProgressBar::new(part).text(text).desired_width(280.0).fill(Theme::accent()));
             }
             // Nothing chosen yet is how the window opens, not a mistake.
-            None if w.draft.is_empty() && errors.len() == 1 => _ = ui.label(RichText::new(&errors[0]).color(Theme::c().text_muted)),
+            None if w.draft.is_empty() && errors.len() == 1 => {
+                _ = ui.label(RichText::new(errors.first().map_or("", String::as_str)).color(Theme::c().text_muted))
+            }
             None => pages_dialog::status(ui, &errors),
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -241,7 +243,7 @@ fn list(ui: &mut Ui, w: &mut MultiWindow) {
 fn page(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
     pages_dialog::header(ui, None, &tr(w.page.label()), &tr(w.page.description()));
     match w.page {
-        MultiPage::Output => output(shell, ui, &mut w.draft),
+        MultiPage::Output => output(ui, &mut w.draft),
         MultiPage::Tabs => picker(ui, &tab_picks(shell), &mut w.draft.tabs, &mut w.search),
         MultiPage::Bulk => picker(ui, &menu::bulk_picks(shell), &mut w.draft.bulk, &mut w.search),
         MultiPage::Reports => picker(ui, &menu::report_picks(), &mut w.draft.reports, &mut w.search),
@@ -260,7 +262,7 @@ fn page(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
     ui.add_space(8.0);
 }
 
-fn output(shell: &Shell, ui: &mut Ui, m: &mut MultiExport) {
+fn output(ui: &mut Ui, m: &mut MultiExport) {
     card(ui, "Folder", None, |ui| {
         setting(ui, &tr("Folder"), "", |ui| {
             if ui.button(tr("Choose...")).clicked()
@@ -281,15 +283,14 @@ fn output(shell: &Shell, ui: &mut Ui, m: &mut MultiExport) {
         }
     });
     card(ui, "Files", None, |ui| {
-        let start = shell.session.start_url();
-        pattern(ui, &mut m.pattern, start.as_deref());
+        pattern(ui, &mut m.pattern);
         divider(ui);
         switch(ui, &mut m.skip_empty, &tr("Skip Empty Exports"), &tr("No file is made for an export without a row."));
     });
 }
 
 /// The fields of a file name pattern: the pattern, its tokens and an example.
-pub(crate) fn pattern(ui: &mut Ui, pattern: &mut String, start: Option<&str>) {
+pub(crate) fn pattern(ui: &mut Ui, pattern: &mut String) {
     setting(ui, &tr("File name"), &tr("Tokens in braces are filled in when you export."), |ui| {
         if ui.add_enabled(pattern.trim() != export_name::DEFAULT, egui::Button::new(tr("Reset to default"))).clicked() {
             *pattern = export_name::DEFAULT.into();
@@ -308,7 +309,7 @@ pub(crate) fn pattern(ui: &mut Ui, pattern: &mut String, start: Option<&str>) {
         });
     });
     divider(ui);
-    let parts = NameParts { report: "internal_all", start: Some(start.unwrap_or("https://www.example.com/")), now: chrono::Local::now() };
+    let parts = NameParts { report: "internal_all", crawl: &CrawlNames::example() };
     setting(ui, &tr("Example:"), "", |ui| {
         ui.label(RichText::new(export_name::file_name(pattern, &parts, "csv")).monospace().color(Theme::c().text));
     });

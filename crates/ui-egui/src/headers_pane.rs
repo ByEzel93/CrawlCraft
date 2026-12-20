@@ -11,6 +11,8 @@ use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::widgets::{self, DataTable, TableState, placeholder};
 
+pub const HEADERS: [&str; 2] = ["Header Name", "Header Value"];
+
 pub struct State {
     /// The request's share of the width.
     share: f32,
@@ -38,7 +40,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) -> usize {
         placeholder(ui, &tr(why));
         return 0;
     }
-    let needle = shell.detail_needle();
+    let search = shell.lower_searched(shell.lower_place());
     let s = &mut shell.headers;
     if s.page != r.address {
         s.page.clone_from(&r.address);
@@ -48,39 +50,44 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) -> usize {
     let (left, right) = widgets::split(ui, "headers_edge", area, &mut s.share, true);
     let mut shown = 0;
     for (i, (rect, title)) in [(left, "HTTP Request Headers"), (right, "HTTP Response Headers")].into_iter().enumerate() {
+        let Some(state) = s.sides.get_mut(i) else { continue };
         let mut rows = page_headers(r, i == 1);
-        rows.retain(|(name, value)| needle.is_empty() || name.to_lowercase().contains(&needle) || value.to_lowercase().contains(&needle));
-        widgets::sort_by_column(&mut rows, s.sides[i].0.sort, |(name, value), col| if col == 0 { name.clone() } else { value.clone() });
+        rows.retain(|row| search.wants(|col| cell(row, col)));
+        widgets::sort_by_column(&mut rows, state.0.sort, cell);
         shown += rows.len();
         let mut side = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         widgets::heading(&mut side, &tr(title));
-        table(&mut side, title, &rows, &mut s.sides[i]);
+        table(&mut side, title, &rows, search.on(), state);
     }
     ui.painter().vline(right.left(), right.y_range(), Stroke::new(1.0, Theme::c().border));
     shown
 }
 
-fn table(ui: &mut Ui, title: &str, rows: &[(String, String)], (state, picked): &mut (TableState, Option<usize>)) {
+fn cell((name, value): &(String, String), col: usize) -> String {
+    match col {
+        0 => name.clone(),
+        _ if value == NOT_KEPT => tr(value),
+        _ => value.clone(),
+    }
+}
+
+fn table(ui: &mut Ui, title: &str, rows: &[(String, String)], searching: bool, (state, picked): &mut (TableState, Option<usize>)) {
     state.ensure(&[180.0, 420.0]);
     let ev = DataTable {
         id: title,
         name: &tr(title),
-        headers: &["Header Name", "Header Value"].map(tr),
+        headers: &HEADERS.map(tr),
         numeric: &[false, false],
         rows: rows.len(),
         selected: *picked,
         marked: None,
         row_numbers: false,
         chooser: false,
-        empty: Some(&tr("No headers found")),
+        empty: Some(&tr(if searching { "Nothing matches the search" } else { "No headers found" })),
         tree: None,
         marks: None,
     }
-    .show(ui, state, |row, col| match (&rows[row], col) {
-        ((name, _), 0) => name.clone(),
-        ((_, value), _) if value == NOT_KEPT => tr(value),
-        ((_, value), _) => value.clone(),
-    });
+    .show(ui, state, |row, col| rows.get(row).map(|r| cell(r, col)).unwrap_or_default());
     // Sorting puts another row in the picked one's place.
     *picked = ev.clicked_row.or(ev.moved_to).or(ev.secondary_row).or(picked.filter(|_| ev.sort_column.is_none()));
     let Some((resp, (name, value))) = ev.response.as_ref().zip(picked.and_then(|r| rows.get(r))) else { return };

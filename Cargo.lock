@@ -1163,6 +1163,7 @@ dependencies = [
  "crawlcraft-core",
  "encoding_rs",
  "flate2",
+ "fs4",
  "md-5",
  "rcgen",
  "rustls",
@@ -1824,6 +1825,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7faf4684e58845f735514afb09ff7404ab7c26faf9f4d84dbc783a691256ee07"
 dependencies = [
  "io-lifetimes 2.0.4",
+ "rustix 1.1.6",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "fs4"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ef21c1191fc66f6f0b6d38ce4b22d589e42980abb4e27bb6c94e4ff4076d5a"
+dependencies = [
  "rustix 1.1.6",
  "windows-sys 0.101.0",
 ]

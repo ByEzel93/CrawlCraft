@@ -10,8 +10,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use crawlcraft_core::json::Field;
 use crawlcraft_core::snippets::Outcome;
-use crawlcraft_core::{ConsoleEntry, CrawlConfig, RenderWait, Resource};
+use crawlcraft_core::{ConsoleEntry, CrawlConfig, RenderWait, Resource, SystemSettings};
 use serde_json::{Value, json};
 
 use crate::cdp::{self, Browser, Gate, Page};
@@ -62,9 +63,12 @@ pub fn installed_browser() -> Option<std::path::PathBuf> {
     cdp::find_browser()
 }
 
-/// The browser to use: the one chosen in Settings, else the one found.
-pub(crate) fn browser_for(config: &CrawlConfig) -> Result<std::path::PathBuf, String> {
-    match config.system.browser.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+/// The browser to use: the one chosen in Settings, else the one found. Everything that starts a browser asks here.
+pub fn browser_for(system: &SystemSettings) -> Result<std::path::PathBuf, String> {
+    if system.no_browser {
+        return Err("The browser is turned off in Settings › Embedded Browser.".into());
+    }
+    match system.browser.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
         Some(chosen) => {
             let p = std::path::PathBuf::from(chosen);
             if p.is_file() { Ok(p) } else { Err(format!("The browser chosen in Settings › Embedded Browser wasn't found: {chosen}")) }
@@ -77,7 +81,7 @@ impl Renderer {
     /// Starts the browser, logged in where the person is, or says why it can't.
     pub fn launch(config: &CrawlConfig) -> Result<Renderer, String> {
         let (width, height) = config.render.window();
-        let browser = Browser::launch(&browser_for(config)?, width, height, config.system.proxy.as_ref())?;
+        let browser = Browser::launch(&browser_for(&config.system)?, width, height, config.system.proxy.as_ref())?;
         if !config.auth.logins.is_empty() {
             crate::login::give_cookies(&mut browser.new_page(Duration::from_secs(10))?, &config.auth)?;
         }
@@ -143,7 +147,7 @@ impl Renderer {
             }
             tab.forget("Page.loadEventFired");
             let nav = tab.call("Page.navigate", json!({ "url": url }))?;
-            if let Some(e) = nav["errorText"].as_str().filter(|e| !e.is_empty()) {
+            if let Some(e) = nav.field("errorText").as_str().filter(|e| !e.is_empty()) {
                 return Err(e.to_string());
             }
             if !tab.wait_for("Page.loadEventFired", timeout)? {
@@ -178,7 +182,7 @@ impl Renderer {
             let screenshot = if r.screenshots {
                 tab.call("Page.captureScreenshot", json!({ "format": "png", "fromSurface": true }))
                     .ok()
-                    .and_then(|v| v["data"].as_str().and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok()))
+                    .and_then(|v| v.field("data").as_str().and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok()))
             } else {
                 None
             };
@@ -220,8 +224,9 @@ fn resources(events: &[Value], received: &HashMap<String, u64>, refused: &HashSe
             "Network.responseReceived" => &p["response"],
             _ => &Value::Null,
         };
-        if let (Some(status), Some(&i)) = (answer["status"].as_u64(), known.get(id)) {
-            let r = &mut all[i];
+        if let (Some(status), Some(&i)) = (answer.field("status").as_u64(), known.get(id))
+            && let Some(r) = all.get_mut(i)
+        {
             r.status_code = status as u16;
             let name = ureq::http::StatusCode::from_u16(r.status_code).ok().and_then(|s| s.canonical_reason()).unwrap_or_default();
             r.status = answer["statusText"].as_str().filter(|t| !t.is_empty()).unwrap_or(name).to_string();
@@ -229,13 +234,13 @@ fn resources(events: &[Value], received: &HashMap<String, u64>, refused: &HashSe
         }
         if method == "Network.requestWillBeSent" {
             known.insert(id, all.len());
-            all.push(Resource { url: p["request"]["url"].as_str().unwrap_or_default().to_string(), ..Resource::default() });
+            all.push(Resource { url: p.field("request").field("url").as_str().unwrap_or_default().to_string(), ..Resource::default() });
             if *page.get_or_insert(id) == id {
                 own = all.len();
             }
             continue;
         }
-        let Some(r) = known.get(id).map(|&i| &mut all[i]).filter(|r| r.url.starts_with("http")) else { continue };
+        let Some(r) = known.get(id).and_then(|&i| all.get_mut(i)).filter(|r| r.url.starts_with("http")) else { continue };
         match method {
             "Network.loadingFinished" => {
                 let bytes = p["encodedDataLength"].as_f64().unwrap_or(0.0) as u64;
@@ -259,7 +264,9 @@ fn resources(events: &[Value], received: &HashMap<String, u64>, refused: &HashSe
         }
     }
     for (id, &i) in &known {
-        all[i].size = received.get(*id).copied().unwrap_or(0);
+        if let Some(r) = all.get_mut(i) {
+            r.size = received.get(*id).copied().unwrap_or(0);
+        }
     }
     all.drain(..own);
     let mut seen = HashSet::new();
@@ -316,7 +323,7 @@ fn parse_probe(json: &str) -> Probe {
     let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
     let n = |k: &str| v.get(k).and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
     let places =
-        |k: &str| v[k].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_string)).take(crawlcraft_core::a11y::MOST_PLACES).collect();
+        |k: &str| v.field(k).as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_string)).take(crawlcraft_core::a11y::MOST_PLACES).collect();
     let total = v.get("totalText").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
     let small = v.get("smallText").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
     Probe {

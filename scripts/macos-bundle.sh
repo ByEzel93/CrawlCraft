@@ -15,6 +15,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$root/apps/crawlcraft/macos/Info.plist" "$app/Contents/Info.plist"
 cp "$root/assets/app-icon/crawlcraft.icns" "$app/Contents/Resources/crawlcraft.icns"
+cp "$root/NOTICE" "$root/LICENSE-MIT" "$root/LICENSE-APACHE" "$app/Contents/Resources/"
 cp "$bin" "$app/Contents/MacOS/crawlcraft"
 if [ -n "$version" ]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"

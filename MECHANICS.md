@@ -663,6 +663,7 @@ and writes one CSV per supported tab, then prints the issues.
 - Filters for duplicates open sorted, so that equal ones stand together: by the first title, description, keywords, H1
   or H2, by the card's title or description, Exact Duplicates by hash and Near Duplicates by the closest match, the
   highest first (jar). A sort the user picked stays instead while its column does.
+- Numbers stand on the right, and so does Readability, which sorts from Very Easy to Very Hard (jar).
 - % of Total: the unique inlinks over the site's HTML pages that answered 200. Folder Depth: the folders in the path.
   Text Ratio: the body text's characters over all of the HTML's. The unique JS counts are links only the rendered page has.
 - Redirect URL and Redirect Type are of what sends the visitor on first: HTTP, HSTS, an HTTP refresh or a meta refresh.
@@ -1101,7 +1102,7 @@ own words, unless marked as our choice.
 - Configuration › Content › Markdown: Save Pages as Markdown (off) with a folder, and what to keep:
   links, images and tables (all on). Each internal HTML page answered with a 2xx that has content
   is saved as it's crawled, under the same host and path as Archive Website would use, with the
-  extension `.md`; in JavaScript mode, as rendered. Two URLs that come to one name get their own
+  extension `.md` (in place of `.html`, after any other: `docs/1.0.md`); in JavaScript mode, as rendered. Two URLs that come to one name get their own
   files, as in Archive Website (`about.md`, `about~2.md`).
 - A file starts with a front matter block holding the page's title and address. Then comes the text
   of the Content Area as CommonMark: headings, paragraphs, lists, quotes, code blocks, rules,

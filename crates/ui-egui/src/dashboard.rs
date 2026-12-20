@@ -67,7 +67,8 @@ pub struct Board {
     dirty: bool,
     columns: i32,
     /// How wide a grid cell is drawn: the columns in use are stretched or squeezed to the board's
-    /// width, so it does not scroll sideways, unless the window is so narrow that cells would drop under half their size (cells are always `CELL` tall).
+    /// width, so it scrolls sideways only when they would get under half of `CELL` (cells are
+    /// always `CELL` tall).
     cell_w: f32,
     /// The board's visible part, for Save Image.
     view: Rect,

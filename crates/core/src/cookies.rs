@@ -270,6 +270,19 @@ mod tests {
     }
 
     #[test]
+    fn a_prefixed_cookie_is_kept_only_when_it_follows_its_prefix() {
+        let now = chrono::DateTime::UNIX_EPOCH;
+        let page = url::Url::parse("https://shop.a.test/").expect("url");
+        let kept = |v: &str| {
+            let mut jar = Jar::default();
+            jar.store(&page, &[("Set-Cookie".to_string(), v.to_string())], now);
+            jar.header(&page).is_some()
+        };
+        assert!(kept("__Secure-a=1; Secure") && !kept("__Secure-a=1"));
+        assert!(kept("__Host-a=1; Secure; Path=/") && !kept("__Host-a=1; Secure; Path=/; Domain=a.test") && !kept("__Host-a=1; Secure"));
+    }
+
+    #[test]
     fn a_jar_refuses_what_a_page_could_abuse() {
         let now = chrono::DateTime::UNIX_EPOCH;
         let at = |u: &str| url::Url::parse(u).expect("url");

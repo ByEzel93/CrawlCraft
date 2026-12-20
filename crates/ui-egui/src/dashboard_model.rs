@@ -2,6 +2,8 @@
 //! packing and the JSON a layout is exported as. The kinds, their settings and the default board
 //! follow the modelled program (see MECHANICS.md).
 
+use std::sync::Arc;
+
 use crawlcraft_core::tabs::NON_INDEXABLE_REASONS;
 use crawlcraft_core::{FilterId, TabId};
 use crawlcraft_engine::segments::View;
@@ -176,7 +178,9 @@ impl Widget {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub name: String,
-    pub widgets: Vec<Widget>,
+    /// Shared, so the board can draw from a copy of the list (a cheap count bump) while a frame
+    /// changes it; the list is copied only when such a change happens.
+    pub widgets: Arc<Vec<Widget>>,
 }
 
 /// The board the modelled program ships with: six numbers across the top; Crawl Audit,
@@ -200,7 +204,7 @@ pub fn default_widgets() -> Vec<Widget> {
 }
 
 pub fn default_layout() -> Layout {
-    Layout { name: "Default".into(), widgets: default_widgets() }
+    Layout { name: "Default".into(), widgets: Arc::new(default_widgets()) }
 }
 
 /// The first free place for a widget of this size, scanning rows then columns, keeping a one-cell
@@ -321,7 +325,7 @@ pub fn layout_from(v: &Value, next_id: &mut u64) -> Option<Layout> {
             locked: w.get("locked").and_then(Value::as_bool).unwrap_or(false),
         });
     }
-    Some(Layout { name: v.get("name")?.as_str()?.to_string(), widgets })
+    Some(Layout { name: v.get("name")?.as_str()?.to_string(), widgets: Arc::new(widgets) })
 }
 
 #[cfg(test)]
@@ -331,7 +335,7 @@ mod tests {
     #[test]
     fn a_layout_survives_export_and_import() {
         let mut l = default_layout();
-        l.widgets.push(Widget {
+        Arc::make_mut(&mut l.widgets).push(Widget {
             id: 99,
             kind: Kind::Percentage { tab: TabId::Internal, filter: FilterId::Html, of_tab: TabId::Internal, of: FilterId::All },
             title: "Share".into(),

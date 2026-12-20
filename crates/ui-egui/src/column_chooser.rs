@@ -233,9 +233,7 @@ impl Columns {
                 None => _ = tables.remove(t),
             }
         }
-        let part = path.with_extension("part");
-        std::fs::write(&part, serde_json::to_string(&tables)?)?;
-        std::fs::rename(&part, path)?;
+        crawlcraft_engine::session::write_whole(path, serde_json::to_string(&tables)?.as_bytes()).map_err(io::Error::other)?;
         self.changed.clear();
         self.cleared = false;
         Ok(())

@@ -77,7 +77,7 @@ impl Robots {
                     }
                     let rule = Rule {
                         allow: key == "allow",
-                        pattern: crawlcraft_core::rules::normalise_escapes(v, true),
+                        pattern: crawlcraft_core::rules::normalise_escapes(&escape_raw(v), true),
                         line: u32::try_from(i + 1).unwrap_or(u32::MAX),
                         text: format!("{k}: {v}"),
                     };
@@ -96,7 +96,7 @@ impl Robots {
 
     /// What the rules say about `path_and_query`.
     pub fn verdict(&self, path_and_query: &str) -> Verdict {
-        let path = crawlcraft_core::rules::normalise_escapes(path_and_query, true);
+        let path = crawlcraft_core::rules::normalise_escapes(&escape_raw(path_and_query), true);
         let best =
             self.rules.iter().filter_map(|r| Some((match_len(&r.pattern, &path)?, r.allow, r))).reduce(|a, b| if (b.0, b.1) > (a.0, a.1) { b } else { a });
         match best {
@@ -157,7 +157,27 @@ pub fn download(agent: &fetch::Client, origin: &str, config: &CrawlConfig) -> Re
 
 /// [`download`] on a thread of its own; the answer arrives on the channel.
 pub fn download_in_background(config: CrawlConfig, origin: String) -> mpsc::Receiver<Result<String, String>> {
-    crate::in_background(move || download(&fetch::agent(&config), &origin, &config).map_err(|e| e.why))
+    crate::in_background(move || -> Result<String, String> {
+        let agent = fetch::agent(&config)?;
+        download(&agent, &origin, &config).map_err(|e| e.why)
+    })
+}
+
+/// Writes the characters a URL path can't hold raw as the escapes it uses (non-ASCII as its UTF-8 bytes),
+/// so that a rule and a path are compared in the same form.
+fn escape_raw(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c.is_ascii() && !c.is_ascii_control() && !matches!(c, ' ' | '"' | '<' | '>' | '`' | '{' | '}') {
+            out.push(c);
+        } else {
+            let mut buf = [0; 4];
+            for b in c.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        }
+    }
+    out
 }
 
 /// Length of `pattern` when it matches the start of `path` (`*` wildcards, `$` end anchor).
@@ -174,6 +194,10 @@ fn match_len(pattern: &str, path: &str) -> Option<usize> {
                 return None;
             }
             pos = part.len();
+        } else if anchored && i + 1 == parts.len() && !part.is_empty() {
+            // The end anchor: the last part must end the path, and not begin before what the earlier parts matched.
+            let start = path.len().checked_sub(part.len()).filter(|s| *s >= pos && path.ends_with(part))?;
+            pos = start + part.len();
         } else {
             let found = path[pos..].find(part)?;
             pos += found + part.len();
@@ -218,11 +242,26 @@ mod tests {
     }
 
     #[test]
+    fn an_end_anchor_matches_the_end_not_an_earlier_occurrence() {
+        let r = Robots::parse("User-agent: *\nDisallow: /*.php$\n", "x");
+        assert!(!r.allowed("/a.php/b.php"), "the last .php ends the path, though an earlier one doesn't");
+        assert!(r.allowed("/a.php/b"), "a path that doesn't end in .php isn't matched");
+    }
+
+    #[test]
     fn escapes_match_however_they_are_written() {
         let r = Robots::parse("User-agent: *\nDisallow: /%7euser/\nDisallow: /caf%c3%a9\n", "crawlcraft");
         assert!(!r.allowed("/~user/page"), "an escaped unreserved character matches the plain one");
         assert!(!r.allowed("/caf%C3%A9"), "hex case doesn't matter");
         assert!(r.allowed("/caf%2Fe"), "a different character still differs");
+    }
+
+    #[test]
+    fn raw_non_ascii_rules_match_the_escaped_path() {
+        let r = Robots::parse("User-agent: *\nDisallow: /café/\n", "crawlcraft");
+        assert!(!r.allowed("/caf%C3%A9/page"), "the path as the crawler asks for it");
+        assert!(!r.allowed("/café/page"), "and the same path written raw");
+        assert!(r.allowed("/cafe/page"));
     }
 
     #[test]

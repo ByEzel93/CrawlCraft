@@ -244,15 +244,44 @@ const REQUIRED_ATTRS: &[(&str, &[&str])] = &[
 struct Page<'a> {
     dom: &'a Dom,
     ids: HashMap<&'a str, u32>,
+    /// The first element with each id.
+    first: HashMap<&'a str, usize>,
+    /// Whether `text_of` is non-empty, for each node.
+    text: Vec<bool>,
+    /// Whether a descendant is named by its alt text, or is an svg named by its label or a title.
+    alt: Vec<bool>,
 }
 
 impl Page<'_> {
     fn new(dom: &Dom) -> Page<'_> {
         let mut ids: HashMap<&str, u32> = HashMap::new();
-        for id in dom.elements().filter_map(|e| dom.attr(e, "id")) {
-            *ids.entry(id).or_default() += 1;
+        let mut first: HashMap<&str, usize> = HashMap::new();
+        for e in dom.elements() {
+            if let Some(id) = dom.attr(e, "id") {
+                *ids.entry(id).or_default() += 1;
+                first.entry(id).or_insert(e);
+            }
         }
-        Page { dom, ids }
+        // A child comes after its parent, so one pass from the last node sees every subtree whole.
+        let len = dom.nodes.len();
+        let (mut text, mut alt, mut title) = (vec![false; len], vec![false; len], vec![false; len]);
+        for i in (1..len).rev() {
+            let node = &dom.nodes[i];
+            let tag = node.tag.as_str();
+            if node.tag.is_empty() {
+                text[i] = !crate::html::collapse(&node.text).is_empty();
+            } else if matches!(tag, "script" | "style") {
+                text[i] = false;
+            }
+            let has = |a: &str| dom.attr(i, a).is_some_and(|v| !v.trim().is_empty());
+            let image = matches!(tag, "img" | "area") || (tag == "input" && dom.attr(i, "type") == Some("image"));
+            let named = (image && has("alt")) || (tag == "svg" && (has("aria-label") || title[i]));
+            let parent = node.parent;
+            text[parent] |= text[i];
+            title[parent] |= tag == "title" || title[i];
+            alt[parent] |= named || alt[i];
+        }
+        Page { dom, ids, first, text, alt }
     }
 
     fn attr(&self, n: usize, a: &str) -> Option<&str> {
@@ -284,22 +313,12 @@ impl Page<'_> {
     }
 
     fn labelledby(&self, n: usize) -> bool {
-        self.attr(n, "aria-labelledby").is_some_and(|v| {
-            v.split_whitespace().any(|id| self.dom.elements().find(|&e| self.dom.attr(e, "id") == Some(id)).is_some_and(|e| !self.dom.text_of(e).is_empty()))
-        })
+        self.attr(n, "aria-labelledby").is_some_and(|v| v.split_whitespace().any(|id| self.first.get(id).is_some_and(|&e| self.text[e])))
     }
 
     /// Whether `n` has a name from ARIA, its title, its text or the alt text of images inside.
     fn named(&self, n: usize) -> bool {
-        self.has_text_attr(n, "aria-label")
-            || self.labelledby(n)
-            || !self.dom.text_of(n).is_empty()
-            || self.has_text_attr(n, "title")
-            || self.dom.descendants(n).into_iter().any(|d| {
-                let t = self.dom.node(d).tag.as_str();
-                (t == "img" || t == "area" || (t == "input" && self.attr(d, "type") == Some("image"))) && self.has_text_attr(d, "alt")
-                    || (t == "svg" && (self.has_text_attr(d, "aria-label") || self.dom.descendants(d).into_iter().any(|x| self.dom.node(x).tag == "title")))
-            })
+        self.has_text_attr(n, "aria-label") || self.labelledby(n) || self.text[n] || self.has_text_attr(n, "title") || self.alt[n]
     }
 
     fn role(&self, n: usize) -> Option<&str> {
@@ -472,7 +491,7 @@ fn applies(p: &Page, rule: &Rule, about: Option<&Selector>) -> bool {
     match rule.id {
         "aria-allowed-attr" | "aria-valid-attr" => p.dom.elements().any(|n| p.dom.node(n).attrs.iter().any(|(k, _)| k.starts_with("aria-"))),
         "label" | "form-field-multiple-labels" => form_fields(p).next().is_some(),
-        _ => about.is_some_and(|s| p.dom.elements().any(|n| p.dom.is(n, s))),
+        _ => about.is_some_and(|s| p.dom.has(s)),
     }
 }
 
@@ -492,7 +511,11 @@ fn shared<'a>(it: impl Iterator<Item = usize>, value: impl Fn(usize) -> Option<&
 
 fn lang_ok(v: &str) -> bool {
     let primary = v.trim().split(['-', '_']).next().unwrap_or("");
-    !primary.is_empty() && crate::codes::valid_hreflang(primary)
+    match primary.len() {
+        2 => crate::codes::valid_hreflang(primary),
+        3 => primary.chars().all(|c| c.is_ascii_alphabetic()),
+        _ => false,
+    }
 }
 
 fn run(p: &Page, id: &str) -> Vec<usize> {
@@ -757,6 +780,25 @@ mod tests {
     }
 
     #[test]
+    fn a_name_comes_from_the_labelling_element_its_text_or_its_alt_text() {
+        let dom = Dom::parse(
+            "<span id=a>Name</span><button aria-labelledby=\"x a\"></button><span id=b></span><button aria-labelledby=b></button>\
+             <div><img src=x alt=Logo></div><div></div>",
+        );
+        let p = Page::new(&dom);
+        let named: Vec<bool> = dom.by_tag("button").chain(dom.by_tag("div")).map(|n| p.named(n)).collect();
+        assert_eq!(named, [true, false, true, false]);
+    }
+
+    #[test]
+    fn deeply_nested_unnamed_links_are_all_found_unnamed() {
+        // Unclosed links nest, so each link's subtree is the rest of the page. None has a name.
+        let dom = Dom::parse(&format!("<html><body>{}</body></html>", "<a href=/x>".repeat(20_000)));
+        let p = Page::new(&dom);
+        assert_eq!(dom.by_tag("a").filter(|&n| !p.named(n)).count(), 20_000);
+    }
+
+    #[test]
     fn a_careless_page_fails_rules_that_a_careful_page_passes() {
         let careless = failing(
             "<html><head></head><body><img src=a.png><a href=/x></a><button></button><input type=text>\
@@ -813,5 +855,15 @@ mod tests {
         r.source = None;
         let unkept = super::places([&r], Outcome::Fail, rule("image-alt"), 10);
         assert_eq!((unkept.len(), unkept[0].more), (1, 4), "without the HTML only the count is known");
+    }
+
+    #[test]
+    fn lang_accepts_three_letter_primary_subtags() {
+        let flagged = |html: &str| failing(html).iter().any(|id| matches!(*id, "html-lang-valid" | "valid-lang"));
+        assert!(!flagged("<html lang=fil><body></body></html>"));
+        assert!(!flagged("<html lang=yue-HK><body></body></html>"));
+        assert!(!flagged("<html lang=en><body><span lang=haw>x</span></body></html>"));
+        assert!(flagged("<html lang=english><body></body></html>"));
+        assert!(flagged("<html lang=zz><body></body></html>"));
     }
 }

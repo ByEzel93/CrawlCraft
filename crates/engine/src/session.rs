@@ -3,7 +3,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher as _, RandomState};
 use std::io::Read as _;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::io::Write as _;
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -84,14 +85,16 @@ impl SpiderState {
 /// Everything the crawl has found.
 #[derive(Default)]
 pub struct CrawlData {
-    pub records: Vec<PageRecord>,
+    /// The vectors are shared, so the analysis can take a copy under the lock in an instant and
+    /// work it out after. A change made meanwhile copies the vector first (see [`Session::analysis`]).
+    pub records: Arc<Vec<PageRecord>>,
     pub index: HashMap<String, usize>,
-    pub links: Vec<LinkRecord>,
+    pub links: Arc<Vec<LinkRecord>>,
     /// Pages crawled but left out of the results by the Respect switches. They're saved with the
     /// crawl, count as crawled, can be crawled again, and their links count toward inlinks.
-    pub left_out: Vec<PageRecord>,
+    pub left_out: Arc<Vec<PageRecord>>,
     /// What the XML sitemaps list (read when `crawl_sitemaps` is on).
-    pub sitemaps: SitemapInfo,
+    pub sitemaps: Arc<SitemapInfo>,
     /// List mode: the uploaded URLs in upload order (for the order-keeping export).
     pub list_order: Vec<String>,
     /// Bumped on every change, so views can cache what they compute.
@@ -105,9 +108,29 @@ impl CrawlData {
 
     /// Changes a page, if it's still among the results.
     pub(crate) fn change(&mut self, url: &str, how: impl FnOnce(&mut PageRecord)) {
-        if let Some(r) = self.index.get(url).and_then(|&i| self.records.get_mut(i)) {
+        let Some(&i) = self.index.get(url) else { return };
+        if let Some(r) = Arc::make_mut(&mut self.records).get_mut(i) {
             how(r);
             self.generation += 1;
+        }
+    }
+
+    /// Adds a page, in place of its earlier row if it has one.
+    fn put(&mut self, record: PageRecord) {
+        let records = Arc::make_mut(&mut self.records);
+        if let Some(old) = self.index.get(&record.address).and_then(|&i| records.get_mut(i)) {
+            *old = record;
+            return;
+        }
+        self.index.insert(record.address.clone(), records.len());
+        records.push(record);
+    }
+
+    /// Takes out a page's row, if it has one.
+    fn drop_row(&mut self, url: &str) {
+        if let Some(at) = self.index.remove(url) {
+            Arc::make_mut(&mut self.records).remove(at);
+            self.index.values_mut().filter(|i| **i > at).for_each(|i| *i -= 1);
         }
     }
 
@@ -157,6 +180,14 @@ pub(crate) struct Job {
     hops: u32,
     /// Times it was already asked for without a usable answer.
     tries: u32,
+}
+
+#[cfg(test)]
+impl Job {
+    /// A page to ask for, as the frontier's tests need one.
+    pub(crate) fn test_page(url: &str) -> Job {
+        Job { url: url.to_string(), role: Role::Page, depth: 0, internal: true, explore: true, hops: 0, tries: 0 }
+    }
 }
 
 pub(crate) struct Shared {
@@ -222,6 +253,8 @@ pub(crate) struct Shared {
     passwords_asked: HashSet<String>,
     /// The Crawl Analysis steps that ran on these results; `None` before it has run.
     pub(crate) analysed: Option<BTreeSet<Step>>,
+    /// URLs queued to be crawled again. Their old rows stay until the new ones are read.
+    replacing: HashSet<String>,
 }
 
 /// How often a site in trouble is asked for its robots.txt before the crawl goes on without one.
@@ -235,7 +268,7 @@ impl Shared {
         *n
     }
 
-    fn new(config: CrawlConfig) -> Shared {
+    pub(crate) fn new(config: CrawlConfig) -> Shared {
         Shared {
             data: CrawlData::default(),
             queue: Frontier::default(),
@@ -277,12 +310,13 @@ impl Shared {
             passwords_wanted: VecDeque::new(),
             passwords_asked: HashSet::new(),
             analysed: None,
+            replacing: HashSet::new(),
         }
     }
 
-    /// Runs Crawl Analysis on the results, with the steps the settings switch on.
-    fn analyse(&mut self) {
-        self.analysed = Some(self.config.crawl_analysis.steps());
+    /// Runs Crawl Analysis on the results, with the steps given.
+    fn analyse(&mut self, steps: BTreeSet<Step>) {
+        self.analysed = Some(steps);
         self.data.generation += 1;
     }
 
@@ -346,6 +380,7 @@ impl Shared {
             self.end();
             self.pagespeed.dismiss();
             self.ai.all().for_each(crate::requests::Queue::dismiss);
+            self.replacing.clear();
             self.state = SpiderState::Idle;
         }
         self.state == SpiderState::Idle
@@ -355,8 +390,9 @@ impl Shared {
     fn end(&mut self) {
         if self.ended.is_none() {
             self.ended = Some(Instant::now());
-            if self.config.crawl_analysis.auto && !self.data.records.is_empty() {
-                self.analyse();
+            if self.run.crawl_analysis.auto && !self.data.records.is_empty() {
+                let steps = self.run.crawl_analysis.steps();
+                self.analyse(steps);
             }
         }
     }
@@ -366,6 +402,9 @@ impl Shared {
 pub struct Session {
     pub(crate) shared: Arc<Mutex<Shared>>,
     workers: Vec<JoinHandle<()>>,
+    /// The browser of the crawl while it runs; stopping the crawl ends its pages' waits. Weak, so that the
+    /// browser closes once the workers are gone, as before.
+    renderer: Weak<Renderer>,
     analysis: (u64, Arc<Analysis>),
     /// When the analysis was last worked out, to space the recounts out during a crawl.
     analysed_at: Option<Instant>,
@@ -378,6 +417,29 @@ pub struct Session {
 /// counts are worked out again at most this often, so the window stays responsive on big sites.
 const RECOUNT_EVERY: Duration = Duration::from_secs(1);
 
+/// What the cross-page analysis is worked out from, as it was at one generation of the data.
+/// Taken under the lock and then used without it.
+struct AnalysisInput {
+    generation: u64,
+    config: CrawlConfig,
+    options: AnalysisOptions,
+    records: Arc<Vec<PageRecord>>,
+    left_out: Arc<Vec<PageRecord>>,
+    links: Arc<Vec<LinkRecord>>,
+    sitemaps: Arc<SitemapInfo>,
+}
+
+impl AnalysisInput {
+    /// The cross-page analysis, with the custom searches and the segments.
+    fn compute(self) -> Analysis {
+        Analysis::compute_with(&self.records, &self.left_out, &self.links, &self.sitemaps, self.options).with_custom(&self.config).with_segments(
+            &self.records,
+            &self.config.segments,
+            &self.config.thresholds,
+        )
+    }
+}
+
 impl Default for Session {
     fn default() -> Self {
         Session::new(CrawlConfig::default())
@@ -389,6 +451,7 @@ impl Session {
         Session {
             shared: Arc::new(Mutex::new(Shared::new(config))),
             workers: Vec::new(),
+            renderer: Weak::new(),
             analysis: (u64::MAX, Arc::new(Analysis::default())),
             analysed_at: None,
             counts: (u64::MAX, Arc::new(FilterCounts::default())),
@@ -402,6 +465,11 @@ impl Session {
 
     pub fn config(&self) -> CrawlConfig {
         self.lock().config.clone()
+    }
+
+    /// Reads the crawl configuration under the lock, without copying it.
+    pub fn with_config<R>(&self, f: impl FnOnce(&CrawlConfig) -> R) -> R {
+        f(&self.lock().config)
     }
 
     pub fn set_config(&mut self, config: CrawlConfig) {
@@ -442,7 +510,8 @@ impl Session {
     }
 
     /// Cross-page analysis, recomputed when the data changed: at once when no crawl runs, and
-    /// at most every [`RECOUNT_EVERY`] while one does.
+    /// at most every [`RECOUNT_EVERY`] while one does. The lock is held only to copy the handles
+    /// of what it reads (`analysis_input`); the work runs while the workers go on.
     pub fn analysis(&mut self) -> Arc<Analysis> {
         let (g, active) = {
             let s = self.lock();
@@ -450,21 +519,34 @@ impl Session {
         };
         let due = !active || self.analysed_at.is_none_or(|t| t.elapsed() >= RECOUNT_EVERY);
         if self.analysis.0 != g && due {
-            let config = self.config();
-            let steps = self.lock().analysed.clone().unwrap_or_default();
-            let options = AnalysisOptions { steps, ..AnalysisOptions::from(&config) };
-            let mut a = self.with_data(|d| {
-                Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options).with_custom(&config).with_segments(
-                    &d.records,
-                    &config.segments,
-                    &config.thresholds,
-                )
-            });
+            let (generation, mut a) = {
+                let input = self.analysis_input();
+                (input.generation, input.compute())
+            };
             a.pick = self.pick;
-            self.analysis = (g, Arc::new(a));
+            // Keyed by the generation it was worked out from: once the data has moved on, the next
+            // call sees the mismatch and works it out again. Only this thread touches the cache.
+            self.analysis = (generation, Arc::new(a));
             self.analysed_at = Some(Instant::now());
         }
         self.analysis.1.clone()
+    }
+
+    /// Copies, under one short lock, what the analysis and the counts read. The vectors are only
+    /// shared here, not copied; a change made while they are in use copies the vector it touches.
+    fn analysis_input(&self) -> AnalysisInput {
+        let s = self.lock();
+        let config = s.config.clone();
+        let steps = s.analysed.clone().unwrap_or_default();
+        AnalysisInput {
+            generation: s.data.generation,
+            options: AnalysisOptions { steps, ..AnalysisOptions::from(&config) },
+            records: Arc::clone(&s.data.records),
+            left_out: Arc::clone(&s.data.left_out),
+            links: Arc::clone(&s.data.links),
+            sitemaps: Arc::clone(&s.data.sitemaps),
+            config,
+        }
     }
 
     /// The data generation the views show: the one the current analysis was worked out from.
@@ -516,11 +598,13 @@ impl Session {
 
     /// How many records each tab's filters hold, recomputed with the analysis.
     pub fn filter_counts(&mut self) -> Arc<FilterCounts> {
-        let a = self.analysis();
+        // The generation first, then the analysis it names: the view generation may work the
+        // analysis out again, so taking the analysis first could pair it with a newer generation.
         let g = self.view_generation();
         if self.counts.0 != g {
-            let th = self.config().thresholds;
-            let c = self.with_data(|d| FilterCounts::compute(&d.records, &a, &th));
+            let a = Arc::clone(&self.analysis.1);
+            let input = self.analysis_input();
+            let c = FilterCounts::compute(&input.records, &a, &input.config.thresholds);
             self.counts = (g, Arc::new(c));
         }
         self.counts.1.clone()
@@ -567,6 +651,9 @@ impl Session {
 
     /// Starts crawling from `input` (what was typed in the address field).
     pub fn start(&mut self, input: &str) -> Result<(), String> {
+        if self.state() == SpiderState::Active {
+            return Err("Pause or stop the crawl before starting a new crawl".into());
+        }
         let start = urls::parse_start(input).ok_or_else(|| format!("\"{input}\" isn't a web address that can be crawled."))?;
         self.check_rules()?;
         self.clear();
@@ -599,6 +686,9 @@ impl Session {
     /// to: the crawl depth is limited to 0, as the modelled program sets it for a list. Redirects
     /// and canonicals are followed only with `always_follow_redirects`/`always_follow_canonicals`.
     pub fn start_list(&mut self, text: &str) -> Result<ListSummary, String> {
+        if self.state() == SpiderState::Active {
+            return Err("Pause or stop the crawl before starting a new list crawl".into());
+        }
         let list = urls::read_url_list(text);
         let Some(first) = list.urls.first().cloned() else {
             return Err("No valid URLs found".into());
@@ -627,6 +717,9 @@ impl Session {
     /// then crawls the URLs they list, as [`Session::start_list`] does. Returns how many sitemaps
     /// were queued.
     pub fn start_sitemap_list(&mut self, text: &str) -> Result<usize, String> {
+        if self.state() == SpiderState::Active {
+            return Err("Pause or stop the crawl before starting a new sitemap crawl".into());
+        }
         let list = urls::read_url_list(text);
         let Some(first) = list.urls.first().cloned() else {
             return Err("No valid URLs found".into());
@@ -649,6 +742,14 @@ impl Session {
 
     fn spawn_workers(&mut self) -> Result<(), String> {
         let config = self.lock().run.clone();
+        // A proxy that can't be used stops the crawl from starting, rather than sending its requests direct.
+        if let Err(e) = fetch::agent(&config) {
+            let mut s = self.lock();
+            s.state = SpiderState::Idle;
+            s.queue.clear();
+            s.ended = Some(Instant::now());
+            return Err(e);
+        }
         // JavaScript mode needs a browser; without one the crawl doesn't start, and says why.
         let renderer = match config.render.mode {
             Rendering::JavaScript => match Renderer::launch(&config) {
@@ -657,12 +758,14 @@ impl Session {
                     let mut s = self.lock();
                     s.state = SpiderState::Idle;
                     s.queue.clear();
+                    s.replacing.clear();
                     s.ended = Some(Instant::now());
                     return Err(e);
                 }
             },
             Rendering::TextOnly | Rendering::OldAjax => None,
         };
+        self.renderer = renderer.as_ref().map_or_else(Weak::new, Arc::downgrade);
         crate::pagespeed::join_crawl(&self.shared, &config);
         crate::ai::join_crawl(&self.shared, &config);
         let threads = config.max_threads.clamp(1, 32);
@@ -694,9 +797,12 @@ impl Session {
         if s.state == SpiderState::Paused {
             s.state = SpiderState::Active;
             s.forget_analysis();
-            // Every host gets a fresh start, with the speed set meanwhile.
-            s.unavailable.clear();
-            s.throttle.forget(None);
+            // After a pause the crawl made itself (it had nothing left but hosts given up on), every host
+            // gets a fresh start. After a manual pause the holds stay, so a host that asked for a wait still gets it.
+            if !s.unavailable.is_empty() {
+                s.unavailable.clear();
+                s.throttle.forget(None);
+            }
             let mut run = (*s.run).clone();
             run.take_speed(&s.config);
             s.run = Arc::new(run);
@@ -716,7 +822,8 @@ impl Session {
         if s.data.records.is_empty() {
             return Err("There is no crawl to analyse".into());
         }
-        s.analyse();
+        let steps = s.config.crawl_analysis.steps();
+        s.analyse(steps);
         Ok(s.analysed.as_ref().map_or(0, BTreeSet::len))
     }
 
@@ -737,6 +844,9 @@ impl Session {
                 s.data.generation += 1;
             }
         }
+        if let Some(r) = self.renderer.upgrade() {
+            r.cancel();
+        }
         for w in self.workers.drain(..) {
             let _ = w.join();
         }
@@ -744,8 +854,14 @@ impl Session {
         if s.state != SpiderState::Idle {
             s.end();
         }
+        // A pause that the stop ends is over at the stop, as resume() would have it.
+        let ended = s.ended.unwrap_or_else(Instant::now);
+        if let Some(p) = s.paused_at.take() {
+            s.paused_for += ended.duration_since(p);
+        }
         s.state = SpiderState::Idle;
         s.queue.clear();
+        s.replacing.clear();
         s.in_flight = 0;
     }
 
@@ -804,7 +920,7 @@ impl Session {
             // Its robots.txt may have been refused too.
             s.robots.remove(&site);
             let of_site = |r: &&PageRecord| r.status_code == 401 && Url::parse(&r.address).is_ok_and(|u| u.origin().ascii_serialization() == site);
-            s.data.records.iter().chain(&s.data.left_out).filter(of_site).map(|r| r.address.clone()).collect()
+            s.data.records.iter().chain(s.data.left_out.iter()).filter(of_site).map(|r| r.address.clone()).collect()
         };
         self.respider(&refused)
     }
@@ -818,15 +934,19 @@ impl Session {
                 return Err("There is no crawl to crawl URLs again in".into());
             }
             s.take_settings()?;
-            let jobs: Vec<Job> = addresses
-                .iter()
-                .filter_map(|a| s.data.crawled(a))
+            let mut jobs: Vec<Job> = Vec::new();
+            for a in addresses {
+                let Some(r) = s.data.crawled(a) else { continue };
                 // A malformed address can't be requested; its row (and the reason) stays as is.
-                .filter(|r| Url::parse(&r.address).is_ok())
-                .map(|r| Job { url: r.address.clone(), role: Role::Page, depth: r.crawl_depth, internal: r.internal, explore: true, hops: 0, tries: 0 })
-                .collect();
-            let gone: HashSet<&str> = jobs.iter().map(|j| j.url.as_str()).collect();
-            take_out(&mut s.data, &gone);
+                // One already queued to be crawled again is left to that crawl.
+                if Url::parse(&r.address).is_err() || s.replacing.contains(&r.address) {
+                    continue;
+                }
+                let job = Job { url: r.address.clone(), role: Role::Page, depth: r.crawl_depth, internal: r.internal, explore: true, hops: 0, tries: 0 };
+                // The old rows stay until the new ones are read, so a stop or a browser that won't start loses nothing.
+                s.replacing.insert(job.url.clone());
+                jobs.push(job);
+            }
             for j in &jobs {
                 s.throttle.forget(Some(host_of(&j.url)));
             }
@@ -877,14 +997,19 @@ fn compile_rules(config: &CrawlConfig) -> Result<UrlRules, String> {
 }
 
 /// Puts the settings and their URL rules in force for a finished crawl, which may have been crawled under
-/// others (or opened from a file whose rules didn't compile), and counts anew what the Limit by
-/// URL Path rules have let through.
+/// others (or opened from a file whose rules didn't compile), and counts anew what the limits by
+/// depth, host and URL path have let through.
 fn adopt_settings(s: &mut Shared, rules: UrlRules) {
     s.run = Arc::new(s.config.clone());
+    s.per_depth.clear();
+    s.per_host.clear();
     s.per_path.clear();
     s.robots.clear();
     s.robots_failures.clear();
-    for r in s.data.records.iter().chain(&s.data.left_out).filter(|r| r.internal) {
+    for r in s.data.records.iter().chain(s.data.left_out.iter()).filter(|r| r.internal) {
+        *s.per_depth.entry(r.crawl_depth).or_default() += 1;
+        let host = Url::parse(&r.address).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
+        *s.per_host.entry(host).or_default() += 1;
         for (i, _) in rules.path_limits_for(&r.address) {
             *s.per_path.entry(i).or_default() += 1;
         }
@@ -897,9 +1022,9 @@ fn adopt_settings(s: &mut Shared, rules: UrlRules) {
 /// Drops the records of `gone` and the links found on them; returns how many records went.
 fn take_out(d: &mut CrawlData, gone: &HashSet<&str>) -> usize {
     let before = d.records.len();
-    d.records.retain(|r| !gone.contains(r.address.as_str()));
-    d.left_out.retain(|r| !gone.contains(r.address.as_str()));
-    d.links.retain(|l| !gone.contains(l.from.as_str()));
+    Arc::make_mut(&mut d.records).retain(|r| !gone.contains(r.address.as_str()));
+    Arc::make_mut(&mut d.left_out).retain(|r| !gone.contains(r.address.as_str()));
+    Arc::make_mut(&mut d.links).retain(|l| !gone.contains(l.from.as_str()));
     d.index = d.records.iter().enumerate().map(|(i, r)| (r.address.clone(), i)).collect();
     d.generation += 1;
     before - d.records.len()
@@ -958,7 +1083,7 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
         return Next::Wait;
     }
     let s = &mut *s;
-    if let Some(job) = s.queue.pop(&s.throttle, now) {
+    if let Some(job) = s.queue.pop(&mut s.throttle, now) {
         if s.run.limit_rate {
             s.next_slot = Some(now + Duration::from_secs_f64(1.0 / f64::from(s.run.max_urls_per_sec.max(0.1))));
         }
@@ -989,7 +1114,9 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
             Next::Job(boxed) => {
                 let (mut job, config, start) = *boxed;
                 if agent.as_ref().is_none_or(|(ua, _)| ua != &config.user_agent) {
-                    agent = Some((config.user_agent.clone(), fetch::agent(&config)));
+                    // Built from the same settings as when the crawl started, so this can't fail then.
+                    let Ok(client) = fetch::agent(&config) else { return };
+                    agent = Some((config.user_agent.clone(), client));
                 }
                 let Some((_, a)) = agent.as_ref() else { return };
                 if job.role == Role::Discover {
@@ -1308,7 +1435,8 @@ fn fill(
     if !r.is_html() || f.body_error.is_some() {
         archive(shared, config, url, r.is_html(), f.status, body_of(&f));
     }
-    r.x_robots_tag = r.header("x-robots-tag").map(str::to_string);
+    let robots: Vec<&str> = r.header_lines("x-robots-tag").collect();
+    r.x_robots_tag = (!robots.is_empty()).then(|| robots.join(", "));
     r.last_modified = r.header("last-modified").map(str::to_string);
     if (300..400).contains(&r.status_code) {
         r.redirect_url = r.header("location").and_then(|l| urls::resolve(url, l)).map(|u| u.to_string());
@@ -1614,7 +1742,7 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
         out.links.push(LinkRecord::declared(&from, redirect, LinkKind::Redirect));
     }
     // A refresh sends on like a redirect does.
-    let header = record.header("refresh").map(str::to_string);
+    let header = record.http_refresh().map(str::to_string);
     for (value, kind) in [(&record.meta_refresh, LinkKind::MetaRefresh), (&header, LinkKind::HttpRefresh)] {
         let target = value.as_deref().and_then(crawlcraft_core::tabs::refresh_target);
         let Some(u) = target.and_then(|t| record.base().and_then(|b| urls::resolve(&b, t))).map(|u| rules.rewrite(&u)) else { continue };
@@ -1724,6 +1852,11 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
 
 /// Folds one fetched URL into the crawl and queues what it links to.
 fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start: &Url) {
+    if s.replacing.remove(&job.url) {
+        // The new row has been read, so the old one's links go now; `put` writes over the row itself.
+        Arc::make_mut(&mut s.data.links).retain(|l| l.from != job.url);
+        Arc::make_mut(&mut s.data.left_out).retain(|r| r.address != job.url);
+    }
     let Outcome { mut record, scanned, sitemap } = outcome;
     let rules = s.rules.clone();
     let from = record.address.clone();
@@ -1755,7 +1888,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     for (u, kind, follow) in targets {
         enqueue(s, Found { url: &u, kind, follow, depth: job.depth + 1, hops: 0 }, config, start);
     }
-    s.data.links.extend(links);
+    Arc::make_mut(&mut s.data.links).extend(links);
     // List mode reports only the uploaded URLs; the links stay, but their targets aren't added.
     for (address, why) in invalid.into_iter().filter(|_| s.mode != CrawlMode::List) {
         if (config.max_urls > 0 && s.seen.len() >= config.max_urls) || !s.seen.insert(address.clone()) {
@@ -1768,7 +1901,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         r.indexability = i;
         r.indexability_status = st;
         s.data.index.insert(r.address.clone(), s.data.records.len());
-        s.data.records.push(r);
+        Arc::make_mut(&mut s.data.records).push(r);
     }
     let shown = if record.internal { config.show_blocked_internal } else { config.show_blocked_external };
     let left_out = respected_away(&record, config) || ((record.blocked_by_robots || record.robots_disallowed) && !shown);
@@ -1785,16 +1918,15 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     }
     if left_out {
         // Crawled and followed (or blocked), but the settings leave it out of the results.
-        s.data.left_out.push(record);
+        s.data.drop_row(&record.address);
+        Arc::make_mut(&mut s.data.left_out).push(record);
         s.data.generation += 1;
         s.finished.push_back(Instant::now());
         return;
     }
     crate::pagespeed::offer(s, &record);
     crate::ai::offer(s, &record, config);
-    let idx = s.data.records.len();
-    s.data.index.insert(record.address.clone(), idx);
-    s.data.records.push(record);
+    s.data.put(record);
     s.data.generation += 1;
     s.finished.push_back(Instant::now());
 }
@@ -1879,7 +2011,7 @@ fn save_markdown(shared: &Mutex<Shared>, config: &CrawlConfig, area: &crawlcraft
     }
     let title = r.titles.first().map(String::as_str).unwrap_or_default();
     if let Some(text) = crawlcraft_core::markdown::page(html, title, &r.address, base, area, options) {
-        let path = lock(shared).markdown_paths.claim(url.as_str(), crawlcraft_core::archive::path_for(url, true).with_extension("md"));
+        let path = lock(shared).markdown_paths.claim(url.as_str(), crawlcraft_core::archive::markdown_path_for(url));
         save_response(shared, &options.folder, &path, url, Ok(text.as_bytes()));
     }
 }
@@ -1904,12 +2036,27 @@ fn save_response(shared: &Mutex<Shared>, folder: &str, path: &std::path::Path, u
 
 /// Writes a file and the folders it's in. It's written beside its place and then moved there, so an
 /// earlier copy stays whole until the new one is.
-pub(crate) fn write_whole(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+pub fn write_whole(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| replace_file(path, |f| f.write_all(bytes))).map_err(|e| e.to_string())
+}
+
+/// Writes `path` through `write`, which gets a buffered writer for a file beside it. The file is
+/// synced and then moved over `path`, so an earlier copy stays whole until the new one is complete.
+/// A failed write removes the file beside it.
+pub(crate) fn replace_file<T>(path: &std::path::Path, write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> std::io::Result<T>) -> std::io::Result<T> {
     let part = path.with_extension(format!("{}.part", path.extension().and_then(|e| e.to_str()).unwrap_or("")));
-    path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&part, bytes)).and_then(|()| std::fs::rename(&part, path)).map_err(|e| {
+    let result = (|| -> std::io::Result<T> {
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&part)?);
+        let out = write(&mut f)?;
+        f.flush()?;
+        f.get_ref().sync_all()?;
+        std::fs::rename(&part, path)?;
+        Ok(out)
+    })();
+    if result.is_err() {
         let _ = std::fs::remove_file(&part);
-        e.to_string()
-    })
+    }
+    result
 }
 
 /// Whether the Respect noindex, Canonicals or Next/Prev switches leave this page out of the
@@ -1936,8 +2083,9 @@ fn note_listed(sitemaps: &mut SitemapInfo, url: String, file: &Arc<str>) {
 /// `<urlset>` (at depth 1, as if the start page linked to them).
 fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, config: &CrawlConfig, start: &Url) {
     let file: Arc<str> = record.address.as_str().into();
-    s.data.sitemaps.read = true;
-    s.data.sitemaps.files.insert(record.address.clone(), SitemapFile { entries: sm.locs.len(), bytes: record.size_bytes });
+    let sitemaps = Arc::make_mut(&mut s.data.sitemaps);
+    sitemaps.read = true;
+    sitemaps.files.insert(record.address.clone(), SitemapFile { entries: sm.locs.len(), bytes: record.size_bytes });
     if s.mode == CrawlMode::List {
         // Downloaded sitemaps in list mode: what they list becomes the list, whatever its host.
         for loc in &sm.locs {
@@ -1948,7 +2096,7 @@ fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, confi
                     s.queue.push_back(Job { url: key, role: Role::Sitemap, depth: 0, internal: true, explore: false, hops: 0, tries: 0 });
                 }
             } else if config.max_urls == 0 || s.seen.len() < config.max_urls {
-                note_listed(&mut s.data.sitemaps, urls::key(&u), &file);
+                note_listed(Arc::make_mut(&mut s.data.sitemaps), urls::key(&u), &file);
                 queue_listed(s, &u);
             }
         }
@@ -1967,7 +2115,7 @@ fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, confi
             }
         } else {
             // Listed under the URL as it is crawled, after URL Rewriting.
-            note_listed(&mut s.data.sitemaps, urls::key(&rules.rewrite(&u)), &file);
+            note_listed(Arc::make_mut(&mut s.data.sitemaps), urls::key(&rules.rewrite(&u)), &file);
             enqueue(s, Found { url: &u, kind: LinkKind::Sitemap, follow: true, depth: 1, hops: 0 }, config, start);
         }
     }
@@ -2026,11 +2174,11 @@ fn enqueue(s: &mut Shared, found: Found<'_>, config: &CrawlConfig, start: &Url) 
     if too_deep {
         return;
     }
-    if internal && !within_limits(s, u, &key, depth, config) {
-        return;
-    }
     let in_scope = rules.in_scope(start, u);
     if internal && !in_scope && kind == LinkKind::Hyperlink && !config.check_outside_folder {
+        return;
+    }
+    if internal && !within_limits(s, u, &key, depth, config) {
         return;
     }
     let explore = internal && in_scope && (kind == LinkKind::Iframe || !kind.is_resource());
@@ -2066,6 +2214,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_failed_write_leaves_the_earlier_file_whole() {
+        use std::io::Write as _;
+        let path = std::env::temp_dir().join(format!("crawlcraft-replace-{}.csv", std::process::id()));
+        std::fs::write(&path, "old\n").expect("write");
+        let failed: std::io::Result<()> = replace_file(&path, |f| {
+            writeln!(f, "new")?;
+            Err(std::io::Error::other("disk full"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "old\n");
+        assert!(!path.with_extension("csv.part").exists());
+        assert!(replace_file(&path, |f| writeln!(f, "new")).is_ok());
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "new\n");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn a_changed_report_setting_counts_at_once_during_a_crawl() {
         let mut s = Session::default();
         s.lock().state = SpiderState::Active;
@@ -2078,6 +2243,21 @@ mod tests {
     }
 
     #[test]
+    fn a_link_outside_the_folder_does_not_use_up_a_depth_limit() {
+        use crawlcraft_core::config::Limit;
+        let c =
+            CrawlConfig { check_outside_folder: false, crawl_outside_folder: false, urls_per_depth: Limit { on: true, value: 1 }, ..CrawlConfig::default() };
+        let mut s = Shared::new(c.clone());
+        s.rules = Arc::new(UrlRules::compile(&c).expect("rules"));
+        let start = Url::parse("https://a.test/blog/").expect("url");
+        let other = Url::parse("https://a.test/other/x").expect("url");
+        let blog = Url::parse("https://a.test/blog/y").expect("url");
+        enqueue(&mut s, Found { url: &other, kind: LinkKind::Hyperlink, follow: true, depth: 1, hops: 0 }, &c, &start);
+        enqueue(&mut s, Found { url: &blog, kind: LinkKind::Hyperlink, follow: true, depth: 1, hops: 0 }, &c, &start);
+        assert!(s.seen.contains(&urls::key(&blog)), "a link outside the folder must not take the slot");
+    }
+
+    #[test]
     fn a_title_changed_in_the_snippet_shows_in_the_filters() {
         use crawlcraft_core::{FilterId, TabId};
         let mut s = Session::default();
@@ -2086,7 +2266,7 @@ mod tests {
         {
             let d = &mut s.lock().data;
             d.index.insert(r.address.clone(), 0);
-            d.records.push(r);
+            Arc::make_mut(&mut d.records).push(r);
             d.generation += 1;
         }
         assert_eq!(s.filter_counts().get(TabId::PageTitles, FilterId::Missing), 1);
@@ -2098,12 +2278,57 @@ mod tests {
     }
 
     #[test]
+    fn resuming_after_a_manual_pause_keeps_the_holds() {
+        let (s, host, now) = (Session::default(), "a.test", Instant::now());
+        s.lock().throttle.note(host, Answer::RateLimited(Some(Duration::from_secs(60))), &CrawlConfig::default(), 0.0, now);
+        s.lock().state = SpiderState::Paused;
+        s.resume();
+        assert!(!s.lock().throttle.lets(host, now), "a manual pause keeps the wait the host asked for");
+        s.lock().state = SpiderState::Paused;
+        s.lock().unavailable = vec![(host.to_string(), GaveUp::Silent)];
+        s.resume();
+        assert!(s.lock().throttle.lets(host, now), "after a pause the crawl made itself, every host is tried again");
+    }
+
+    #[test]
     fn a_url_whose_reading_panics_is_listed_as_an_error() {
         assert_eq!(caught(|| 1), Some(1));
         assert!(caught(|| -> u8 { panic!("a fault in a parser") }).is_none());
         let job = Job { url: "https://a.test/x".into(), role: Role::Page, depth: 2, internal: true, explore: true, hops: 0, tries: 0 };
         let r = unreadable(&job, &CrawlConfig::default()).record;
         assert_eq!((r.address.as_str(), r.status_code, r.status.as_str()), ("https://a.test/x", 0, "Internal Error"));
+    }
+
+    #[test]
+    fn a_reopened_crawl_counts_its_depth_limit_from_what_it_holds() {
+        use crawlcraft_core::config::Limit;
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.urls_per_depth = Limit { on: true, value: 1 };
+        s.set_config(c.clone());
+        let mut r = PageRecord::new("https://a.test/deep".into(), true, 2);
+        (r.status_code, r.content_type) = (200, "text/html".into());
+        Arc::make_mut(&mut s.lock().data.records).push(r);
+        s.lock().take_settings().expect("the settings compile");
+        let mut g = s.lock();
+        let (page, new) = (Url::parse("https://a.test/page").expect("url"), Url::parse("https://a.test/new").expect("url"));
+        assert!(within_limits(&mut g, &page, "https://a.test/page", 1, &c), "depth 1 is under the limit");
+        assert!(!within_limits(&mut g, &new, "https://a.test/new", 2, &c), "depth 2 is already full");
+    }
+
+    #[test]
+    fn a_crawl_runs_the_analysis_its_settings_had_when_it_started() {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.crawl_analysis.auto = false;
+        s.set_config(c.clone());
+        begin(&mut s.lock(), CrawlMode::Spider, &Url::parse("https://a.test/").expect("url")).expect("the crawl starts");
+        Arc::make_mut(&mut s.lock().data.records).push(PageRecord::new("https://a.test/".into(), true, 0));
+        c.crawl_analysis.auto = true;
+        s.set_config(c);
+        s.lock().end();
+        assert!(s.lock().ended.is_some());
+        assert!(!s.analysed(), "a setting switched on mid-crawl waits for the next crawl");
     }
 
     #[test]
@@ -2132,7 +2357,7 @@ mod tests {
         r.status_code = 200;
         r.kind = crawlcraft_core::ContentKind::Html;
         r.titles = vec!["A title of thirty-five characters..".into()];
-        s.lock().data.records.push(r);
+        Arc::make_mut(&mut s.lock().data.records).push(r);
         s.lock().data.generation += 1;
         let over = |s: &mut Session| s.filter_counts().get(TabId::PageTitles, FilterId::OverChars);
         assert_eq!(over(&mut s), 0);
@@ -2141,5 +2366,72 @@ mod tests {
         s.set_config(c);
         assert_eq!(over(&mut s), 1);
         assert_ne!(s.view_generation(), before, "so the tables filter again too");
+    }
+
+    /// Adds a 200 page and, when `from` is given, a link to it from that page.
+    fn add_page(s: &Session, address: &str, from: Option<&str>) {
+        let mut d = s.lock();
+        let mut r = PageRecord::new(address.into(), true, 0);
+        r.status_code = 200;
+        r.kind = crawlcraft_core::ContentKind::Html;
+        let i = d.data.records.len();
+        d.data.index.insert(address.into(), i);
+        Arc::make_mut(&mut d.data.records).push(r);
+        if let Some(from) = from {
+            Arc::make_mut(&mut d.data.links).push(LinkRecord::declared(from, address, LinkKind::Hyperlink));
+        }
+        d.data.generation += 1;
+    }
+
+    #[test]
+    fn the_analysis_is_worked_out_from_the_same_data_as_before() {
+        let mut s = Session::default();
+        add_page(&s, "https://a.test/", None);
+        add_page(&s, "https://a.test/b", Some("https://a.test/"));
+        add_page(&s, "https://a.test/c", Some("https://a.test/b"));
+        let config = s.config();
+        let options = AnalysisOptions { steps: Default::default(), ..AnalysisOptions::from(&config) };
+        let direct = s.with_data(|d| Analysis::compute_with(&d.records, &d.left_out, &d.links, &d.sitemaps, options.clone()));
+        let a = s.analysis();
+        for url in ["https://a.test/", "https://a.test/b", "https://a.test/c"] {
+            assert_eq!(a.inlinks_of(url), direct.inlinks_of(url), "{url}");
+        }
+        assert!(a.inlinks_of("https://a.test/c").0 > 0);
+    }
+
+    #[test]
+    fn a_change_made_while_the_analysis_is_worked_out_neither_corrupts_nor_loses_it() {
+        let mut s = Session::default();
+        add_page(&s, "https://a.test/", None);
+        add_page(&s, "https://a.test/b", Some("https://a.test/"));
+        // The inputs the work starts from, then a worker records a link to a new page meanwhile.
+        let input = s.analysis_input();
+        add_page(&s, "https://a.test/c", Some("https://a.test/"));
+        let during = input.compute();
+        assert_eq!(during.inlinks_of("https://a.test/c"), (0, 0), "the work sees the data it started from");
+        assert_eq!(s.with_data(|d| d.records.len()), 3, "the change itself is kept");
+        // The stale result is not served once the data has moved on: the next call works it out again.
+        let after = s.analysis();
+        assert!(after.inlinks_of("https://a.test/c").0 > during.inlinks_of("https://a.test/c").0);
+        assert_eq!(after.inlinks_of("https://a.test/b"), during.inlinks_of("https://a.test/b"));
+    }
+
+    #[test]
+    fn a_crawl_stopped_while_paused_keeps_its_clock_on_a_re_spider() {
+        let mut s = Session::default();
+        {
+            let mut g = s.lock();
+            g.state = SpiderState::Active;
+            g.started = Some(Instant::now() - Duration::from_secs(30));
+        }
+        s.pause();
+        s.lock().paused_at = Some(Instant::now() - Duration::from_secs(10));
+        s.stop();
+        s.lock().reopen();
+        assert!(s.lock().paused_at.is_none(), "the pause ended with the stop");
+        let before = s.progress().elapsed_secs;
+        assert!(before >= 20, "the 10 seconds paused are not counted");
+        std::thread::sleep(Duration::from_millis(1100));
+        assert!(s.progress().elapsed_secs > before, "the clock runs on in the next run");
     }
 }

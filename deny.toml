@@ -1,7 +1,8 @@
 # cargo-deny: what the dependency tree may contain (`cargo deny-check`, and the `deny` job in
 # .github/workflows/ci.yml). https://embarkstudios.github.io/cargo-deny/
 #
-# - advisories: a RustSec vulnerability fails the build; an unmaintained or yanked crate warns.
+# - advisories: a RustSec vulnerability fails the build; an unmaintained crate warns, but only a
+#   direct dependency of a workspace member (`unmaintained = "workspace"`); a yanked crate warns.
 # - licenses: permissive licences only, as AGENTS.md asks. No GPL, LGPL or AGPL: a crate offered
 #   under "X OR GPL" is taken under X. A licence the tree needs for one crate only is allowed for
 #   exactly that crate.

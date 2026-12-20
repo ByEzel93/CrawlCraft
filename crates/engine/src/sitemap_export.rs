@@ -208,6 +208,7 @@ fn escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     #[test]
     fn a_big_sitemap_becomes_several_files_and_an_index() {
@@ -216,7 +217,7 @@ mod tests {
             let mut r = PageRecord::new(format!("https://a.test/dir/{i}?x=1"), true, 1);
             r.kind = crawlcraft_core::page::ContentKind::Html;
             r.status_code = 200;
-            data.records.push(r);
+            Arc::make_mut(&mut data.records).push(r);
         }
         let dir = std::env::temp_dir().join(format!("crawlcraft-sitemap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("folder");
@@ -246,7 +247,7 @@ mod tests {
             let mut r = PageRecord::new(format!("https://a.test/{path}"), true, 1);
             r.kind = crawlcraft_core::page::ContentKind::Html;
             r.status_code = 200;
-            data.records.push(r);
+            Arc::make_mut(&mut data.records).push(r);
         }
         let segment = |name: &str, has: &str| Segment { groups: vec![vec![Rule { value: has.into(), ..Rule::default() }]], ..Segment::new(name.into(), 0) };
         let segments = [segment("The Blog!", "/blog/"), segment("Shop", "/shop/")];

@@ -79,6 +79,35 @@ fn crawling_a_url_again_replaces_its_row() {
 }
 
 #[test]
+fn a_crawl_again_stopped_early_keeps_the_old_rows() {
+    let base = serve();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let (home, linked) = (format!("{base}/"), format!("{base}/linked"));
+    s.respider(&[home.clone(), linked.clone()]).expect("respider");
+    s.stop();
+    let kept = s.with_data(|d| d.crawled(&home).is_some() && d.crawled(&linked).is_some());
+    assert!(kept, "the rows stay until their new ones are read");
+}
+
+#[test]
+fn a_crawl_again_that_cannot_start_its_browser_keeps_the_old_rows() {
+    let base = serve();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let urls = |s: &Session| s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect::<Vec<_>>());
+    let before = urls(&s);
+    let mut c = s.config();
+    c.render.mode = crawlcraft_core::Rendering::JavaScript;
+    c.system.browser = Some(format!("{base}/no-such-browser"));
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    assert!(s.respider(&[format!("{base}/linked")]).is_err(), "the browser can't be started");
+    assert_eq!(urls(&s), before, "and the results stay");
+}
+
+#[test]
 fn a_saved_crawl_opens_with_the_same_results_and_can_be_crawled_on() {
     let base = serve();
     let mut s = Session::default();
@@ -105,6 +134,32 @@ fn a_saved_crawl_opens_with_the_same_results_and_can_be_crawled_on() {
     std::fs::write(dir.join("other.crawlcraft"), b"not a crawl").expect("write");
     assert!(opened.dispatch(Command::OpenCrawl(dir.join("other.crawlcraft"))).is_err(), "another file is refused");
     assert_eq!(urls(&opened).len(), urls(&s).len(), "and the open crawl stays");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_library_crawl_is_saved_listed_opened_and_deleted() {
+    use crawlcraft_engine::library;
+    let base = serve();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let dir = std::env::temp_dir().join(format!("crawlcraft-library-trip-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let found = s.with_data(|d| d.records.len());
+    assert_eq!(s.save_to_library(&dir, "site-1"), Ok(found));
+    let listed = library::list(&dir);
+    assert_eq!(listed.iter().map(|(id, e)| (id.as_str(), e.urls)).collect::<Vec<_>>(), [("site-1", found)]);
+    assert!(library::file(&dir, "site-1").is_file());
+
+    let mut opened = Session::default();
+    opened.dispatch(Command::OpenCrawl(library::file(&dir, "site-1"))).expect("open");
+    assert_eq!(opened.with_data(|d| d.records.len()), found, "the saved crawl opens with the same URLs");
+
+    library::delete(&dir, "site-1").expect("delete");
+    assert!(!library::file(&dir, "site-1").exists(), "its file is removed");
+    assert!(library::list(&dir).is_empty(), "and its line leaves the index");
+    assert!(library::delete(&dir, "site-1").is_err(), "a crawl that is gone can't be deleted again");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -290,7 +345,7 @@ fn a_page_names_its_charset_in_a_meta_tag_when_its_header_does_not() {
 fn robots_txt_is_read_in_the_charset_its_header_names() {
     let base = serve_bytes("text/plain; charset=windows-1252", |_| b"User-agent: *\nDisallow: /caf\xE9\n".to_vec());
     let config = crawlcraft_core::CrawlConfig::default();
-    let text = crawlcraft_engine::robots::download(&crawlcraft_engine::fetch::agent(&config), &base, &config).expect("downloaded");
+    let text = crawlcraft_engine::robots::download(&crawlcraft_engine::fetch::agent(&config).expect("a client"), &base, &config).expect("downloaded");
     assert!(text.contains("Disallow: /café"), "{text:?}");
 }
 
@@ -737,6 +792,59 @@ fn a_bad_pattern_does_not_cost_the_open_crawl() {
     assert_eq!(s.with_data(|d| d.records.len()), before, "and the results stay");
 }
 
+#[test]
+fn a_running_crawl_is_not_replaced_by_starting_or_opening_another() {
+    let base = serve_with_a_slow_page();
+    let home = format!("{base}/");
+    let file = std::env::temp_dir().join(format!("crawlcraft-running-{}.crawlcraft", std::process::id()));
+    let mut saver = Session::default();
+    saver.dispatch(Command::Start(format!("{}/", serve()))).expect("start");
+    saver.wait(|_| {});
+    saver.dispatch(Command::SaveCrawl(file.clone())).expect("save");
+    let mut s = Session::default();
+    s.dispatch(Command::Start(home.clone())).expect("start");
+    let began = std::time::Instant::now();
+    while s.with_data(|d| d.get(&home).is_none()) {
+        assert!(began.elapsed().as_secs() < 60, "the home page was never crawled");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(s.state(), crawlcraft_engine::SpiderState::Active, "the slow page is still being read");
+    assert!(s.dispatch(Command::Start(home.clone())).is_err(), "not while a crawl runs");
+    assert!(s.dispatch(Command::StartList(home.clone())).is_err(), "nor as a list");
+    assert!(s.dispatch(Command::StartSitemapList(format!("{base}/sitemap.xml"))).is_err(), "nor as a sitemap list");
+    assert!(s.dispatch(Command::OpenCrawl(file.clone())).is_err(), "nor opened");
+    assert!(s.with_data(|d| d.get(&home).is_some()), "and the results stay");
+    s.wait(|_| {});
+    let _ = std::fs::remove_file(&file);
+}
+
+/// Serves a home page linking to `/slow`, which is answered only after a few seconds; returns the base URL.
+fn serve_with_a_slow_page() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(&stream);
+                let mut first = String::new();
+                let _ = reader.read_line(&mut first);
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                    line.clear();
+                }
+                if first.contains("/slow") {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    return;
+                }
+                let body = r#"<html><head><title>home</title></head><body><a href="/slow">s</a></body></html>"#;
+                let mut s = &stream;
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            });
+        }
+    });
+    format!("http://{addr}")
+}
+
 /// Run with `cargo test -p crawlcraft-engine -- --ignored` where Chrome or Chromium is installed.
 #[test]
 #[ignore = "needs Chrome or Chromium"]
@@ -763,7 +871,7 @@ fn shadow_roots_and_own_iframes_are_read_only_with_their_switches_on() {
         (c.render.flatten_shadow_dom, c.render.flatten_iframes, c.render.screenshots) = (shadow, iframes, false);
         s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
         s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-        s.wait(|_| {});
+        wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
         s.with_data(|d| {
             let home = d.records.iter().find(|r| r.address == format!("{base}/")).expect("home");
             let mut links: Vec<String> = d.links.iter().filter(|l| l.from == home.address).map(|l| l.to.replace(&base, "")).collect();
@@ -822,7 +930,7 @@ fn a_rendered_page_does_not_load_the_kinds_of_files_that_are_not_crawled() {
         (c.render.screenshots, c.check_javascript) = (false, scripts);
         s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
         s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-        s.wait(|_| {});
+        wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
         s.with_data(|d| d.get(&format!("{base}/")).and_then(|r| r.titles.first().cloned()))
     };
     assert_eq!(title(true).as_deref(), Some("scripted"));
@@ -842,7 +950,7 @@ fn the_console_of_a_rendered_page_is_kept_with_counts_and_places() {
     (c.render.screenshots, c.render.console_log) = (false, true);
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-    s.wait(|_| {});
+    wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
     let rows = s.with_data(|d| crawlcraft_engine::reports::console_of(d.get(&format!("{base}/")), true)).rows;
     let of = |level: &str| rows.iter().find(|r| r[0] == level && !r[1].contains("favicon")).unwrap_or_else(|| panic!("{level}: {rows:?}"));
     let file = format!("{base}/s.js");
@@ -897,7 +1005,7 @@ fn a_rendered_page_tells_which_elements_are_small_or_hard_to_read() {
     c.render.screenshots = false;
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-    s.wait(|_| {});
+    wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
     let place = |rule: &str| {
         let rule = a11y::rule_index(rule).expect("a rule") as u16;
         s.with_data(|d| a11y::places(d.get(&format!("{base}/")), Outcome::Fail, rule, 9))
@@ -928,7 +1036,7 @@ fn a_page_is_rendered_without_the_files_robots_txt_and_exclude_keep_out() {
         c.custom_robots = vec![crawlcraft_core::config::CustomRobots { site: format!("{base}/"), text, on: true }];
         s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
         s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-        s.wait(|_| {});
+        wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
         s.with_data(|d| {
             let r = d.get(&format!("{base}/")).expect("page");
             let files = r.js.as_ref().expect("rendered").resources.iter();
@@ -1182,7 +1290,7 @@ fn snippets_change_and_read_rendered_pages_and_save_only_in_their_folder() {
     ];
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-    s.wait(|_| {});
+    wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
     let a = s.analysis();
     let names: Vec<String> = crawlcraft_core::TabId::CustomJavaScript.columns_in(crawlcraft_core::FilterId::All, &a).iter().map(|c| c.header_in(&a)).collect();
     assert!(names.contains(&"links 1".to_string()) && !names.iter().any(|n| n.starts_with("click")), "{names:?}");
@@ -1283,7 +1391,7 @@ fn a_compressed_page_counts_as_what_came_over_the_network() {
             let _ = s.write_all(&packed);
         }
     });
-    let client = crawlcraft_engine::fetch::agent(&crawlcraft_core::CrawlConfig::default());
+    let client = crawlcraft_engine::fetch::agent(&crawlcraft_core::CrawlConfig::default()).expect("a client");
     for _ in 0..2 {
         let f = crawlcraft_engine::fetch::get(&client, &url, 1 << 20, &[]).expect("answers");
         assert_eq!((f.transferred, f.body.len() as u64), (size, plain), "the last answer's bytes aren't counted again");
@@ -1378,12 +1486,24 @@ fn a_site_signed_by_a_private_authority_is_crawled_once_its_certificate_is_trust
     use crawlcraft_engine::{certs, fetch};
     let (url, pem) = serve_tls();
     let mut config = crawlcraft_core::CrawlConfig::default();
-    assert!(fetch::get(&fetch::agent(&config), &url, 1 << 20, &[]).is_err(), "an unknown authority is refused");
+    assert!(fetch::get(&fetch::agent(&config).expect("a client"), &url, 1 << 20, &[]).is_err(), "an unknown authority is refused");
     let trusted = certs::read(pem.as_bytes()).expect("the PEM file reads");
     assert!(trusted.first().is_some_and(|c| !c.subject.is_empty()), "the certificate names who it was issued to");
     config.system.trusted_certs = trusted.into_iter().map(|c| c.der).collect();
-    let page = fetch::get(&fetch::agent(&config), &url, 1 << 20, &[]).expect("trusted now");
+    let page = fetch::get(&fetch::agent(&config).expect("a client"), &url, 1 << 20, &[]).expect("trusted now");
     assert!(String::from_utf8_lossy(&page.body).contains("private"));
+}
+
+#[test]
+fn a_certificate_name_is_shown_without_control_characters() {
+    use crawlcraft_engine::certs;
+    let mut params = rcgen::CertificateParams::new(vec!["localhost".to_string()]).expect("params");
+    params.distinguished_name.push(rcgen::DnType::CommonName, rcgen::DnValue::Utf8String("evil\u{1b}]0;title\u{7}".to_string()));
+    let key = rcgen::KeyPair::generate().expect("key");
+    let cert = params.self_signed(&key).expect("certificate");
+    let info = certs::describe(cert.der()).expect("the certificate reads");
+    assert!(!info.subject.chars().any(char::is_control), "no raw control character reaches the output: {:?}", info.subject);
+    assert!(info.subject.contains("evil") && info.subject.contains("title"), "the name's text is kept");
 }
 
 #[test]
@@ -1396,7 +1516,7 @@ fn the_certificate_a_site_shows_is_found_and_makes_it_trusted() {
     // Saved as a file and read back, as the command line does.
     let read = certs::read(certs::pem(&shown.chain).as_bytes()).expect("the PEM text reads");
     config.system.trusted_certs = read.into_iter().map(|c| c.der).collect();
-    assert!(fetch::get(&fetch::agent(&config), &url, 1 << 20, &[]).is_ok());
+    assert!(fetch::get(&fetch::agent(&config).expect("a client"), &url, 1 << 20, &[]).is_ok());
     assert!(certs::discover(&url, &config.system).expect("again").trusted);
 }
 
@@ -1653,6 +1773,47 @@ fn a_respected_noindex_page_is_followed_but_left_out_of_the_results() {
     again.stop();
 }
 
+/// A page whose origin sends one X-Robots-Tag and Refresh line, and a CDN adds a second of each.
+fn serve_repeated_headers() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let extra = match path.as_str() {
+                "/" => "X-Robots-Tag: noarchive\r\nX-Robots-Tag: noindex\r\n",
+                "/refresh" => "Refresh: 5\r\nRefresh: 0; url=/after\r\n",
+                _ => "",
+            };
+            let body = "<html><body><a href=\"/refresh\">page</a></body></html>";
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn repeated_x_robots_tag_and_refresh_lines_are_all_read() {
+    let base = serve_repeated_headers();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let status =
+        |s: &Session, address: &str| s.with_data(|d| d.records.iter().find(|r| r.address == address).map(|r| r.indexability_status.clone())).expect("record");
+    let robots = status(&s, &format!("{base}/"));
+    assert!(robots.contains("noindex"), "the second X-Robots-Tag line counts: {robots:?}");
+    let refresh = status(&s, &format!("{base}/refresh"));
+    assert!(refresh.contains("Redirected"), "a second Refresh line with a URL counts: {refresh:?}");
+}
+
 #[test]
 fn a_page_cut_off_inside_a_tag_does_not_hold_up_the_crawl() {
     let base = serve_with(|path| if path == "/" { "<title>T</title><a href=\"/x\">x</a><b é".into() } else { String::new() });
@@ -1697,7 +1858,7 @@ fn a_bulk_export_lists_only_the_links_its_filter_is_about() {
     assert_eq!(export("images.missing_alt_attribute").lines().count(), 2);
     let unsaid = export("links.internal_outlinks_with_no_anchor_text");
     assert!(unsaid.lines().count() == 2 && unsaid.contains("/,/b,"), "{unsaid}");
-    assert!(export("web.response_headers").starts_with("Address,"));
+    assert!(export("web.response_headers").starts_with("\u{feff}Address,"));
 
     let folder = dir.join("text");
     let text = Bulk::Pages(PageFile::Text);
@@ -1783,6 +1944,32 @@ fn title_of(s: &Session, path: &str) -> String {
     s.with_data(|d| d.records.iter().find(|r| r.address.ends_with(path)).and_then(|r| r.titles.first().cloned()).unwrap_or_default())
 }
 
+/// The longest a Chrome-dependent test waits for its crawl. Past it the test fails instead of stalling the job.
+const CRAWL_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Waits until `done` says so, and panics once `limit` has passed.
+fn wait_until(limit: std::time::Duration, mut done: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + limit;
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "not done within {limit:?}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// Whether the crawl has ended. As `Session::wait` does, it stops a crawl that paused itself, since nobody is there to resume it.
+fn crawl_over(s: &mut Session) -> bool {
+    if !s.unavailable().is_empty() {
+        s.stop();
+    }
+    s.state() == crawlcraft_engine::SpiderState::Idle
+}
+
+#[test]
+#[should_panic(expected = "not done within")]
+fn a_wait_that_never_ends_fails_instead_of_hanging() {
+    wait_until(std::time::Duration::from_millis(10), || false);
+}
+
 #[test]
 fn a_site_logged_in_to_is_crawled_whatever_is_done_with_its_cookies() {
     let base = serve_members();
@@ -1843,7 +2030,7 @@ fn a_login_in_a_browser_window_opens_pages_rendered_with_javascript() {
     c.render.mode = crawlcraft_core::Rendering::JavaScript;
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-    s.wait(|_| {});
+    wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
     assert_eq!(title_of(&s, "/members"), "members me");
     assert_eq!(title_of(&s, "/staff/a"), "staff", "the browser answers for the password too");
 }
@@ -1889,7 +2076,7 @@ fn pages_rendered_with_javascript_come_through_the_proxy() {
     c.system.proxy = Some(crawlcraft_core::ProxySettings { host: "127.0.0.1".into(), port, credentials: Some(("u".into(), "p".into())) });
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::Start("http://only-by-proxy.test/".into())).expect("start");
-    s.wait(|_| {});
+    wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
     assert_eq!(title_of(&s, "only-by-proxy.test/"), "rendered");
 }
 
@@ -2010,4 +2197,11 @@ fn a_file_is_fetched_through_its_redirects_and_an_error_says_its_status() {
     assert_eq!(get("/gone.png").unwrap_err(), "it answered 404");
     assert_eq!(get("/round.png").unwrap_err(), "it redirects too often");
     assert!(crawlcraft_engine::download::file("ftp://a.com/x.png", &config).is_err());
+}
+
+#[test]
+fn pause_and_resume_say_so_when_they_change_nothing() {
+    let mut s = Session::default();
+    assert!(s.dispatch(Command::Pause).is_err(), "an idle crawl has nothing to pause");
+    assert!(s.dispatch(Command::Resume).is_err(), "an idle crawl has nothing to resume");
 }

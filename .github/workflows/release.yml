@@ -24,16 +24,50 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The same checks as ci.yml, run before any release build, so a tag on a commit that fails them publishes nothing.
+  check:
+    name: Checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+
+  deny:
+    name: Dependencies (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          # The action passes --all-features itself; its container needs the pinned Rust.
+          command: check
+          rust-version: "1.100.0"
+
   macos:
     name: macOS (universal)
+    needs: [check, deny]
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install Rust (rust-toolchain.toml)
         run: |
           rustup toolchain install
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Version
         id: version
         shell: bash
@@ -61,9 +95,9 @@ jobs:
           /tmp/dmgbuild/bin/dmgbuild -s packaging/macos/dmg/settings.py -D app="$app" "CrawlCraft $v" "dist/CrawlCraft-$v-macos-universal.dmg"
           codesign --force --sign - dist/universal/crawlcraft-cli
           mkdir -p "dist/cli/crawlcraft-cli-$v-macos-universal"
-          cp dist/universal/crawlcraft-cli README.md LICENSE-MIT LICENSE-APACHE "dist/cli/crawlcraft-cli-$v-macos-universal/"
+          cp dist/universal/crawlcraft-cli README.md LICENSE-MIT LICENSE-APACHE NOTICE "dist/cli/crawlcraft-cli-$v-macos-universal/"
           (cd dist/cli && ditto -c -k --keepParent "crawlcraft-cli-$v-macos-universal" "../crawlcraft-cli-$v-macos-universal.zip")
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: macos
           path: |
@@ -73,15 +107,16 @@ jobs:
 
   windows:
     name: Windows (x64)
+    needs: [check, deny]
     runs-on: windows-latest
     env:
       # aws-lc (the TLS library) uses its prebuilt assembly instead of needing NASM.
       AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Version
         id: version
         shell: bash
@@ -96,9 +131,9 @@ jobs:
           $v = "${{ steps.version.outputs.version }}"
           $dir = "dist/CrawlCraft-$v-windows-x64"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Copy-Item target/release/crawlcraft.exe, target/release/crawlcraft-cli.exe, README.md, LICENSE-MIT, LICENSE-APACHE -Destination $dir
+          Copy-Item target/release/crawlcraft.exe, target/release/crawlcraft-cli.exe, README.md, LICENSE-MIT, LICENSE-APACHE, NOTICE -Destination $dir
           Compress-Archive -Path $dir -DestinationPath "dist/CrawlCraft-$v-windows-x64.zip" -Force
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows
           path: dist/*.zip
@@ -112,6 +147,7 @@ jobs:
         include:
           - { arch: x86_64, runner: ubuntu-24.04, tool_sha256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0, runtime_sha256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d }
           - { arch: aarch64, runner: ubuntu-24.04-arm, tool_sha256: f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158, runtime_sha256: 00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 }
+    needs: [check, deny]
     runs-on: ${{ matrix.runner }}
     # Built on AlmaLinux 8 (glibc 2.28, supported to 2029), so the binaries run on 2018 and later
     # distributions. dpkg (for the .deb) comes from EPEL.
@@ -121,13 +157,16 @@ jobs:
         run: |
           dnf install -y epel-release
           dnf install -y --setopt=install_weak_deps=False git gcc gcc-c++ make pkgconf-pkg-config perl cmake binutils rpm-build dpkg file findutils tar gzip which
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install Rust (rust-toolchain.toml)
         run: |
-          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          # The installer is saved to a file and run from there, not piped into sh. No SHA-256 for it
+          # is recorded in this repository, so it is not checked beyond the HTTPS download.
+          curl -sSf -o "$RUNNER_TEMP/rustup-init.sh" https://sh.rustup.rs
+          sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           "$HOME/.cargo/bin/rustup" toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Version
         id: version
         shell: bash
@@ -150,7 +189,7 @@ jobs:
           APPIMAGETOOL: /usr/local/bin/appimagetool
           APPIMAGE_RUNTIME: /usr/local/share/appimage-runtime
         run: scripts/linux-package.sh target/release "${{ steps.version.outputs.version }}" "${{ matrix.arch }}" dist
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: linux-${{ matrix.arch }}
           path: dist/*
@@ -164,7 +203,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist
           merge-multiple: true
@@ -176,7 +215,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="${GITHUB_REF_NAME}"
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if draft=$(gh release view "$tag" --json isDraft -q .isDraft 2>/dev/null); then
+            if [ "$draft" != "true" ]; then
+              echo "::error::Release $tag is already published. Its files are not replaced; push a new tag instead." >&2
+              exit 1
+            fi
             gh release upload "$tag" dist/* --clobber
           else
             gh release create "$tag" dist/* --draft --title "CrawlCraft ${tag#v}" --generate-notes

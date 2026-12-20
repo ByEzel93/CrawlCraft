@@ -5,20 +5,21 @@ use egui::{Color32, RichText, Ui, vec2};
 
 use crate::Shell;
 use crate::config_pages::section;
+use crate::config_window;
 use crate::i18n::{problem as explain, tr, tr_args};
 use crate::pages_dialog::{NamedList, field};
 use crate::rule_editor::{self, Fields};
 use crate::theme::Theme;
 use crawlcraft_core::Thresholds;
-use crawlcraft_core::segments::{MAX_SEGMENTS, Segment, basis, count, problem};
+use crawlcraft_core::segments::{MAX_SEGMENTS, Segment, count};
 
 pub fn page(shell: &mut Shell, ui: &mut Ui) {
-    let fields = rule_editor::fields(&basis(&shell.config_draft), &shell.config_draft.thresholds);
+    let values = config_window::draft_values(shell);
     let before = shell.config_draft.segments.clone();
-    list(shell, ui);
+    list(shell, ui, values.segments_bad);
     let row = shell.config_ui.row;
     if let Some(s) = row.and_then(|i| shell.config_draft.segments.get_mut(i)) {
-        editor(ui, s, &fields, &mut shell.config_ui.field_search);
+        editor(ui, s, &values.fields, &mut shell.config_ui.field_search);
         test(shell, ui);
     }
     if shell.config_draft.segments != before {
@@ -26,11 +27,9 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
     }
 }
 
-/// The segments, and what can be done with them.
-fn list(shell: &mut Shell, ui: &mut Ui) {
-    let basis = basis(&shell.config_draft);
+/// The segments, and what can be done with them; `bad` is the position of the one with a problem.
+fn list(shell: &mut Shell, ui: &mut Ui, bad: Option<usize>) {
     let segments = &mut shell.config_draft.segments;
-    let bad = problem(segments, &basis).map(|p| p.0);
     section(ui, "Segments", None, |ui| {
         if segments.is_empty() {
             ui.label(RichText::new(tr("No segments yet.")).color(Theme::c().text_muted));

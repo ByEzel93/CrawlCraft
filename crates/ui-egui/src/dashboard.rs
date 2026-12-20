@@ -4,6 +4,8 @@
 //! round buttons at the bottom right add a widget and undo. The layouts are kept between starts.
 //! The look and the default board follow the modelled program (see MECHANICS.md).
 
+use std::sync::Arc;
+
 use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::dashboard_model::{self as model, Kind, Layout, MAX_ROWS, MIN_COLUMNS, Widget};
@@ -62,9 +64,12 @@ pub struct Board {
     /// A widget whose open button was pressed this frame.
     open: Option<u64>,
     next_id: u64,
+    /// Set when a layout or its widgets change; the board is saved at the end of that frame.
+    dirty: bool,
     columns: i32,
     /// How wide a grid cell is drawn: the columns in use are stretched or squeezed to the board's
-    /// width, so it never scrolls sideways (cells are always `CELL` tall).
+    /// width, so it scrolls sideways only when they would get under half of `CELL` (cells are
+    /// always `CELL` tall).
     cell_w: f32,
     /// The board's visible part, for Save Image.
     view: Rect,
@@ -85,6 +90,7 @@ impl Default for Board {
             rename: None,
             open: None,
             next_id: 1000,
+            dirty: false,
             columns: 36,
             cell_w: CELL,
             view: Rect::NOTHING,
@@ -112,11 +118,8 @@ impl Board {
 
     fn save(&self) -> Result<(), String> {
         let path = crate::i18n::settings_file("dashboard.json").ok_or_else(|| "no home folder".to_string())?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
         let v = serde_json::json!({"current": self.current, "layouts": self.layouts.iter().map(model::layout_json).collect::<Vec<_>>()});
-        std::fs::write(&path, v.to_string()).map_err(|e| e.to_string())
+        crawlcraft_engine::session::write_whole(&path, v.to_string().as_bytes())
     }
 
     /// The layout on screen. `load` and `switch_to` keep `current` in range, the list is never empty
@@ -132,11 +135,19 @@ impl Board {
     }
 
     fn widgets(&self) -> &[Widget] {
-        &self.layout().widgets
+        self.layout().widgets.as_slice()
     }
 
+    /// The current widgets, as a copy that stays as it was when a change is made to the board.
+    fn shared_widgets(&self) -> Arc<Vec<Widget>> {
+        Arc::clone(&self.layout().widgets)
+    }
+
+    /// Changing the widgets marks the board for saving. Copies from `shared_widgets` are not
+    /// touched; the list is copied only if one is still held.
     fn widgets_mut(&mut self) -> &mut Vec<Widget> {
-        &mut self.layout_mut().widgets
+        self.dirty = true;
+        Arc::make_mut(&mut self.layout_mut().widgets)
     }
 
     /// Remembers the board for Undo before a change.
@@ -164,6 +175,7 @@ impl Board {
 
     fn switch_to(&mut self, i: usize) {
         self.current = i;
+        self.dirty = true;
         self.undo.clear();
         self.settings = None;
         self.selected = None;
@@ -176,7 +188,6 @@ impl Board {
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let mut board = std::mem::take(&mut shell.dashboard);
-    let before = (board.layouts.clone(), board.current);
     let area = ui.available_rect_before_wrap();
     ui.painter().rect_filled(area, 0.0, Theme::c().dash_board);
     let bar = Rect::from_min_size(area.min, vec2(area.width(), TOOLBAR));
@@ -191,7 +202,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     dialogs(shell, &mut board, ui.ctx());
     take_picture(shell, &mut board, ui.ctx());
     open_tab(shell, &mut board);
-    if (board.layouts.clone(), board.current) != before
+    if std::mem::take(&mut board.dirty)
         && let Err(e) = board.save()
     {
         shell.message = Some((format!("{} {e}", tr("The dashboard couldn't be saved:")), true));
@@ -228,7 +239,8 @@ fn toolbar(shell: &mut Shell, b: &mut Board, ui: &mut Ui) {
     if let Some(i) = pick.filter(|i| *i != b.current) {
         b.switch_to(i);
     }
-    ui.menu_button("☰", |ui| layout_menu(shell, b, ui));
+    let menu = ui.menu_button("☰", |ui| layout_menu(shell, b, ui));
+    menu.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Dashboard layouts")));
     ui.add_space(12.0);
     if ui.button(tr("Save Image")).clicked() {
         let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -257,12 +269,12 @@ fn toolbar(shell: &mut Shell, b: &mut Board, ui: &mut Ui) {
 fn layout_menu(shell: &mut Shell, b: &mut Board, ui: &mut Ui) {
     if ui.button(tr("New")).clicked() {
         let name = b.new_name();
-        b.layouts.push(Layout { name, widgets: Vec::new() });
+        b.layouts.push(Layout { name, widgets: Arc::new(Vec::new()) });
         b.switch_to(b.layouts.len() - 1);
     }
     if ui.button(tr("Duplicate")).clicked() {
         let name = b.new_name();
-        let widgets = b.widgets().to_vec();
+        let widgets = Arc::new(b.widgets().to_vec());
         b.layouts.push(Layout { name, widgets });
         b.switch_to(b.layouts.len() - 1);
     }
@@ -321,8 +333,9 @@ fn canvas(shell: &mut Shell, b: &mut Board, ui: &mut Ui, view: Rect) {
     egui::ScrollArea::both().id_salt("dash_board").auto_shrink([false, false]).show(ui, |ui| {
         let (board, _) = ui.allocate_exact_size(size, Sense::hover());
         lattice(ui, board, b.cell_w);
-        let widgets = b.widgets().to_vec();
-        for w in &widgets {
+        // A copy of the list: a widget's button may change the board while the list is drawn.
+        let widgets = b.shared_widgets();
+        for w in widgets.iter() {
             widget(shell, b, ui, board.min, w);
         }
     });
@@ -448,41 +461,53 @@ fn button_label(btn: Button, locked: bool) -> &'static str {
 /// The header buttons while the pointer is over the widget (a locked widget always shows its
 /// lock); returns the width they take.
 fn header_buttons(b: &mut Board, ui: &mut Ui, w: &Widget, head: Rect, hovered: bool) -> f32 {
-    let show = hovered || b.settings == Some(w.id);
-    if !show && !w.locked {
-        return 0.0;
-    }
     let mut list = vec![Button::Configure, Button::Duplicate, Button::Remove];
     if content::can_open(&w.kind).is_some() {
         list.push(Button::Open);
     }
     list.push(Button::Lock);
-    if !show {
-        list.retain(|b| *b == Button::Lock);
-    }
+    let n = list.len();
+    let ids: Vec<_> = list.iter().map(|btn| ui.scope_id().with(("dash_btn", w.id, *btn as u8))).collect();
+    // A button the keyboard has reached is drawn, so its focus shows.
+    let focused = ids.iter().any(|id| ui.memory(|m| m.has_focus(*id)));
+    let show = hovered || b.settings == Some(w.id) || focused;
     let size = 20.0;
-    let left = head.right() - 8.0 - size * list.len() as f32 - 2.0 * (list.len() as f32 - 1.0);
-    for (k, btn) in list.into_iter().enumerate() {
+    let left = head.right() - 8.0 - size * n as f32 - 2.0 * (n as f32 - 1.0);
+    // Every button is registered, drawn or not, so that Tab reaches each one.
+    for (k, (btn, id)) in list.into_iter().zip(ids).enumerate() {
+        let drawn = show || (w.locked && btn == Button::Lock);
         let r = Rect::from_min_size(pos2(left + k as f32 * (size + 2.0), head.center().y - size / 2.0), vec2(size, size));
         let label = tr(button_label(btn, w.locked));
-        let resp = ui.interact(r, ui.scope_id().with(("dash_btn", w.id, btn as u8)), Sense::click()).on_hover_text(&label);
+        let resp = ui.interact(r, id, Sense::click()).on_hover_text(&label);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
-        if resp.hovered() {
-            ui.painter().rect_filled(r, 3.0, Theme::c().table_row_alt);
+        if drawn {
+            if resp.hovered() {
+                ui.painter().rect_filled(r, 3.0, Theme::c().table_row_alt);
+            }
+            let colour = if resp.hovered() {
+                Theme::c().text
+            } else if btn == Button::Lock && w.locked {
+                Theme::c().dash_accent
+            } else {
+                Theme::c().text_muted
+            };
+            icon(ui.painter(), btn, r.center(), colour, w.locked);
+            if resp.has_focus() {
+                ui.painter().rect_stroke(r, 3.0, Stroke::new(1.5, Theme::c().dash_accent), egui::StrokeKind::Inside);
+            }
         }
-        let colour = if resp.hovered() {
-            Theme::c().text
-        } else if btn == Button::Lock && w.locked {
-            Theme::c().dash_accent
-        } else {
-            Theme::c().text_muted
-        };
-        icon(ui.painter(), btn, r.center(), colour, w.locked);
         if resp.clicked() {
             press(b, w, btn);
         }
     }
-    head.right() - left
+    let lock_left = left + (n - 1) as f32 * (size + 2.0);
+    if show {
+        head.right() - left
+    } else if w.locked {
+        head.right() - lock_left
+    } else {
+        0.0
+    }
 }
 
 fn press(b: &mut Board, w: &Widget, btn: Button) {
@@ -567,6 +592,29 @@ fn handles(b: &mut Board, ui: &mut Ui, w: &Widget, rect: Rect, grip: Rect, title
     }
     let mv = ui.interact(grip, ui.scope_id().with(("dash_move", w.id)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
     mv.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, true, title));
+    // With the keyboard on the grip, Alt and an arrow move the widget a cell; with Shift too, the
+    // arrow grows or shrinks its right and bottom edges.
+    if mv.has_focus() {
+        let step = ui.input_mut(|i| {
+            let resize = i.modifiers.shift;
+            let mods = egui::Modifiers { alt: true, shift: resize, ..Default::default() };
+            let arrows =
+                [(egui::Key::ArrowLeft, -1.0, 0.0), (egui::Key::ArrowRight, 1.0, 0.0), (egui::Key::ArrowUp, 0.0, -1.0), (egui::Key::ArrowDown, 0.0, 1.0)];
+            arrows.into_iter().find_map(|(key, dx, dy)| i.consume_key(mods, key).then_some((dx, dy))).map(|d| (d, resize))
+        });
+        if let Some(((dx, dy), resize)) = step {
+            let edges = Edges { right: resize, bottom: resize, ..Default::default() };
+            let d = Drag { id: w.id, edges, start: (w.col, w.row, w.cols, w.rows) };
+            let t = dragged_to(&d, vec2(dx * b.cell_w, dy * CELL), b.cell_w);
+            if t != d.start && b.fits(w.id, t) {
+                b.checkpoint();
+                if let Some(x) = b.widgets_mut().iter_mut().find(|x| x.id == w.id) {
+                    (x.col, x.row, x.cols, x.rows) = t;
+                }
+            }
+            b.selected = Some(w.id);
+        }
+    }
     if mv.clicked() {
         b.selected = Some(w.id);
     }
@@ -675,14 +723,20 @@ fn settings(shell: &mut Shell, b: &mut Board, ctx: &egui::Context) {
     let a = shell.analysis();
     let mut open = true;
     let mut done = true;
-    if let Some(w) = b.widgets_mut().iter_mut().find(|w| w.id == id) {
+    let mut changed = false;
+    // Edited in place: the board is marked for saving only when this widget really changed, not on
+    // every frame the dialog is open. The widget is copied to compare it (one widget, only here).
+    if let Some(w) = Arc::make_mut(&mut b.layouts[b.current].widgets).iter_mut().find(|w| w.id == id) {
         done = false;
+        let before = w.clone();
         crate::widgets::dialog(tr("Configure widget"), ctx).id(egui::Id::unique("dash_settings_win")).open(&mut open).resizable(false).show(ctx, |ui| {
             content::settings(ui, w, &th, &a);
             ui.separator();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| done = ui.button(tr("OK")).clicked());
         });
+        changed = *w != before;
     }
+    b.dirty |= changed;
     if done || !open {
         b.settings = None;
     }
@@ -738,7 +792,10 @@ fn rename(b: &mut Board, ctx: &egui::Context) {
         answer = crate::widgets::ok_cancel(ui, !name.trim().is_empty()).or(enter.then_some(true));
     });
     match answer {
-        Some(true) if !name.trim().is_empty() => b.layout_mut().name = name.trim().to_string(),
+        Some(true) if !name.trim().is_empty() => {
+            b.layout_mut().name = name.trim().to_string();
+            b.dirty = true;
+        }
         Some(_) => {}
         None => b.rename = Some(name),
     }
@@ -760,4 +817,51 @@ fn take_picture(shell: &mut Shell, b: &mut Board, ctx: &egui::Context) {
         Ok(()) => (format!("{} {}", tr("Exported to"), path.display()), false),
         Err(e) => (format!("{} {e}", tr("The image couldn't be saved:")), true),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reading_the_board_does_not_mark_it_for_saving() {
+        let b = Board::default();
+        assert!(!b.widgets().is_empty(), "the default board has widgets to read");
+        assert_eq!(b.shared_widgets().len(), b.widgets().len(), "a copy holds the same widgets");
+        assert!(!b.dirty, "a frame that only reads the board saves nothing");
+    }
+
+    #[test]
+    fn a_change_marks_the_board_for_saving() {
+        let mut b = Board::default();
+        b.add(Kind::Audit(Vec::new()), (4, 3));
+        assert!(b.dirty, "adding a widget is a change to save");
+        b.dirty = false;
+        b.switch_to(0);
+        assert!(b.dirty, "switching dashboards is a change to save");
+    }
+
+    #[test]
+    fn a_copy_taken_before_a_change_keeps_the_widgets_it_had() {
+        let mut b = Board::default();
+        let before = b.shared_widgets();
+        let count = before.len();
+        b.add(Kind::Audit(Vec::new()), (4, 3));
+        assert_eq!(before.len(), count, "the copy drawn this frame does not gain the new widget");
+        assert_eq!(b.widgets().len(), count + 1, "the board does");
+    }
+
+    /// The layout menu's button has a name, so a screen reader doesn't read out only its "☰" glyph.
+    #[test]
+    fn the_layout_menu_is_named() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = crate::Shell::default();
+        let mut board = super::Board::default();
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 300.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| super::toolbar(&mut shell, &mut board, ui));
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("an accessibility tree");
+        assert!(tree.nodes.iter().any(|(_, n)| n.label() == Some("Dashboard layouts")), "the layout menu says what it is");
+    }
 }

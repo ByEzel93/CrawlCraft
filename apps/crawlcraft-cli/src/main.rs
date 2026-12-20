@@ -192,6 +192,10 @@ struct CrawlArgs {
     save: Option<PathBuf>,
 }
 
+/// The exit code of a crawl that finished but stopped early or had its PageSpeed requests halted,
+/// so a script can tell it from a failure (1) and from a complete run (0).
+const INCOMPLETE_EXIT: u8 = 3;
+
 fn main() -> ExitCode {
     match Cli::parse().command {
         Cmd::Mcp(a) => match mcp::serve(&a.read_roots, &a.write_roots, a.max_response_bytes) {
@@ -278,7 +282,7 @@ fn main() -> ExitCode {
             };
             let source = match (url, list, sitemap_list) {
                 (_, Some(file), _) => match std::fs::read_to_string(&file) {
-                    Ok(text) => Source::List(text),
+                    Ok(text) => Source::List(crawlcraft_core::urls::list_file_text(&file, text)),
                     Err(e) => {
                         eprintln!("Couldn't read {}: {e}", file.display());
                         return ExitCode::FAILURE;
@@ -339,7 +343,8 @@ fn main() -> ExitCode {
                 save,
             };
             match crawl(source, &output, o) {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::from(INCOMPLETE_EXIT),
                 Err(e) => {
                     eprintln!("{e}");
                     ExitCode::FAILURE
@@ -536,9 +541,11 @@ fn scope_arg(text: &str) -> Result<Scope, String> {
     Scope::ALL.into_iter().find(|s| name(*s) == text).ok_or_else(|| format!("use one of: {}", Scope::ALL.map(name).join(", ")))
 }
 
-/// What stopped the crawl early, and what the AI, PageSpeed and spelling checks left undone.
-fn report_stops(s: &mut Session) {
-    for (host, why) in s.unavailable() {
+/// Says what stopped the crawl early, and what the AI, PageSpeed and spelling checks left undone.
+/// Returns whether it got to every URL and PageSpeed result.
+fn report_stops(s: &mut Session) -> bool {
+    let unavailable = s.unavailable();
+    for (host, why) in &unavailable {
         eprintln!("Stopped early: {host} {why}");
     }
     for (p, n) in s.ai_progress() {
@@ -550,16 +557,18 @@ fn report_stops(s: &mut Session) {
             n.halted.map(|why| format!("; they stopped: {why}")).unwrap_or_default()
         );
     }
-    if let Some(why) = s.pagespeed_progress().halted {
+    let pagespeed_halted = s.pagespeed_progress().halted;
+    if let Some(why) = &pagespeed_halted {
         eprintln!("PageSpeed requests stopped: {why}");
     }
     for (tag, pages, download) in s.with_data(|d| spelling::missing(&d.records)) {
         let how = download.map(|d| format!("; download it with `crawlcraft-cli languages --install {d}`")).unwrap_or_default();
         eprintln!("The spelling of {pages} page(s) wasn't checked: there's no dictionary for \"{tag}\"{how}");
     }
+    unavailable.is_empty() && pagespeed_halted.is_none()
 }
 
-fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), String> {
+fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, String> {
     let mut s = Session::default();
     let o_links = o.links;
     let o_reports = o.reports.clone();
@@ -636,7 +645,7 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     eprintln!("{}", s.dispatch(start)?);
     s.wait(|p| eprint!("\rCompleted {} of {} ({:.0}%) {} Remaining   ", p.completed, p.total, p.percent(), p.remaining()));
     eprintln!();
-    report_stops(&mut s);
+    let complete = report_stops(&mut s);
     std::fs::create_dir_all(output).map_err(|e| format!("Couldn't create {}: {e}", output.display()))?;
     for tab in TabId::ALL.into_iter().filter(|t| t.supported()) {
         let path = output.join(format!("{}_all.csv", tab.id()));
@@ -675,5 +684,5 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     for i in issues::list(&counts, &s.config()) {
         println!("{:<12} {:<7} {:>6}  {}", i.kind.label(), i.priority.label(), i.urls, i.name);
     }
-    Ok(())
+    Ok(complete)
 }

@@ -15,10 +15,11 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$root/apps/crawlcraft/macos/Info.plist" "$app/Contents/Info.plist"
 cp "$root/assets/app-icon/crawlcraft.icns" "$app/Contents/Resources/crawlcraft.icns"
+cp "$root/NOTICE" "$root/LICENSE-MIT" "$root/LICENSE-APACHE" "$app/Contents/Resources/"
 cp "$bin" "$app/Contents/MacOS/crawlcraft"
 if [ -n "$version" ]; then
-  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" -c "Set :CFBundleVersion $version" "$app/Contents/Info.plist"
 fi
 # An ad-hoc signature: Apple silicon runs only signed code, and the bundle's resources join it.
-codesign --force --sign - "$app" >/dev/null 2>&1 || true
+codesign --force --sign - "$app" >/dev/null || { echo "macos-bundle.sh: codesign failed for $app" >&2; exit 1; }
 echo "$app"

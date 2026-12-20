@@ -1734,12 +1734,12 @@ fn response_kind(k: Resp, r: &PageRecord, a: &Analysis) -> bool {
     match k {
         Resp::All => true,
         Resp::Blocked => r.blocked_by_robots || r.robots_disallowed,
-        Resp::BlockedResource => r.blocked_by_robots && !r.is_html(),
+        Resp::BlockedResource => (r.blocked_by_robots || r.robots_disallowed) && !r.is_html(),
         Resp::NoResponse => no_response,
         Resp::Success => (200..300).contains(&r.status_code),
         Resp::Redirection => (300..400).contains(&r.status_code),
         Resp::MetaRefresh => r.meta_refresh.as_deref().is_some_and(refresh_url) && !(a.options.respect_self_refresh && refreshes_itself(r)),
-        Resp::HttpRefresh => r.header("refresh").is_some_and(refresh_url),
+        Resp::HttpRefresh => r.header_lines("refresh").any(refresh_url),
         Resp::RedirectChain => a.flags_of(&r.address).redirect_chain,
         Resp::RedirectLoop => a.flags_of(&r.address).redirect_loop,
         Resp::ClientError => (400..500).contains(&r.status_code),
@@ -2100,16 +2100,16 @@ pub fn near_pairs<'a>(records: &'a [PageRecord], options: &AnalysisOptions, mut 
 
 /// The Flesch band of a reading-ease score.
 pub fn readability_band(score: f32) -> &'static str {
-    match score {
-        s if s >= 90.0 => "Very Easy",
-        s if s >= 80.0 => "Easy",
-        s if s >= 70.0 => "Fairly Easy",
-        s if s >= 60.0 => "Normal",
-        s if s >= 50.0 => "Fairly Hard",
-        s if s >= 30.0 => "Hard",
-        _ => "Very Hard",
-    }
+    READABILITY.get(readability_rank(score)).map_or("Very Hard", |b| b.1)
 }
+
+/// The place of a score's band from the easiest to the hardest, the order the column sorts in.
+pub fn readability_rank(score: f32) -> usize {
+    READABILITY.iter().take_while(|b| score < b.0).count()
+}
+
+/// Each readability band but the hardest, Very Hard, with the lowest score in it.
+const READABILITY: [(f32, &str); 6] = [(90.0, "Very Easy"), (80.0, "Easy"), (70.0, "Fairly Easy"), (60.0, "Normal"), (50.0, "Fairly Hard"), (30.0, "Hard")];
 
 /// Every reason an Indexability Status can give. Canonicalised, noindex and Unavailable After can
 /// apply together; the status then names each, with a comma between.
@@ -2131,7 +2131,7 @@ pub const NON_INDEXABLE_REASONS: [&str; 10] = [
 pub fn indexability_of(r: &PageRecord, config: &crate::CrawlConfig) -> (Indexability, String) {
     let refresh = r.meta_refresh.as_deref().is_some_and(|v| refresh_target(v).is_some());
     let reloads = refresh && refreshes_itself(r);
-    let sent_on = (refresh && !reloads) || r.header("refresh").is_some_and(|v| refresh_target(v).is_some());
+    let sent_on = (refresh && !reloads) || r.http_refresh().is_some();
     let barred = match r.status_code {
         _ if r.too_large => Some("Max Page Size Exceeded"),
         _ if r.blocked_by_robots || r.robots_disallowed => Some("Blocked by robots.txt"),
@@ -2204,6 +2204,7 @@ mod tests {
         assert_eq!((why(&c, &reload), why(&strict, &reload)), (String::new(), "Self Referencing Meta Refresh".into()));
         assert_eq!(why(&c, &|r| r.meta_refresh = Some("0; url=/new".into())), "Redirected");
         assert_eq!(why(&c, &|r| r.meta_refresh = Some("30".into())), "", "a plain reload names no address");
+        assert_eq!(why(&c, &|r| r.x_robots_tag = Some("googlebot: noindex".into())), "noindex", "Google's own directives count too");
         for (value, gone) in [
             ("unavailable_after: 2010-06-25", true),
             ("unavailable_after: 25 Jun 2010 15:00:00 PST", true),

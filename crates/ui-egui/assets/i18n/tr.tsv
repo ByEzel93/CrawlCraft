@@ -879,6 +879,7 @@ Add a widget	Widget Ekle
 No room on the dashboard for this widget	Bu widget için panoda yer yok
 Undo the last change	Son değişikliği geri al
 Choose which dashboard to show	Gösterilecek panoyu seç
+Dashboard layouts	Pano düzenleri
 New	Yeni
 Rename	Yeniden Adlandır
 Delete	Sil
@@ -2135,6 +2136,8 @@ Name at least one part of the page in the prompt, such as {page_text}	İstemde s
 No part of a page has this name	Sayfanın bu adda bir parçası yok
 Choose what to send of the page	Sayfadan ne gönderileceğini seçin
 There is no segment of this name	Bu adda bir segment yok
+There is no segment {0}	{0} adında bir segment yok
+Couldn't read {0}: {1}	{0} okunamadı: {1}
 A parameter has no name, or its value is no number	Bir parametrenin adı yok ya da değeri sayı değil
 No AI prompts are set up	Hiç yapay zeka istemi yazılmamış
 There are no crawled pages to run the AI prompts on	Yapay zeka istemlerinin çalıştırılacağı taranmış sayfa yok
@@ -2902,3 +2905,11 @@ Shows the addresses with this text	Bu metni içeren adresleri gösterir
 Shows the URLs the rules hold for	Kurallara uyan URL'leri gösterir
 This search needs Crawl Analysis: run it first	Bu arama Tarama Analizi gerektiriyor: önce onu çalıştırın
 Join rules with And or Or, and put each text in quotes	Kuralları And ya da Or ile bağlayın, her metni tırnak içine alın
+Your dictionary couldn't be read, so changes to it aren't saved:	Sözlüğünüz okunamadı, bu yüzden değişiklikler kaydedilmiyor:
+{0} couldn't be read, so its defaults are used.	{0} okunamadı, bu yüzden varsayılanları kullanılıyor.
+{0} couldn't be read, so its defaults are used. A copy is kept as {1}.	{0} okunamadı, bu yüzden varsayılanları kullanılıyor. Bir kopyası {1} olarak saklandı.
+{0} couldn't be read, so its defaults are used, and no copy could be kept.	{0} okunamadı, bu yüzden varsayılanları kullanılıyor. Kopyası da saklanamadı.
+Nothing to pause: the crawl is idle	Duraklatılacak bir şey yok: tarama boşta
+Nothing to pause: the crawl is paused	Duraklatılacak bir şey yok: tarama zaten duraklatılmış
+Nothing to resume: the crawl is idle	Sürdürülecek bir şey yok: tarama boşta
+Nothing to resume: the crawl is active	Sürdürülecek bir şey yok: tarama zaten sürüyor

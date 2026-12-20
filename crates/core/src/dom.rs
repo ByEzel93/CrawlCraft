@@ -5,6 +5,8 @@
 //! elements and closes an open `p`, `li`, `dt`, `dd`, `tr`, `td`, `th` or `option` when a
 //! sibling of the same kind starts. That is enough for the checks here.
 
+use std::collections::HashMap;
+
 use crate::html::{attributes, decode_entities, find_ci, tag_body, tag_end, tag_name};
 
 /// Elements that never hold others.
@@ -60,6 +62,8 @@ impl Dom {
     pub fn parse(html: &str) -> Dom {
         let mut dom = Dom { nodes: vec![Node { tag: "#document".into(), ..Node::default() }], structure: Structure::default() };
         let mut stack: Vec<usize> = vec![0];
+        // How many open elements of each name are on the stack, so a tag with none open needs no search.
+        let mut open: HashMap<String, usize> = HashMap::new();
         // Where on the stack the outermost open `svg` or `math` is.
         let mut foreign: Option<usize> = None;
         let mut in_head = false;
@@ -86,10 +90,11 @@ impl Dom {
                 if name == "head" {
                     in_head = false;
                 }
-                if let Some(p) = stack.iter().rposition(|&n| dom.node(n).tag == name)
+                if open.get(&name).is_some_and(|&n| n > 0)
+                    && let Some(p) = stack.iter().rposition(|&n| dom.nodes[n].tag == name)
                     && p > 0
                 {
-                    stack.truncate(p);
+                    close_to(&dom, &mut stack, &mut open, p);
                 }
                 i = end;
             } else if rest.as_bytes().get(1).is_some_and(|c| c.is_ascii_alphabetic()) {
@@ -126,7 +131,7 @@ impl Dom {
                         }
                     }
                 }
-                implicit_close(&dom, &mut stack, &name);
+                implicit_close(&dom, &mut stack, &mut open, &name);
                 let parent = *stack.last().unwrap_or(&0);
                 let id = dom.push(parent, Node { tag: name.clone(), attrs, parent, at, ..Node::default() });
                 if name == "script" || name == "style" || name == "textarea" || name == "title" {
@@ -147,6 +152,7 @@ impl Dom {
                         if foreign.is_none() && matches!(name.as_str(), "svg" | "math") {
                             foreign = Some(stack.len());
                         }
+                        *open.entry(name.clone()).or_default() += 1;
                         stack.push(id);
                     }
                 }
@@ -256,35 +262,48 @@ impl Dom {
     }
 
     fn write(&self, id: usize, s: &mut String) {
-        let n = self.node(id);
-        if n.tag.is_empty() {
-            s.push_str(&escape(&n.text, false));
-            return;
+        // An explicit stack, not recursion, so a deeply nested page cannot overflow the thread's stack.
+        enum Step {
+            Open(usize),
+            Close(usize),
         }
-        s.push('<');
-        s.push_str(&n.tag);
-        for (k, v) in &n.attrs {
-            s.push(' ');
-            s.push_str(k);
-            if !v.is_empty() {
-                s.push_str("=\"");
-                s.push_str(&escape(v, true));
-                s.push('"');
+        let mut pending = vec![Step::Open(id)];
+        while let Some(step) = pending.pop() {
+            let id = match step {
+                Step::Open(id) => id,
+                Step::Close(id) => {
+                    s.push_str("</");
+                    s.push_str(&self.nodes[id].tag);
+                    s.push('>');
+                    continue;
+                }
+            };
+            let n = &self.nodes[id];
+            if n.tag.is_empty() {
+                s.push_str(&escape(&n.text, false));
+                continue;
             }
+            s.push('<');
+            s.push_str(&n.tag);
+            for (k, v) in &n.attrs {
+                s.push(' ');
+                s.push_str(k);
+                if !v.is_empty() {
+                    s.push_str("=\"");
+                    s.push_str(&escape(v, true));
+                    s.push('"');
+                }
+            }
+            s.push('>');
+            if VOID.contains(&n.tag.as_str()) {
+                continue;
+            }
+            if n.tag == "script" || n.tag == "style" {
+                s.push_str(&n.text);
+            }
+            pending.push(Step::Close(id));
+            pending.extend(n.children.iter().rev().map(|&c| Step::Open(c)));
         }
-        s.push('>');
-        if VOID.contains(&n.tag.as_str()) {
-            return;
-        }
-        if n.tag == "script" || n.tag == "style" {
-            s.push_str(&n.text);
-        }
-        for &c in &n.children {
-            self.write(c, s);
-        }
-        s.push_str("</");
-        s.push_str(&n.tag);
-        s.push('>');
     }
 
     /// Elements matching a CSS selector (a subset: type, `*`, `#id`, `.class`, attribute
@@ -293,18 +312,23 @@ impl Dom {
     /// `None` when the selector can't be read.
     pub fn select(&self, selector: &str) -> Option<Vec<usize>> {
         let selector = Selector::parse(selector)?;
-        Some(self.elements().filter(|&e| self.is(e, &selector)).collect())
+        Some(self.matching(&selector).collect())
+    }
+
+    /// Whether an element matches `selector`.
+    pub fn has(&self, selector: &Selector) -> bool {
+        self.matching(selector).next().is_some()
+    }
+
+    fn matching<'a>(&'a self, selector: &'a Selector) -> impl Iterator<Item = usize> + 'a {
+        let m = css::Matcher::new(self);
+        self.elements().filter(move |&e| selector.0.iter().any(|g| css::matches(&m, e, g)))
     }
 
     /// Where the first element matching `selector` has its tag in `html`, which this was read from.
     pub fn tag_of(&self, html: &str, selector: &str) -> Option<std::ops::Range<usize>> {
         let at = self.node(*self.select(selector)?.first()?).at;
         Some(at..tag_end(html.as_bytes(), at + 1))
-    }
-
-    /// Whether element `id` matches `selector`.
-    pub fn is(&self, id: usize, selector: &Selector) -> bool {
-        selector.0.iter().any(|g| css::matches(self, id, g))
     }
 
     /// Evaluates an XPath expression (a subset; see [`xpath`]). `None` when it can't be read.
@@ -344,9 +368,22 @@ fn escape(s: &str, attr: bool) -> String {
 }
 
 /// Closes an open element that a new `name` element ends implicitly.
-fn implicit_close(dom: &Dom, stack: &mut Vec<usize>, name: &str) {
-    if let Some(i) = implied_end(stack.iter().map(|&n| dom.node(n).tag.as_str()), name) {
-        stack.truncate(i);
+fn implicit_close(dom: &Dom, stack: &mut Vec<usize>, open: &mut HashMap<String, usize>, name: &str) {
+    // Without one of them open there's nothing to look for, however deep the stack is.
+    if !ended_by(name).iter().any(|t| open.get(*t).is_some_and(|&n| n > 0)) {
+        return;
+    }
+    if let Some(i) = implied_end(stack.iter().map(|&n| dom.nodes[n].tag.as_str()), name) {
+        close_to(dom, stack, open, i);
+    }
+}
+
+/// Pops the open elements from stack index `at` up, and takes them out of the per-name counts.
+fn close_to(dom: &Dom, stack: &mut Vec<usize>, open: &mut HashMap<String, usize>, at: usize) {
+    for n in stack.drain(at..) {
+        if let Some(c) = open.get_mut(&dom.nodes[n].tag) {
+            *c -= 1;
+        }
     }
 }
 
@@ -380,6 +417,8 @@ pub(crate) fn implied_end<'a>(open: impl DoubleEndedIterator<Item = &'a str> + E
 
 mod css {
     use super::Dom;
+    use std::cell::OnceCell;
+    use std::collections::{HashMap, HashSet};
 
     #[derive(Debug, Default)]
     pub struct Compound {
@@ -525,12 +564,57 @@ mod css {
         Some(c)
     }
 
-    fn element_siblings(dom: &Dom, e: usize) -> Vec<usize> {
-        dom.node(dom.node(e).parent).children.iter().copied().filter(|&s| dom.is_element(s)).collect()
+    /// Where an element sits among its element siblings, and its previous element sibling (0 for none).
+    #[derive(Clone, Copy, Default)]
+    struct Place {
+        prev: usize,
+        at: usize,
+        of: usize,
+        typed_at: usize,
+        typed_of: usize,
     }
 
-    fn matches_compound(dom: &Dom, e: usize, c: &Compound) -> bool {
-        let n = dom.node(e);
+    /// Matches against one DOM. Each element's place among its siblings is worked out once, on first use,
+    /// instead of rebuilding the sibling list for every element and pseudo-class checked.
+    pub struct Matcher<'a> {
+        dom: &'a Dom,
+        places: OnceCell<Vec<Place>>,
+    }
+
+    impl<'a> Matcher<'a> {
+        pub fn new(dom: &'a Dom) -> Matcher<'a> {
+            Matcher { dom, places: OnceCell::new() }
+        }
+
+        fn place(&self, e: usize) -> Place {
+            let places = self.places.get_or_init(|| {
+                let dom = self.dom;
+                let mut out = vec![Place::default(); dom.nodes.len()];
+                for node in &dom.nodes {
+                    let kids: Vec<usize> = node.children.iter().copied().filter(|&s| dom.is_element(s)).collect();
+                    let mut totals: HashMap<&str, usize> = HashMap::new();
+                    for &s in &kids {
+                        *totals.entry(dom.nodes[s].tag.as_str()).or_insert(0) += 1;
+                    }
+                    let mut seen: HashMap<&str, usize> = HashMap::new();
+                    let mut prev = 0;
+                    for (at, &s) in kids.iter().enumerate() {
+                        let tag = dom.nodes[s].tag.as_str();
+                        let typed = seen.entry(tag).or_insert(0);
+                        out[s] = Place { prev, at, of: kids.len(), typed_at: *typed, typed_of: totals.get(tag).copied().unwrap_or(0) };
+                        *typed += 1;
+                        prev = s;
+                    }
+                }
+                out
+            });
+            places[e]
+        }
+    }
+
+    fn matches_compound(m: &Matcher<'_>, e: usize, c: &Compound) -> bool {
+        let dom = m.dom;
+        let n = &dom.nodes[e];
         if c.tag.as_ref().is_some_and(|t| *t != n.tag) {
             return false;
         }
@@ -558,27 +642,27 @@ mod css {
             return false;
         }
         c.pseudo.iter().all(|(p, k)| {
-            let sib = element_siblings(dom, e);
-            let typed: Vec<usize> = sib.iter().copied().filter(|&s| dom.node(s).tag == n.tag).collect();
+            let place = m.place(e);
             match p.as_str() {
-                "first-child" => sib.first() == Some(&e),
-                "last-child" => sib.last() == Some(&e),
-                "nth-child" => sib.get(k.wrapping_sub(1)) == Some(&e),
-                "nth-of-type" => typed.get(k.wrapping_sub(1)) == Some(&e),
-                "first-of-type" => typed.first() == Some(&e),
-                "last-of-type" => typed.last() == Some(&e),
+                "first-child" => place.at == 0,
+                "last-child" => place.at + 1 == place.of,
+                "nth-child" => place.at + 1 == *k,
+                "nth-of-type" => place.typed_at + 1 == *k,
+                "first-of-type" => place.typed_at == 0,
+                "last-of-type" => place.typed_at + 1 == place.typed_of,
                 _ => false,
             }
         })
     }
 
-    pub fn matches(dom: &Dom, e: usize, chain: &Complex) -> bool {
-        matches_from(dom, e, chain, 0)
+    pub fn matches(m: &Matcher<'_>, e: usize, chain: &Complex) -> bool {
+        // A (element, step) pair is tried once: a try that matched would already have ended the search.
+        matches_from(m, e, chain, 0, &mut HashSet::new())
     }
 
-    fn matches_from(dom: &Dom, e: usize, chain: &Complex, k: usize) -> bool {
-        let Some((combinator, compound)) = chain.get(k) else { return false };
-        if !matches_compound(dom, e, compound) {
+    fn matches_from(m: &Matcher<'_>, e: usize, chain: &Complex, k: usize, tried: &mut HashSet<(usize, usize)>) -> bool {
+        let dom = m.dom;
+        if !tried.insert((e, k)) || !matches_compound(m, e, &chain[k].1) {
             return false;
         }
         if k + 1 == chain.len() {
@@ -587,19 +671,24 @@ mod css {
         let next = k + 1;
         match *combinator {
             '>' => {
-                let p = dom.node(e).parent;
-                dom.is_element(p) && matches_from(dom, p, chain, next)
+                let p = dom.nodes[e].parent;
+                dom.is_element(p) && matches_from(m, p, chain, next, tried)
             }
-            '+' | '~' => {
-                let sib = element_siblings(dom, e);
-                let pos = sib.iter().position(|&s| s == e).unwrap_or(0);
-                if *combinator == '+' {
-                    pos.checked_sub(1).and_then(|p| sib.get(p)).is_some_and(|&s| matches_from(dom, s, chain, next))
-                } else {
-                    sib.iter().take(pos).any(|&s| matches_from(dom, s, chain, next))
+            '+' => {
+                let prev = m.place(e).prev;
+                prev != 0 && matches_from(m, prev, chain, next, tried)
+            }
+            '~' => {
+                let mut prev = m.place(e).prev;
+                while prev != 0 {
+                    if matches_from(m, prev, chain, next, tried) {
+                        return true;
+                    }
+                    prev = m.place(prev).prev;
                 }
+                false
             }
-            _ => dom.ancestors(e).any(|a| matches_from(dom, a, chain, next)),
+            _ => dom.ancestors(e).any(|a| matches_from(m, a, chain, next, tried)),
         }
     }
 }
@@ -611,6 +700,7 @@ mod css {
 /// and `concat(...)` at the top level.
 pub mod xpath {
     use super::{Dom, XValue, css::split_top};
+    use std::collections::HashSet;
 
     pub fn eval(dom: &Dom, expr: &str) -> Option<Vec<XValue>> {
         let expr = expr.trim();
@@ -722,6 +812,7 @@ pub mod xpath {
             }
             let (test, preds) = split_preds(step)?;
             let mut next: Vec<usize> = Vec::new();
+            let mut seen: HashSet<usize> = HashSet::new();
             for &ctx in &set {
                 let pool: Vec<usize> = if *desc {
                     let mut v = vec![ctx];
@@ -744,7 +835,7 @@ pub mod xpath {
                     };
                     let kept = apply_preds(dom, candidates, &preds)?;
                     for n in kept {
-                        if !next.contains(&n) {
+                        if seen.insert(n) {
                             next.push(n);
                         }
                     }
@@ -949,6 +1040,22 @@ mod tests {
     }
 
     #[test]
+    fn a_long_descendant_chain_on_a_deep_page_finishes() {
+        let d = Dom::parse(&"<div>".repeat(60));
+        assert_eq!(d.select("div div").unwrap().len(), 59);
+        assert_eq!(d.select("div div div div div div div div").unwrap().len(), 53);
+        assert!(d.select("div div div div div div div div span").unwrap().is_empty());
+    }
+
+    #[test]
+    fn sibling_checks_on_a_wide_list_finish() {
+        let d = Dom::parse(&"<i></i>".repeat(20_000));
+        assert_eq!(d.select("i:first-child").unwrap().len(), 1);
+        assert_eq!(d.select("i:last-child").unwrap().len(), 1);
+        assert_eq!(d.select("i + i").unwrap().len(), 19_999);
+    }
+
+    #[test]
     fn an_unclosed_row_ends_when_the_next_row_starts() {
         let d = Dom::parse("<table><tr><td>a<tr><th>b<tr><td>c</table>");
         let text = |sel: &str| d.select(sel).unwrap().iter().map(|&n| d.text_of(n)).collect::<Vec<_>>();
@@ -956,6 +1063,16 @@ mod tests {
         assert!(text("tr tr").is_empty(), "no row inside another");
         let nested = Dom::parse("<table><tr><td><table><tr><td>in<tr><td>in2</table>out</table>");
         assert_eq!(nested.select("td > table > tr").unwrap().len(), 2, "a row inside a cell's own table stays there");
+    }
+
+    #[test]
+    fn a_stray_end_tag_or_block_leaves_a_deep_stack_as_it_was() {
+        let deep = "<span>".repeat(2_000);
+        let d = Dom::parse(&format!("<p id=a>x{deep}</b>y<p id=b>z"));
+        let ids = |sel: &str| d.select(sel).unwrap().iter().map(|&n| d.attr(n, "id").unwrap_or("")).collect::<String>();
+        assert_eq!(ids("p"), "ab");
+        assert!(d.select("p p").unwrap().is_empty(), "the second paragraph ends the first, it doesn't nest in it");
+        assert_eq!(d.select("p#a span").unwrap().len(), 2_000, "a stray end tag closes nothing");
     }
 
     #[test]
@@ -984,6 +1101,24 @@ mod tests {
     }
 
     #[test]
+    fn a_descendant_path_lists_each_node_once() {
+        let html = format!("<div>{}</div>", "<i></i>".repeat(50_000));
+        let d = Dom::parse(&html);
+        let started = std::time::Instant::now();
+        let all = d.xpath("//*").unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "//* on 50,000 elements should not take quadratic time");
+        let distinct: std::collections::HashSet<usize> = all
+            .iter()
+            .filter_map(|v| match v {
+                XValue::Node(n) => Some(*n),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(distinct.len(), all.len(), "no node appears twice");
+        assert_eq!(d.xpath("//i").unwrap().len(), 50_000);
+    }
+
+    #[test]
     fn structure_notes_heads_bodies_and_misplaced_elements() {
         let ok = Dom::parse(PAGE).structure;
         assert_eq!((ok.head_tags, ok.body_tags, ok.head_not_first, ok.invalid_in_head), (1, 1, false, 0));
@@ -1000,5 +1135,15 @@ mod tests {
         let p = d.by_tag("p").next().unwrap();
         assert_eq!(d.outer_html(p), "<p class=\"x\">a &amp; <b>b</b><br></p>");
         assert_eq!(d.inner_html(p), "a &amp; <b>b</b><br>");
+    }
+
+    #[test]
+    fn outer_html_of_a_very_deep_chain_does_not_overflow_the_stack() {
+        let depth = 100_000;
+        let d = Dom::parse(&"<div>".repeat(depth));
+        let outer = d.by_tag("div").next().unwrap();
+        let out = d.outer_html(outer);
+        assert_eq!(out.len(), depth * "<div></div>".len());
+        assert!(out.starts_with("<div><div>") && out.ends_with("</div></div>"));
     }
 }

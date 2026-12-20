@@ -60,7 +60,7 @@ pub fn check(config: &CrawlConfig) -> Result<(), String> {
 }
 
 struct Asker {
-    agent: fetch::Client,
+    agent: Result<fetch::Client, String>,
     endpoint: String,
     key: Option<String>,
     settings: PageSpeedConfig,
@@ -89,7 +89,11 @@ impl Asker {
         }
         // In a header rather than the address, which errors and proxies write down.
         let headers = [("X-Goog-Api-Key".to_string(), self.key.clone().unwrap_or_default())];
-        match fetch::get(&self.agent, url.as_str(), MAX_ANSWER, &headers) {
+        let agent = match &self.agent {
+            Ok(agent) => agent,
+            Err(why) => return Verdict::Halt(why.clone()),
+        };
+        match fetch::get(agent, url.as_str(), MAX_ANSWER, &headers) {
             Ok(f) => verdict(&f, page, &self.settings),
             Err(e) => Verdict::Later(Failure::Connection(e.reason), Duration::ZERO),
         }
@@ -102,6 +106,9 @@ impl Api for Asker {
     type Failure = Failure;
 
     fn ready(&self) -> Result<(), String> {
+        if let Err(why) = &self.agent {
+            return Err(why.clone());
+        }
         self.key.as_ref().map(|_| ()).ok_or_else(|| NO_KEY.into())
     }
 

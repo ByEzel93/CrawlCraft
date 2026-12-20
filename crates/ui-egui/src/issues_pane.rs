@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use egui::{Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::Shell;
-use crate::i18n::{tr, tr_args};
+use crate::i18n::{search_matches, tr, tr_args};
 use crate::theme::Theme;
 use crate::widgets::{CellMark, DataTable, Glyph, RowSelection, glyph, light_button, rows_text, search_field, toggle_button};
 use crawlcraft_core::{FilterId, TabId};
@@ -69,9 +69,9 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let view = &shell.issues_view;
     // An issue switched off stays in the Disabled list whether it was found or not.
     let pool = issues::all(&counts, &config).into_iter().filter(|i| view.every || i.urls > 0 || i.disabled);
-    let query = view.search.trim().to_lowercase();
+    let query = view.search.trim().to_string();
     let matching: Vec<(Issue, String)> =
-        pool.map(|i| (name(&i, th), i)).map(|(n, i)| (i, n)).filter(|(_, n)| query.is_empty() || n.to_lowercase().contains(&query)).collect();
+        pool.map(|i| (name(&i, th), i)).map(|(n, i)| (i, n)).filter(|(_, n)| query.is_empty() || search_matches(n, &query)).collect();
     let count = |s: Shown| {
         matching
             .iter()

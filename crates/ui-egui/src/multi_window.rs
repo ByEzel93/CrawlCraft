@@ -93,10 +93,7 @@ impl Kept {
 
     fn save(&self) -> Result<(), String> {
         let path = crate::i18n::settings_file("export_presets.json").ok_or("No home folder to save the settings in.")?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(&path, serde_json::to_string_pretty(self).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        crawlcraft_engine::session::write_whole(&path, serde_json::to_string_pretty(self).map_err(|e| e.to_string())?.as_bytes())
     }
 }
 

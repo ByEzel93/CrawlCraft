@@ -103,6 +103,32 @@ fn a_saved_crawl_opens_with_the_same_results_and_can_be_crawled_on() {
 }
 
 #[test]
+fn a_library_crawl_is_saved_listed_opened_and_deleted() {
+    use crawlcraft_engine::library;
+    let base = serve();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let dir = std::env::temp_dir().join(format!("crawlcraft-library-trip-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let found = s.with_data(|d| d.records.len());
+    assert_eq!(s.save_to_library(&dir, "site-1"), Ok(found));
+    let listed = library::list(&dir);
+    assert_eq!(listed.iter().map(|(id, e)| (id.as_str(), e.urls)).collect::<Vec<_>>(), [("site-1", found)]);
+    assert!(library::file(&dir, "site-1").is_file());
+
+    let mut opened = Session::default();
+    opened.dispatch(Command::OpenCrawl(library::file(&dir, "site-1"))).expect("open");
+    assert_eq!(opened.with_data(|d| d.records.len()), found, "the saved crawl opens with the same URLs");
+
+    library::delete(&dir, "site-1").expect("delete");
+    assert!(!library::file(&dir, "site-1").exists(), "its file is removed");
+    assert!(library::list(&dir).is_empty(), "and its line leaves the index");
+    assert!(library::delete(&dir, "site-1").is_err(), "a crawl that is gone can't be deleted again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn removed_urls_leave_the_results_with_their_links() {
     let base = serve();
     let mut s = Session::default();
@@ -1744,7 +1770,7 @@ fn a_bulk_export_lists_only_the_links_its_filter_is_about() {
     assert_eq!(export("images.missing_alt_attribute").lines().count(), 2);
     let unsaid = export("links.internal_outlinks_with_no_anchor_text");
     assert!(unsaid.lines().count() == 2 && unsaid.contains("/,/b,"), "{unsaid}");
-    assert!(export("web.response_headers").starts_with("Address,"));
+    assert!(export("web.response_headers").starts_with("\u{feff}Address,"));
 
     let folder = dir.join("text");
     let text = Bulk::Pages(PageFile::Text);

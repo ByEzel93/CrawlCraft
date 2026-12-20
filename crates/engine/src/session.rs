@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher as _, RandomState};
 use std::io::Read as _;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -366,6 +366,9 @@ impl Shared {
 pub struct Session {
     pub(crate) shared: Arc<Mutex<Shared>>,
     workers: Vec<JoinHandle<()>>,
+    /// The browser of the crawl while it runs; stopping the crawl ends its pages' waits. Weak, so that the
+    /// browser closes once the workers are gone, as before.
+    renderer: Weak<Renderer>,
     analysis: (u64, Arc<Analysis>),
     /// When the analysis was last worked out, to space the recounts out during a crawl.
     analysed_at: Option<Instant>,
@@ -389,6 +392,7 @@ impl Session {
         Session {
             shared: Arc::new(Mutex::new(Shared::new(config))),
             workers: Vec::new(),
+            renderer: Weak::new(),
             analysis: (u64::MAX, Arc::new(Analysis::default())),
             analysed_at: None,
             counts: (u64::MAX, Arc::new(FilterCounts::default())),
@@ -672,6 +676,7 @@ impl Session {
             },
             Rendering::TextOnly | Rendering::OldAjax => None,
         };
+        self.renderer = renderer.as_ref().map_or_else(Weak::new, Arc::downgrade);
         crate::pagespeed::join_crawl(&self.shared, &config);
         crate::ai::join_crawl(&self.shared, &config);
         let threads = config.max_threads.clamp(1, 32);
@@ -745,6 +750,9 @@ impl Session {
                 r.cancel();
                 s.data.generation += 1;
             }
+        }
+        if let Some(r) = self.renderer.upgrade() {
+            r.cancel();
         }
         for w in self.workers.drain(..) {
             let _ = w.join();

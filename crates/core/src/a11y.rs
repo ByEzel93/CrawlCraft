@@ -766,6 +766,25 @@ mod tests {
     }
 
     #[test]
+    fn a_name_comes_from_the_labelling_element_its_text_or_its_alt_text() {
+        let dom = Dom::parse(
+            "<span id=a>Name</span><button aria-labelledby=\"x a\"></button><span id=b></span><button aria-labelledby=b></button>\
+             <div><img src=x alt=Logo></div><div></div>",
+        );
+        let p = Page::new(&dom);
+        let named: Vec<bool> = dom.by_tag("button").chain(dom.by_tag("div")).map(|n| p.named(n)).collect();
+        assert_eq!(named, [true, false, true, false]);
+    }
+
+    #[test]
+    fn deeply_nested_unnamed_links_are_all_found_unnamed() {
+        // Unclosed links nest, so each link's subtree is the rest of the page. None has a name.
+        let dom = Dom::parse(&format!("<html><body>{}</body></html>", "<a href=/x>".repeat(20_000)));
+        let p = Page::new(&dom);
+        assert_eq!(dom.by_tag("a").filter(|&n| !p.named(n)).count(), 20_000);
+    }
+
+    #[test]
     fn a_careless_page_fails_rules_that_a_careful_page_passes() {
         let careless = failing(
             "<html><head></head><body><img src=a.png><a href=/x></a><button></button><input type=text>\
@@ -822,24 +841,5 @@ mod tests {
         r.source = None;
         let unkept = super::places([&r], Outcome::Fail, rule("image-alt"), 10);
         assert_eq!((unkept.len(), unkept[0].more), (1, 4), "without the HTML only the count is known");
-    }
-
-    #[test]
-    fn a_name_comes_from_the_labelling_element_its_text_or_its_alt_text() {
-        let dom = Dom::parse(
-            "<span id=a>Name</span><button aria-labelledby=\"x a\"></button><span id=b></span><button aria-labelledby=b></button>\
-             <div><img src=x alt=Logo></div><div></div>",
-        );
-        let p = Page::new(&dom);
-        let named: Vec<bool> = dom.by_tag("button").chain(dom.by_tag("div")).map(|n| p.named(n)).collect();
-        assert_eq!(named, [true, false, true, false]);
-    }
-
-    #[test]
-    fn deeply_nested_unnamed_links_are_all_found_unnamed() {
-        // Unclosed links nest, so each link's subtree is the rest of the page. None has a name.
-        let dom = Dom::parse(&format!("<html><body>{}</body></html>", "<a href=/x>".repeat(20_000)));
-        let p = Page::new(&dom);
-        assert_eq!(dom.by_tag("a").filter(|&n| !p.named(n)).count(), 20_000);
     }
 }

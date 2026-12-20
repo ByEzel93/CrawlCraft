@@ -3031,3 +3031,50 @@ Check that each one belongs on the site. Rewrite or remove pages that are off to
 General Settings	Genel Ayarlar
 No page selected	Sayfa seçilmedi
 Several pages selected	Birden çok sayfa seçildi
+All pages were searched	Bütün sayfalar arandı
+Calculating the centroid...	Merkez hesaplanıyor...
+Centroid	Merkez
+Closeness Score	Yakınlık Puanı
+Cosine Similarity Search	Kosinüs Benzerliği Araması
+Embedding Display	Gömme Görünümü
+Error from API	API Hatası
+Finds the pages of this crawl that are closest in meaning to a search term. It compares embeddings, so a page needn't contain the words.	Bu taramada bir arama terimine anlamca en yakın sayfaları bulur. Gömmeleri karşılaştırdığı için kelimelerin sayfada geçmesi gerekmez.
+Indexable Only	Yalnızca Dizine Eklenebilir
+Ignore Paginated	Sayfalandırılmışları Yok Say
+Leaves out pages that can't be indexed	Dizine eklenemeyen sayfaları dışarıda bırakır
+Max Results	En Fazla Sonuç
+Mean Centring	Ortalamaya Göre Puanla
+Most Representative Page	En Temsili Sayfa
+No Results	Sonuç Yok
+No embeddings for this prompt	Bu istem için gömme yok
+No results	Sonuç yok
+Run the search to list outliers	Aykırı sayfaları listelemek için aramayı çalıştır
+Only pages with a higher score are listed	Yalnızca puanı bundan yüksek sayfalar listelenir
+Outliers	Aykırı Sayfalar
+Rank	Sıra
+Score	Puan
+Score Threshold	Puan Eşiği
+Search Query	Arama Sorgusu
+Search Results	Arama Sonuçları
+Search for Outliers	Aykırı Sayfaları Ara
+Searching...	Aranıyor...
+Semantic Search...	Anlamsal Arama...
+Settings for the outliers	Aykırı sayfaların ayarları
+Settings for the search results	Arama sonuçlarının ayarları
+Showing {0} results	{0} sonuç gösteriliyor
+Takes the average of the pages searched from each page before it is scored. That spreads out scores that lie close together on a site about one subject. Scores come out lower, and pages further from the term than the average aren't listed.	Puanlamadan önce her sayfadan, aranan sayfaların ortalamasını çıkarır. Böylece tek konulu bir sitede birbirine yakın duran puanlar ayrışır. Puanlar daha düşük çıkar; terime ortalamadan uzak olan sayfalar listelenmez.
+The centroid is the average of the embeddings of all crawled pages. The page closest to it represents the site best; outliers are the pages furthest from it.	Merkez, taranan bütün sayfaların gömmelerinin ortalamasıdır. Ona en yakın sayfa siteyi en iyi temsil eder; aykırı sayfalar ona en uzak olanlardır.
+The most pages listed	Listelenecek en fazla sayfa
+The search term couldn't be turned into an embedding. Check the settings of the AI provider.	Arama terimi gömmeye çevrilemedi. Yapay zeka sağlayıcısının ayarlarını kontrol et.
+To use Semantic Search:	Anlamsal Aramayı kullanmak için:
+• Add a prompt of the kind Embeddings to an AI provider	• Bir yapay zeka sağlayıcısına Gömmeler türünde bir istem ekle
+• Connect to the provider	• Sağlayıcıya bağlan
+• Turn on Configuration > Content > Embeddings	• Yapılandırma > İçerik > Gömmeler'i aç
+• Choose the prompt there	• İstemi orada seç
+Model: {0}	Model: {0}
+Embeddings: {0}	Gömmeler: {0}
+Total: {0}	Toplam: {0}
+Query Prefix	Sorgu Öneki
+Written in front of a Semantic Search term. Optional.	Anlamsal Arama teriminin önüne yazılır. İsteğe bağlı.
+For models that embed a search term in another way than the content. Left empty, terms are sent like the content.	Arama terimini içerikten farklı gömen modeller için. Boş bırakılırsa terimler içerik gibi gönderilir.
+These parameters take the place of those above with the same name.	Bu parametreler yukarıdaki aynı adlı olanların yerine geçer.

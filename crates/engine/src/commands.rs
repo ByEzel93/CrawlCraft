@@ -57,6 +57,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "export.overview", description: "Write every tab and filter count (the crawl overview) to a CSV file" },
     CommandInfo { id: "segments.show", description: "Show only one segment's URLs in the tables, counts and exports, or the whole crawl" },
     CommandInfo { id: "export.structure", description: "Write the Site Structure, Crawl Depth or Response Times table to a CSV file" },
+    CommandInfo { id: "export.semantic_search", description: "Write the results of a Semantic Search, or the outliers of the centroid, to a CSV file" },
     CommandInfo { id: "export.segments", description: "Write one view of the Segments tab to a CSV file" },
     CommandInfo { id: "export.report", description: "Write one of the Reports menu's reports (chains, pagination, summaries...) to a CSV file" },
     CommandInfo { id: "library.save", description: "Save the crawl to the crawl library under an id" },
@@ -175,6 +176,8 @@ pub enum Command {
     ExportSegments(crate::segments::View, PathBuf),
     /// Writes a table of the Site Structure or Response Times tab.
     ExportStructure(crate::site_structure::Sheet, PathBuf),
+    /// Writes a list of the Semantic Search tab.
+    ExportMeaning(crate::semantic_search::Listed, Vec<crawlcraft_core::embeddings::Hit>, PathBuf),
     LibrarySave {
         dir: PathBuf,
         id: String,
@@ -289,6 +292,7 @@ impl Command {
             Command::ExportMulti(_) => "export.multi",
             Command::ExportSegments(..) => "export.segments",
             Command::ExportStructure(..) => "export.structure",
+            Command::ExportMeaning(..) => "export.semantic_search",
             Command::ShowSegment(_) => "segments.show",
             Command::LibrarySave { .. } => "library.save",
             Command::LibraryOpen { .. } => "library.open",
@@ -473,6 +477,7 @@ impl Session {
                 let table = self.with_data(|d| crate::segments::table(&d.records, &a, &config, view));
                 write_table(&table, &path)
             }
+            Command::ExportMeaning(list, hits, path) => write_table(&list.table(&hits, &self.analysis()), &path),
             Command::ExportStructure(sheet, path) => {
                 let a = self.analysis();
                 let table = self.with_data(|d| sheet.table(&d.records, &a));

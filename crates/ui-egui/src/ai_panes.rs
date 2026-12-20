@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use crawlcraft_core::CrawlConfig;
-use crawlcraft_core::ai::{Answer, Connection, Extra, Kind, Prompt, Provider, Target};
+use crawlcraft_core::ai::{Answer, Connection, Extra, Kind, Prompt, Provider, Query, Target};
 use crawlcraft_core::snippets::SnippetKind;
 use crawlcraft_engine::ai::{Trial, connected, models, not_ready, try_prompt};
 use egui::{RichText, TextEdit, Ui};
@@ -178,6 +178,9 @@ fn prompts_part(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
             what_to_send(ui, &mut x, &known);
             segment(ui, &mut x, &segments);
             parameters(ui, &mut x.extra);
+            if x.kind == Kind::Embeddings {
+                search_terms(ui, &mut x.query);
+            }
             divider(ui);
             trial(ui, st, c, &x, i);
         });
@@ -349,28 +352,47 @@ fn parameters(ui: &mut Ui, list: &mut Vec<Extra>) {
     divider(ui);
     egui::CollapsingHeader::new(tr("Extra Parameters")).id_salt("extra").default_open(!list.is_empty()).show(ui, |ui| {
         muted(ui, &tr("Added to the request under the names the provider's API gives them."));
-        let mut remove = None;
-        for (i, e) in list.iter_mut().enumerate() {
-            ui.push_id(i, |ui| {
-                ui.horizontal(|ui| {
-                    text(ui, &mut e.name, 160.0, "Name", &tr("Name"));
-                    text(ui, &mut e.value, 160.0, "Value", &tr("Value"));
-                    let mut kind = u8::from(e.text);
-                    combo(ui, "type", &mut kind, &[0, 1], |k| if k == 1 { "Text" } else { "Number" }, 90.0);
-                    e.text = kind == 1;
-                    if ui.button(tr("Remove")).clicked() {
-                        remove = Some(i);
-                    }
-                });
-            });
-        }
-        if let Some(i) = remove {
-            list.remove(i);
-        }
-        if ui.button(tr("+ Add")).clicked() {
-            list.push(Extra::default());
-        }
+        extras(ui, list);
     });
+}
+
+/// How the terms of a Semantic Search are sent, where that differs from the content.
+fn search_terms(ui: &mut Ui, q: &mut Query) {
+    divider(ui);
+    let used = !q.prefix.is_empty() || !q.extra.is_empty();
+    egui::CollapsingHeader::new(tr("Search Query")).id_salt("query").default_open(used).show(ui, |ui| {
+        muted(ui, &tr("For models that embed a search term in another way than the content. Left empty, terms are sent like the content."));
+        field(ui, &tr("Query Prefix"), &tr("Written in front of a Semantic Search term. Optional."), |ui| {
+            text(ui, &mut q.prefix, 260.0, "Query Prefix", "");
+        });
+        muted(ui, &tr("These parameters take the place of those above with the same name."));
+        extras(ui, &mut q.extra);
+    });
+}
+
+/// One line a parameter, and a button for another.
+fn extras(ui: &mut Ui, list: &mut Vec<Extra>) {
+    let mut remove = None;
+    for (i, e) in list.iter_mut().enumerate() {
+        ui.push_id(i, |ui| {
+            ui.horizontal(|ui| {
+                text(ui, &mut e.name, 160.0, "Name", &tr("Name"));
+                text(ui, &mut e.value, 160.0, "Value", &tr("Value"));
+                let mut kind = u8::from(e.text);
+                combo(ui, "type", &mut kind, &[0, 1], |k| if k == 1 { "Text" } else { "Number" }, 90.0);
+                e.text = kind == 1;
+                if ui.button(tr("Remove")).clicked() {
+                    remove = Some(i);
+                }
+            });
+        });
+    }
+    if let Some(i) = remove {
+        list.remove(i);
+    }
+    if ui.button(tr("+ Add")).clicked() {
+        list.push(Extra::default());
+    }
 }
 
 /// Runs the prompt on one page, before any crawl.

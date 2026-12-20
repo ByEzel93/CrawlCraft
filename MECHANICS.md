@@ -1177,6 +1177,16 @@ of them. The rules, ranges and defaults are the original's (jar); everything is 
 - Duplicate Details has a choice: Duplicates, or the pages above the threshold, the closest first, at most
   100 for a page. Both texts stand side by side without marks. Bulk Export › Content writes the same for
   every page of the filter.
+- The Semantic Search tab on the right embeds a term with the chosen prompt's model and lists the pages with
+  the highest cosine to it: the first 10 (up to 100,000) above a threshold (0), of the segment shown. Choices:
+  indexable pages only, no pages with a `rel="prev"`, and mean centring, which takes the average of the pages
+  searched from each page, not from the term. All are off and count from the next run.
+- A prompt can have another prefix and other parameters for terms; the parameters replace the content's of
+  the same name. With neither set, a term is sent like the content, with its prefix.
+- Its Centroid view shows the page nearest the average of all pages with numbers, and the 10 (up to 1,000)
+  furthest whose score is above 0. The charts have ten bars, as narrow as the scores allow: 0.001 to 0.2.
+- Only a run that takes longer than 0.4 seconds opens a window to cancel it, and a cancelled run lists nothing
+  (ours; the original lists what it had found).
 
 ## Crawl Analysis
 

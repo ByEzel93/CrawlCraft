@@ -282,6 +282,18 @@ pub struct Prompt {
     /// Only pages in the segment of this name; empty: every page.
     pub segment: String,
     pub extra: Vec<Extra>,
+    /// For models that take a search term in another way than the content it is searched in.
+    pub query: Query,
+}
+
+/// How the terms of a Semantic Search are embedded.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Query {
+    /// Written right in front of the term.
+    pub prefix: String,
+    /// Sent with the prompt's own parameters, in place of those of the same name.
+    pub extra: Vec<Extra>,
 }
 
 impl Default for Prompt {
@@ -302,7 +314,19 @@ impl Prompt {
             advanced: false,
             segment: String::new(),
             extra: Vec::new(),
+            query: Query::default(),
         }
+    }
+
+    /// What to run, and on which text, to embed a search term. It is sent like the content unless something is set for
+    /// terms.
+    pub fn for_term(&self, term: &str) -> (Prompt, String) {
+        if self.query == Query::default() {
+            return (self.clone(), format!("{}{term}", self.text));
+        }
+        let replaced = |e: &&Extra| !self.query.extra.iter().any(|q| q.name.trim() == e.name.trim());
+        let extra = self.extra.iter().filter(replaced).chain(&self.query.extra).cloned().collect();
+        (Prompt { extra, ..self.clone() }, format!("{}{term}", self.query.prefix))
     }
 
     /// Moves it to another provider or kind, with a model that fits.
@@ -558,7 +582,7 @@ pub fn problem(c: &crate::CrawlConfig) -> Option<(usize, String)> {
             "Choose what to send of the page".into()
         } else if !p.segment.is_empty() && !c.segments.iter().any(|s| s.name.trim() == p.segment) {
             "There is no segment of this name".into()
-        } else if p.extra.iter().any(|e| e.name.trim().is_empty() || e.json().is_none()) {
+        } else if p.extra.iter().chain(p.query.extra.iter().filter(|_| p.kind == Kind::Embeddings)).any(|e| e.name.trim().is_empty() || e.json().is_none()) {
             "A parameter has no name, or its value is no number".into()
         } else {
             return None;
@@ -613,6 +637,16 @@ mod tests {
 
     fn sent(p: &Prompt, c: &Connection) -> Result<String, String> {
         p.message(&page(), c, &ContentArea::default())
+    }
+
+    #[test]
+    fn a_search_term_has_a_prefix_and_parameters_of_its_own() {
+        let e = |name: &str, value: &str| Extra { name: name.into(), value: value.into(), text: true };
+        let mut p = Prompt { text: "passage: ".into(), extra: vec![e("task", "document"), e("size", "big")], ..Prompt::default() };
+        assert_eq!(p.for_term("shoes"), (p.clone(), "passage: shoes".into()), "nothing set: like the content");
+        p.query = Query { prefix: "query: ".into(), extra: vec![e("task", "query")] };
+        let (run, text) = p.for_term("shoes");
+        assert_eq!((run.extra, text.as_str()), (vec![e("size", "big"), e("task", "query")], "query: shoes"));
     }
 
     #[test]

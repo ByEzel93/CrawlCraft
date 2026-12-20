@@ -7,9 +7,7 @@ use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::i18n::{search_matches, tr};
 use crate::theme::Theme;
-use crate::widgets::{
-    TabSpec, bold_text, header_background, header_cell, overflow_button, placeholder, row_rule, search_field, tab_strip, triangle_down, triangle_right,
-};
+use crate::widgets::{TabSpec, bold_text, header_background, header_cell, overflow_button, row_rule, search_field, tab_strip, triangle_down, triangle_right};
 use crate::{OverviewTab, Shell};
 use crawlcraft_core::{FilterId, Side, TabId};
 
@@ -42,7 +40,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         OverviewTab::Segments => crate::segments_pane::show(shell, ui),
         OverviewTab::Api => crate::api_pane::show(shell, ui),
         OverviewTab::Spelling => crate::proofing_panes::pane(shell, ui),
-        OverviewTab::SemanticSearch => placeholder(ui, &tr(crate::widgets::NOT_YET)),
+        OverviewTab::SemanticSearch => crate::semantic_pane::pane(shell, ui),
     }
 }
 

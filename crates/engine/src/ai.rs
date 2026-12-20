@@ -470,6 +470,19 @@ pub fn try_prompt(config: &CrawlConfig, prompt: &Prompt, url: &str) -> Result<Tr
     Ok(Trial { sent, answer })
 }
 
+/// The numbers of a search term, made the way the prompt's pages were. Blocks until they're here.
+pub(crate) fn embed_term(config: &CrawlConfig, prompt: &str, term: &str) -> Result<Vec<f32>, String> {
+    let prompt = config.ai.prompts.iter().find(|p| p.kind == Kind::Embeddings && p.name.trim() == prompt.trim());
+    let (prompt, text) = prompt.ok_or("Choose an embedding prompt")?.for_term(term);
+    let asker = Asker::new(config, prompt.provider);
+    asker.ready()?;
+    match asker.run(&prompt, &text) {
+        Verdict::Done(Answer::Embedding(numbers)) => Ok(numbers),
+        Verdict::Done(Answer::Failed(why)) | Verdict::Failed(why) | Verdict::Later(why, _) | Verdict::Halt(why) => Err(why),
+        Verdict::Done(Answer::Text(_)) => Err("The answer holds no embedding".into()),
+    }
+}
+
 impl Session {
     /// How far each provider with prompts is.
     pub fn ai_progress(&self) -> Vec<(Provider, Progress)> {

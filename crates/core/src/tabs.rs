@@ -1321,13 +1321,10 @@ impl Analysis {
         a.count_links(links);
         let mut unique: HashMap<&str, std::collections::HashSet<&str>> = HashMap::new();
         for l in links.iter().filter(|l| l.kind != LinkKind::Uncrawlable) {
-            // A page linking to itself, as a self-canonical does, is no inlink (Link Score and the orphan rule skip it too).
-            if l.from != l.to {
-                let e = a.inlinks.entry(l.to.clone()).or_default();
-                e.0 += 1;
-                if unique.entry(l.to.as_str()).or_default().insert(l.from.as_str()) {
-                    e.1 += 1;
-                }
+            let e = a.inlinks.entry(l.to.clone()).or_default();
+            e.0 += 1;
+            if unique.entry(l.to.as_str()).or_default().insert(l.from.as_str()) {
+                e.1 += 1;
             }
             if l.kind == LinkKind::Image {
                 let info = a.images.entry(l.to.clone()).or_default();
@@ -2176,14 +2173,6 @@ mod tests {
         assert_eq!(page_rating(&p), Some("F"));
         p.green_host = true;
         assert!(page_co2(&p) < grey && page_rating(&p) != Some("F"));
-    }
-
-    #[test]
-    fn a_page_that_only_links_to_itself_has_no_inlinks() {
-        let pages = [page("https://a.com/", "Home"), page("https://a.com/about", "About")];
-        let links = [LinkRecord::declared("https://a.com/about", "https://a.com/about", LinkKind::Canonical)];
-        let a = Analysis::compute(&pages, &links, &SitemapInfo::default());
-        assert_eq!(a.inlinks_of("https://a.com/about"), (0, 0), "its own canonical isn't an inlink");
     }
 
     #[test]

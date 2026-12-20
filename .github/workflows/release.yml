@@ -35,10 +35,10 @@ jobs:
     env:
       AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -50,8 +50,8 @@ jobs:
     name: Dependencies (cargo-deny)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
         with:
           # The action passes --all-features itself; its container needs the pinned Rust.
           command: check
@@ -62,12 +62,12 @@ jobs:
     needs: [check, deny]
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install Rust (rust-toolchain.toml)
         run: |
           rustup toolchain install
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Version
         id: version
         shell: bash
@@ -97,7 +97,7 @@ jobs:
           mkdir -p "dist/cli/crawlcraft-cli-$v-macos-universal"
           cp dist/universal/crawlcraft-cli README.md LICENSE-MIT LICENSE-APACHE NOTICE "dist/cli/crawlcraft-cli-$v-macos-universal/"
           (cd dist/cli && ditto -c -k --keepParent "crawlcraft-cli-$v-macos-universal" "../crawlcraft-cli-$v-macos-universal.zip")
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: macos
           path: |
@@ -113,10 +113,10 @@ jobs:
       # aws-lc (the TLS library) uses its prebuilt assembly instead of needing NASM.
       AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Version
         id: version
         shell: bash
@@ -133,7 +133,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Copy-Item target/release/crawlcraft.exe, target/release/crawlcraft-cli.exe, README.md, LICENSE-MIT, LICENSE-APACHE, NOTICE -Destination $dir
           Compress-Archive -Path $dir -DestinationPath "dist/CrawlCraft-$v-windows-x64.zip" -Force
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows
           path: dist/*.zip
@@ -157,13 +157,16 @@ jobs:
         run: |
           dnf install -y epel-release
           dnf install -y --setopt=install_weak_deps=False git gcc gcc-c++ make pkgconf-pkg-config perl cmake binutils rpm-build dpkg file findutils tar gzip which
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install Rust (rust-toolchain.toml)
         run: |
-          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          # The installer is saved to a file and run from there, not piped into sh. No SHA-256 for it
+          # is recorded in this repository, so it is not checked beyond the HTTPS download.
+          curl -sSf -o "$RUNNER_TEMP/rustup-init.sh" https://sh.rustup.rs
+          sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           "$HOME/.cargo/bin/rustup" toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Version
         id: version
         shell: bash
@@ -186,7 +189,7 @@ jobs:
           APPIMAGETOOL: /usr/local/bin/appimagetool
           APPIMAGE_RUNTIME: /usr/local/share/appimage-runtime
         run: scripts/linux-package.sh target/release "${{ steps.version.outputs.version }}" "${{ matrix.arch }}" dist
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: linux-${{ matrix.arch }}
           path: dist/*
@@ -200,7 +203,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist
           merge-multiple: true

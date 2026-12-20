@@ -1,5 +1,7 @@
 //! `crawlcraft-cli` from the outside: the MCP server's file roots.
 
+#![allow(clippy::expect_used, reason = "test helpers: a failed setup step should panic and fail the test")]
+
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};

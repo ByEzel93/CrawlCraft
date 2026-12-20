@@ -1,5 +1,7 @@
 //! Engine integration tests against a small local HTTP server.
 
+#![allow(clippy::expect_used, reason = "test helpers: a failed setup step should panic and fail the test")]
+
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 

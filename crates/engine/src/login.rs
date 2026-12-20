@@ -6,6 +6,7 @@ use std::time::Duration;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::config::{Authentication, SiteLogin};
 use crawlcraft_core::cookies::Kept;
+use crawlcraft_core::json::Field;
 use serde_json::{Value, json};
 
 use crate::cdp::{Browser, Page};

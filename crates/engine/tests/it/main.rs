@@ -1777,6 +1777,32 @@ fn title_of(s: &Session, path: &str) -> String {
     s.with_data(|d| d.records.iter().find(|r| r.address.ends_with(path)).and_then(|r| r.titles.first().cloned()).unwrap_or_default())
 }
 
+/// The longest a Chrome-dependent test waits for its crawl. Past it the test fails instead of stalling the job.
+const CRAWL_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Waits until `done` says so, and panics once `limit` has passed.
+fn wait_until(limit: std::time::Duration, mut done: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + limit;
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "not done within {limit:?}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// Whether the crawl has ended. As `Session::wait` does, it stops a crawl that paused itself, since nobody is there to resume it.
+fn crawl_over(s: &mut Session) -> bool {
+    if !s.unavailable().is_empty() {
+        s.stop();
+    }
+    s.state() == crawlcraft_engine::SpiderState::Idle
+}
+
+#[test]
+#[should_panic(expected = "not done within")]
+fn a_wait_that_never_ends_fails_instead_of_hanging() {
+    wait_until(std::time::Duration::from_millis(10), || false);
+}
+
 #[test]
 fn a_site_logged_in_to_is_crawled_whatever_is_done_with_its_cookies() {
     let base = serve_members();

@@ -1692,7 +1692,7 @@ fn serve_repeated_headers() -> String {
                 "/refresh" => "Refresh: 5\r\nRefresh: 0; url=/after\r\n",
                 _ => "",
             };
-            let body = "<html><body>page</body></html>";
+            let body = "<html><body><a href=\"/refresh\">page</a></body></html>";
             let mut s = &stream;
             let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}", body.len());
         }

@@ -102,6 +102,9 @@ impl Session {
     /// Replaces the current crawl with the one saved in `path`; returns how many URLs it holds.
     /// Its configuration comes back too, keeping the current passwords and app settings.
     pub fn open_crawl(&mut self, path: &Path) -> Result<usize, String> {
+        if self.state() == SpiderState::Active {
+            return Err("Pause or stop the crawl before opening a saved crawl".into());
+        }
         let file = std::fs::File::open(path).map_err(|e| format!("Couldn't open {}: {e}", path.display()))?;
         let mut text = Vec::new();
         flate2::read::GzDecoder::new(BufReader::new(file)).read_to_end(&mut text).map_err(|_| format!("{} isn't a saved crawl", path.display()))?;

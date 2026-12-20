@@ -731,6 +731,59 @@ fn a_bad_pattern_does_not_cost_the_open_crawl() {
     assert_eq!(s.with_data(|d| d.records.len()), before, "and the results stay");
 }
 
+#[test]
+fn a_running_crawl_is_not_replaced_by_starting_or_opening_another() {
+    let base = serve_with_a_slow_page();
+    let home = format!("{base}/");
+    let file = std::env::temp_dir().join(format!("crawlcraft-running-{}.crawlcraft", std::process::id()));
+    let mut saver = Session::default();
+    saver.dispatch(Command::Start(format!("{}/", serve()))).expect("start");
+    saver.wait(|_| {});
+    saver.dispatch(Command::SaveCrawl(file.clone())).expect("save");
+    let mut s = Session::default();
+    s.dispatch(Command::Start(home.clone())).expect("start");
+    let began = std::time::Instant::now();
+    while s.with_data(|d| d.get(&home).is_none()) {
+        assert!(began.elapsed().as_secs() < 60, "the home page was never crawled");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(s.state(), crawlcraft_engine::SpiderState::Active, "the slow page is still being read");
+    assert!(s.dispatch(Command::Start(home.clone())).is_err(), "not while a crawl runs");
+    assert!(s.dispatch(Command::StartList(home.clone())).is_err(), "nor as a list");
+    assert!(s.dispatch(Command::StartSitemapList(format!("{base}/sitemap.xml"))).is_err(), "nor as a sitemap list");
+    assert!(s.dispatch(Command::OpenCrawl(file.clone())).is_err(), "nor opened");
+    assert!(s.with_data(|d| d.get(&home).is_some()), "and the results stay");
+    s.wait(|_| {});
+    let _ = std::fs::remove_file(&file);
+}
+
+/// Serves a home page linking to `/slow`, which is answered only after a few seconds; returns the base URL.
+fn serve_with_a_slow_page() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(&stream);
+                let mut first = String::new();
+                let _ = reader.read_line(&mut first);
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                    line.clear();
+                }
+                if first.contains("/slow") {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    return;
+                }
+                let body = r#"<html><head><title>home</title></head><body><a href="/slow">s</a></body></html>"#;
+                let mut s = &stream;
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            });
+        }
+    });
+    format!("http://{addr}")
+}
+
 /// Run with `cargo test -p crawlcraft-engine -- --ignored` where Chrome or Chromium is installed.
 #[test]
 #[ignore = "needs Chrome or Chromium"]

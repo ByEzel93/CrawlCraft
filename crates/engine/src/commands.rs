@@ -8,7 +8,7 @@ use crawlcraft_core::{FilterId, Scope, TabId};
 use crate::export;
 use crate::links::LinkTable;
 use crate::reports::DetailTable;
-use crate::session::Session;
+use crate::session::{Session, SpiderState};
 
 /// A registered command id with its description.
 pub struct CommandInfo {
@@ -275,14 +275,20 @@ impl Session {
                 msg
             }),
             Command::StartSitemapList(text) => self.start_sitemap_list(&text).map(|n| format!("Reading sitemaps: {n}")),
-            Command::Pause => {
-                self.pause();
-                Ok("Paused".into())
-            }
-            Command::Resume => {
-                self.resume();
-                Ok("Resumed".into())
-            }
+            Command::Pause => match self.state() {
+                SpiderState::Active => {
+                    self.pause();
+                    Ok("Paused".into())
+                }
+                state => Err(format!("Nothing to pause: the crawl is {}", state.label().to_lowercase())),
+            },
+            Command::Resume => match self.state() {
+                SpiderState::Paused => {
+                    self.resume();
+                    Ok("Resumed".into())
+                }
+                state => Err(format!("Nothing to resume: the crawl is {}", state.label().to_lowercase())),
+            },
             Command::Stop => {
                 self.stop();
                 Ok("Stopped".into())

@@ -150,7 +150,7 @@ impl Tools for Crawler {
                     }),
                     &["url", "code"],
                 ),
-                Effect::ReadOnly,
+                Effect::Edits,
             ),
             tool("crawl_clear", "Clear the crawl", "Stop the crawl and forget its results.", none(), Effect::Replaces),
             tool(
@@ -714,6 +714,9 @@ impl Crawler {
                 let deadline = Instant::now() + Duration::from_secs(MAX_WAIT);
                 while s.language_progress().is_some() && Instant::now() < deadline {
                     std::thread::sleep(Duration::from_millis(50));
+                }
+                if s.language_progress().is_some() {
+                    return Ok(json!(format!("Still checking after {MAX_WAIT} seconds; `language_errors` shows what is found so far")));
                 }
                 Ok(msg)
             }

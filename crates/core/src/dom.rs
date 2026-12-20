@@ -244,35 +244,48 @@ impl Dom {
     }
 
     fn write(&self, id: usize, s: &mut String) {
-        let n = &self.nodes[id];
-        if n.tag.is_empty() {
-            s.push_str(&escape(&n.text, false));
-            return;
+        // An explicit stack, not recursion, so a deeply nested page cannot overflow the thread's stack.
+        enum Step {
+            Open(usize),
+            Close(usize),
         }
-        s.push('<');
-        s.push_str(&n.tag);
-        for (k, v) in &n.attrs {
-            s.push(' ');
-            s.push_str(k);
-            if !v.is_empty() {
-                s.push_str("=\"");
-                s.push_str(&escape(v, true));
-                s.push('"');
+        let mut pending = vec![Step::Open(id)];
+        while let Some(step) = pending.pop() {
+            let id = match step {
+                Step::Open(id) => id,
+                Step::Close(id) => {
+                    s.push_str("</");
+                    s.push_str(&self.nodes[id].tag);
+                    s.push('>');
+                    continue;
+                }
+            };
+            let n = &self.nodes[id];
+            if n.tag.is_empty() {
+                s.push_str(&escape(&n.text, false));
+                continue;
             }
+            s.push('<');
+            s.push_str(&n.tag);
+            for (k, v) in &n.attrs {
+                s.push(' ');
+                s.push_str(k);
+                if !v.is_empty() {
+                    s.push_str("=\"");
+                    s.push_str(&escape(v, true));
+                    s.push('"');
+                }
+            }
+            s.push('>');
+            if VOID.contains(&n.tag.as_str()) {
+                continue;
+            }
+            if n.tag == "script" || n.tag == "style" {
+                s.push_str(&n.text);
+            }
+            pending.push(Step::Close(id));
+            pending.extend(n.children.iter().rev().map(|&c| Step::Open(c)));
         }
-        s.push('>');
-        if VOID.contains(&n.tag.as_str()) {
-            return;
-        }
-        if n.tag == "script" || n.tag == "style" {
-            s.push_str(&n.text);
-        }
-        for &c in &n.children {
-            self.write(c, s);
-        }
-        s.push_str("</");
-        s.push_str(&n.tag);
-        s.push('>');
     }
 
     /// Elements matching a CSS selector (a subset: type, `*`, `#id`, `.class`, attribute
@@ -988,5 +1001,15 @@ mod tests {
         let p = d.by_tag("p").next().unwrap();
         assert_eq!(d.outer_html(p), "<p class=\"x\">a &amp; <b>b</b><br></p>");
         assert_eq!(d.inner_html(p), "a &amp; <b>b</b><br>");
+    }
+
+    #[test]
+    fn outer_html_of_a_very_deep_chain_does_not_overflow_the_stack() {
+        let depth = 100_000;
+        let d = Dom::parse(&"<div>".repeat(depth));
+        let outer = d.by_tag("div").next().unwrap();
+        let out = d.outer_html(outer);
+        assert_eq!(out.len(), depth * "<div></div>".len());
+        assert!(out.starts_with("<div><div>") && out.ends_with("</div></div>"));
     }
 }

@@ -854,7 +854,8 @@ From a static reading of the original's robots.txt classes and settings. `crates
   covers only the directive it is written before, up to the next comma. Other agents' prefixes are ignored.
 - Unavailable After: the date of the `unavailable_after` directive has passed. It is read as ISO 8601
   or as day, month name and year; without a time the day's end counts, without a zone UTC.
-- Directives count for files that aren't HTML too, from their X-Robots-Tag.
+- Directives count for files that aren't HTML too, from their X-Robots-Tag. The Directives, Custom JavaScript, AI and
+  Validation tabs hold every internal URL that answered 2xx, whatever its type; the other page tabs hold HTML only.
 - A refresh header that names the page's own URL still counts as Redirected (estimated).
 
 ## Crawl and Store

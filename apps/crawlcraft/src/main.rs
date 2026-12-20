@@ -283,7 +283,7 @@ fn main() -> eframe::Result<()> {
                 let choices = crawlcraft_core::segments::Pick::choices(&shell.session.config().segments);
                 match choices.iter().find(|(_, n)| n.eq_ignore_ascii_case(&name)) {
                     Some((pick, _)) => shell.run(crawlcraft_engine::Command::ShowSegment(*pick)),
-                    None => shell.message = Some((format!("There is no segment {name}"), true)),
+                    None => shell.message = Some((crawlcraft_ui_egui::i18n::tr_args("There is no segment {0}", &[&name]), true)),
                 }
             }
             if let Some(a) = menu_action {
@@ -296,7 +296,7 @@ fn main() -> eframe::Result<()> {
                 crawlcraft_ui_egui::list_mode::set_mode(&mut shell, crawlcraft_engine::CrawlMode::List);
                 match std::fs::read_to_string(&file) {
                     Ok(text) => crawlcraft_ui_egui::list_mode::crawl_text(&mut shell, text),
-                    Err(e) => shell.message = Some((format!("Couldn't read {}: {e}", file.display()), true)),
+                    Err(e) => shell.message = Some((crawlcraft_ui_egui::i18n::tr_args("Couldn't read {0}: {1}", &[&file.display().to_string(), &e.to_string()]), true)),
                 }
             }
             // On macOS the menus go in the system menu bar at the top of the screen.

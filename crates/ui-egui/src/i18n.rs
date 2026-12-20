@@ -283,4 +283,14 @@ mod tests {
     fn unknown_text_stays_english() {
         assert_eq!(tr_in(Lang::Turkish, "zz no such key zz"), "zz no such key zz");
     }
+
+    #[test]
+    fn startup_messages_are_in_the_catalogue() {
+        // The messages shown when `--segment` or `--list` cannot be used at startup.
+        for english in ["There is no segment {0}", "Couldn't read {0}: {1}"] {
+            let out = tr_in(Lang::Turkish, english);
+            assert_ne!(out, english);
+            assert!(out.contains("{0}"), "{out}");
+        }
+    }
 }

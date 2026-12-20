@@ -753,8 +753,9 @@ impl Session {
             s.end();
         }
         // A pause that the stop ends is over at the stop, as resume() would have it.
+        let ended = s.ended.unwrap_or_else(Instant::now);
         if let Some(p) = s.paused_at.take() {
-            s.paused_for += s.ended.unwrap_or_else(Instant::now).duration_since(p);
+            s.paused_for += ended.duration_since(p);
         }
         s.state = SpiderState::Idle;
         s.queue.clear();

@@ -461,7 +461,7 @@ mod tests {
     const HOST: &str = "example.com";
 
     impl Throttle {
-        fn lets(&self, host: &str, now: Instant) -> bool {
+        pub(crate) fn lets(&self, host: &str, now: Instant) -> bool {
             self.wake(host, now) == Wake::Now
         }
     }

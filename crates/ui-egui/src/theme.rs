@@ -459,11 +459,11 @@ impl Palette {
         tab_hover: Color32::from_rgb(0xc8, 0xc8, 0xc8),
         header: Color32::from_rgb(0xec, 0xec, 0xec),
         surface: Color32::WHITE,
-        placeholder_text: Color32::from_rgb(0xbd, 0xbd, 0xbd),
+        placeholder_text: Color32::from_rgb(0x68, 0x68, 0x68),
         text: Color32::from_rgb(0x00, 0x00, 0x00),
         text_tab: Color32::from_rgb(0x33, 0x33, 0x33),
         text_muted: Color32::from_rgb(0x66, 0x66, 0x66),
-        text_prompt: Color32::from_rgb(0x7a, 0x7a, 0x7a),
+        text_prompt: Color32::from_rgb(0x66, 0x66, 0x66),
         text_disabled: Color32::from_rgb(0xa2, 0xa2, 0xa2),
         text_on_accent: Color32::WHITE,
         link_blue: Color32::from_rgb(0x1a, 0x0d, 0xab),
@@ -475,7 +475,7 @@ impl Palette {
         toolbar_control_hover: Color32::from_rgb(0x3e, 0x3e, 0x3e),
         toolbar_disabled: Color32::from_rgb(0x3b, 0x3b, 0x3b),
         toolbar_disabled_text: Color32::from_rgb(0x8a, 0x8a, 0x8a),
-        toolbar_prompt: Color32::from_rgb(0xcc, 0xcc, 0xcc),
+        toolbar_prompt: Color32::from_rgb(0xf0, 0xf0, 0xf0),
         toolbar_separator: Color32::from_rgb(0x3c, 0x3c, 0x3c),
     };
 
@@ -483,7 +483,7 @@ impl Palette {
         icon: Color32::from_rgb(0xb4, 0xb4, 0xb8),
         border_strong: Color32::from_rgb(0x5c, 0x5c, 0x60),
         border_faint: Color32::from_rgb(0x38, 0x38, 0x3b),
-        danger: Color32::from_rgb(0xe0, 0x55, 0x55),
+        danger: Color32::from_rgb(0xe8, 0x6a, 0x6a),
         orange: Color32::from_rgb(0xff, 0xbc, 0x2b),
         info_blue: Color32::from_rgb(0x8a, 0x96, 0xd6),
         mid_grey: Color32::from_rgb(0x8c, 0x8c, 0x8c),
@@ -530,7 +530,7 @@ impl Palette {
         tab_hover: Color32::from_rgb(0x3b, 0x3b, 0x3e),
         header: Color32::from_rgb(0x2a, 0x2a, 0x2d),
         surface: Color32::from_rgb(0x1c, 0x1c, 0x1e),
-        placeholder_text: Color32::from_rgb(0x6a, 0x6a, 0x6e),
+        placeholder_text: Color32::from_rgb(0x86, 0x86, 0x8a),
         text: Color32::from_rgb(0xe6, 0xe6, 0xe6),
         text_tab: Color32::from_rgb(0xd2, 0xd2, 0xd2),
         text_muted: Color32::from_rgb(0x9e, 0x9e, 0xa2),
@@ -592,6 +592,27 @@ mod tests {
                     assert!(contrast(p.text, chosen) >= 4.5, "{name}: text on a chosen {what} row, hue {hue}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn prompt_and_placeholder_text_stays_readable_in_both_themes() {
+        for (name, p) in [("light", Palette::LIGHT), ("dark", Palette::DARK)] {
+            assert!(contrast(p.toolbar_prompt, p.toolbar_field) >= 4.5, "{name}: toolbar prompt on the unfocused field");
+            for (what, bg) in [("status bar", p.status_bar), ("background", p.background), ("surface", p.surface), ("chart data", p.chart_data)] {
+                assert!(contrast(p.text_prompt, bg) >= 4.5, "{name}: prompt text on {what}");
+            }
+            for (what, bg) in [("surface", p.surface), ("chart data", p.chart_data)] {
+                assert!(contrast(p.placeholder_text, bg) >= 4.5, "{name}: placeholder text on {what}");
+            }
+        }
+    }
+
+    #[test]
+    fn dark_error_text_stays_readable_on_dark_fills() {
+        let p = Palette::DARK;
+        for (what, bg) in [("status bar", p.status_bar), ("dialog page", p.dialog_page)] {
+            assert!(contrast(p.danger, bg) >= 4.5, "dark: danger text on {what}");
         }
     }
 

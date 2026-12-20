@@ -2122,6 +2122,38 @@ mod tests {
     }
 
     #[test]
+    fn a_reopened_crawl_counts_its_depth_limit_from_what_it_holds() {
+        use crawlcraft_core::config::Limit;
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.urls_per_depth = Limit { on: true, value: 1 };
+        s.set_config(c.clone());
+        let mut r = PageRecord::new("https://a.test/deep".into(), true, 2);
+        (r.status_code, r.content_type) = (200, "text/html".into());
+        s.lock().data.records.push(r);
+        s.lock().take_settings().expect("the settings compile");
+        let mut g = s.lock();
+        let (page, new) = (Url::parse("https://a.test/page").expect("url"), Url::parse("https://a.test/new").expect("url"));
+        assert!(within_limits(&mut g, &page, "https://a.test/page", 1, &c), "depth 1 is under the limit");
+        assert!(!within_limits(&mut g, &new, "https://a.test/new", 2, &c), "depth 2 is already full");
+    }
+
+    #[test]
+    fn a_crawl_runs_the_analysis_its_settings_had_when_it_started() {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.crawl_analysis.auto = false;
+        s.set_config(c.clone());
+        begin(&mut s.lock(), CrawlMode::Spider, &Url::parse("https://a.test/").expect("url")).expect("the crawl starts");
+        s.lock().data.records.push(PageRecord::new("https://a.test/".into(), true, 0));
+        c.crawl_analysis.auto = true;
+        s.set_config(c);
+        s.lock().end();
+        assert!(s.lock().ended.is_some());
+        assert!(!s.analysed(), "a setting switched on mid-crawl waits for the next crawl");
+    }
+
+    #[test]
     fn a_soft_404_says_so_in_a_heading_a_short_text_or_its_address() {
         let phrases = crawlcraft_core::config::default_soft_404_phrases();
         let soft = |address: &str, body: &str| {
@@ -2156,37 +2188,5 @@ mod tests {
         s.set_config(c);
         assert_eq!(over(&mut s), 1);
         assert_ne!(s.view_generation(), before, "so the tables filter again too");
-    }
-
-    #[test]
-    fn a_reopened_crawl_counts_its_depth_limit_from_what_it_holds() {
-        use crawlcraft_core::config::Limit;
-        let mut s = Session::default();
-        let mut c = s.config();
-        c.urls_per_depth = Limit { on: true, value: 1 };
-        s.set_config(c.clone());
-        let mut r = PageRecord::new("https://a.test/deep".into(), true, 2);
-        (r.status_code, r.content_type) = (200, "text/html".into());
-        s.lock().data.records.push(r);
-        s.lock().take_settings().expect("the settings compile");
-        let mut g = s.lock();
-        let (page, new) = (Url::parse("https://a.test/page").expect("url"), Url::parse("https://a.test/new").expect("url"));
-        assert!(within_limits(&mut g, &page, "https://a.test/page", 1, &c), "depth 1 is under the limit");
-        assert!(!within_limits(&mut g, &new, "https://a.test/new", 2, &c), "depth 2 is already full");
-    }
-
-    #[test]
-    fn a_crawl_runs_the_analysis_its_settings_had_when_it_started() {
-        let mut s = Session::default();
-        let mut c = s.config();
-        c.crawl_analysis.auto = false;
-        s.set_config(c.clone());
-        begin(&mut s.lock(), CrawlMode::Spider, &Url::parse("https://a.test/").expect("url")).expect("the crawl starts");
-        s.lock().data.records.push(PageRecord::new("https://a.test/".into(), true, 0));
-        c.crawl_analysis.auto = true;
-        s.set_config(c);
-        s.lock().end();
-        assert!(s.lock().ended.is_some());
-        assert!(!s.analysed(), "a setting switched on mid-crawl waits for the next crawl");
     }
 }

@@ -1737,7 +1737,7 @@ fn response_kind(k: Resp, r: &PageRecord, a: &Analysis) -> bool {
         Resp::Success => (200..300).contains(&r.status_code),
         Resp::Redirection => (300..400).contains(&r.status_code),
         Resp::MetaRefresh => r.meta_refresh.as_deref().is_some_and(refresh_url) && !(a.options.respect_self_refresh && refreshes_itself(r)),
-        Resp::HttpRefresh => r.http_refresh().is_some(),
+        Resp::HttpRefresh => r.header_lines("refresh").any(refresh_url),
         Resp::RedirectChain => a.flags_of(&r.address).redirect_chain,
         Resp::RedirectLoop => a.flags_of(&r.address).redirect_loop,
         Resp::ClientError => (400..500).contains(&r.status_code),

@@ -2026,11 +2026,11 @@ fn enqueue(s: &mut Shared, found: Found<'_>, config: &CrawlConfig, start: &Url) 
     if too_deep {
         return;
     }
-    if internal && !within_limits(s, u, &key, depth, config) {
-        return;
-    }
     let in_scope = rules.in_scope(start, u);
     if internal && !in_scope && kind == LinkKind::Hyperlink && !config.check_outside_folder {
+        return;
+    }
+    if internal && !within_limits(s, u, &key, depth, config) {
         return;
     }
     let explore = internal && in_scope && (kind == LinkKind::Iframe || !kind.is_resource());
@@ -2141,5 +2141,24 @@ mod tests {
         s.set_config(c);
         assert_eq!(over(&mut s), 1);
         assert_ne!(s.view_generation(), before, "so the tables filter again too");
+    }
+
+    #[test]
+    fn a_link_outside_the_folder_does_not_use_up_a_depth_limit() {
+        use crawlcraft_core::config::Limit;
+        let c = CrawlConfig {
+            check_outside_folder: false,
+            crawl_outside_folder: false,
+            urls_per_depth: Limit { on: true, value: 1 },
+            ..CrawlConfig::default()
+        };
+        let mut s = Shared::new(c.clone());
+        s.rules = Arc::new(UrlRules::compile(&c).expect("rules"));
+        let start = Url::parse("https://a.test/blog/").expect("url");
+        let other = Url::parse("https://a.test/other/x").expect("url");
+        let blog = Url::parse("https://a.test/blog/y").expect("url");
+        enqueue(&mut s, Found { url: &other, kind: LinkKind::Hyperlink, follow: true, depth: 1, hops: 0 }, &c, &start);
+        enqueue(&mut s, Found { url: &blog, kind: LinkKind::Hyperlink, follow: true, depth: 1, hops: 0 }, &c, &start);
+        assert!(s.seen.contains(&urls::key(&blog)), "a link outside the folder must not take the slot");
     }
 }

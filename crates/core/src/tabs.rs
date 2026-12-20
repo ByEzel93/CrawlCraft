@@ -75,6 +75,7 @@ impl TabId {
             TabId::JavaScript => c.render.mode == crate::Rendering::JavaScript,
             TabId::StructuredData => c.structured.on(),
             TabId::Sitemaps => c.crawl_sitemaps,
+            TabId::Analytics => c.analytics.enabled,
             TabId::PageSpeed => c.pagespeed.enabled,
             TabId::Ai => !c.ai.prompts.is_empty(),
             TabId::CustomSearch => !c.custom_searches.is_empty(),
@@ -208,7 +209,7 @@ impl TabId {
 
     /// Tabs this version doesn't analyse yet: they say so instead of showing an empty table.
     pub fn supported(self) -> bool {
-        !matches!(self, TabId::Dashboard | TabId::Analytics | TabId::SearchConsole | TabId::LinkMetrics)
+        !matches!(self, TabId::Dashboard | TabId::SearchConsole | TabId::LinkMetrics)
     }
 
     pub fn filters(self) -> Vec<FilterId> {
@@ -397,6 +398,7 @@ impl TabId {
                 F::JsWarnings,
                 F::ChromeIssues,
             ],
+            TabId::Analytics => vec![F::All, F::Visited, F::HighBounceRate, F::NoAnalytics, F::NonIndexableVisited, F::OrphanUrls],
             TabId::PageSpeed => std::iter::once(F::All).chain(Audit::ALL.into_iter().map(F::PageSpeed)).collect(),
             TabId::Accessibility => {
                 let mut v = vec![F::All];
@@ -527,6 +529,7 @@ impl TabId {
             TabId::Mobile | TabId::Accessibility | TabId::JavaScript | TabId::CustomSearch | TabId::CustomExtraction => {
                 crawled_html && (200..300).contains(&r.status_code)
             }
+            TabId::Analytics => crawled_html,
             TabId::PageSpeed => r.pagespeed.is_some(),
             TabId::Sitemaps => r.internal && ((r.is_html() && r.status_code > 0) || r.sitemap_entries.is_some()),
             _ => false,
@@ -649,6 +652,11 @@ pub enum FilterId {
     NotInSitemap,
     OrphanUrls,
     NonIndexableInSitemap,
+    /// What Google Analytics says of a page.
+    Visited,
+    HighBounceRate,
+    NoAnalytics,
+    NonIndexableVisited,
     InMultipleSitemaps,
     SitemapOver50k,
     SitemapOver50Mb,
@@ -975,6 +983,10 @@ impl FilterId {
             F::InSitemap => "URLs in Sitemap".into(),
             F::NotInSitemap => "URLs not in Sitemap".into(),
             F::OrphanUrls => "Orphan URLs".into(),
+            F::Visited => "Sessions Above 0".into(),
+            F::HighBounceRate => "Bounce Rate Above 70%".into(),
+            F::NoAnalytics => "No GA Data".into(),
+            F::NonIndexableVisited => "Non-Indexable with GA Data".into(),
             F::NonIndexableInSitemap => "Non-Indexable URLs in Sitemap".into(),
             F::InMultipleSitemaps => "URLs in Multiple Sitemaps".into(),
             F::SitemapOver50k => "XML Sitemap with over 50k URLs".into(),
@@ -1156,6 +1168,8 @@ pub struct Analysis {
     /// A page was rendered, and the PageSpeed API was asked about one.
     pub(crate) rendered: bool,
     pub(crate) speed_read: bool,
+    /// Google Analytics gave numbers for some page.
+    pub visits_read: bool,
     /// What the crawl asked the on-page checks to leave out (see [`AnalysisOptions`]).
     pub options: AnalysisOptions,
 }
@@ -1181,6 +1195,8 @@ pub struct AnalysisOptions {
     pub max_redirects: u32,
     /// The PageSpeed tab's columns.
     pub pagespeed_metrics: Vec<Metric>,
+    /// The Analytics tab's columns.
+    pub analytics_metrics: Vec<crate::analytics::Metric>,
 }
 
 impl Default for AnalysisOptions {
@@ -1195,6 +1211,7 @@ impl Default for AnalysisOptions {
             steps: Step::ALL.into(),
             max_redirects: 10,
             pagespeed_metrics: crate::pagespeed::PageSpeedConfig::default().metrics,
+            analytics_metrics: crate::analytics::AnalyticsConfig::default().chosen(),
         }
     }
 }
@@ -1211,6 +1228,7 @@ impl From<&crate::CrawlConfig> for AnalysisOptions {
             steps: Step::ALL.into(),
             max_redirects: c.max_redirects,
             pagespeed_metrics: c.pagespeed.metrics.clone(),
+            analytics_metrics: c.analytics.chosen(),
         }
     }
 }
@@ -1555,6 +1573,7 @@ pub fn holds(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thr
         TabId::Hreflang => hreflang(filter, r, &a.flags_of(&r.address)),
         TabId::Links => links_filter(filter, r, &a.flags_of(&r.address), t),
         TabId::StructuredData => structured(filter, r),
+        TabId::Analytics => analytics(filter, r, a),
         TabId::PageSpeed => matches!(filter, FilterId::PageSpeed(x) if r.pagespeed.as_ref().is_some_and(|p| p.failed.contains(&x))),
         TabId::Sitemaps => sitemap_filter(filter, r, a),
         _ => false,
@@ -1645,6 +1664,21 @@ fn structured(f: FilterId, r: &PageRecord) -> bool {
         F::MicrodataUrls => d.microdata > 0,
         F::JsonLdUrls => d.jsonld > 0,
         F::RdfaUrls => d.rdfa > 0,
+        _ => false,
+    }
+}
+
+fn analytics(f: FilterId, r: &PageRecord, a: &Analysis) -> bool {
+    use FilterId as F;
+    let Some(n) = &r.analytics else {
+        // Until Analytics has answered, nothing is known to be missing.
+        return f == F::NoAnalytics && a.visits_read;
+    };
+    match f {
+        F::Visited => n.visited(),
+        F::HighBounceRate => n.bounces(),
+        F::NonIndexableVisited => r.indexability == Indexability::NonIndexable,
+        F::OrphanUrls => a.flags_of(&r.address).hyperlink_inlinks == 0 && r.crawl_depth > 0,
         _ => false,
     }
 }

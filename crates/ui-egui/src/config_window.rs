@@ -51,6 +51,7 @@ pub enum Page {
     LinkPositions,
     CustomJavaScript,
     ApiAccess,
+    AnalyticsApi,
     PageSpeedApi,
     Ai,
     Authentication,
@@ -76,7 +77,7 @@ pub const TREE: &[(Page, &[Page])] = &[
     (P::UserAgent, &[]),
     (P::HttpHeader, &[]),
     (P::Custom, &[P::CustomSearch, P::CustomExtraction, P::LinkPositions, P::CustomJavaScript]),
-    (P::ApiAccess, &[P::PageSpeedApi, P::Ai]),
+    (P::ApiAccess, &[P::AnalyticsApi, P::PageSpeedApi, P::Ai]),
     (P::Authentication, &[P::StandardsAuth, P::FormsAuth, P::Profiles]),
     (P::Segments, &[]),
     (P::CrawlAnalysis, &[]),
@@ -121,6 +122,7 @@ impl Page {
             P::LinkPositions => "Custom Link Positions",
             P::CustomJavaScript => "Custom JavaScript",
             P::ApiAccess => "API Access",
+            P::AnalyticsApi => "Google Analytics 4",
             P::PageSpeedApi => "PageSpeed",
             P::Ai => "AI",
             P::Authentication => "Authentication",
@@ -180,6 +182,7 @@ impl Page {
             }
             P::ApiAccess => "Add what other services know about the crawled pages.",
             P::Ai => "Have a language model read the crawled pages and answer your own prompts about them. Answers show in the AI tab.",
+            P::AnalyticsApi => "Add the visits, engagement and revenue Google Analytics counted for each page. Results show in the Analytics tab.",
             P::PageSpeedApi => "Have Google's PageSpeed Insights API test the crawled pages. Results show in the PageSpeed tab.",
             P::Speed => "How many requests run at once, and how many a second at most.",
             P::UserAgent => "The user-agent sent with each request, and the one robots.txt is read for.",
@@ -202,7 +205,7 @@ impl Page {
     /// how its results are read.
     fn while_loaded(self) -> Editable {
         match self {
-            P::Speed | P::Duplicates | P::Embeddings | P::Segments | P::CrawlAnalysis | P::PageSpeedApi | P::Ai => Editable::All,
+            P::Speed | P::Duplicates | P::Embeddings | P::Segments | P::CrawlAnalysis | P::AnalyticsApi | P::PageSpeedApi | P::Ai => Editable::All,
             P::Preferences | P::Advanced => Editable::Some,
             _ => Editable::None,
         }
@@ -305,6 +308,7 @@ impl Page {
             P::Duplicates => &["duplicates"],
             P::Embeddings => &["embeddings"],
             P::CrawlAnalysis => &["crawl_analysis"],
+            P::AnalyticsApi => &["analytics"],
             P::PageSpeedApi => &["pagespeed"],
             P::Ai => &["ai"],
             P::Segments => &["segments"],
@@ -364,6 +368,7 @@ pub struct State {
     /// Custom Search's Bulk Add form, when open.
     pub bulk_search: Option<crate::custom_window::Bulk>,
     pub ai: crate::ai_panes::State,
+    pub analytics: crate::google_analytics::State,
     pub pagespeed: crate::pagespeed::State,
     pub robots: crate::robots_window::Editing,
     pub spelling: crate::spelling_window::State,
@@ -423,6 +428,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_ui.snippet_trial = Default::default();
     shell.config_ui.ai = Default::default();
     shell.config_ui.bulk_search = None;
+    shell.config_ui.analytics = crate::google_analytics::State::new(shell.session.analytics_quota());
     shell.config_ui.pagespeed = Default::default();
     shell.config_ui.robots = Default::default();
     shell.config_ui.spelling = Default::default();

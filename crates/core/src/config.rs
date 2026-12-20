@@ -406,6 +406,20 @@ pub struct ApiAccess {
     pub pagespeed_endpoint: Option<String>,
     /// The AI providers' keys.
     pub ai_keys: std::collections::BTreeMap<crate::ai::Provider, Secret>,
+    pub google: GoogleAccess,
+}
+
+/// The connection to a person's Google account. Google asks the person in the browser, for the app
+/// the client id stands for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GoogleAccess {
+    /// The app registered with Google, when it isn't the one this version comes with.
+    pub client_id: String,
+    pub client_secret: Secret,
+    /// What Google gave for reading the person's Analytics; it gets a new pass for every hour.
+    pub analytics: Secret,
+    /// Where Google's services are, when not at Google (the tests' own server).
+    pub endpoint: Option<String>,
 }
 
 /// An HTTP proxy every request goes through. The password is kept in memory only.
@@ -737,6 +751,8 @@ pub struct CrawlConfig {
     /// Hosts (or URL prefixes) treated as internal, such as a site's CDN.
     pub cdns: Vec<String>,
     pub pagespeed: crate::pagespeed::PageSpeedConfig,
+    /// Configuration › API Access › Google Analytics 4.
+    pub analytics: crate::analytics::AnalyticsConfig,
     pub ai: crate::ai::AiConfig,
     #[serde(skip)]
     pub apis: ApiAccess,
@@ -1054,6 +1070,7 @@ impl Default for CrawlConfig {
             rewrite: UrlRewrite::default(),
             cdns: Vec::new(),
             pagespeed: Default::default(),
+            analytics: Default::default(),
             ai: Default::default(),
             apis: ApiAccess::default(),
             auth: Authentication::default(),
@@ -1255,14 +1272,16 @@ mod tests {
         let mut c = CrawlConfig::default();
         c.exclude.push(".*\\?sort=.*".into());
         c.depth_limit = Limit { on: true, value: 3 };
-        c.auth.credentials.push(Credential { target: "a.test".into(), username: "u".into(), password: "secret".into() });
-        c.apis.pagespeed_key = Secret("secret".into());
-        c.apis.ai_keys.insert(crate::ai::Provider::OpenAi, Secret("secret".into()));
-        c.ai.openai.headers.push(("Authorization".into(), "Bearer secret".into()));
-        c.http_headers = [("Authorization", "Bearer secret"), ("X-Api-Key", "secret"), ("Accept-Language", "tr")].map(|(k, v)| (k.into(), v.into())).into();
+        c.auth.credentials.push(Credential { target: "a.test".into(), username: "u".into(), password: "swordfish".into() });
+        c.apis.pagespeed_key = Secret("swordfish".into());
+        c.apis.ai_keys.insert(crate::ai::Provider::OpenAi, Secret("swordfish".into()));
+        (c.apis.google.client_secret, c.apis.google.analytics) = (Secret("swordfish".into()), Secret("swordfish".into()));
+        c.ai.openai.headers.push(("Authorization".into(), "Bearer swordfish".into()));
+        c.http_headers =
+            [("Authorization", "Bearer swordfish"), ("X-Api-Key", "swordfish"), ("Accept-Language", "tr")].map(|(k, v)| (k.into(), v.into())).into();
         let json = c.to_json();
-        assert!(!json.contains("secret"));
-        assert!(!format!("{:?}", c.apis).contains("secret"), "nor in a log");
+        assert!(!json.contains("swordfish"));
+        assert!(!format!("{:?}", c.apis).contains("swordfish"), "nor in a log");
         let back = CrawlConfig::from_json(&json).expect("reads back");
         assert_eq!(back.exclude, c.exclude);
         assert_eq!(back.depth_limit, c.depth_limit);

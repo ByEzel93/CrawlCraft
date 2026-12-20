@@ -2379,3 +2379,170 @@ fn pause_and_resume_say_so_when_they_change_nothing() {
     assert!(s.dispatch(Command::Pause).is_err(), "an idle crawl has nothing to pause");
     assert!(s.dispatch(Command::Resume).is_err(), "an idle crawl has nothing to resume");
 }
+
+/// Google's sign-in, its list of properties and its numbers, for the site at `host`. The first pass
+/// it gives is already over. Every body it was sent is kept.
+fn serve_google(host: String, asked: std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>) -> String {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        let mut passes = 0;
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let head: Vec<String> = (&mut reader).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
+            let value = |name: &str| head.iter().find_map(|l| l.to_ascii_lowercase().strip_prefix(name).map(|v| v.trim().to_string()));
+            let mut body = vec![0; value("content-length:").and_then(|n| n.parse().ok()).unwrap_or(0)];
+            let _ = reader.read_exact(&mut body);
+            let path = head.first().and_then(|l| l.split(' ').nth(1)).unwrap_or_default();
+            let allowed = passes > 1 && value("authorization:") == Some(format!("bearer pass{passes}"));
+            let (status, answer) = if path == "/oauth2.googleapis.com/token" {
+                let form = String::from_utf8_lossy(&body);
+                if form.contains("code=fine") && form.contains("code_verifier=") && form.contains("grant_type=authorization_code") {
+                    ("200 OK", json!({"access_token": "unused", "refresh_token": "lasting"}))
+                } else if form.contains("refresh_token=lasting") && form.contains("client_id=app") {
+                    passes += 1;
+                    ("200 OK", json!({"access_token": format!("pass{passes}"), "expires_in": 3600}))
+                } else {
+                    ("400 Bad Request", json!({"error": "invalid_grant"}))
+                }
+            } else if !allowed {
+                ("401 Unauthorized", json!({"error": {"message": "Over"}}))
+            } else if path.starts_with("/analyticsadmin.googleapis.com/v1beta/accountSummaries?") {
+                let (name, next) = if path.contains("pageToken=more") { ("Second", "") } else { ("First", "more") };
+                let property = json!({"property": format!("properties/{}", name.len()), "displayName": format!("{name} site")});
+                ("200 OK", json!({"accountSummaries": [{"displayName": name, "propertySummaries": [property]}], "nextPageToken": next}))
+            } else if path.starts_with("/analyticsadmin.googleapis.com/v1beta/properties/6/dataStreams?") {
+                let web = json!({"name": "properties/6/dataStreams/1", "type": "WEB_DATA_STREAM", "displayName": "Web", "webStreamData": {"defaultUri": "https://a.test"}});
+                ("200 OK", json!({"dataStreams": [{"name": "properties/6/dataStreams/2", "type": "IOS_APP_DATA_STREAM"}, web]}))
+            } else if path == "/analyticsdata.googleapis.com/v1beta/properties/6:runReport" {
+                let ask: Value = serde_json::from_slice(&body).unwrap_or_default();
+                let pages = [(host.as_str(), "/", "9", "0.25"), (&host, "/unlinked", "4", "0.9"), ("shop.test", "/cart", "2", "0.1")];
+                let cell = |id: &str, (_, _, sessions, bounce): (&str, &str, &str, &str)| match id {
+                    "sessions" => sessions.to_string(),
+                    "bounceRate" => bounce.to_string(),
+                    _ => "1".to_string(),
+                };
+                let names: Vec<&str> = ask["metrics"].as_array().into_iter().flatten().filter_map(|m| m["name"].as_str()).collect();
+                let from = ask["offset"].as_u64().unwrap_or(0) as usize;
+                // One row an answer, so that there is more to ask for.
+                let rows: Vec<Value> = pages
+                    .iter()
+                    .skip(from)
+                    .take(1)
+                    .map(|p| json!({"dimensionValues": [{"value": p.0}, {"value": p.1}], "metricValues": names.iter().map(|id| json!({"value": cell(id, *p)})).collect::<Vec<_>>()}))
+                    .collect();
+                asked.lock().expect("lock").push(ask);
+                (
+                    "200 OK",
+                    json!({"rowCount": pages.len(), "rows": rows, "propertyQuota": {"tokensPerDay": {"remaining": 100}, "tokensPerProjectPerHour": {"remaining": 10}}}),
+                )
+            } else {
+                ("404 Not Found", json!({"error": {"message": path}}))
+            };
+            let (mut s, answer) = (&stream, answer.to_string());
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn analytics_numbers_join_the_crawl_and_bring_pages_no_link_leads_to() {
+    use crawlcraft_core::analytics::Metric;
+    use crawlcraft_core::config::Secret;
+    use crawlcraft_core::{FilterId, TabId};
+    use crawlcraft_engine::analytics;
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><title>Home</title></head><body><a href="/quiet">q</a></body></html>"#.into(),
+        _ => "<html><head><title>Other</title></head><body>x</body></html>".into(),
+    });
+    let asked = std::sync::Arc::default();
+    let mut s = Session::default();
+    let mut c = s.config();
+    (c.apis.google.client_id, c.apis.google.analytics) = ("app".into(), Secret("gone".into()));
+    c.apis.google.endpoint = Some(serve_google(base.replace("http://", ""), std::sync::Arc::clone(&asked)));
+    assert_eq!(analytics::owners(&c), Err(crawlcraft_engine::google::SIGNED_OUT.into()));
+    // The browser comes back with a code, which buys the lasting permission.
+    let sign_in = analytics::sign_in(&c).expect("sign in");
+    let given =
+        |name: &str| url::Url::parse(&sign_in.url).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned())).expect("parameter");
+    assert!(given("scope").ends_with("analytics.readonly"));
+    let (back, state) = (given("redirect_uri").replace("http://", ""), given("state"));
+    let browser = std::thread::spawn(move || {
+        use std::io::Read;
+        let mut s = std::net::TcpStream::connect(back).expect("connect");
+        write!(s, "GET /?state={state}&code=fine HTTP/1.1\r\n\r\n").expect("write");
+        let mut page = String::new();
+        let _ = s.read_to_string(&mut page);
+        page
+    });
+    let lasting = sign_in.wait(&c, "You can close this page.", &std::sync::atomic::AtomicBool::new(false)).expect("permission");
+    assert!(browser.join().expect("browser").contains("You can close this page."));
+    c.apis.google.analytics = Secret(lasting);
+    let owners = analytics::owners(&c).expect("owners");
+    assert_eq!(owners.iter().map(|o| o.title.as_str()).collect::<Vec<_>>(), ["First", "Second"], "both pages of the list");
+    let web = analytics::Stream { id: "properties/6/dataStreams/1".into(), title: "Web".into(), address: "https://a.test".into() };
+    assert_eq!(analytics::streams(&c, "properties/6"), Ok(vec![web]), "apps have no pages");
+    assert!(analytics::streams(&c, "properties/6/../x").is_err());
+    assert!(analytics::find(&c, "7").is_err());
+    c.analytics.property = analytics::find(&c, "Second site").expect("property");
+
+    (c.analytics.enabled, c.analytics.crawl_new) = (true, true);
+    c.analytics.metrics.push(Metric::from_id("bounceRate").expect("metric"));
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let progress = s.analytics_progress();
+    assert_eq!((progress.failed, progress.halted), (0, None));
+    assert_eq!(s.analytics_quota().map(|q| (q.day, q.hour)), Some((100, 10)));
+    let sessions = |s: &Session, path: &str| {
+        let id = Metric::from_id("sessions").expect("metric");
+        s.with_data(|d| d.get(&format!("{base}{path}")).map(|r| r.analytics.as_ref().and_then(|n| n.value(id))))
+    };
+    assert_eq!((sessions(&s, "/"), sessions(&s, "/quiet"), sessions(&s, "/unlinked")), (Some(Some(9.0)), Some(None), Some(Some(4.0))));
+    s.dispatch(Command::Analyse).expect("analyse");
+    let a = s.analysis();
+    let shown = |filter| {
+        let t = c.thresholds;
+        s.with_data(|d| {
+            d.records
+                .iter()
+                .filter(|r| crawlcraft_core::tabs::matches(TabId::Analytics, filter, r, &a, &t))
+                .map(|r| r.address.replace(&base, ""))
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(shown(FilterId::Visited).len(), 2);
+    assert_eq!(shown(FilterId::HighBounceRate), ["/unlinked"]);
+    assert_eq!(shown(FilterId::NoAnalytics), ["/quiet"]);
+    assert_eq!(shown(FilterId::OrphanUrls), ["/unlinked"]);
+
+    // The report names where each comes from; a page that wasn't crawled is listed too, also after saving.
+    let report = std::env::temp_dir().join(format!("crawlcraft-orphans-{}.csv", std::process::id()));
+    let orphans = |s: &mut Session| {
+        s.dispatch(Command::ExportReport(crawlcraft_engine::reports::Report::OrphanPages, report.clone())).expect("report");
+        let text = std::fs::read_to_string(&report).expect("read");
+        let _ = std::fs::remove_file(&report);
+        text
+    };
+    let rows = orphans(&mut s);
+    assert!(rows.contains(&format!("{base}/unlinked,GA4")) && rows.contains("shop.test/cart,GA4"), "{rows}");
+
+    // A saved crawl keeps the numbers, and one page can be asked about again.
+    let file = std::env::temp_dir().join(format!("crawlcraft-analytics-{}.crawlcraft", std::process::id()));
+    s.dispatch(Command::SaveCrawl(file.clone())).expect("save");
+    let mut again = Session::default();
+    again.dispatch(Command::OpenCrawl(file.clone())).expect("open");
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(sessions(&again, "/"), Some(Some(9.0)));
+    assert_eq!(orphans(&mut again), rows);
+    assert_eq!(again.dispatch(Command::RequestAnalytics(vec![])), Err(analytics::NOT_SIGNED_IN.into()), "a sign-in isn't saved");
+    let before = asked.lock().expect("lock").len();
+    s.dispatch(Command::RequestAnalytics(vec![format!("{base}/unlinked")])).expect("request");
+    s.wait(|_| {});
+    let last = asked.lock().expect("lock").get(before).cloned().expect("asked again");
+    assert!(last["dimensionFilter"].to_string().contains("/unlinked"), "{last}");
+    assert_eq!(sessions(&s, "/unlinked"), Some(Some(4.0)));
+}

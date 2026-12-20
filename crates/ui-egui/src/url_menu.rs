@@ -7,7 +7,7 @@ use std::sync::mpsc::Receiver;
 use crawlcraft_core::ai::Provider;
 use crawlcraft_core::url_tree;
 use crawlcraft_core::{Column, FilterId, TabId};
-use crawlcraft_engine::{Command, SpiderState, ai, pagespeed, reports};
+use crawlcraft_engine::{Command, SpiderState, ai, analytics, pagespeed, reports};
 use egui::{Context, Ui};
 
 use crate::i18n::{tr, tr_args};
@@ -173,10 +173,14 @@ fn request_api(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     let config = shell.session.config();
     let speed = pagespeed::not_ready(&config).is_none();
     let providers: Vec<Provider> = Provider::ALL.into_iter().filter(|p| ai::connected(&config, *p) && config.ai.prompts_of(*p).next().is_some()).collect();
-    if !speed && providers.is_empty() {
+    let visits = analytics::not_ready(&config).is_none();
+    if !speed && !visits && providers.is_empty() {
         return;
     }
     ui.menu_button(tr("Request API Data"), |ui| {
+        if visits && ui.button("Google Analytics 4").clicked() {
+            shell.run(Command::RequestAnalytics(urls.to_vec()));
+        }
         if speed && ui.button("PageSpeed Insights").clicked() {
             shell.run(Command::RequestPageSpeed(urls.to_vec()));
         }

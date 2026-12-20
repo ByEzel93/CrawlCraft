@@ -18,12 +18,13 @@ pub enum Step {
     Links,
     Content,
     Sitemaps,
+    Analytics,
     Amp,
     Social,
 }
 
 impl Step {
-    pub const ALL: [Step; 10] = [
+    pub const ALL: [Step; 11] = [
         Step::LinkScore,
         Step::ResponseCodes,
         Step::Canonicals,
@@ -32,6 +33,7 @@ impl Step {
         Step::Links,
         Step::Content,
         Step::Sitemaps,
+        Step::Analytics,
         Step::Amp,
         Step::Social,
     ];
@@ -47,6 +49,7 @@ impl Step {
             Step::Links => TabId::Links.title(),
             Step::Content => TabId::Content.title(),
             Step::Sitemaps => TabId::Sitemaps.title(),
+            Step::Analytics => TabId::Analytics.title(),
             Step::Amp => TabId::Amp.title(),
             Step::Social => TabId::Social.title(),
         }
@@ -62,6 +65,7 @@ impl Step {
             Step::Links => "Finds pages deep in the site, and pages reached only through nofollow links or non-indexable pages.",
             Step::Content => "Finds pages with nearly the same content, and compares their embeddings.",
             Step::Sitemaps => "Compares the XML sitemaps with the crawl: orphan pages, missing pages and non-indexable ones.",
+            Step::Analytics => "Finds visited pages no page links to.",
             Step::Amp => "Finds AMP pages that fail, or that their main page doesn't name.",
             Step::Social => "Finds Open Graph and X Card images that fail or are too large.",
         }
@@ -78,6 +82,7 @@ impl Step {
             (TabId::Links, F::FollowNofollowInlinks | F::NofollowInlinksOnly | F::HighCrawlDepth | F::NonIndexableInlinksOnly) => Step::Links,
             (TabId::Content, F::NearDuplicates | F::SemanticallySimilar | F::LowRelevance) => Step::Content,
             (TabId::Sitemaps, F::InSitemap | F::NotInSitemap | F::OrphanUrls | F::NonIndexableInSitemap | F::InMultipleSitemaps) => Step::Sitemaps,
+            (TabId::Analytics, F::OrphanUrls) => Step::Analytics,
             (TabId::Amp, F::AmpNonOk | F::AmpMissingReturn) => Step::Amp,
             (TabId::Social, F::NonOkOgImage | F::OgImageOver5Mb | F::NonOkXImage | F::XImageOver5Mb) => Step::Social,
             _ => return None,

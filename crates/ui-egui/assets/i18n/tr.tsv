@@ -3155,3 +3155,163 @@ Background Colour	Arka Plan Rengi
 Text Colour	Metin Rengi
 Redraw	Yeniden Çiz
 Search Again	Yeniden Ara
+Please wait…	Lütfen bekleyin…
+Date Range	Tarih Aralığı
+Dimensions	Boyutlar
+Filters	Filtreler
+General	Genel
+Sign in with a Google account that can read the site's Google Analytics {} property. CrawlCraft only reads; the sign-in is kept until it quits.	Sitenin Google Analytics {} mülkünü okuyabilen bir Google hesabıyla oturum açın. CrawlCraft yalnızca okur; oturum, program kapanana kadar tutulur.
+API Usage	API Kullanımı
+Client ID	İstemci Kimliği
+Client Secret	İstemci Sırrı
+Create one for a desktop app in Google Cloud	Google Cloud'da masaüstü uygulaması için bir tane oluşturun
+Or set them in the environment variables {0} and {1}.	Ya da {0} ve {1} ortam değişkenlerine yazın.
+Waiting for you to sign in in the browser…	Tarayıcıda oturum açmanız bekleniyor…
+Open it again	Yeniden aç
+Sign In with Google	Google ile Oturum Aç
+Not Signed In	Oturum Açık Değil
+CrawlCraft is signed in. You can close this page.	CrawlCraft oturumu açıldı. Bu sayfayı kapatabilirsiniz.
+Signed In	Oturum Açık
+Sign Out	Oturumu Kapat
+Try Again	Yeniden Dene
+Select an Account	Hesap Seçin
+All Data Streams	Tüm Veri Akışları
+Data Stream	Veri Akışı
+Google gives each property a number of tokens for a day and for an hour. Each request uses some.	Google her mülke günlük ve saatlik belirli sayıda jeton verir. Her istek bunların bir kısmını kullanır.
+Daily Remaining	Günlük Kalan
+Hourly Remaining	Saatlik Kalan
+End Date	Bitiş Tarihi
+Year-month-day, such as {}-{}-{}.	Yıl-ay-gün, örneğin {}-{}-{}.
+Each metric is a column of the Analytics tab. Sessions can't be switched off: the pages are sorted by them.	Her metrik, Analytics sekmesinde bir sütundur. Oturumlar kapatılamaz: sayfalar ona göre sıralanır.
+Which page address each chosen metric is counted by: the page a visit began on, or every page it saw.	Seçilen her metriğin hangi sayfa adresine göre sayılacağı: ziyaretin başladığı sayfa ya da görülen her sayfa.
+Counts only the visits of one audience or one channel, such as organic search.	Yalnızca bir kitlenin ya da organik arama gibi bir kanalın ziyaretlerini sayar.
+Dimension Type	Boyut Türü
+Dimension Value	Boyut Değeri
+Match Trailing and Non-Trailing Slash URLs	Sonunda Eğik Çizgi Olan ve Olmayan URL'leri Eşleştir
+An address counts as the same page with and without a slash at its end.	Bir adres, sonunda eğik çizgi olsa da olmasa da aynı sayfa sayılır.
+Match Uppercase & Lowercase URLs	Büyük ve Küçük Harfli URL'leri Eşleştir
+Capital letters in an address make no difference.	Adresteki büyük harfler fark yaratmaz.
+Crawl New URLs Discovered in Google Analytics	Google Analytics'te Bulunan Yeni URL'leri Tara
+Pages with visits that no link leads to are crawled too, so that orphan pages show.	Ziyaret alan ama hiçbir bağlantının gitmediği sayfalar da taranır; böylece yetim sayfalar görünür.
+Limit Max Results	Sonuç Sayısını Sınırla
+Pages with the most sessions come first.	En çok oturumu olan sayfalar önce gelir.
+No Google client ID is set	Google istemci kimliği girilmemiş
+Google no longer accepts this sign-in. Sign in again.	Google bu oturumu artık kabul etmiyor. Yeniden oturum açın.
+The sign-in was refused in the browser	Oturum açma tarayıcıda reddedildi
+Nobody signed in within five minutes	Beş dakika içinde oturum açılmadı
+The system gave no random numbers	Sistem rastgele sayı üretemedi
+The sign-in couldn't start	Oturum açma başlatılamadı
+Google gave no lasting permission. Try again.	Google kalıcı izin vermedi. Yeniden deneyin.
+Google Analytics isn't signed in	Google Analytics'te oturum açılmamış
+No Google Analytics property is chosen	Google Analytics mülkü seçilmemiş
+This Google account has no Google Analytics accounts	Bu Google hesabının Google Analytics hesabı yok
+There are no crawled pages to ask Google Analytics about	Google Analytics'e sorulacak taranmış sayfa yok
+Asking Google Analytics: {}	Google Analytics'e gönderilecek istek: {}
+Ecommerce	E-ticaret
+Page / Screen	Sayfa / Ekran
+Publisher	Yayıncı
+Revenue	Gelir
+Session	Oturum
+User	Kullanıcı
+Add-to-carts	Sepete eklemeler
+Checkouts	Ödeme işlemleri
+Ecommerce purchases	E-ticaret satın almaları
+Item list clicks	Öğe listesi tıklamaları
+Item list click through rate	Öğe listesi tıklama oranı
+Item list views	Öğe listesi görüntülemeleri
+Item promotion click through rate	Öğe promosyonu tıklama oranı
+Item promotion clicks	Öğe promosyonu tıklamaları
+Item promotion views	Öğe promosyonu görüntülemeleri
+Item purchase quantity	Satın alınan öğe miktarı
+Item revenue	Öğe geliri
+Item views	Öğe görüntülemeleri
+Items added to cart	Sepete eklenen öğeler
+Items checked out	Ödemesine geçilen öğeler
+Items clicked in list	Listede tıklanan öğeler
+Items clicked in promotion	Promosyonda tıklanan öğeler
+Items viewed	Görüntülenen öğeler
+Items viewed in list	Listede görüntülenen öğeler
+Items viewed in promotion	Promosyonda görüntülenen öğeler
+Purchase revenue	Satın alma geliri
+Shipping amount	Kargo tutarı
+Tax amount	Vergi tutarı
+Transactions	İşlemler
+Transactions per purchaser	Alıcı başına işlem
+Key events	Önemli etkinlikler
+Event count	Etkinlik sayısı
+Event count per user	Kullanıcı başına etkinlik sayısı
+Event value	Etkinlik değeri
+Events per session	Oturum başına etkinlik
+Cart-to-view rate	Görüntülemeden sepete oranı
+Purchase-to-view rate	Görüntülemeden satın almaya oranı
+Purchaser rate	Alıcı oranı
+Total ad revenue	Toplam reklam geliri
+Views	Görüntülemeler
+Views per session	Oturum başına görüntüleme
+Publisher ad impressions	Yayıncı reklamı gösterimleri
+Publisher ad clicks	Yayıncı reklamı tıklamaları
+Ad unit exposure	Reklam birimi görünürlüğü
+Average purchase revenue	Ortalama satın alma geliri
+Average purchase revenue per user	Kullanıcı başına ortalama satın alma geliri
+Total revenue	Toplam gelir
+Average session duration	Ortalama oturum süresi
+Bounce rate	Hemen çıkma oranı
+Engaged sessions	Etkileşimli oturumlar
+Engagement rate	Etkileşim oranı
+Session key event rate	Oturum önemli etkinlik oranı
+Sessions	Oturumlar
+Sessions per user	Kullanıcı başına oturum
+Total users	Toplam kullanıcı
+New users	Yeni kullanıcılar
+{}-day active users	{} günlük etkin kullanıcılar
+Active users	Etkin kullanıcılar
+First-time purchaser rate	İlk kez satın alan oranı
+First time purchasers	İlk kez satın alanlar
+First-time purchasers per new user	Yeni kullanıcı başına ilk kez satın alan
+Total purchasers	Toplam alıcı
+User key event rate	Kullanıcı önemli etkinlik oranı
+User engagement	Kullanıcı etkileşimi
+Landing page + query string	Açılış sayfası + sorgu dizesi
+Landing page	Açılış sayfası
+Page path + query string	Sayfa yolu + sorgu dizesi
+Full page URL	Tam sayfa URL'si
+Direct	Doğrudan
+Organic Search	Organik Arama
+Paid Social	Ücretli Sosyal
+Organic Social	Organik Sosyal
+Email	E-posta
+Affiliates	Satış Ortakları
+Referral	Yönlendirme
+Paid Search	Ücretli Arama
+Display	Görüntülü Reklam
+Audience Name	Kitle Adı
+First User Default Channel Group	İlk Kullanıcı Varsayılan Kanal Grubu
+Session Default Channel Group	Oturum Varsayılan Kanal Grubu
+All Users	Tüm Kullanıcılar
+Purchasers	Satın Alanlar
+Yesterday	Dün
+Last week	Geçen hafta
+Last month	Geçen ay
+Past {} days	Son {} gün
+Past {} months	Son {} ay
+The date range can't be worked out	Tarih aralığı hesaplanamadı
+Start date is invalid	Başlangıç tarihi geçersiz
+End date is invalid	Bitiş tarihi geçersiz
+End date is before the start date	Bitiş tarihi başlangıç tarihinden önce
+Sessions Above {}	{} Üzeri Oturum
+Bounce Rate Above {}%	Hemen Çıkma Oranı %{} Üzeri
+No GA Data	GA Verisi Yok
+Non-Indexable with GA Data	GA Verisi Olan Dizinlenemeyen
+Finds visited pages no page links to.	Ziyaret alan ama hiçbir sayfanın bağlantı vermediği sayfaları bulur.
+Add the visits, engagement and revenue Google Analytics counted for each page. Results show in the Analytics tab.	Google Analytics'in her sayfa için saydığı ziyaretleri, etkileşimi ve geliri ekler. Sonuçlar Analytics sekmesinde görünür.
+Connect to Google in Configuration › API Access › Google Analytics {} to fill this tab.	Bu sekmeyi doldurmak için Yapılandırma › API Erişimi › Google Analytics {} sayfasından Google'a bağlanın.
+Ask Google Analytics about the crawled site	Taranan siteyi Google Analytics'e sor
+More than {}% of the visits that Google Analytics counted for these pages ended without the visitor doing anything.	Google Analytics'in bu sayfalar için saydığı ziyaretlerin %{}'inden fazlası, ziyaretçi hiçbir şey yapmadan bitmiş.
+Compare the page with what its visitors came for, and with how fast it loads. A page that answers a question at once can have a high rate and still be fine.	Sayfayı ziyaretçilerin ne için geldiğiyle ve yüklenme hızıyla karşılaştırın. Soruyu hemen yanıtlayan bir sayfada oran yüksek olabilir ve bu sorun değildir.
+Google Analytics gave no numbers for these pages in the chosen date range.	Google Analytics, seçilen tarih aralığında bu sayfalar için hiç veri vermedi.
+Check that the pages have the Analytics tag. If they do, nobody visited them: link to them from pages that are visited, or consider whether they are still needed.	Sayfalarda Analytics etiketi olduğunu kontrol edin. Etiket varsa sayfaları kimse ziyaret etmemiştir: ziyaret edilen sayfalardan bağlantı verin ya da sayfalara hâlâ gerek olup olmadığını düşünün.
+These pages can't be indexed, yet Google Analytics counted visits to them.	Bu sayfalar dizine eklenemiyor, ama Google Analytics bunlara ziyaret saymış.
+Find out where the visits come from. If people should find the page in search, make it indexable; if not, check that links and campaigns lead to the right page.	Ziyaretlerin nereden geldiğini bulun. Sayfa aramada bulunmalıysa dizinlenebilir yapın; bulunmamalıysa bağlantıların ve kampanyaların doğru sayfaya gittiğini kontrol edin.
+Google Analytics counted visits to these pages, but no crawled page links to them. They are found when Crawl New URLs Discovered in Google Analytics is on and Crawl Analysis has run.	Google Analytics bu sayfalara ziyaret saymış, ama taranan hiçbir sayfa bunlara bağlantı vermiyor. Google Analytics'te Bulunan Yeni URL'leri Tara açıksa ve Tarama Analizi çalıştıysa bulunurlar.
+Link to the pages that should rank from related ones. Keep those that shouldn't be found out of search with noindex, or remove them.	Sıralanması gereken sayfalara ilgili sayfalardan bağlantı verin. Bulunmaması gerekenleri noindex ile aramanın dışında tutun ya da kaldırın.
+Analytics Property	Analytics Mülkü

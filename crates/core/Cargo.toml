@@ -14,7 +14,7 @@ workspace = true
 similar = { workspace = true }
 url = { workspace = true }
 psl = { workspace = true }
-chrono = { version = "0.4.45", default-features = false, features = ["std", "now"] }
+chrono = { version = "0.4.45", default-features = false, features = ["std", "now", "serde"] }
 serde_json = { workspace = true }
 serde = { workspace = true }
 regex = { workspace = true }

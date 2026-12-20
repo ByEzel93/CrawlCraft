@@ -2,6 +2,7 @@
 //! the CLI and any automation all go through [`Session::dispatch`].
 
 pub mod ai;
+pub mod analytics;
 pub mod auth;
 pub mod bulk;
 mod cdp;
@@ -16,6 +17,7 @@ pub mod export;
 pub mod export_name;
 pub mod fetch;
 mod frontier;
+pub mod google;
 pub mod issues;
 pub mod library;
 pub mod links;

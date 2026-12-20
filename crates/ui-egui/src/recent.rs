@@ -43,8 +43,9 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 fn with<R>(f: impl FnOnce(&mut Lists) -> R) -> R {
     let mut guard = LISTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let lists = guard.get_or_insert_with(|| {
-        crate::i18n::settings_file("recent.json").and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    let lists = guard.get_or_insert_with(|| match crate::i18n::settings_file("recent.json") {
+        Some(p) => crate::saved_file::load_json(&p).0,
+        None => Lists::default(),
     });
     f(lists)
 }
@@ -73,10 +74,7 @@ pub fn add(list: List, item: &str) {
 
 fn save(text: &str) {
     if let Some(path) = crate::i18n::settings_file("recent.json") {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(path, text);
+        let _ = crate::saved_file::write_atomic(&path, text);
     }
 }
 

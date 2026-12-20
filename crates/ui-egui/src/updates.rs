@@ -452,18 +452,15 @@ impl Default for Prefs {
 
 impl Prefs {
     pub fn load() -> Prefs {
-        let Some(text) = crate::i18n::settings_file("updates.json").and_then(|p| std::fs::read_to_string(p).ok()) else { return Prefs::default() };
-        let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        let Some(path) = crate::i18n::settings_file("updates.json") else { return Prefs::default() };
+        let (v, _): (serde_json::Value, _) = crate::saved_file::load_json(&path);
         Prefs { auto: v["auto_check"].as_bool().unwrap_or(true), skipped: v["skipped"].as_str().map(str::to_string) }
     }
 
     pub fn save(&self) {
         let Some(path) = crate::i18n::settings_file("updates.json") else { return };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
         let v = serde_json::json!({ "auto_check": self.auto, "skipped": self.skipped });
-        let _ = std::fs::write(path, v.to_string());
+        let _ = crate::saved_file::write_atomic(&path, &v.to_string());
     }
 }
 

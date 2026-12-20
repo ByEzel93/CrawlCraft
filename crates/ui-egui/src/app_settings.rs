@@ -166,18 +166,18 @@ impl AppSettings {
         crate::i18n::settings_file("settings.json")
     }
 
-    /// The saved settings, or the defaults.
-    pub fn load() -> AppSettings {
-        Self::path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    /// The saved settings, or the defaults; the message, if any, says what was wrong with the file.
+    pub fn load() -> (AppSettings, Option<String>) {
+        match Self::path() {
+            Some(p) => crate::saved_file::load_json(&p),
+            None => (AppSettings::default(), None),
+        }
     }
 
     pub fn save(&self) -> Result<(), String> {
         let path = Self::path().ok_or_else(|| "No home folder to save the settings in.".to_string())?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::write(&path, text).map_err(|e| e.to_string())
+        crate::saved_file::write_atomic(&path, &text).map_err(|e| e.to_string())
     }
 
     /// The accent colour these settings ask for.

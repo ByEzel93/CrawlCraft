@@ -73,6 +73,11 @@ impl Paths {
         self.given.insert(owner.to_string(), path.clone());
         path
     }
+
+    /// The path `owner` was given, if it was.
+    pub fn of(&self, owner: &str) -> Option<&Path> {
+        self.given.get(owner).map(PathBuf::as_path)
+    }
 }
 
 fn key(p: &Path) -> String {

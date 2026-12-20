@@ -48,7 +48,7 @@ pub struct ScanRules<'a> {
 }
 
 /// One step of a link path: the tag, then `[@id='…']` and `[@class='…']` when it has them.
-fn element_label(name: &str, attrs: &[(String, String)]) -> String {
+pub(crate) fn element_label(name: &str, attrs: &[(String, String)]) -> String {
     let mut s = name.to_string();
     for key in ["id", "class"] {
         if let Some(v) = attr(attrs, key) {

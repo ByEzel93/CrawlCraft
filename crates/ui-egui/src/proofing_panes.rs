@@ -158,7 +158,7 @@ pub fn menu(shell: &mut Shell, ui: &mut Ui, picked: &[OnPage]) {
     ui.separator();
     if ui.button(tr("Show in Browser")).clicked() {
         let urls: Vec<String> = picked.iter().map(|p| link_to(&p.url, &p.error)).collect();
-        crate::widgets::open_in_browser(ui.ctx(), &urls);
+        shell.open_pages(ui.ctx(), urls);
     }
 }
 
@@ -167,7 +167,7 @@ fn link_to(url: &str, e: &LanguageError) -> String {
     if e.section != Section::Body {
         return url.to_string();
     }
-    let coded = |t: &str| crate::main_table::encode(t.trim()).replace('+', "%20").replace('-', "%2D");
+    let coded = |t: &str| crate::url_menu::encode(t.trim()).replace('+', "%20").replace('-', "%2D");
     let before = if e.before.trim().is_empty() { String::new() } else { format!("{}-,", coded(&e.before)) };
     let after = if e.after.trim().is_empty() { String::new() } else { format!(",-{}", coded(&e.after)) };
     let mark = if url.contains('#') { "" } else { "#" };

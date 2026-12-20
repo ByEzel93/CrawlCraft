@@ -20,42 +20,6 @@
 	<string>0.1.8</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>10.12</string>
-	<key>CFBundleDocumentTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleTypeName</key>
-			<string>CrawlCraft crawl</string>
-			<key>CFBundleTypeRole</key>
-			<string>Editor</string>
-			<key>LSHandlerRank</key>
-			<string>Owner</string>
-			<key>LSItemContentTypes</key>
-			<array>
-				<string>io.github.byezel93.crawlcraft.crawl</string>
-			</array>
-		</dict>
-	</array>
-	<key>UTExportedTypeDeclarations</key>
-	<array>
-		<dict>
-			<key>UTTypeIdentifier</key>
-			<string>io.github.byezel93.crawlcraft.crawl</string>
-			<key>UTTypeDescription</key>
-			<string>CrawlCraft crawl</string>
-			<key>UTTypeConformsTo</key>
-			<array>
-				<string>public.data</string>
-				<string>public.content</string>
-			</array>
-			<key>UTTypeTagSpecification</key>
-			<dict>
-				<key>public.filename-extension</key>
-				<array>
-					<string>crawlcraft</string>
-				</array>
-			</dict>
-		</dict>
-	</array>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

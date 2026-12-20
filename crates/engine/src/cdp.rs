@@ -5,11 +5,12 @@
 //! Each page has a connection of its own, so the crawl's workers never share one: a command is
 //! sent, and messages are read until its answer comes; events read on the way are kept for later.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crawlcraft_core::ProxySettings;
@@ -195,6 +196,7 @@ impl Browser {
                 ws,
                 next: 0,
                 events: Vec::new(),
+                received: HashMap::new(),
                 timeout,
                 close: close.map(|c| (self.http.clone(), c)),
                 blocked: Vec::new(),
@@ -203,6 +205,7 @@ impl Browser {
                 credentials: Vec::new(),
                 proxy_login: None,
                 answered: HashSet::new(),
+                cancel: None,
             }),
             Err(e) => {
                 if let Some(c) = close {
@@ -228,6 +231,24 @@ impl Drop for Browser {
 /// page that happened to be first.
 const FAVICON: &str = "/favicon.ico";
 
+/// How often a wait checks whether the crawl was stopped; a stop is noticed within this.
+const WAIT_SLICE: Duration = Duration::from_millis(250);
+
+/// Keeps an event the page sent. The bytes of a file's chunks are only added up, per request, since a
+/// large download sends thousands of them. Messages that aren't events are dropped.
+pub(crate) fn keep_event(events: &mut Vec<Value>, received: &mut HashMap<String, u64>, msg: Value) {
+    if msg.get("method").is_none() {
+        return;
+    }
+    if msg["method"] == "Network.dataReceived" {
+        if let Some(id) = msg["params"]["requestId"].as_str() {
+            *received.entry(id.to_string()).or_default() += msg["params"]["dataLength"].as_u64().unwrap_or(0);
+        }
+    } else {
+        events.push(msg);
+    }
+}
+
 /// Whether an address may be loaded while a page is rendered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pass {
@@ -245,6 +266,8 @@ pub struct Page<'g> {
     ws: WebSocket<TcpStream>,
     next: u64,
     events: Vec<Value>,
+    /// The bytes each request received, summed; their chunks aren't kept one by one.
+    received: HashMap<String, u64>,
     timeout: Duration,
     close: Option<(ureq::Agent, String)>,
     /// The resource types that aren't loaded.
@@ -257,6 +280,8 @@ pub struct Page<'g> {
     /// The user name and password of the proxy.
     proxy_login: Option<(String, String)>,
     answered: HashSet<String>,
+    /// Set when the crawl is stopped; the waits end then.
+    cancel: Option<Arc<AtomicBool>>,
 }
 
 impl<'g> Page<'g> {
@@ -277,24 +302,21 @@ impl<'g> Page<'g> {
                 }
                 return Ok(msg.get("result").cloned().unwrap_or(Value::Null));
             }
-            if msg.get("method").is_some() {
-                self.events.push(msg);
-            }
+            keep_event(&mut self.events, &mut self.received, msg);
         }
     }
 
-    /// Waits up to `limit` for the event `method`; true when it came.
+    /// Waits up to `limit` for the event `method`; true when it came. Ends early once the crawl is stopped.
     pub fn wait_for(&mut self, method: &str, limit: Duration) -> Result<bool, String> {
         let is = |e: &Value| e["method"].as_str() == Some(method);
         if self.events.iter().any(is) {
             return Ok(true);
         }
         let deadline = Instant::now() + limit;
-        while let Some(msg) = self.read(deadline)? {
+        while !self.cancelled() && Instant::now() < deadline {
+            let Some(msg) = self.read(deadline.min(Instant::now() + WAIT_SLICE))? else { continue };
             let found = is(&msg);
-            if msg.get("method").is_some() {
-                self.events.push(msg);
-            }
+            keep_event(&mut self.events, &mut self.received, msg);
             if found {
                 return Ok(true);
             }
@@ -361,15 +383,26 @@ impl<'g> Page<'g> {
         }
     }
 
-    /// Waits for `time` while the page goes on; what it asks meanwhile is answered.
+    /// Waits for `time` while the page goes on; what it asks meanwhile is answered. Ends early once the crawl is stopped.
     pub fn idle(&mut self, time: Duration) {
         let deadline = Instant::now() + time;
-        while let Ok(Some(msg)) = self.read(deadline) {
-            if msg.get("method").is_some() {
-                self.events.push(msg);
+        while !self.cancelled() && Instant::now() < deadline {
+            let until = deadline.min(Instant::now() + WAIT_SLICE);
+            match self.read(until) {
+                Ok(Some(msg)) => keep_event(&mut self.events, &mut self.received, msg),
+                _ => std::thread::sleep(until.saturating_duration_since(Instant::now())),
             }
         }
-        std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+    }
+
+    /// Makes the waits end early once `cancel` is set.
+    pub fn stop_on(&mut self, cancel: Arc<AtomicBool>) {
+        self.cancel = Some(cancel);
+    }
+
+    /// Whether the crawl was stopped, which ends the waits.
+    pub fn cancelled(&self) -> bool {
+        self.cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed))
     }
 
     /// Forgets the events of kind `method` read so far.
@@ -380,6 +413,11 @@ impl<'g> Page<'g> {
     /// The events read so far and not forgotten or taken.
     pub fn events(&self) -> &[Value] {
         &self.events
+    }
+
+    /// The bytes each request received so far, by its id.
+    pub fn received(&self) -> &HashMap<String, u64> {
+        &self.received
     }
 
     /// The events read so far, after reading what arrives within `grace`.

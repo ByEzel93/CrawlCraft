@@ -255,7 +255,11 @@ pub fn extract(html: &str, dom: &Dom, e: &Extractor) -> Result<Vec<String>, &'st
         }
         ExtractBy::Regex => {
             let re = Regex::new(&e.expr).map_err(|_| "Parsing error")?;
-            re.captures_iter(html).filter_map(|c| c.get(1).or_else(|| c.get(0)).map(|m| m.as_str().to_string())).collect()
+            re.captures_iter(html)
+                .filter_map(|c| c.get(1).or_else(|| c.get(0)).map(|m| m.as_str().to_string()))
+                .filter(|v| !v.trim().is_empty())
+                .take(MAX_VALUES)
+                .collect()
         }
     };
     out.retain(|v| !v.trim().is_empty());
@@ -326,5 +330,13 @@ mod tests {
         assert_eq!(extract(html, &dom, &ex(ExtractBy::XPath, "//span[1]", "", ExtractWhat::Element)).unwrap().len(), 1);
         assert_eq!(extract(html, &dom, &ex(ExtractBy::Regex, r#"price">([^<]+)<"#, "", ExtractWhat::Text)).unwrap(), vec!["9.99", "5"]);
         assert!(extract(html, &dom, &ex(ExtractBy::XPath, "//span[", "", ExtractWhat::Text)).is_err());
+    }
+
+    #[test]
+    fn a_regex_skips_empty_values_before_its_limit() {
+        let html = "a b c d e f g h i j k l m n o p ".repeat(1000);
+        let dom = Dom::parse(&html);
+        let ex = Extractor { name: "p".into(), by: ExtractBy::Regex, expr: r"(\w?)".into(), ..Extractor::default() };
+        assert_eq!(extract(&html, &dom, &ex).unwrap(), vec!["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]);
     }
 }

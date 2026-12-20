@@ -43,6 +43,7 @@ pub mod recent;
 pub mod rendered_pane;
 pub mod robots_window;
 pub mod rule_editor;
+pub mod saved_file;
 pub mod segments_pane;
 pub mod segments_window;
 pub mod settings_window;
@@ -333,7 +334,7 @@ impl Default for Shell {
         }
         // The Settings dialog's choices: the accent before anything is drawn, the network and
         // browser in the crawl configuration.
-        let app = app_settings::AppSettings::load();
+        let (app, problem) = app_settings::AppSettings::load();
         Theme::set_accent(app.accent());
         let mut c = session.config();
         c.system = app.system();
@@ -370,7 +371,7 @@ impl Default for Shell {
             overview_selected: None,
             issue_table: TableState::default(),
             issues_view: issues_pane::IssuesView::default(),
-            message: None,
+            message: problem.map(|m| (m, true)),
             show_config: false,
             snippet: Default::default(),
             source: Default::default(),

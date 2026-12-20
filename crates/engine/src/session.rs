@@ -1968,7 +1968,7 @@ fn save_response(shared: &Mutex<Shared>, folder: &str, path: &std::path::Path, u
 
 /// Writes a file and the folders it's in. It's written beside its place and then moved there, so an
 /// earlier copy stays whole until the new one is.
-pub(crate) fn write_whole(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+pub fn write_whole(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| replace_file(path, |f| f.write_all(bytes))).map_err(|e| e.to_string())
 }
 

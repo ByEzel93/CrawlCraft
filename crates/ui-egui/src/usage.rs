@@ -127,10 +127,7 @@ impl Usage {
     fn save(&mut self) {
         let text = serde_json::to_string(self.days());
         if let (Ok(text), Some(path)) = (text, settings_file("usage.json")) {
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            let _ = std::fs::write(path, text);
+            let _ = crawlcraft_engine::session::write_whole(&path, text.as_bytes());
         }
     }
 }

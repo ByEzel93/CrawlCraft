@@ -318,11 +318,7 @@ impl Page<'_> {
 
     /// Whether `n` has a name from ARIA, its title, its text or the alt text of images inside.
     fn named(&self, n: usize) -> bool {
-        self.has_text_attr(n, "aria-label")
-            || self.labelledby(n)
-            || self.text[n]
-            || self.has_text_attr(n, "title")
-            || self.alt[n]
+        self.has_text_attr(n, "aria-label") || self.labelledby(n) || self.text[n] || self.has_text_attr(n, "title") || self.alt[n]
     }
 
     fn role(&self, n: usize) -> Option<&str> {

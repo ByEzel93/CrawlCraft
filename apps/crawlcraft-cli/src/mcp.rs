@@ -652,12 +652,12 @@ impl Crawler {
                 let explain = args.get("help").and_then(Value::as_bool).unwrap_or(false);
                 let line = |i: issues::Issue| {
                     let mut v = json!({"issue": i.name, "key": i.key(), "type": i.kind.label(), "priority": i.priority.label(), "disabled": i.disabled, "urls": i.urls, "percent": i.percent, "tab": i.tab.id()});
-                    if let Some(h) = issues::help(&i.key()).filter(|_| explain) {
-                        if let Some(map) = v.as_object_mut() {
-                            map.insert("about".into(), h.about.into());
-                            map.insert("fix".into(), h.fix.into());
-                            map.insert("link".into(), h.link.into());
-                        }
+                    if let Some(h) = issues::help(&i.key()).filter(|_| explain)
+                        && let Some(map) = v.as_object_mut()
+                    {
+                        map.insert("about".into(), h.about.into());
+                        map.insert("fix".into(), h.fix.into());
+                        map.insert("link".into(), h.link.into());
                     }
                     v
                 };

@@ -132,7 +132,7 @@ impl Rows {
         let fits = |(cells, counts): &(Vec<String>, Counts)| {
             (source.is_none() || counts.uses(source) > 0) && (needle.is_empty() || cells.iter().any(|c| c.to_lowercase().contains(needle)))
         };
-        self.shown = self.all.iter().enumerate().filter(|(_, row)| fits(*row)).map(|(i, _)| i).collect();
+        self.shown = self.all.iter().enumerate().filter(|(_, row)| fits(row)).map(|(i, _)| i).collect();
         // Equal rows follow the first column.
         self.shown.sort_by(|&a, &b| self.all.get(a).map(|row| &row.0).cmp(&self.all.get(b).map(|row| &row.0)));
         widgets::sort_by_column(&mut self.shown, sort, |&i, col| self.all.get(i).and_then(|row| row.0.get(col)).cloned().unwrap_or_default());

@@ -93,10 +93,10 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui, table: LinkTable) {
     let label = format!("{} ({shown}/{})", tr("Show Links"), v.hidden.len());
     let button = ui.button(label);
     let items: Vec<(String, bool)> = LinkGroup::ALL.iter().zip(v.hidden).map(|(g, hidden)| (tr(g.label()), !hidden)).collect();
-    if let Some(i) = widgets::check_menu(&button, &items) {
-        if let Some(hidden) = v.hidden.get_mut(i) {
-            *hidden = !*hidden;
-        }
+    if let Some(i) = widgets::check_menu(&button, &items)
+        && let Some(hidden) = v.hidden.get_mut(i)
+    {
+        *hidden = !*hidden;
     }
     if v != before {
         if let Some(slot) = shell.links.views.get_mut(table as usize) {

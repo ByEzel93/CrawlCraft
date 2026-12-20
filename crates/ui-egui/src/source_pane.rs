@@ -187,10 +187,11 @@ fn side(shell: &mut Shell, ui: &mut Ui, r: &PageRecord, i: usize, kept: bool) {
                 ui.label(egui::RichText::new(format!("{hit}/{n}")).color(Theme::c().text_muted));
             }
         }
-        if kind == PageFile::Markdown && toggle_button(ui, &tr("Preview"), reading).clicked() {
-            if let Some(preview) = s.preview.get_mut(i) {
-                *preview = !reading;
-            }
+        if kind == PageFile::Markdown
+            && toggle_button(ui, &tr("Preview"), reading).clicked()
+            && let Some(preview) = s.preview.get_mut(i)
+        {
+            *preview = !reading;
         }
     });
     ui.painter().hline(full.x_range(), bar.bottom(), Stroke::new(1.0, Theme::c().border_faint));

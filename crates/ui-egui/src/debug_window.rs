@@ -46,13 +46,13 @@ fn gather(shell: &Shell) -> (Vec<(&'static str, String)>, Option<String>) {
     let tidy = |s: String| without_home(&s, home.as_deref());
     let yes_no = |on: bool| if on { "Yes" } else { "No" }.to_string();
     let c = shell.session.config();
-    let browser = c.system.browser.clone().map(PathBuf::from).or_else(crawlcraft_engine::render::installed_browser);
+    let browser = crawlcraft_engine::render::browser_for(&c.system);
     let lines = vec![
         ("Version", env!("CARGO_PKG_VERSION").to_string()),
         ("System", format!("{} ({})", os(), std::env::consts::ARCH)),
         ("Interface language", format!("{:?}", crate::i18n::language())),
         ("Time zone", chrono::Local::now().format("UTC%:z").to_string()),
-        ("Browser for JavaScript", browser.map_or_else(|| "None".into(), |b| tidy(b.display().to_string()))),
+        ("Browser for JavaScript", browser.map_or_else(|_| "None".into(), |b| tidy(b.display().to_string()))),
         ("Settings folder", settings_file("").map(|p| tidy(p.display().to_string())).unwrap_or_default()),
         ("Uses a proxy", yes_no(c.system.proxy.is_some())),
         ("Trusted certificates added", c.system.trusted_certs.len().to_string()),

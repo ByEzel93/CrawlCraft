@@ -558,7 +558,7 @@ and writes one CSV per supported tab, then prints the issues.
       user name and password, for the crawl and the browser alike; Use IPv4 only, on by default), Export Filename (a pattern with the
       tokens Date, Date and Time, Domain, Crawl Name and Report Name, an example line and Reset),
       Storage Mode (two options: Crawl library, the default, which saves each crawl to a folder you choose, or Memory only) and Embedded Browser (find Chrome or
-      Chromium, or use a chosen file; used for JavaScript rendering) and Trusted Certificates
+      Chromium, use a chosen file, or use none; used for JavaScript rendering and logging in) and Trusted Certificates
       (add PEM or DER files, one or more certificates each; each is listed with who it was issued
       to, its issuer and its expiry, and can be removed; crawls trust them on top of Mozilla's
       root list, so intranet sites signed by a private authority crawl over HTTPS; JavaScript

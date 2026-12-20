@@ -1258,6 +1258,9 @@ Find an installed Chrome or Chromium	Kurulu bir Chrome veya Chromium bul
 Found:	Bulunan:
 None found on this computer.	Bu bilgisayarda bulunamadı.
 Use this browser	Bu tarayıcıyı kullan
+Don't use a browser	Tarayıcı kullanma
+JavaScript rendering and logging in through a browser window aren't available then.	Bu durumda JavaScript oluşturma ve tarayıcı penceresinden giriş yapma kullanılamaz.
+The browser is turned off in Settings › Embedded Browser.	Tarayıcı Ayarlar › Gömülü Tarayıcı bölümünde kapatılmış.
 Browse...	Gözat...
 The browser is used when Configuration › Spider › Rendering is set to JavaScript.	Tarayıcı, Yapılandırma › Örümcek › Oluşturma JavaScript olarak ayarlandığında kullanılır.
 How the window looks.	Pencerenin görünümü.

@@ -524,21 +524,25 @@ fn retention(shell: &mut Shell, ui: &mut Ui) {
 fn browser(shell: &mut Shell, ui: &mut Ui) {
     let d = &mut shell.settings.draft;
     let found = crawlcraft_engine::render::installed_browser();
-    let auto = d.browser.is_empty();
+    let (off, auto) = (d.no_browser, d.browser.is_empty());
     card(ui, "", None, |ui| {
         let help = match &found {
             Some(p) => format!("{} {}", tr("Found:"), p.display()),
             None => tr("None found on this computer."),
         };
-        if choice(ui, auto, &tr("Find an installed Chrome or Chromium"), &help).clicked() {
+        if choice(ui, auto && !off, &tr("Find an installed Chrome or Chromium"), &help).clicked() {
+            d.no_browser = false;
             d.browser.clear();
         }
         divider(ui);
-        if choice(ui, !auto, &tr("Use this browser"), "").clicked() && auto {
-            // Start from the one found, or a space so the choice holds until a path is typed.
-            d.browser = found.as_ref().map_or_else(|| " ".into(), |p| p.display().to_string());
+        if choice(ui, !auto && !off, &tr("Use this browser"), "").clicked() {
+            d.no_browser = false;
+            if auto {
+                // Start from the one found, or a space so the choice holds until a path is typed.
+                d.browser = found.as_ref().map_or_else(|| " ".into(), |p| p.display().to_string());
+            }
         }
-        if !d.browser.is_empty() {
+        if !d.browser.is_empty() && !d.no_browser {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.add_space(24.0);
@@ -549,6 +553,10 @@ fn browser(shell: &mut Shell, ui: &mut Ui) {
                     d.browser = p.display().to_string();
                 }
             });
+        }
+        divider(ui);
+        if choice(ui, off, &tr("Don't use a browser"), &tr("JavaScript rendering and logging in through a browser window aren't available then.")).clicked() {
+            d.no_browser = true;
         }
     });
     note(ui, Note::Info, &tr("The browser is used when Configuration › Spider › Rendering is set to JavaScript."), |_| {});

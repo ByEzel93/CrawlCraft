@@ -260,7 +260,9 @@ fn kind_json(k: &Kind) -> Value {
         Kind::Segments(view) => json!({"view": view.id()}),
         Kind::NonIndexable { reasons, bar } => json!({"reasons": reasons, "bar": bar}),
     };
-    v["type"] = json!(k.type_id());
+    if let Some(map) = v.as_object_mut() {
+        map.insert("type".into(), json!(k.type_id()));
+    }
     v
 }
 

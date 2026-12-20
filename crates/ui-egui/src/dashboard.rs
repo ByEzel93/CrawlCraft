@@ -11,6 +11,7 @@ use crate::dashboard_widgets::{self as content, Open};
 use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::{OverviewTab, Shell};
+use crawlcraft_core::json::Field;
 
 const CELL: f32 = Theme::DASH_CELL;
 const HEADER: f32 = 32.0;
@@ -100,9 +101,9 @@ impl Board {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
         if let Some(v) = saved {
-            let layouts: Vec<Layout> = v["layouts"].as_array().into_iter().flatten().filter_map(|l| model::layout_from(l, &mut b.next_id)).collect();
+            let layouts: Vec<Layout> = v.field("layouts").as_array().into_iter().flatten().filter_map(|l| model::layout_from(l, &mut b.next_id)).collect();
             if !layouts.is_empty() {
-                b.current = v["current"].as_u64().and_then(|i| usize::try_from(i).ok()).filter(|i| *i < layouts.len()).unwrap_or(0);
+                b.current = v.field("current").as_u64().and_then(|i| usize::try_from(i).ok()).filter(|i| *i < layouts.len()).unwrap_or(0);
                 b.layouts = layouts;
             }
         }
@@ -118,12 +119,24 @@ impl Board {
         std::fs::write(&path, v.to_string()).map_err(|e| e.to_string())
     }
 
+    /// The layout on screen. `load` and `switch_to` keep `current` in range, the list is never empty
+    /// (the default board has one, and the last layout cannot be deleted), so the index is valid.
+    #[allow(clippy::indexing_slicing, reason = "current is below layouts.len() and layouts is never empty; see load, switch_to and the delete confirmation")]
+    fn layout(&self) -> &Layout {
+        &self.layouts[self.current]
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "current is below layouts.len() and layouts is never empty; see load, switch_to and the delete confirmation")]
+    fn layout_mut(&mut self) -> &mut Layout {
+        &mut self.layouts[self.current]
+    }
+
     fn widgets(&self) -> &[Widget] {
-        &self.layouts[self.current].widgets
+        &self.layout().widgets
     }
 
     fn widgets_mut(&mut self) -> &mut Vec<Widget> {
-        &mut self.layouts[self.current].widgets
+        &mut self.layout_mut().widgets
     }
 
     /// Remembers the board for Undo before a change.
@@ -202,7 +215,7 @@ fn toolbar(shell: &mut Shell, b: &mut Board, ui: &mut Ui) {
     let mut pick = None;
     egui::ComboBox::from_id_salt("dash_layouts")
         .width(200.0)
-        .selected_text(&names[b.current])
+        .selected_text(names.get(b.current).map_or("", String::as_str))
         .show_ui(ui, |ui| {
             for (i, n) in names.iter().enumerate() {
                 if crate::widgets::dropdown_item(ui, i == b.current, n, None).clicked() {
@@ -254,7 +267,7 @@ fn layout_menu(shell: &mut Shell, b: &mut Board, ui: &mut Ui) {
         b.switch_to(b.layouts.len() - 1);
     }
     if ui.button(tr("Rename")).clicked() {
-        b.rename = Some(b.layouts[b.current].name.clone());
+        b.rename = Some(b.layout().name.clone());
     }
     if ui.add_enabled(b.layouts.len() > 1, egui::Button::new(tr("Delete"))).clicked() {
         b.confirm = Some(Confirm::Delete);
@@ -269,7 +282,7 @@ fn layout_menu(shell: &mut Shell, b: &mut Board, ui: &mut Ui) {
 }
 
 fn export(shell: &mut Shell, b: &Board) {
-    let layout = &b.layouts[b.current];
+    let layout = b.layout();
     let Some(path) = rfd::FileDialog::new().add_filter(tr("Dashboard"), &["json"]).set_file_name(format!("{}.json", layout.name)).save_file() else {
         return;
     };
@@ -606,18 +619,19 @@ fn add_button(b: &mut Board, ui: &mut Ui, c: Pos2) {
     let mut chosen = None;
     egui::Popup::menu(&resp).show(|ui| {
         for (i, (label, _, _)) in catalogue.iter().enumerate() {
-            let item = ui.add_enabled(room[i], egui::Button::new(tr(label)).shortcut_text(ADD_KEYS[i].1));
+            let item = ui.add_enabled(room.get(i).copied().unwrap_or(false), egui::Button::new(tr(label)).shortcut_text(ADD_KEYS.get(i).map_or("", |k| k.1)));
             if item.clicked() {
                 chosen = Some(i);
             }
         }
-        if let Some(i) = ui.input(|inp| ADD_KEYS.iter().position(|(k, _)| inp.key_pressed(*k))).filter(|i| room[*i]) {
+        if let Some(i) = ui.input(|inp| ADD_KEYS.iter().position(|(k, _)| inp.key_pressed(*k))).filter(|i| room.get(*i).copied().unwrap_or(false)) {
             chosen = Some(i);
             ui.close();
         }
     });
-    if let Some(i) = chosen {
-        let (_, kind, size) = catalogue[i].clone();
+    if let Some(i) = chosen
+        && let Some((_, kind, size)) = catalogue.get(i).cloned()
+    {
         b.add(kind, size);
     }
 }
@@ -636,7 +650,7 @@ fn undo_button(b: &mut Board, ui: &mut Ui, c: Pos2) {
             c + vec2(a.cos(), a.sin()) * 8.0 + vec2(0.0, 4.0)
         })
         .collect();
-    let tip = arc[0];
+    let tip = arc.first().copied().unwrap_or(c);
     ui.painter().add(egui::Shape::line(arc, s));
     ui.painter().line_segment([tip, tip + vec2(-4.0, -4.0)], s);
     ui.painter().line_segment([tip, tip + vec2(4.0, -4.0)], s);
@@ -699,8 +713,10 @@ fn confirm(b: &mut Board, ctx: &egui::Context) {
                 *b.widgets_mut() = model::default_widgets();
             }
             Confirm::Delete => {
-                b.layouts.remove(b.current);
-                b.switch_to(b.current.saturating_sub(1));
+                if b.layouts.len() > 1 && b.current < b.layouts.len() {
+                    b.layouts.remove(b.current);
+                    b.switch_to(b.current.saturating_sub(1));
+                }
             }
         }
     }
@@ -722,7 +738,7 @@ fn rename(b: &mut Board, ctx: &egui::Context) {
         answer = crate::widgets::ok_cancel(ui, !name.trim().is_empty()).or(enter.then_some(true));
     });
     match answer {
-        Some(true) if !name.trim().is_empty() => b.layouts[b.current].name = name.trim().to_string(),
+        Some(true) if !name.trim().is_empty() => b.layout_mut().name = name.trim().to_string(),
         Some(_) => {}
         None => b.rename = Some(name),
     }

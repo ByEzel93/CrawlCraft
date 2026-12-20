@@ -563,7 +563,9 @@ impl Crawler {
                     if current.get(k).is_none() {
                         return Err(format!("There is no setting `{k}`; `config_get` lists them."));
                     }
-                    current[k] = v.clone();
+                    if let Some(slot) = current.get_mut(k) {
+                        *slot = v.clone();
+                    }
                 }
                 let c = CrawlConfig::from_json(&current.to_string()).map_err(|e| format!("Those settings don't fit: {e}"))?;
                 // Passwords and the app's own settings never come through here.
@@ -651,9 +653,11 @@ impl Crawler {
                 let line = |i: issues::Issue| {
                     let mut v = json!({"issue": i.name, "key": i.key(), "type": i.kind.label(), "priority": i.priority.label(), "disabled": i.disabled, "urls": i.urls, "percent": i.percent, "tab": i.tab.id()});
                     if let Some(h) = issues::help(&i.key()).filter(|_| explain) {
-                        v["about"] = h.about.into();
-                        v["fix"] = h.fix.into();
-                        v["link"] = h.link.into();
+                        if let Some(map) = v.as_object_mut() {
+                            map.insert("about".into(), h.about.into());
+                            map.insert("fix".into(), h.fix.into());
+                            map.insert("link".into(), h.link.into());
+                        }
                     }
                     v
                 };
@@ -848,7 +852,11 @@ fn language_errors(s: &Session, args: &Value) -> Result<Value, String> {
         all.retain(|f| of_kind(&f.error));
         let shown = all.iter().skip(offset).take(limit).map(|f| {
             let mut v = line(&f.language, &f.error);
-            (v["count"], v["urls"], v["first_url"]) = (json!(f.count), json!(f.urls), json!(f.first));
+            if let Some(map) = v.as_object_mut() {
+                map.insert("count".into(), json!(f.count));
+                map.insert("urls".into(), json!(f.urls));
+                map.insert("first_url".into(), json!(f.first));
+            }
             v
         });
         (all.len(), shown.collect())
@@ -860,7 +868,9 @@ fn language_errors(s: &Session, args: &Value) -> Result<Value, String> {
         all.retain(|p| of_kind(&p.error));
         let shown = all.iter().skip(offset).take(limit).map(|p| {
             let mut v = line(&p.language, &p.error);
-            v["url"] = json!(p.url);
+            if let Some(map) = v.as_object_mut() {
+                map.insert("url".into(), json!(p.url));
+            }
             v
         });
         (all.len(), shown.collect())

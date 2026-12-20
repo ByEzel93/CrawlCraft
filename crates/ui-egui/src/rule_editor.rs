@@ -31,8 +31,16 @@ enum Act {
 impl Act {
     fn run<T: Clone>(self, list: &mut Vec<T>, i: usize) {
         match self {
-            Act::Copy => list.insert(i + 1, list[i].clone()),
-            Act::Remove => _ = list.remove(i),
+            Act::Copy => {
+                if let Some(item) = list.get(i).cloned() {
+                    list.insert(i + 1, item);
+                }
+            }
+            Act::Remove => {
+                if i < list.len() {
+                    _ = list.remove(i);
+                }
+            }
         }
     }
 }

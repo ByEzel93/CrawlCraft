@@ -90,8 +90,8 @@ fn strip_offset(ui: &Ui, id: &str, rect: Rect, limit: f32, widths: &[f32], selec
     if selected != last
         && let Some(i) = selected
     {
-        let start: f32 = widths[..i].iter().map(|w| w + Theme::TAB_GAP).sum();
-        let end = start + widths[i];
+        let start: f32 = widths.iter().take(i).map(|w| w + Theme::TAB_GAP).sum();
+        let end = start + widths.get(i).copied().unwrap_or(0.0);
         if start < offset {
             offset = start;
         } else if end > offset + room {
@@ -271,13 +271,14 @@ fn elide_with(text: String, max_w: f32, width: impl Fn(&str) -> f32) -> String {
     let (mut lo, mut hi) = (0usize, ends.len());
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
-        if width(&format!("{}...", &text[..ends[mid - 1]])) <= max_w {
+        let fits = ends.get(mid - 1).is_some_and(|&end| width(&format!("{}...", text.get(..end).unwrap_or_default())) <= max_w);
+        if fits {
             lo = mid;
         } else {
             hi = mid - 1;
         }
     }
-    if lo == 0 { "...".to_owned() } else { format!("{}...", &text[..ends[lo - 1]]) }
+    if lo == 0 { "...".to_owned() } else { format!("{}...", ends.get(lo - 1).and_then(|&end| text.get(..end)).unwrap_or_default()) }
 }
 
 /// Byte offsets just after each grapheme cluster in `text`.

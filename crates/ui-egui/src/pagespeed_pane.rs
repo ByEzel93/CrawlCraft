@@ -51,7 +51,7 @@ impl Default for State {
 impl State {
     /// The names and widths of the table's columns.
     pub fn columns(&self) -> (Vec<&'static str>, Vec<f32>) {
-        self.columns.iter().map(|&c| (Row::HEADERS[c], WIDTHS[c])).unzip()
+        self.columns.iter().filter_map(|&c| Some((*Row::HEADERS.get(c)?, *WIDTHS.get(c)?))).unzip()
     }
 }
 
@@ -119,8 +119,10 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, page: &PageRecord, pages: usize) -> 
 /// The columns some row has something in, and the rows with only those.
 fn filled(rows: &[Row]) -> (Vec<usize>, TextRows) {
     let cells: Vec<[String; Row::HEADERS.len()]> = rows.iter().map(Row::cells).collect();
-    let columns: Vec<usize> = (0..Row::HEADERS.len()).filter(|&c| cells.iter().any(|r| !r[c].trim().is_empty())).collect();
-    let text = |row: &[String; Row::HEADERS.len()], c: usize| if c + 1 == Row::HEADERS.len() { tr(&row[c]) } else { row[c].clone() };
+    let columns: Vec<usize> = (0..Row::HEADERS.len()).filter(|&c| cells.iter().any(|r| r.get(c).is_some_and(|cell| !cell.trim().is_empty()))).collect();
+    let text = |row: &[String; Row::HEADERS.len()], c: usize| {
+        row.get(c).map_or_else(String::new, |cell| if c + 1 == Row::HEADERS.len() { tr(cell) } else { cell.clone() })
+    };
     let found = cells.iter().map(|r| columns.iter().map(|&c| text(r, c)).collect()).collect();
     (columns, found)
 }

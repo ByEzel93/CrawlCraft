@@ -22,16 +22,15 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let titles: Vec<String> = shown.iter().map(|t| tr(t.title())).collect();
     let specs: Vec<TabSpec<'_>> = shown.iter().zip(&titles).map(|(t, l)| TabSpec { label: l, selected: *t == shell.tab }).collect();
     let (clicked, rest) = tab_strip(ui, "main_tabs", &specs, true, 28.0);
-    if let Some(i) = clicked {
-        shell.tab = shown[i];
+    if let Some(&tab) = clicked.and_then(|i| shown.get(i)) {
+        shell.tab = tab;
     }
     // Overflow: every tab with a tick; unticking one takes it out of the strip.
     let more_resp = overflow_button(ui, rest, true, "more_tabs");
     let config = shell.session.config();
     let listed: Vec<TabId> = TabId::ALL.into_iter().filter(|t| !shell.app.focus_mode || t.in_use(&config)).collect();
     let items: Vec<(String, bool)> = listed.iter().map(|t| (tr(t.title()), !shell.hidden_tabs.contains(t))).collect();
-    if let Some(i) = check_menu(&more_resp, &items) {
-        let t = listed[i];
+    if let Some(t) = check_menu(&more_resp, &items).and_then(|i| listed.get(i).copied()) {
         // The last ticked tab stays: the strip is never empty.
         if !shell.hidden_tabs.remove(&t) && shown.len() > 1 {
             shell.hidden_tabs.insert(t);
@@ -222,7 +221,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let view = View { tab, filter: shell.filter(), tree: shell.tree_view };
     let places = view.places(&a);
     let shown = shell.columns.shown(&view.name(), &places);
-    let cols: Vec<crawlcraft_core::Column> = shown.iter().map(|s| places[s.place].column).collect();
+    let cols: Vec<crawlcraft_core::Column> = shown.iter().filter_map(|s| places.get(s.place)).map(|p| p.column).collect();
     let headers: Vec<String> = cols.iter().map(|c| tr(&c.header_in(&a))).collect();
     let numeric: Vec<bool> = cols.iter().map(|c| c.numeric()).collect();
     let widths: Vec<f32> = shown.iter().map(|s| s.width).collect();
@@ -325,14 +324,14 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
         })
     };
     let menu_cell = state.menu_cell;
-    let ids = TREE_COLUMNS.iter().map(|c| c.0).take(lead_cols).chain(shown.iter().map(|s| places[s.place].id.as_str()));
+    let ids = TREE_COLUMNS.iter().map(|c| c.0).take(lead_cols).chain(shown.iter().filter_map(|s| places.get(s.place)).map(|p| p.id.as_str()));
     for (id, (now, before)) in ids.zip(state.widths.iter().zip(&widths)) {
         if now != before {
             shell.columns.set_width(&view.name(), &places, id, *now);
         }
     }
     if let Some((from, to)) = ev.moved_column.filter(|(from, _)| *from >= lead_cols) {
-        let mut order: Vec<String> = shown.iter().map(|s| places[s.place].id.clone()).collect();
+        let mut order: Vec<String> = shown.iter().filter_map(|s| places.get(s.place)).map(|p| p.id.clone()).collect();
         let (from, to) = (from - lead_cols, to.max(lead_cols) - lead_cols);
         let moved = order.remove(from);
         order.insert(if to > from { to - 1 } else { to }, moved);

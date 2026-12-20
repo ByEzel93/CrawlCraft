@@ -111,12 +111,18 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, urls: &[String]) -> usize {
     count
 }
 
+/// The rule a table index names. Every index comes from `RULES` itself, so it is in range.
+#[allow(clippy::indexing_slicing, reason = "every rule index is built from RULES by this module, so it is in range")]
+fn rule_at(i: u16) -> &'static a11y::Rule {
+    &RULES[usize::from(i)]
+}
+
 /// The rows on screen. A search opens every outcome and leaves the rules that match.
 fn lines(rules: &[(Outcome, Vec<u16>)], open: &HashSet<Outcome>, needle: &str, sort: Option<(usize, bool)>) -> Vec<Line> {
     let mut out = Vec::new();
     for (outcome, rules) in rules {
         let fits = |i: &&u16| {
-            let r = &RULES[usize::from(**i)];
+            let r = rule_at(**i);
             needle.is_empty() || [r.label, r.level.label(), r.impact.label()].iter().any(|t| tr(t).to_lowercase().contains(needle))
         };
         let mut found: Vec<u16> = rules.iter().filter(fits).copied().collect();
@@ -133,7 +139,7 @@ fn lines(rules: &[(Outcome, Vec<u16>)], open: &HashSet<Outcome>, needle: &str, s
 }
 
 fn rule_cell(i: u16, col: usize) -> String {
-    let r = &RULES[usize::from(i)];
+    let r = rule_at(i);
     tr(match col {
         0 => r.label,
         1 => r.level.label(),
@@ -194,7 +200,7 @@ fn tree(ui: &mut Ui, lines: &[Line], s: &mut State, searching: bool) {
         if let Some(i) = line.1
             && ui.button(tr("Open the Rule's Help in Browser")).clicked()
         {
-            widgets::open_in_browser(ui.ctx(), &[RULES[usize::from(i)].help()]);
+            widgets::open_in_browser(ui.ctx(), &[rule_at(i).help()]);
         }
     });
 }
@@ -222,7 +228,7 @@ fn place_cell(p: &a11y::Place, col: usize) -> String {
 }
 
 fn places(ui: &mut Ui, rule: u16, s: &mut State) -> Option<Show> {
-    header(ui, &RULES[usize::from(rule)]);
+    header(ui, rule_at(rule));
     let found = s.places.as_ref().map(|(_, _, p)| p.as_slice()).unwrap_or_default();
     s.table.ensure(&[230.0, 420.0]);
     let ev = DataTable {
@@ -239,7 +245,7 @@ fn places(ui: &mut Ui, rule: u16, s: &mut State) -> Option<Show> {
         tree: None,
         marks: None,
     }
-    .show(ui, &mut s.table, |row, col| place_cell(&found[row], col));
+    .show(ui, &mut s.table, |row, col| found.get(row).map_or_else(String::new, |p| place_cell(p, col)));
     s.place = ev.clicked_row.or(ev.moved_to).or(ev.secondary_row).or(s.place.filter(|_| ev.sort_column.is_none()));
     let menu_cell = s.table.menu_cell;
     let mut chosen = None;

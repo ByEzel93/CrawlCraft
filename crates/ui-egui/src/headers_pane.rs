@@ -48,13 +48,14 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, r: &PageRecord) -> usize {
     let (left, right) = widgets::split(ui, "headers_edge", area, &mut s.share, true);
     let mut shown = 0;
     for (i, (rect, title)) in [(left, "HTTP Request Headers"), (right, "HTTP Response Headers")].into_iter().enumerate() {
+        let Some(state) = s.sides.get_mut(i) else { continue };
         let mut rows = page_headers(r, i == 1);
         rows.retain(|(name, value)| needle.is_empty() || name.to_lowercase().contains(&needle) || value.to_lowercase().contains(&needle));
-        widgets::sort_by_column(&mut rows, s.sides[i].0.sort, |(name, value), col| if col == 0 { name.clone() } else { value.clone() });
+        widgets::sort_by_column(&mut rows, state.0.sort, |(name, value), col| if col == 0 { name.clone() } else { value.clone() });
         shown += rows.len();
         let mut side = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         widgets::heading(&mut side, &tr(title));
-        table(&mut side, title, &rows, &mut s.sides[i]);
+        table(&mut side, title, &rows, state);
     }
     ui.painter().vline(right.left(), right.y_range(), Stroke::new(1.0, Theme::c().border));
     shown
@@ -76,10 +77,11 @@ fn table(ui: &mut Ui, title: &str, rows: &[(String, String)], (state, picked): &
         tree: None,
         marks: None,
     }
-    .show(ui, state, |row, col| match (&rows[row], col) {
-        ((name, _), 0) => name.clone(),
-        ((_, value), _) if value == NOT_KEPT => tr(value),
-        ((_, value), _) => value.clone(),
+    .show(ui, state, |row, col| match rows.get(row) {
+        Some((name, _)) if col == 0 => name.clone(),
+        Some((_, value)) if value == NOT_KEPT => tr(value),
+        Some((_, value)) => value.clone(),
+        None => String::new(),
     });
     // Sorting puts another row in the picked one's place.
     *picked = ev.clicked_row.or(ev.moved_to).or(ev.secondary_row).or(picked.filter(|_| ev.sort_column.is_none()));

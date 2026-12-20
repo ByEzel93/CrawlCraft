@@ -189,7 +189,7 @@ fn chart(shell: &mut Shell, ui: &mut Ui, body: Rect, tab: TabId, reach: Reach) {
         return;
     }
     let clicked = if tab == TabId::ResponseCodes {
-        donut_with(ui, body, &parts, &|i| Theme::RESPONSE_COLOURS[i % Theme::RESPONSE_COLOURS.len()])
+        donut_with(ui, body, &parts, &|i| Theme::RESPONSE_COLOURS.get(i % Theme::RESPONSE_COLOURS.len()).copied().unwrap_or(Color32::TRANSPARENT))
     } else {
         donut(ui, body, &parts)
     };
@@ -239,7 +239,7 @@ pub(crate) fn columns(ui: &Ui, body: Rect, rows: &[(String, Vec<usize>)], colour
             plot.min.y += 16.0;
         }
         let at = pos2(x, plot.top() - 18.0);
-        p.rect_filled(Rect::from_min_size(at + vec2(0.0, 2.0), vec2(10.0, 10.0)), 2.0, colours[i % colours.len()]);
+        p.rect_filled(Rect::from_min_size(at + vec2(0.0, 2.0), vec2(10.0, 10.0)), 2.0, colours.get(i.checked_rem(colours.len()).unwrap_or(0)).copied().unwrap_or(Color32::TRANSPARENT));
         x += text.size().x + 26.0;
         p.galley(at + vec2(14.0, 0.0), text, Theme::c().text);
     }
@@ -313,8 +313,8 @@ fn kind_mark(p: &egui::Painter, c: egui::Pos2, k: IssueKind) {
 fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], priorities: [bool; 3], top: usize) {
     let counts = shell.counts();
     let config = shell.session.config();
-    let kind_on = |k: IssueKind| kinds[k as usize];
-    let prio_on = |p: Priority| priorities[p as usize];
+    let kind_on = |k: IssueKind| kinds.get(k as usize).copied().unwrap_or(false);
+    let prio_on = |p: Priority| priorities.get(p as usize).copied().unwrap_or(false);
     let list: Vec<_> = issues::list(&counts, &config).into_iter().filter(|i| kind_on(i.kind) && prio_on(i.priority)).take(top).collect();
     if list.is_empty() {
         note(ui, body, &tr("No issues found"));
@@ -328,7 +328,7 @@ fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], prio
         *w = w.max(crate::widgets::text_width(ui.painter(), h, &Theme::bold(Theme::FONT)) + 12.0);
     }
     cols[0] = (body.width() - cols.iter().sum::<f32>()).max(60.0);
-    let x = |i: usize| body.left() + cols[..i].iter().sum::<f32>();
+    let x = |i: usize| body.left() + cols.iter().take(i).sum::<f32>();
     let p = ui.painter().with_clip_rect(body);
     for (i, h) in heads.iter().enumerate() {
         let (pos, align) = if i >= 3 {
@@ -359,7 +359,7 @@ fn issue_list(shell: &mut Shell, ui: &mut Ui, body: Rect, kinds: [bool; 3], prio
                 Theme::font(Theme::FONT),
                 Theme::c().text,
             );
-            let at = |c: usize| r.left() + cols[..c].iter().sum::<f32>();
+            let at = |c: usize| r.left() + cols.iter().take(c).sum::<f32>();
             p.text(pos2(at(1) + 4.0, r.center().y), Align2::LEFT_CENTER, tr(i.kind.label()), Theme::font(Theme::FONT), Theme::c().text);
             p.text(pos2(at(2) + 4.0, r.center().y), Align2::LEFT_CENTER, tr(i.priority.label()), Theme::font(Theme::FONT), Theme::c().text);
             p.text(pos2(at(4) - 4.0, r.center().y), Align2::RIGHT_CENTER, i.urls.to_string(), Theme::font(Theme::FONT), Theme::c().text);
@@ -409,7 +409,7 @@ fn audit(shell: &Shell, ui: &Ui, body: Rect, items: &[AuditItem]) {
 /// The colour of each reason, as the modelled program draws them.
 fn reason_colour(i: usize) -> Color32 {
     let palette = [1, 0, 13, 9, 8, 10, 11, 2, 3, 4];
-    Theme::DASH_PALETTE[palette[i % palette.len()]]
+    palette.get(i % palette.len()).and_then(|&p| Theme::DASH_PALETTE.get(p)).copied().unwrap_or(Color32::TRANSPARENT)
 }
 
 fn non_indexable(shell: &mut Shell, ui: &mut Ui, body: Rect, reasons: [bool; NON_INDEXABLE_REASONS.len()], bar: bool) {

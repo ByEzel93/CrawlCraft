@@ -280,9 +280,9 @@ impl Shared {
         }
     }
 
-    /// Runs Crawl Analysis on the results, with the steps the settings switch on.
-    fn analyse(&mut self) {
-        self.analysed = Some(self.config.crawl_analysis.steps());
+    /// Runs Crawl Analysis on the results, with the steps given.
+    fn analyse(&mut self, steps: BTreeSet<Step>) {
+        self.analysed = Some(steps);
         self.data.generation += 1;
     }
 
@@ -355,8 +355,9 @@ impl Shared {
     fn end(&mut self) {
         if self.ended.is_none() {
             self.ended = Some(Instant::now());
-            if self.config.crawl_analysis.auto && !self.data.records.is_empty() {
-                self.analyse();
+            if self.run.crawl_analysis.auto && !self.data.records.is_empty() {
+                let steps = self.run.crawl_analysis.steps();
+                self.analyse(steps);
             }
         }
     }
@@ -716,7 +717,8 @@ impl Session {
         if s.data.records.is_empty() {
             return Err("There is no crawl to analyse".into());
         }
-        s.analyse();
+        let steps = s.config.crawl_analysis.steps();
+        s.analyse(steps);
         Ok(s.analysed.as_ref().map_or(0, BTreeSet::len))
     }
 
@@ -877,14 +879,19 @@ fn compile_rules(config: &CrawlConfig) -> Result<UrlRules, String> {
 }
 
 /// Puts the settings and their URL rules in force for a finished crawl, which may have been crawled under
-/// others (or opened from a file whose rules didn't compile), and counts anew what the Limit by
-/// URL Path rules have let through.
+/// others (or opened from a file whose rules didn't compile), and counts anew what the limits by
+/// depth, host and URL path have let through.
 fn adopt_settings(s: &mut Shared, rules: UrlRules) {
     s.run = Arc::new(s.config.clone());
+    s.per_depth.clear();
+    s.per_host.clear();
     s.per_path.clear();
     s.robots.clear();
     s.robots_failures.clear();
     for r in s.data.records.iter().chain(&s.data.left_out).filter(|r| r.internal) {
+        *s.per_depth.entry(r.crawl_depth).or_default() += 1;
+        let host = Url::parse(&r.address).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
+        *s.per_host.entry(host).or_default() += 1;
         for (i, _) in rules.path_limits_for(&r.address) {
             *s.per_path.entry(i).or_default() += 1;
         }
@@ -2141,5 +2148,37 @@ mod tests {
         s.set_config(c);
         assert_eq!(over(&mut s), 1);
         assert_ne!(s.view_generation(), before, "so the tables filter again too");
+    }
+
+    #[test]
+    fn a_reopened_crawl_counts_its_depth_limit_from_what_it_holds() {
+        use crawlcraft_core::config::Limit;
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.urls_per_depth = Limit { on: true, value: 1 };
+        s.set_config(c.clone());
+        let mut r = PageRecord::new("https://a.test/deep".into(), true, 2);
+        (r.status_code, r.content_type) = (200, "text/html".into());
+        s.lock().data.records.push(r);
+        s.lock().take_settings().expect("the settings compile");
+        let mut g = s.lock();
+        let (page, new) = (Url::parse("https://a.test/page").expect("url"), Url::parse("https://a.test/new").expect("url"));
+        assert!(within_limits(&mut g, &page, "https://a.test/page", 1, &c), "depth 1 is under the limit");
+        assert!(!within_limits(&mut g, &new, "https://a.test/new", 2, &c), "depth 2 is already full");
+    }
+
+    #[test]
+    fn a_crawl_runs_the_analysis_its_settings_had_when_it_started() {
+        let mut s = Session::default();
+        let mut c = s.config();
+        c.crawl_analysis.auto = false;
+        s.set_config(c.clone());
+        begin(&mut s.lock(), CrawlMode::Spider, &Url::parse("https://a.test/").expect("url")).expect("the crawl starts");
+        s.lock().data.records.push(PageRecord::new("https://a.test/".into(), true, 0));
+        c.crawl_analysis.auto = true;
+        s.set_config(c);
+        s.lock().end();
+        assert!(s.lock().ended.is_some());
+        assert!(!s.analysed(), "a setting switched on mid-crawl waits for the next crawl");
     }
 }

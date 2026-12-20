@@ -205,8 +205,10 @@ impl SignIn {
 pub(crate) enum Trouble {
     /// There was no answer, or a server was down: it may work later.
     Passing(String),
-    /// The sign-in or the allowance is used up: nothing else would work either.
+    /// The sign-in is over, or not for this: nothing else would work either.
     Lasting(String),
+    /// The allowance is used up.
+    Spent(String),
     /// Only this question is wrong.
     Question(String),
 }
@@ -214,7 +216,7 @@ pub(crate) enum Trouble {
 impl Trouble {
     pub(crate) fn words(self) -> String {
         match self {
-            Trouble::Passing(w) | Trouble::Lasting(w) | Trouble::Question(w) => w,
+            Trouble::Passing(w) | Trouble::Lasting(w) | Trouble::Spent(w) | Trouble::Question(w) => w,
         }
     }
 
@@ -222,7 +224,8 @@ impl Trouble {
     pub(crate) fn verdict<T>(self) -> Verdict<T, String> {
         match self {
             Trouble::Passing(why) => Verdict::Later(why, Duration::ZERO),
-            Trouble::Lasting(why) => Verdict::Halt(why),
+            // Allowances are counted by the hour and the day: waiting for them is not worth it.
+            Trouble::Lasting(why) | Trouble::Spent(why) => Verdict::Halt(why),
             Trouble::Question(why) => Verdict::Failed(why),
         }
     }
@@ -315,8 +318,8 @@ fn read(f: &Fetched) -> Result<Value, Trouble> {
     let says = requests::google_error(answer.field("error")).0.unwrap_or_else(|| format!("{} {}", f.status, f.reason));
     Err(match f.status {
         401 => Trouble::Lasting(SIGNED_OUT.into()),
-        // Allowances are counted by the hour and the day: waiting for them is not worth it.
-        403 | 429 => Trouble::Lasting(says),
+        403 => Trouble::Lasting(says),
+        429 => Trouble::Spent(says),
         500.. => Trouble::Passing(says),
         _ => Trouble::Question(says),
     })

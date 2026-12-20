@@ -37,6 +37,19 @@ impl Progress {
     pub fn total(&self) -> usize {
         self.done + self.failed + self.running + self.waiting + self.skipped
     }
+
+    /// This and `other` as one.
+    pub(crate) fn with(self, other: Progress) -> Progress {
+        Progress {
+            done: self.done + other.done,
+            failed: self.failed + other.failed,
+            running: self.running + other.running,
+            waiting: self.waiting + other.waiting,
+            skipped: self.skipped + other.skipped,
+            halted: self.halted.or(other.halted),
+            last_error: self.last_error.or(other.last_error),
+        }
+    }
 }
 
 /// What is still to be asked of one API, and how that went so far.

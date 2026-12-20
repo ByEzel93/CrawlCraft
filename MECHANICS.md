@@ -1462,10 +1462,27 @@ with a stand-in for Google yet.
 - Filters: Clicks Above 0; No Search Analytics Data (once some data came); Non-Indexable with Search
   Analytics Data; Orphan URLs (needs Crawl Analysis).
 
+URL Inspection, off at first:
+
+- Google is asked about each page of the tab as it's crawled, one page a request, 600 a minute and 10 at
+  once; Ignore Non-Indexable URLs leaves those out. Once Google says the day's allowance (2,000 for each
+  property) is used up, no more are sent.
+- Use Multiple Properties shares them among the account's properties of the same host (for a domain's
+  property: the same host without www). The one whose address holds the page with the longest path is asked,
+  the domain's property last, and one whose allowance is used up is left out.
+- Summary: on Google when the index verdict is a pass, with issues when mobile usability, AMP or rich
+  results failed, else not on Google. A partial or neutral verdict counts as valid with warnings for AMP
+  and rich results, and as not mobile friendly.
+- Days Since Last Crawled are whole days up to the answer. Filters for a canonical Google didn't choose
+  need both canonicals known.
+- Bulk Export › URL Inspection: rich results (a line for each problem, and one for an item without any),
+  referring pages and sitemaps. A page's menu opens its report in Search Console.
+
 Ours: asking about one page again from its menu filters by that page. Signing in works as for Analytics,
 with its own permission, so it can be another account's; enable the Google Search Console API in the Google
 Cloud project. For the command line, `crawlcraft-cli google-sign-in search-console` prints a permission for
-`CRAWLCRAFT_SEARCH_CONSOLE_TOKEN`, and `crawl --search-console PROPERTY` uses it.
+`CRAWLCRAFT_SEARCH_CONSOLE_TOKEN`, and `crawl --search-console PROPERTY`
+uses it; `--inspect-urls` adds URL Inspection.
 
 ## AI
 

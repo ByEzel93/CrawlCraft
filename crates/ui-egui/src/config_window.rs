@@ -436,7 +436,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_ui.ai = Default::default();
     shell.config_ui.bulk_search = None;
     shell.config_ui.analytics = crate::google_analytics::State::new(shell.session.analytics_quota());
-    shell.config_ui.search_console = Default::default();
+    shell.config_ui.search_console = crate::google_search_console::State::new(shell.session.inspection_progress());
     shell.config_ui.pagespeed = Default::default();
     shell.config_ui.robots = Default::default();
     shell.config_ui.spelling = Default::default();

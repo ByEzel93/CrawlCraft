@@ -129,6 +129,14 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, cell: &str) {
     services(ui, "Validate", &VALIDATORS, false, url);
     services(ui, "History", &[("Archived Copies", "https://web.archive.org/web/*/")], false, url);
     services(ui, "Speed", &[("Page Speed Test", "https://pagespeed.web.dev/report?url=")], false, url);
+    let report = shell.session.with_data(|d| d.get(url).and_then(|r| r.inspection.as_ref()).map(|i| i.link.clone())).filter(|l| l.starts_with("https://"));
+    if let Some(report) = report {
+        ui.menu_button(tr("Inspect"), |ui| {
+            if ui.button(tr("URL Inspection")).clicked() {
+                widgets::open_in_browser(ui.ctx(), &[report]);
+            }
+        });
+    }
     let site = url::Url::parse(url).ok();
     if ui.button(tr("Other Domains on This IP")).clicked()
         && let Some(host) = site.as_ref().and_then(|u| u.host_str())

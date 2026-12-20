@@ -134,7 +134,7 @@ impl Tools for Crawler {
             tool(
                 "search_console_request",
                 "Ask Search Console",
-                "Ask Google Search Console again for the clicks, impressions, CTR and position of the crawled pages in `urls`, or of the whole site. `crawl_status` shows the progress and the search_console tab the results. The permission comes from the environment variable CRAWLCRAFT_SEARCH_CONSOLE_TOKEN of this server; the configuration's `search_console` names the `property` (an address, or \"sc-domain:DOMAIN\"), the dates and the filters, and asks as each crawl starts when `enabled`.",
+                "Ask Google Search Console again for the clicks, impressions, CTR and position of the crawled pages in `urls`, or of the whole site. `crawl_status` shows the progress and the search_console tab the results. The permission comes from the environment variable CRAWLCRAFT_SEARCH_CONSOLE_TOKEN of this server; the configuration's `search_console` names the `property` (an address, or \"sc-domain:DOMAIN\"), the dates and the filters, and asks as each crawl starts when `enabled`. With its `inspection.enabled` Google's URL Inspection is asked about each page too (2,000 a day).",
                 object(json!({"urls": {"type": "array", "items": {"type": "string"}, "description": "Crawled URLs (default: the whole site)."}}), &[]),
                 Effect::Edits,
             ),

@@ -8,6 +8,7 @@ use crawlcraft_core::config::GoogleService;
 use crawlcraft_core::google::{Matching, Period};
 use crawlcraft_core::json::Field;
 use crawlcraft_core::search_console::{PAGE_ROWS, SearchConsoleConfig, SearchNumbers, read};
+use crawlcraft_core::url_inspection::DOMAIN;
 use serde_json::Value;
 
 use crate::google::{self, Account, Trouble};
@@ -17,9 +18,7 @@ use crate::site_numbers::{self, SiteApi};
 
 pub const NO_PROPERTY: &str = "No Search Console property is chosen";
 
-const SERVICE: &str = "searchconsole.googleapis.com";
-/// What a property that covers a whole domain is called by.
-const DOMAIN: &str = "sc-domain:";
+pub(crate) const SERVICE: &str = "searchconsole.googleapis.com";
 
 /// Why Search Console can't be asked; none when it can.
 pub fn not_ready(config: &CrawlConfig) -> Option<String> {
@@ -31,12 +30,17 @@ pub fn not_ready(config: &CrawlConfig) -> Option<String> {
 
 /// The sites the signed-in person has shown to be theirs. Blocks until Google answers.
 pub fn properties(config: &CrawlConfig) -> Result<Vec<String>, String> {
-    let answer = google::account(config, GoogleService::SearchConsole)?.ask(SERVICE, "webmasters/v3/sites", None).map_err(Trouble::words)?;
+    let all = sites(&google::account(config, GoogleService::SearchConsole)?).map_err(Trouble::words)?;
+    if all.is_empty() { Err("This Google account has no verified Search Console properties".into()) } else { Ok(all) }
+}
+
+pub(crate) fn sites(account: &Account) -> Result<Vec<String>, Trouble> {
+    let answer = account.ask(SERVICE, "webmasters/v3/sites", None)?;
     let own = |v: &&Value| v.field("permissionLevel").as_str() != Some("siteUnverifiedUser");
     let mut all: Vec<String> =
         answer.field("siteEntry").as_array().into_iter().flatten().filter(own).filter_map(|v| v.field("siteUrl").as_str().map(Into::into)).collect();
     all.sort();
-    if all.is_empty() { Err("This Google account has no verified Search Console properties".into()) } else { Ok(all) }
+    Ok(all)
 }
 
 /// Finds a property by its address or its domain, as `--search-console` takes it.
@@ -154,13 +158,18 @@ pub(crate) fn join_crawl(shared: &std::sync::Arc<Mutex<Shared>>, config: &CrawlC
 }
 
 impl Session {
+    /// How far its numbers and the inspected pages are together.
     pub fn search_console_progress(&self) -> Progress {
-        self.lock().search_console.progress()
+        let s = self.lock();
+        s.search_console.progress().with(s.inspections.progress())
     }
 
-    /// Asks Search Console about the crawled pages again: those in `urls`, or the whole site.
-    /// Returns how many requests that takes.
+    /// Asks Search Console about the crawled pages again: those in `urls`, or the whole site. With
+    /// URL Inspection on, also about each of them that has no answer yet, or is in `urls`. Returns
+    /// how many requests that takes.
     pub fn request_search_console(&mut self, urls: &[String]) -> Result<usize, String> {
-        self.request_numbers(Asker::new(&self.config()), urls)
+        let config = self.config();
+        let n = self.request_numbers(Asker::new(&config), urls)?;
+        Ok(n + if config.search_console.inspection.enabled { self.request_inspections(urls)? } else { 0 })
     }
 }

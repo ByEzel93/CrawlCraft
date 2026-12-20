@@ -62,6 +62,7 @@ pub mod snippets;
 pub mod spelling;
 pub mod structured;
 pub mod tabs;
+pub mod url_inspection;
 pub mod url_tree;
 pub mod urls;
 

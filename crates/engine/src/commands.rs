@@ -533,6 +533,9 @@ impl Session {
         if bulk.filter().is_some_and(|(tab, filter)| analysis.waits_for(tab, filter).is_some()) {
             return Err("This export needs Crawl Analysis: run it first".into());
         }
+        if bulk.inspects() && !self.with_data(|d| d.records.iter().any(|r| r.inspection.is_some())) {
+            return Err("This export needs URL Inspection: switch it on in Configuration › API Access › Google Search Console".into());
+        }
         let queued = self.queued();
         self.with_data(|data| {
             let crawl = crate::bulk::Crawl { data, analysis: &analysis, counts: &counts, config: &config, queued: &queued, replace };

@@ -200,10 +200,14 @@ pub fn tr_in(lang: Lang, english: &str) -> String {
 /// status) are translated; addresses, titles and other page text are shown as they are.
 pub fn cell(col: crawlcraft_core::Column, value: String) -> String {
     use crawlcraft_core::Column as C;
+    use crawlcraft_core::url_inspection::Detail;
     match col {
         C::IndexabilityStatus => value.split(',').map(tr).collect::<Vec<_>>().join(", "),
         C::Indexability | C::Status | C::Readability | C::RedirectType if !value.is_empty() => tr(&value),
         C::PageSpeedStatus => message(&value),
+        C::Inspection(Detail::MobileIssues) => value.split(", ").map(tr).collect::<Vec<_>>().join(", "),
+        C::Inspection(Detail::Error) => problem(&value),
+        C::Inspection(d) if d.fixed() && !value.is_empty() => tr(&value),
         // "Success", or each failed prompt's name with the reason.
         C::AiStatus => value
             .split("; ")

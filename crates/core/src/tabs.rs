@@ -400,7 +400,20 @@ impl TabId {
                 F::ChromeIssues,
             ],
             TabId::Analytics => vec![F::All, F::Visited, F::HighBounceRate, F::NoAnalytics, F::NonIndexableVisited, F::OrphanUrls],
-            TabId::SearchConsole => vec![F::All, F::Clicked, F::NoSearchData, F::NonIndexableSearched, F::OrphanUrls],
+            TabId::SearchConsole => vec![
+                F::All,
+                F::Clicked,
+                F::NoSearchData,
+                F::NonIndexableSearched,
+                F::OrphanUrls,
+                F::NotOnGoogle,
+                F::IndexableNotOnGoogle,
+                F::OnGoogleWithIssues,
+                F::OtherCanonicalChosen,
+                F::BadOnMobile,
+                F::InvalidAmp,
+                F::InvalidRichResult,
+            ],
             TabId::PageSpeed => std::iter::once(F::All).chain(Audit::ALL.into_iter().map(F::PageSpeed)).collect(),
             TabId::Accessibility => {
                 let mut v = vec![F::All];
@@ -664,6 +677,14 @@ pub enum FilterId {
     Clicked,
     NoSearchData,
     NonIndexableSearched,
+    /// What URL Inspection says of it.
+    NotOnGoogle,
+    IndexableNotOnGoogle,
+    OnGoogleWithIssues,
+    OtherCanonicalChosen,
+    BadOnMobile,
+    InvalidAmp,
+    InvalidRichResult,
     InMultipleSitemaps,
     SitemapOver50k,
     SitemapOver50Mb,
@@ -997,6 +1018,13 @@ impl FilterId {
             F::Clicked => "Clicks Above 0".into(),
             F::NoSearchData => "No Search Analytics Data".into(),
             F::NonIndexableSearched => "Non-Indexable with Search Analytics Data".into(),
+            F::NotOnGoogle => "URL is Not on Google".into(),
+            F::IndexableNotOnGoogle => "Indexable URL Not Indexed".into(),
+            F::OnGoogleWithIssues => "URL is on Google But Has Issues".into(),
+            F::OtherCanonicalChosen => "User-Declared Canonical Not Selected".into(),
+            F::BadOnMobile => "Page is Not Mobile Friendly".into(),
+            F::InvalidAmp => "AMP URL Invalid".into(),
+            F::InvalidRichResult => "Rich Result Invalid".into(),
             F::NonIndexableInSitemap => "Non-Indexable URLs in Sitemap".into(),
             F::InMultipleSitemaps => "URLs in Multiple Sitemaps".into(),
             F::SitemapOver50k => "XML Sitemap with over 50k URLs".into(),
@@ -1178,6 +1206,8 @@ pub struct Analysis {
     /// A page was rendered, and the PageSpeed API was asked about one.
     pub(crate) rendered: bool,
     pub(crate) speed_read: bool,
+    /// URL Inspection was asked about one.
+    pub(crate) inspected: bool,
     /// Google Analytics gave numbers for some page.
     pub visits_read: bool,
     /// Search Console did.
@@ -1358,6 +1388,7 @@ impl Analysis {
             widen(&mut a.most, Many::ALL.iter().map(|m| m.count(r)));
             a.rendered |= r.js.is_some();
             a.speed_read |= r.pagespeed.is_some();
+            a.inspected |= r.inspection.is_some();
             a.pages += u32::from(r.internal && r.is_html() && r.status_code == 200);
         }
         a.count_links(links);
@@ -1703,6 +1734,20 @@ fn orphan(r: &PageRecord, a: &Analysis) -> bool {
 
 fn search_console(f: FilterId, r: &PageRecord, a: &Analysis) -> bool {
     use FilterId as F;
+    if matches!(
+        f,
+        F::NotOnGoogle | F::IndexableNotOnGoogle | F::OnGoogleWithIssues | F::OtherCanonicalChosen | F::BadOnMobile | F::InvalidAmp | F::InvalidRichResult
+    ) {
+        return r.inspection.as_ref().is_some_and(|i| match f {
+            F::NotOnGoogle => i.missing(),
+            F::IndexableNotOnGoogle => i.missing() && r.indexability == Indexability::Indexable,
+            F::OnGoogleWithIssues => i.with_issues(),
+            F::OtherCanonicalChosen => i.other_canonical(),
+            F::BadOnMobile => i.bad_on_mobile(),
+            F::InvalidAmp => i.bad_amp(),
+            _ => i.bad_rich_result(),
+        });
+    }
     let Some(n) = &r.search else {
         return f == F::NoSearchData && a.searches_read;
     };

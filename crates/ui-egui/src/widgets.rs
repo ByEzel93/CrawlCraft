@@ -920,6 +920,20 @@ impl CellMark {
     }
 }
 
+/// Draws a cell's text in its inner rectangle, elided to fit: on the right for a number, else on the left.
+fn cell_text(painter: &egui::Painter, inner: Rect, text: String, numeric: bool, colour: egui::Color32) {
+    if text.is_empty() {
+        return;
+    }
+    let p = painter.with_clip_rect(inner);
+    let text = elide(&p, text, inner.width());
+    if numeric {
+        p.text(pos2(inner.right(), inner.center().y), Align2::RIGHT_CENTER, text, Theme::font(Theme::FONT), colour);
+    } else {
+        p.text(pos2(inner.left(), inner.center().y), Align2::LEFT_CENTER, text, Theme::font(Theme::FONT), colour);
+    }
+}
+
 impl DataTable<'_> {
     /// Draws a cell's tree place and mark, if it has them, and returns where its text goes.
     fn cell_signs(&self, painter: &egui::Painter, mut inner: Rect, row: usize, col: usize, color: Color32) -> Rect {
@@ -1061,15 +1075,7 @@ impl DataTable<'_> {
                         let cell_rect = Rect::from_min_size(pos2(x, y), vec2(*w, rh));
                         let text = one_line(&cell(row, c));
                         let inner = self.cell_signs(&painter, cell_rect.shrink2(vec2(Theme::CELL_PAD, 0.0)), row, c, color);
-                        if !text.is_empty() {
-                            let p = painter.with_clip_rect(inner);
-                            let text = elide(&p, text, inner.width());
-                            if self.numeric.get(c).copied().unwrap_or(false) {
-                                p.text(pos2(inner.right(), inner.center().y), Align2::RIGHT_CENTER, text, Theme::font(Theme::FONT), color);
-                            } else {
-                                p.text(pos2(inner.left(), inner.center().y), Align2::LEFT_CENTER, text, Theme::font(Theme::FONT), color);
-                            }
-                        }
+                        cell_text(&painter, inner, text, self.numeric.get(c).copied().unwrap_or(false), color);
                         x += w;
                     }
                 }

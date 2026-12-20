@@ -208,38 +208,8 @@ impl Converter<'_> {
                     });
                     steps.extend(self.children(n));
                 }
-                "a" => {
-                    if let Some(url) = self
-                        .dom
-                        .attr(n, "href")
-                        .filter(|_| self.options.links && whole && !w.marks.iter().any(|m| m.start == "["))
-                        .and_then(|h| self.address(h))
-                    {
-                        if self.held(n).blocks && !one_line {
-                            steps.push(Step::Address(url));
-                        } else {
-                            w.open("[");
-                            steps.push(Step::EndMark(format!("]({url})")));
-                        }
-                    }
-                    steps.extend(self.children(n));
-                }
-                "b" | "strong" | "i" | "em" | "del" | "s" | "strike" | "sup" | "sub" => {
-                    // Markdown has no raised or lowered text, but takes HTML's: 2<sup>7</sup> isn't 27.
-                    let (mark, end) = match tag {
-                        "b" | "strong" => ("**", "**"),
-                        "i" | "em" => ("*", "*"),
-                        "sup" => ("<sup>", "</sup>"),
-                        "sub" => ("<sub>", "</sub>"),
-                        _ => ("~~", "~~"),
-                    };
-                    // A mark can't reach over blocks, nor stand inside one like it.
-                    if !self.held(n).blocks && !w.marks.iter().any(|m| m.start == mark) {
-                        w.open(mark);
-                        steps.push(Step::EndMark(end.into()));
-                    }
-                    steps.extend(self.children(n));
-                }
+                "a" => self.link_open(n, whole, one_line, &mut w, &mut steps),
+                "b" | "strong" | "i" | "em" | "del" | "s" | "strike" | "sup" | "sub" => self.emphasis(n, tag, &mut w, &mut steps),
                 _ => {
                     let lines = match tag {
                         t if PARAGRAPHS.contains(&t) || STRUCTURES.contains(&t) => 2,
@@ -257,6 +227,43 @@ impl Converter<'_> {
             }
         }
         w.out
+    }
+
+    /// A link's opening bracket. Its address follows the text, or sits on a line of its own when the
+    /// link holds blocks.
+    fn link_open(&self, n: usize, whole: bool, one_line: bool, w: &mut Writer, steps: &mut Vec<Step>) {
+        if let Some(url) = self
+            .dom
+            .attr(n, "href")
+            .filter(|_| self.options.links && whole && !w.marks.iter().any(|m| m.start == "["))
+            .and_then(|h| self.address(h))
+        {
+            if self.held(n).blocks && !one_line {
+                steps.push(Step::Address(url));
+            } else {
+                w.open("[");
+                steps.push(Step::EndMark(format!("]({url})")));
+            }
+        }
+        steps.extend(self.children(n));
+    }
+
+    /// Bold, italic and the other marks.
+    fn emphasis(&self, n: usize, tag: &str, w: &mut Writer, steps: &mut Vec<Step>) {
+        // Markdown has no raised or lowered text, but takes HTML's: 2<sup>7</sup> isn't 27.
+        let (mark, end) = match tag {
+            "b" | "strong" => ("**", "**"),
+            "i" | "em" => ("*", "*"),
+            "sup" => ("<sup>", "</sup>"),
+            "sub" => ("<sub>", "</sub>"),
+            _ => ("~~", "~~"),
+        };
+        // A mark can't reach over blocks, nor stand inside one like it.
+        if !self.held(n).blocks && !w.marks.iter().any(|m| m.start == mark) {
+            w.open(mark);
+            steps.push(Step::EndMark(end.into()));
+        }
+        steps.extend(self.children(n));
     }
 
     fn children(&self, n: usize) -> Vec<Step> {

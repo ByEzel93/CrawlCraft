@@ -408,25 +408,7 @@ pub fn scan_with(html: &str, rules: ScanRules<'_>) -> Scanned {
             {
                 placed = place.place(&label, out.links.len());
             }
-            if name == "script"
-                && !attrs.iter().any(|(n, v)| {
-                    (n == "type" && v.trim().eq_ignore_ascii_case("application/ld+json"))
-                        || n == "custom-element"
-                        || n == "custom-template"
-                        || (n == "src" && v.contains("cdn.ampproject.org"))
-                })
-            {
-                out.amp.disallowed += 1;
-            }
-            if name == "script"
-                && attr(&attrs, "src").is_some_and(|s| s.trim() == "https://cdn.ampproject.org/v0.js")
-                && attrs.iter().any(|(n, _)| n == "async")
-            {
-                out.amp.amp_script = true;
-            }
-            if name == "style" && attrs.iter().any(|(n, _)| n == "amp-boilerplate") {
-                out.amp.amp_boilerplate = true;
-            }
+            amp_marks(&name, &attrs, &mut out.amp);
             if name == "script" || name == "style" {
                 if name == "script"
                     && !placed.left_out
@@ -605,6 +587,27 @@ pub(crate) fn attributes(s: &str) -> Vec<(String, String)> {
         out.push((name, decode_entities(&value)));
     }
     out
+}
+
+/// What AMP makes of one start tag: a script the AMP runtime loads, the AMP boilerplate style, and
+/// any script that AMP does not allow.
+fn amp_marks(name: &str, attrs: &[(String, String)], amp: &mut AmpMarkup) {
+    if name == "script"
+        && !attrs.iter().any(|(n, v)| {
+            (n == "type" && v.trim().eq_ignore_ascii_case("application/ld+json")) || n == "custom-element" || n == "custom-template" || (n == "src" && v.contains("cdn.ampproject.org"))
+        })
+    {
+        amp.disallowed += 1;
+    }
+    if name == "script"
+        && attr(attrs, "src").is_some_and(|s| s.trim() == "https://cdn.ampproject.org/v0.js")
+        && attrs.iter().any(|(n, _)| n == "async")
+    {
+        amp.amp_script = true;
+    }
+    if name == "style" && attrs.iter().any(|(n, _)| n == "amp-boilerplate") {
+        amp.amp_boilerplate = true;
+    }
 }
 
 fn attr(attrs: &[(String, String)], name: &str) -> Option<String> {

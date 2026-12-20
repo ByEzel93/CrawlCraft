@@ -536,6 +536,29 @@ fn scope_arg(text: &str) -> Result<Scope, String> {
     Scope::ALL.into_iter().find(|s| name(*s) == text).ok_or_else(|| format!("use one of: {}", Scope::ALL.map(name).join(", ")))
 }
 
+/// What stopped the crawl early, and what the AI, PageSpeed and spelling checks left undone.
+fn report_stops(s: &mut Session) {
+    for (host, why) in s.unavailable() {
+        eprintln!("Stopped early: {host} {why}");
+    }
+    for (p, n) in s.ai_progress() {
+        eprintln!(
+            "{}: {} of {} AI requests answered{}",
+            p.label(),
+            n.done,
+            n.total(),
+            n.halted.map(|why| format!("; they stopped: {why}")).unwrap_or_default()
+        );
+    }
+    if let Some(why) = s.pagespeed_progress().halted {
+        eprintln!("PageSpeed requests stopped: {why}");
+    }
+    for (tag, pages, download) in s.with_data(|d| spelling::missing(&d.records)) {
+        let how = download.map(|d| format!("; download it with `crawlcraft-cli languages --install {d}`")).unwrap_or_default();
+        eprintln!("The spelling of {pages} page(s) wasn't checked: there's no dictionary for \"{tag}\"{how}");
+    }
+}
+
 fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), String> {
     let mut s = Session::default();
     let o_links = o.links;
@@ -613,25 +636,7 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<(), Str
     eprintln!("{}", s.dispatch(start)?);
     s.wait(|p| eprint!("\rCompleted {} of {} ({:.0}%) {} Remaining   ", p.completed, p.total, p.percent(), p.remaining()));
     eprintln!();
-    for (host, why) in s.unavailable() {
-        eprintln!("Stopped early: {host} {why}");
-    }
-    for (p, n) in s.ai_progress() {
-        eprintln!(
-            "{}: {} of {} AI requests answered{}",
-            p.label(),
-            n.done,
-            n.total(),
-            n.halted.map(|why| format!("; they stopped: {why}")).unwrap_or_default()
-        );
-    }
-    if let Some(why) = s.pagespeed_progress().halted {
-        eprintln!("PageSpeed requests stopped: {why}");
-    }
-    for (tag, pages, download) in s.with_data(|d| spelling::missing(&d.records)) {
-        let how = download.map(|d| format!("; download it with `crawlcraft-cli languages --install {d}`")).unwrap_or_default();
-        eprintln!("The spelling of {pages} page(s) wasn't checked: there's no dictionary for \"{tag}\"{how}");
-    }
+    report_stops(&mut s);
     std::fs::create_dir_all(output).map_err(|e| format!("Couldn't create {}: {e}", output.display()))?;
     for tab in TabId::ALL.into_iter().filter(|t| t.supported()) {
         let path = output.join(format!("{}_all.csv", tab.id()));

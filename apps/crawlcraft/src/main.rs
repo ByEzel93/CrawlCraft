@@ -375,21 +375,12 @@ mod tests {
 
     #[test]
     fn every_archive_ships_notice_with_the_licences() {
-        let sources = [
-            ("macos-bundle.sh", MACOS_BUNDLE),
-            ("settings.py", DMG_SETTINGS),
-            ("linux-package.sh", LINUX_PACKAGE),
-            ("release.yml", RELEASE),
-        ];
+        let sources = [("macos-bundle.sh", MACOS_BUNDLE), ("settings.py", DMG_SETTINGS), ("linux-package.sh", LINUX_PACKAGE), ("release.yml", RELEASE)];
         for (name, source) in sources {
-            let licence_lines: Vec<&str> =
-                source.lines().filter(|line| line.contains("LICENSE-APACHE")).collect();
+            let licence_lines: Vec<&str> = source.lines().filter(|line| line.contains("LICENSE-APACHE")).collect();
             assert!(!licence_lines.is_empty(), "{name} ships no licence text");
             for line in licence_lines {
-                assert!(
-                    line.contains("NOTICE") && line.contains("LICENSE-MIT"),
-                    "{name} ships a licence without NOTICE: {line}"
-                );
+                assert!(line.contains("NOTICE") && line.contains("LICENSE-MIT"), "{name} ships a licence without NOTICE: {line}");
             }
         }
     }

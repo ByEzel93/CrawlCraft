@@ -15,7 +15,7 @@ use crawlcraft_core::{Analysis, AnalysisOptions, CrawlConfig, Duplicate, FilterI
 
 use crate::export::{BOM, field, shown};
 use crate::overview::FilterCounts;
-use crate::session::CrawlData;
+use crate::session::{CrawlData, replace_file};
 
 /// One report of the Reports menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -463,16 +463,16 @@ pub fn csv(t: &Table, path: &Path) -> std::io::Result<usize> {
 
 /// [`csv`] of rows made one at a time, so a long export needn't fit in memory.
 pub(crate) fn csv_rows<H: AsRef<str>, R: AsRef<[String]>>(headers: &[H], rows: impl Iterator<Item = R>, path: &Path) -> std::io::Result<usize> {
-    let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
-    f.write_all(BOM)?;
-    writeln!(f, "{}", headers.iter().map(|h| field(h.as_ref())).collect::<Vec<_>>().join(","))?;
-    let mut n = 0;
-    for r in rows {
-        writeln!(f, "{}", r.as_ref().iter().map(|c| field(c)).collect::<Vec<_>>().join(","))?;
-        n += 1;
-    }
-    f.flush()?;
-    Ok(n)
+    replace_file(path, |f| {
+        f.write_all(BOM)?;
+        writeln!(f, "{}", headers.iter().map(|h| field(h.as_ref())).collect::<Vec<_>>().join(","))?;
+        let mut n = 0;
+        for r in rows {
+            writeln!(f, "{}", r.as_ref().iter().map(|c| field(c)).collect::<Vec<_>>().join(","))?;
+            n += 1;
+        }
+        Ok(n)
+    })
 }
 
 fn status_text(r: Option<&PageRecord>) -> (String, String) {
@@ -931,12 +931,16 @@ fn opportunities(d: &CrawlData) -> Table {
         let lines = pages.iter().filter_map(|p| p.rows.get(&audit)).flatten().filter(|r| r.depth == 0);
         let size = lines.filter_map(|r| r.bytes).reduce(|a, b| a + b);
         let sum = |of: fn(Saved) -> Option<f64>| pages.iter().filter_map(|p| of(p.saved(audit))).reduce(|a, b| a + b);
+        // Each average is over the pages that have a value for it, as the total is over those.
+        let average = |of: fn(Saved) -> Option<f64>| {
+            let (total, n) = pages.iter().filter_map(|p| of(p.saved(audit))).fold((0.0, 0u32), |(t, n), v| (t + v, n + 1));
+            (n > 0).then(|| total / f64::from(n))
+        };
         let (bytes, ms) = (sum(|s| s.bytes), sum(|s| s.ms));
-        let n = pages.len() as f64;
         let cell = |v: Option<f64>| v.map(whole).unwrap_or_default();
         rows.push((
             pages.len(),
-            vec![audit.label().to_string(), pages.len().to_string(), cell(size), cell(ms), cell(bytes), cell(ms.map(|v| v / n)), cell(bytes.map(|v| v / n))],
+            vec![audit.label().to_string(), pages.len().to_string(), cell(size), cell(ms), cell(bytes), cell(average(|s| s.ms)), cell(average(|s| s.bytes))],
         ));
     }
     rows.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
@@ -1213,6 +1217,26 @@ mod tests {
         let o = table(Report::PageSpeedOpportunities, &d);
         assert_eq!((o.rows.len(), o.rows[0][1].as_str(), o.rows[0][2].as_str()), (1, "2", "2100"));
         assert_eq!(table(Report::PageSpeed(Audit::UnusedCss), &d).rows.len(), 3);
+    }
+
+    #[test]
+    fn average_savings_are_over_the_pages_that_report_one() {
+        let failing = |addr: &str, ms: Option<f64>| {
+            let mut r = page(addr, 200, None, None);
+            let values = ms.into_iter().map(|v| ("minify_css_ms".to_string(), v)).collect();
+            r.pagespeed = Some(Box::new(PageSpeed { failed: vec![Audit::MinifyCss], values, ..PageSpeed::default() }));
+            r
+        };
+        let d =
+            data(vec![failing("https://s/a", Some(100.0)), failing("https://s/b", Some(300.0)), failing("https://s/c", None), failing("https://s/d", None)]);
+        let o = table(Report::PageSpeedOpportunities, &d);
+        assert_eq!(o.rows.len(), 1);
+        assert_eq!(
+            (o.rows[0][1].as_str(), o.rows[0][3].as_str(), o.rows[0][5].as_str()),
+            ("4", "400", "200"),
+            "the average is over the two that report a saving"
+        );
+        assert_eq!(o.rows[0][6], "", "no page reports bytes");
     }
 
     #[test]

@@ -195,7 +195,7 @@ impl Tools for Crawler {
                     }),
                     &["action", "folder"],
                 ),
-                Effect::Files,
+                Effect::Replaces,
             ),
             tool(
                 "structured_data",
@@ -239,7 +239,7 @@ impl Tools for Crawler {
             tool(
                 "config_set",
                 "Change the configuration",
-                "Change crawl settings: give the keys to change, with the names and shapes `config_get` shows. Crawl settings take effect on the next crawl; report settings (thresholds, the ignore switches, the non-descriptive anchor list, the duplicate checks, the segments) re-run the analysis of the loaded results at once.",
+                "Change crawl settings: give the keys to change, with the names and shapes `config_get` shows. Keys left out of an object keep their values; `issue_changes` is the exception and is replaced whole. Crawl settings take effect on the next crawl; report settings (thresholds, the ignore switches, the non-descriptive anchor list, the duplicate checks, the segments) re-run the analysis of the loaded results at once.",
                 object(json!({"settings": {"type": "object", "description": "The settings to change."}}), &["settings"]),
                 Effect::Edits,
             ),
@@ -467,6 +467,23 @@ impl Tools for Crawler {
     }
 }
 
+/// Writes `changes` into `target`: objects merge key by key, and any other value replaces.
+fn merge_settings(target: &mut Value, changes: &Value) {
+    match (target, changes) {
+        (Value::Object(t), Value::Object(c)) => {
+            for (k, v) in c {
+                match t.get_mut(k) {
+                    Some(slot) => merge_settings(slot, v),
+                    None => {
+                        t.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+        }
+        (target, changes) => *target = changes.clone(),
+    }
+}
+
 fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str)
 }
@@ -495,15 +512,37 @@ const CRAWLING: &[&str] = &["crawl_start", "crawl_list", "crawl_sitemap_list", "
 /// Commands that replace the settings from a file.
 const LOADS_SETTINGS: &[&str] = &["config_load", "crawl_open", "crawl_library"];
 
+/// The Archive Website, Markdown and Custom JavaScript switches, each with whether it is on and its folder.
+fn saving_switches(c: &CrawlConfig) -> [(&'static str, bool, &String); 3] {
+    [
+        ("Archive Website", c.render.archive, &c.render.archive_folder),
+        ("Markdown", c.markdown.save, &c.markdown.folder),
+        ("Custom JavaScript", !c.snippets.is_empty(), &c.snippet_folder),
+    ]
+}
+
+/// A note for each saving switch that is on with no folder chosen, where nothing would be saved.
+fn unsaved_note(c: &CrawlConfig) -> Option<String> {
+    let notes: Vec<String> = saving_switches(c)
+        .into_iter()
+        .filter(|(_, on, folder)| *on && folder.trim().is_empty())
+        .map(|(what, ..)| format!("{what} is on but no folder is chosen, so nothing is saved until one is chosen."))
+        .collect();
+    (!notes.is_empty()).then(|| notes.join(" "))
+}
+
+/// Adds a note about saving to a command's reply.
+fn with_note(reply: Value, note: Option<String>) -> Value {
+    match note {
+        Some(note) => Value::String(format!("{}\n{note}", reply.as_str().unwrap_or_default())),
+        None => reply,
+    }
+}
+
 impl Crawler {
     /// Refuses settings that would save pages outside the write folders.
     fn saving_allowed(&self, c: &CrawlConfig) -> Result<(), String> {
-        let folders = [
-            ("Archive Website", c.render.archive, &c.render.archive_folder),
-            ("Markdown", c.markdown.save, &c.markdown.folder),
-            ("Custom JavaScript", !c.snippets.is_empty(), &c.snippet_folder),
-        ];
-        for (what, on, folder) in folders {
+        for (what, on, folder) in saving_switches(c) {
             if on && !folder.trim().is_empty() {
                 self.roots.check(Path::new(folder), Access::Write).map_err(|e| format!("{what} can't save there: {e}"))?;
             }
@@ -613,7 +652,12 @@ impl Crawler {
                     if current.get(k).is_none() {
                         return Err(format!("There is no setting `{k}`; `config_get` lists them."));
                     }
-                    current[k] = v.clone();
+                    // `issue_changes` is a set of keys, so it is given whole; the other settings merge.
+                    if k == "issue_changes" {
+                        current[k] = v.clone();
+                    } else {
+                        merge_settings(&mut current[k], v);
+                    }
                 }
                 let c = CrawlConfig::from_json(&current.to_string()).map_err(|e| format!("Those settings don't fit: {e}"))?;
                 // Passwords and the app's own settings never come through here.
@@ -638,16 +682,21 @@ impl Crawler {
                     return Err("`snippets` run only while pages are rendered: set `render.mode` to \"JavaScript\" too.".into());
                 }
                 self.saving_allowed(&c)?;
-                command(&mut self.session, Command::SetConfig(Box::new(c)))
+                let note = unsaved_note(&c);
+                let saved = command(&mut self.session, Command::SetConfig(Box::new(c)))?;
+                Ok(with_note(saved, note))
             }
             "config_load" => {
                 let path = self.path(args, Access::Read)?;
                 // Checked before it's loaded. A file that isn't a profile is left to the command to
                 // report.
+                let mut note = None;
                 if let Some(c) = std::fs::read_to_string(&path).ok().and_then(|t| CrawlConfig::from_json(&t).ok()) {
                     self.saving_allowed(&c)?;
+                    note = unsaved_note(&c);
                 }
-                command(&mut self.session, Command::LoadConfig(path))
+                let loaded = command(&mut self.session, Command::LoadConfig(path))?;
+                Ok(with_note(loaded, note))
             }
             "config_save" => {
                 let path = self.path(args, Access::Write)?;
@@ -758,8 +807,12 @@ impl Crawler {
             "language_errors" => language_errors(s, args),
             "language_check" => {
                 let msg = command(s, Command::CheckLanguage(urls_arg(args)))?;
-                while s.language_progress().is_some() {
+                let deadline = Instant::now() + Duration::from_secs(MAX_WAIT);
+                while s.language_progress().is_some() && Instant::now() < deadline {
                     std::thread::sleep(Duration::from_millis(50));
+                }
+                if s.language_progress().is_some() {
+                    return Ok(json!(format!("Still checking after {MAX_WAIT} seconds; `language_errors` shows what is found so far")));
                 }
                 Ok(msg)
             }

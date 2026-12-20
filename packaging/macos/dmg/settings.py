@@ -11,7 +11,7 @@ here = "packaging/macos/dmg"
 
 format = "UDZO"
 filesystem = "HFS+"
-files = [app]
+files = [app, "NOTICE", "LICENSE-MIT", "LICENSE-APACHE"]
 symlinks = {"Applications": "/Applications"}
 icon = "assets/app-icon/crawlcraft.icns"
 

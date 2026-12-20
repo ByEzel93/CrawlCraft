@@ -103,10 +103,7 @@ pub fn choose_system_language() -> Result<(), String> {
 pub fn choose_language(lang: Lang) -> Result<(), String> {
     set_language(lang);
     let path = settings_path().ok_or_else(|| "No home folder to save the language in.".to_string())?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, lang.code()).map_err(|e| e.to_string())
+    crawlcraft_engine::session::write_whole(&path, lang.code().as_bytes())
 }
 
 fn settings_path() -> Option<PathBuf> {
@@ -276,6 +273,26 @@ pub fn decimal(v: f64, places: usize) -> String {
     }
 }
 
+/// `text` folded for a search in `lang`: lowercased, with Turkish's dotted and dotless I kept apart
+/// (`İ` is `i`, `I` is `ı`), so that "içerik" finds "İçerik".
+fn fold_in(lang: Lang, text: &str) -> String {
+    match lang {
+        Lang::English => text.to_lowercase(),
+        Lang::Turkish => text.replace('İ', "i").replace('I', "ı").to_lowercase(),
+    }
+}
+
+/// Whether `text` matches the search `query` in `lang`. The plain lowercase match counts too, so a
+/// word the catalog leaves in English still matches the letters typed for it.
+pub fn search_matches_in(lang: Lang, text: &str, query: &str) -> bool {
+    text.to_lowercase().contains(&query.to_lowercase()) || fold_in(lang, text).contains(&fold_in(lang, query))
+}
+
+/// [`search_matches_in`] in the interface language.
+pub fn search_matches(text: &str, query: &str) -> bool {
+    search_matches_in(language(), text, query)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +304,16 @@ mod tests {
         let (total, done) = (out.find("500"), out.find("120"));
         assert!(total.is_some() && done.is_some() && total < done, "{out}");
         assert!(out.contains("380"), "{out}");
+    }
+
+    #[test]
+    fn startup_messages_are_in_the_catalogue() {
+        // The messages shown when `--segment` or `--list` cannot be used at startup.
+        for english in ["There is no segment {0}", "Couldn't read {0}: {1}"] {
+            let out = tr_in(Lang::Turkish, english);
+            assert_ne!(out, english);
+            assert!(out.contains("{0}"), "{out}");
+        }
     }
 
     #[test]
@@ -306,5 +333,17 @@ mod tests {
     #[test]
     fn unknown_text_stays_english() {
         assert_eq!(tr_in(Lang::Turkish, "zz no such key zz"), "zz no such key zz");
+    }
+
+    #[test]
+    fn a_turkish_search_folds_the_capital_dotted_i() {
+        assert_eq!(fold_in(Lang::Turkish, "İstanbul"), "istanbul");
+        assert!(search_matches_in(Lang::Turkish, "İçerik", "içerik"));
+    }
+
+    #[test]
+    fn an_english_word_still_matches_its_letters_in_turkish() {
+        assert!(search_matches_in(Lang::Turkish, "Indexability", "index"));
+        assert!(search_matches_in(Lang::English, "Content", "CONT"));
     }
 }

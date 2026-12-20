@@ -304,7 +304,7 @@ fn main() -> eframe::Result<()> {
                 let choices = crawlcraft_core::segments::Pick::choices(&shell.session.config().segments);
                 match choices.iter().find(|(_, n)| n.eq_ignore_ascii_case(&name)) {
                     Some((pick, _)) => shell.run(crawlcraft_engine::Command::ShowSegment(*pick)),
-                    None => shell.message = Some((format!("There is no segment {name}"), true)),
+                    None => shell.message = Some((crawlcraft_ui_egui::i18n::tr_args("There is no segment {0}", &[&name]), true)),
                 }
             }
             if let Some(a) = menu_action {
@@ -317,7 +317,10 @@ fn main() -> eframe::Result<()> {
                 crawlcraft_ui_egui::list_mode::set_mode(&mut shell, crawlcraft_engine::CrawlMode::List);
                 match std::fs::read_to_string(&file) {
                     Ok(text) => crawlcraft_ui_egui::list_mode::crawl_text(&mut shell, text),
-                    Err(e) => shell.message = Some((format!("Couldn't read {}: {e}", file.display()), true)),
+                    Err(e) => {
+                        shell.message =
+                            Some((crawlcraft_ui_egui::i18n::tr_args("Couldn't read {0}: {1}", &[&file.display().to_string(), &e.to_string()]), true))
+                    }
                 }
             }
             // On macOS the menus go in the system menu bar at the top of the screen.
@@ -362,4 +365,40 @@ fn app_icon() -> Option<egui::IconData> {
     let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?.into_rgba8();
     let (width, height) = img.dimensions();
     Some(egui::IconData { rgba: img.into_raw(), width, height })
+}
+
+#[cfg(test)]
+mod tests {
+    // The packaging sources, as text. A release build can't run in a unit test, so these guard
+    // what the scripts and the workflow ship: NOTICE travels with every licence text.
+    const MACOS_BUNDLE: &str = include_str!("../../../scripts/macos-bundle.sh");
+    const DMG_SETTINGS: &str = include_str!("../../../packaging/macos/dmg/settings.py");
+    const LINUX_PACKAGE: &str = include_str!("../../../scripts/linux-package.sh");
+    const RELEASE: &str = include_str!("../../../.github/workflows/release.yml");
+
+    #[test]
+    fn every_archive_ships_notice_with_the_licences() {
+        let sources = [("macos-bundle.sh", MACOS_BUNDLE), ("settings.py", DMG_SETTINGS), ("linux-package.sh", LINUX_PACKAGE), ("release.yml", RELEASE)];
+        for (name, source) in sources {
+            let licence_lines: Vec<&str> = source.lines().filter(|line| line.contains("LICENSE-APACHE")).collect();
+            assert!(!licence_lines.is_empty(), "{name} ships no licence text");
+            for line in licence_lines {
+                assert!(line.contains("NOTICE") && line.contains("LICENSE-MIT"), "{name} ships a licence without NOTICE: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn deb_installs_a_copyright_file() {
+        assert!(LINUX_PACKAGE.contains("usr/share/doc/crawlcraft/copyright"));
+    }
+
+    /// Release builds take these from the file, so a missing one is found here rather than in Finder.
+    #[test]
+    fn info_plist_declares_its_versions() {
+        let plist = include_str!("../macos/Info.plist");
+        for key in ["CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion"] {
+            assert!(plist.contains(&format!("<key>{key}</key>")), "Info.plist lacks {key}");
+        }
+    }
 }

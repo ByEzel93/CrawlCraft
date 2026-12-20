@@ -168,6 +168,11 @@ fn remember(v: Option<serde_json::Value>) {
     *KNOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = v;
 }
 
+/// The settings in a file's bytes. None when they don't read as settings: merging into those would keep them broken.
+fn readable(bytes: &[u8]) -> Option<serde_json::Value> {
+    serde_json::from_slice::<AppSettings>(bytes).ok().and_then(|s| serde_json::to_value(s).ok())
+}
+
 /// The file's settings with only the fields this window changed (`mine` against `known`) replaced,
 /// so a save does not undo what another running window saved meanwhile.
 fn merge(known: Option<&serde_json::Value>, on_disk: Option<serde_json::Value>, mine: &serde_json::Value) -> serde_json::Value {
@@ -203,7 +208,7 @@ impl AppSettings {
         let path = Self::path().ok_or_else(|| "No home folder to save the settings in.".to_string())?;
         let mine = serde_json::to_value(self).map_err(|e| e.to_string())?;
         let known = KNOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-        let on_disk = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        let on_disk = std::fs::read(&path).ok().and_then(|b| readable(&b));
         let merged = merge(known.as_ref(), on_disk, &mine);
         let text = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())?;
         crawlcraft_engine::session::write_whole(&path, text.as_bytes())?;
@@ -336,6 +341,7 @@ fn decode(text: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn the_assistant_config_is_json_that_keeps_odd_paths_whole() {
@@ -358,12 +364,6 @@ mod tests {
         assert!(!s.errors().is_empty());
         assert!(AppSettings::default().errors().is_empty());
     }
-}
-
-#[cfg(test)]
-mod merge_tests {
-    use super::*;
-    use serde_json::json;
 
     #[test]
     fn two_windows_that_change_different_fields_keep_both_changes() {
@@ -380,5 +380,12 @@ mod merge_tests {
         let mine = json!({"a": 1});
         assert_eq!(merge(None, Some(json!({"a": 2})), &mine), mine);
         assert_eq!(merge(Some(&json!({"a": 0})), None, &mine), mine);
+    }
+
+    #[test]
+    fn a_file_that_will_not_read_as_settings_is_replaced_whole() {
+        assert_eq!(readable(br#"{"retention": 5}"#), None);
+        let mine = serde_json::to_value(AppSettings::default()).unwrap();
+        assert_eq!(readable(mine.to_string().as_bytes()), Some(mine));
     }
 }

@@ -4,6 +4,8 @@
 //! round buttons at the bottom right add a widget and undo. The layouts are kept between starts.
 //! The look and the default board follow the modelled program (see MECHANICS.md).
 
+use std::sync::Arc;
+
 use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::dashboard_model::{self as model, Kind, Layout, MAX_ROWS, MIN_COLUMNS, Widget};
@@ -61,6 +63,8 @@ pub struct Board {
     /// A widget whose open button was pressed this frame.
     open: Option<u64>,
     next_id: u64,
+    /// Set when a layout or its widgets change; the board is saved at the end of that frame.
+    dirty: bool,
     columns: i32,
     /// How wide a grid cell is drawn: the columns in use are stretched or squeezed to the board's
     /// width, so it never scrolls sideways (cells are always `CELL` tall).
@@ -84,6 +88,7 @@ impl Default for Board {
             rename: None,
             open: None,
             next_id: 1000,
+            dirty: false,
             columns: 36,
             cell_w: CELL,
             view: Rect::NOTHING,
@@ -119,11 +124,19 @@ impl Board {
     }
 
     fn widgets(&self) -> &[Widget] {
-        &self.layouts[self.current].widgets
+        self.layouts[self.current].widgets.as_slice()
     }
 
+    /// The current widgets, as a copy that stays as it was when a change is made to the board.
+    fn shared_widgets(&self) -> Arc<Vec<Widget>> {
+        Arc::clone(&self.layouts[self.current].widgets)
+    }
+
+    /// Changing the widgets marks the board for saving. Copies from `shared_widgets` are not
+    /// touched; the list is copied only if one is still held.
     fn widgets_mut(&mut self) -> &mut Vec<Widget> {
-        &mut self.layouts[self.current].widgets
+        self.dirty = true;
+        Arc::make_mut(&mut self.layouts[self.current].widgets)
     }
 
     /// Remembers the board for Undo before a change.
@@ -151,6 +164,7 @@ impl Board {
 
     fn switch_to(&mut self, i: usize) {
         self.current = i;
+        self.dirty = true;
         self.undo.clear();
         self.settings = None;
         self.selected = None;
@@ -163,7 +177,6 @@ impl Board {
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let mut board = std::mem::take(&mut shell.dashboard);
-    let before = (board.layouts.clone(), board.current);
     let area = ui.available_rect_before_wrap();
     ui.painter().rect_filled(area, 0.0, Theme::c().dash_board);
     let bar = Rect::from_min_size(area.min, vec2(area.width(), TOOLBAR));
@@ -178,7 +191,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     dialogs(shell, &mut board, ui.ctx());
     take_picture(shell, &mut board, ui.ctx());
     open_tab(shell, &mut board);
-    if (board.layouts.clone(), board.current) != before
+    if std::mem::take(&mut board.dirty)
         && let Err(e) = board.save()
     {
         shell.message = Some((format!("{} {e}", tr("The dashboard couldn't be saved:")), true));
@@ -244,12 +257,12 @@ fn toolbar(shell: &mut Shell, b: &mut Board, ui: &mut Ui) {
 fn layout_menu(shell: &mut Shell, b: &mut Board, ui: &mut Ui) {
     if ui.button(tr("New")).clicked() {
         let name = b.new_name();
-        b.layouts.push(Layout { name, widgets: Vec::new() });
+        b.layouts.push(Layout { name, widgets: Arc::new(Vec::new()) });
         b.switch_to(b.layouts.len() - 1);
     }
     if ui.button(tr("Duplicate")).clicked() {
         let name = b.new_name();
-        let widgets = b.widgets().to_vec();
+        let widgets = Arc::new(b.widgets().to_vec());
         b.layouts.push(Layout { name, widgets });
         b.switch_to(b.layouts.len() - 1);
     }
@@ -308,8 +321,9 @@ fn canvas(shell: &mut Shell, b: &mut Board, ui: &mut Ui, view: Rect) {
     egui::ScrollArea::both().id_salt("dash_board").auto_shrink([false, false]).show(ui, |ui| {
         let (board, _) = ui.allocate_exact_size(size, Sense::hover());
         lattice(ui, board, b.cell_w);
-        let widgets = b.widgets().to_vec();
-        for w in &widgets {
+        // A copy of the list: a widget's button may change the board while the list is drawn.
+        let widgets = b.shared_widgets();
+        for w in widgets.iter() {
             widget(shell, b, ui, board.min, w);
         }
     });
@@ -661,14 +675,20 @@ fn settings(shell: &mut Shell, b: &mut Board, ctx: &egui::Context) {
     let a = shell.analysis();
     let mut open = true;
     let mut done = true;
-    if let Some(w) = b.widgets_mut().iter_mut().find(|w| w.id == id) {
+    let mut changed = false;
+    // Edited in place: the board is marked for saving only when this widget really changed, not on
+    // every frame the dialog is open. The widget is copied to compare it (one widget, only here).
+    if let Some(w) = Arc::make_mut(&mut b.layouts[b.current].widgets).iter_mut().find(|w| w.id == id) {
         done = false;
+        let before = w.clone();
         crate::widgets::dialog(tr("Configure widget"), ctx).id(egui::Id::unique("dash_settings_win")).open(&mut open).resizable(false).show(ctx, |ui| {
             content::settings(ui, w, &th, &a);
             ui.separator();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| done = ui.button(tr("OK")).clicked());
         });
+        changed = *w != before;
     }
+    b.dirty |= changed;
     if done || !open {
         b.settings = None;
     }
@@ -722,7 +742,10 @@ fn rename(b: &mut Board, ctx: &egui::Context) {
         answer = crate::widgets::ok_cancel(ui, !name.trim().is_empty()).or(enter.then_some(true));
     });
     match answer {
-        Some(true) if !name.trim().is_empty() => b.layouts[b.current].name = name.trim().to_string(),
+        Some(true) if !name.trim().is_empty() => {
+            b.layouts[b.current].name = name.trim().to_string();
+            b.dirty = true;
+        }
         Some(_) => {}
         None => b.rename = Some(name),
     }
@@ -744,4 +767,37 @@ fn take_picture(shell: &mut Shell, b: &mut Board, ctx: &egui::Context) {
         Ok(()) => (format!("{} {}", tr("Exported to"), path.display()), false),
         Err(e) => (format!("{} {e}", tr("The image couldn't be saved:")), true),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reading_the_board_does_not_mark_it_for_saving() {
+        let b = Board::default();
+        assert!(!b.widgets().is_empty(), "the default board has widgets to read");
+        assert_eq!(b.shared_widgets().len(), b.widgets().len(), "a copy holds the same widgets");
+        assert!(!b.dirty, "a frame that only reads the board saves nothing");
+    }
+
+    #[test]
+    fn a_change_marks_the_board_for_saving() {
+        let mut b = Board::default();
+        b.add(Kind::Audit(Vec::new()), (4, 3));
+        assert!(b.dirty, "adding a widget is a change to save");
+        b.dirty = false;
+        b.switch_to(0);
+        assert!(b.dirty, "switching dashboards is a change to save");
+    }
+
+    #[test]
+    fn a_copy_taken_before_a_change_keeps_the_widgets_it_had() {
+        let mut b = Board::default();
+        let before = b.shared_widgets();
+        let count = before.len();
+        b.add(Kind::Audit(Vec::new()), (4, 3));
+        assert_eq!(before.len(), count, "the copy drawn this frame does not gain the new widget");
+        assert_eq!(b.widgets().len(), count + 1, "the board does");
+    }
 }

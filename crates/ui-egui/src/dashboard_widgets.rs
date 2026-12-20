@@ -14,15 +14,24 @@ use crawlcraft_core::{Analysis, FilterId, Indexability, TabId, Thresholds};
 use crawlcraft_engine::issues::{self, Issue, IssueChanges, IssueKind, Priority};
 use crawlcraft_engine::segments::View;
 
-/// The view generation and the person's issue changes, which the issue list depends on.
-type IssueKey = (u64, IssueChanges);
+/// The issue list, kept with the view generation and the person's issue changes it was worked out from.
+struct IssueSnap {
+    generation: u64,
+    changes: IssueChanges,
+    list: Arc<Vec<Issue>>,
+}
 
 /// What the widgets keep between frames. Each value is kept while the data it was worked out
 /// from stays the same: the view generation, and for issues also the person's issue changes.
 #[derive(Default)]
 pub struct Cache {
-    issues: Option<(IssueKey, Arc<Vec<Issue>>)>,
+    issues: Option<IssueSnap>,
     non_indexable: Option<(u64, Vec<usize>)>,
+}
+
+/// The issue list kept in `slot`, when it was worked out for this generation and these changes.
+fn kept_issues(slot: &Option<IssueSnap>, generation: u64, changes: &IssueChanges) -> Option<Arc<Vec<Issue>>> {
+    slot.as_ref().filter(|s| s.generation == generation && s.changes == *changes).map(|s| Arc::clone(&s.list))
 }
 
 /// The value kept for `key`, or `work` done again when the key has changed since.
@@ -40,9 +49,16 @@ fn memo<K: PartialEq, V: Clone>(slot: &mut Option<(K, V)>, key: K, work: impl Fn
 /// The issues found, as the Issues list shows them; worked out again only when the view or the
 /// issue changes differ from the last time.
 fn found_issues(shell: &mut Shell) -> Arc<Vec<Issue>> {
-    let key = (shell.session.view_generation(), shell.session.with_config(|c| c.issue_changes.clone()));
+    let generation = shell.session.view_generation();
+    // Compared in place: the issue changes are copied only when the list is worked out again.
+    let kept = shell.session.with_config(|c| kept_issues(&shell.dash_cache.issues, generation, &c.issue_changes));
+    if let Some(list) = kept {
+        return list;
+    }
     let counts = shell.counts();
-    memo(&mut shell.dash_cache.issues, key, || Arc::new(shell.session.with_config(|c| issues::list(&counts, c))))
+    let (changes, list) = shell.session.with_config(|c| (c.issue_changes.clone(), Arc::new(issues::list(&counts, c))));
+    shell.dash_cache.issues = Some(IssueSnap { generation, changes, list: Arc::clone(&list) });
+    list
 }
 
 /// Where the open button of a widget leads.
@@ -648,7 +664,22 @@ fn kind_settings(ui: &mut Ui, kind: &mut Kind, th: &Thresholds, a: &Analysis) {
 
 #[cfg(test)]
 mod tests {
-    use super::memo;
+    use super::{IssueSnap, kept_issues, memo};
+    use crawlcraft_engine::issues::IssueChanges;
+    use std::sync::Arc;
+
+    #[test]
+    fn the_issue_list_is_kept_only_while_its_generation_and_changes_hold() {
+        let mut changes = IssueChanges::default();
+        let list = Arc::new(Vec::new());
+        let slot = Some(IssueSnap { generation: 7, changes: changes.clone(), list: Arc::clone(&list) });
+        let kept = kept_issues(&slot, 7, &changes).expect("same generation and changes: kept");
+        assert!(Arc::ptr_eq(&kept, &list), "the kept list is the one worked out before, not a new one");
+        assert!(kept_issues(&slot, 8, &changes).is_none(), "a new view generation works the list out again");
+        changes.change("page_titles:Missing", |c| c.disabled = true);
+        assert!(kept_issues(&slot, 7, &changes).is_none(), "a changed issue setting works the list out again");
+        assert!(kept_issues(&None, 7, &changes).is_none(), "nothing kept yet");
+    }
 
     #[test]
     fn a_kept_value_is_worked_out_again_only_when_its_key_changes() {

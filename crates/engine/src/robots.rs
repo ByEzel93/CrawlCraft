@@ -172,6 +172,10 @@ fn match_len(pattern: &str, path: &str) -> Option<usize> {
                 return None;
             }
             pos = part.len();
+        } else if anchored && i + 1 == parts.len() && !part.is_empty() {
+            // The end anchor: the last part must end the path, and not begin before what the earlier parts matched.
+            let start = path.len().checked_sub(part.len()).filter(|s| *s >= pos && path.ends_with(part))?;
+            pos = start + part.len();
         } else {
             let found = path[pos..].find(part)?;
             pos += found + part.len();
@@ -213,6 +217,13 @@ mod tests {
         assert_eq!(r.verdict("/b/c"), Verdict { allowed: false, line: Some((5, "Disallow: /b".into())) });
         assert_eq!(r.verdict("/a"), Verdict { allowed: true, line: Some((4, "Allow: /a".into())) }, "Allow wins a tie");
         assert_eq!(r.verdict("/c").line, None);
+    }
+
+    #[test]
+    fn an_end_anchor_matches_the_end_not_an_earlier_occurrence() {
+        let r = Robots::parse("User-agent: *\nDisallow: /*.php$\n", "x");
+        assert!(!r.allowed("/a.php/b.php"), "the last .php ends the path, though an earlier one doesn't");
+        assert!(r.allowed("/a.php/b"), "a path that doesn't end in .php isn't matched");
     }
 
     #[test]

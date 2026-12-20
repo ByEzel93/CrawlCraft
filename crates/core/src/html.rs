@@ -638,8 +638,16 @@ fn open(name: &str, attrs: &[(String, String)], cap: &mut Captures, out: &mut Sc
             }
             cap.title = Some(String::new());
         }
-        "h1" => cap.h1 = Some(String::new()),
-        "h2" => cap.h2 = Some(String::new()),
+        "h1" => {
+            if let Some(t) = cap.h1.replace(String::new()) {
+                out.h1.push(collapse(&t));
+            }
+        }
+        "h2" => {
+            if let Some(t) = cap.h2.replace(String::new()) {
+                out.h2.push(collapse(&t));
+            }
+        }
         "h3" | "h4" | "h5" | "h6" => cap.minor = Some(String::new()),
         "base" if out.base_href.is_none() => out.base_href = attr(attrs, "href"),
         "meta" => meta(attrs, out, *in_head),
@@ -927,16 +935,14 @@ fn syllables(word: &str) -> usize {
     n.max(1)
 }
 
-/// Sentences in the body text: runs of `.`, `!` or `?` that end a word, at least one.
+/// Sentences in the body text: runs of `.`, `!` or `?` followed by whitespace or the end of the text, at least one.
 fn sentence_count(text: &str) -> usize {
     let mut n = 0;
-    let mut prev_end = false;
-    for c in text.chars() {
-        let end = matches!(c, '.' | '!' | '?');
-        if end && !prev_end {
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if matches!(c, '.' | '!' | '?') && chars.peek().is_none_or(|next| next.is_whitespace()) {
             n += 1;
         }
-        prev_end = end;
     }
     n.max(1)
 }
@@ -1153,6 +1159,18 @@ mod tests {
         assert!(hrefs.contains(&"/one") && hrefs.contains(&"i.png") && !hrefs.contains(&"/no"));
         assert!(s.links.iter().any(|l| l.href == "/one" && l.nofollow));
         assert!(s.word_count >= 5);
+    }
+
+    #[test]
+    fn a_heading_left_open_by_the_next_one_keeps_its_text() {
+        assert_eq!(scan("<h1>Shop<h1>Shoes</h1>").h1, vec!["Shop", "Shoes"]);
+        assert_eq!(scan("<h2>Men<h2>Women</h2>").h2, vec!["Men", "Women"]);
+    }
+
+    #[test]
+    fn a_decimal_point_does_not_end_a_sentence() {
+        assert_eq!(sentence_count("Pi is 3.14 exactly."), 1);
+        assert_eq!(sentence_count("Pi is 3.14 exactly. Wow!"), 2);
     }
 
     #[test]

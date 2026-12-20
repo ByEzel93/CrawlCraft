@@ -468,7 +468,7 @@ fn applies(p: &Page, rule: &Rule, about: Option<&Selector>) -> bool {
     match rule.id {
         "aria-allowed-attr" | "aria-valid-attr" => p.dom.elements().any(|n| p.dom.nodes[n].attrs.iter().any(|(k, _)| k.starts_with("aria-"))),
         "label" | "form-field-multiple-labels" => form_fields(p).next().is_some(),
-        _ => about.is_some_and(|s| p.dom.elements().any(|n| p.dom.is(n, s))),
+        _ => about.is_some_and(|s| p.dom.has(s)),
     }
 }
 

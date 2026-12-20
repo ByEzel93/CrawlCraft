@@ -300,18 +300,23 @@ impl Dom {
     /// `None` when the selector can't be read.
     pub fn select(&self, selector: &str) -> Option<Vec<usize>> {
         let selector = Selector::parse(selector)?;
-        Some(self.elements().filter(|&e| self.is(e, &selector)).collect())
+        Some(self.matching(&selector).collect())
+    }
+
+    /// Whether an element matches `selector`.
+    pub fn has(&self, selector: &Selector) -> bool {
+        self.matching(selector).next().is_some()
+    }
+
+    fn matching<'a>(&'a self, selector: &'a Selector) -> impl Iterator<Item = usize> + 'a {
+        let m = css::Matcher::new(self);
+        self.elements().filter(move |&e| selector.0.iter().any(|g| css::matches(&m, e, g)))
     }
 
     /// Where the first element matching `selector` has its tag in `html`, which this was read from.
     pub fn tag_of(&self, html: &str, selector: &str) -> Option<std::ops::Range<usize>> {
         let at = self.nodes[*self.select(selector)?.first()?].at;
         Some(at..tag_end(html.as_bytes(), at + 1))
-    }
-
-    /// Whether element `id` matches `selector`.
-    pub fn is(&self, id: usize, selector: &Selector) -> bool {
-        selector.0.iter().any(|g| css::matches(self, id, g))
     }
 
     /// Evaluates an XPath expression (a subset; see [`xpath`]). `None` when it can't be read.
@@ -400,6 +405,8 @@ pub(crate) fn implied_end<'a>(open: impl DoubleEndedIterator<Item = &'a str> + E
 
 mod css {
     use super::Dom;
+    use std::cell::OnceCell;
+    use std::collections::{HashMap, HashSet};
 
     #[derive(Debug, Default)]
     pub struct Compound {
@@ -545,11 +552,56 @@ mod css {
         Some(c)
     }
 
-    fn element_siblings(dom: &Dom, e: usize) -> Vec<usize> {
-        dom.nodes[dom.nodes[e].parent].children.iter().copied().filter(|&s| dom.is_element(s)).collect()
+    /// Where an element sits among its element siblings, and its previous element sibling (0 for none).
+    #[derive(Clone, Copy, Default)]
+    struct Place {
+        prev: usize,
+        at: usize,
+        of: usize,
+        typed_at: usize,
+        typed_of: usize,
     }
 
-    fn matches_compound(dom: &Dom, e: usize, c: &Compound) -> bool {
+    /// Matches against one DOM. Each element's place among its siblings is worked out once, on first use,
+    /// instead of rebuilding the sibling list for every element and pseudo-class checked.
+    pub struct Matcher<'a> {
+        dom: &'a Dom,
+        places: OnceCell<Vec<Place>>,
+    }
+
+    impl<'a> Matcher<'a> {
+        pub fn new(dom: &'a Dom) -> Matcher<'a> {
+            Matcher { dom, places: OnceCell::new() }
+        }
+
+        fn place(&self, e: usize) -> Place {
+            let places = self.places.get_or_init(|| {
+                let dom = self.dom;
+                let mut out = vec![Place::default(); dom.nodes.len()];
+                for node in &dom.nodes {
+                    let kids: Vec<usize> = node.children.iter().copied().filter(|&s| dom.is_element(s)).collect();
+                    let mut totals: HashMap<&str, usize> = HashMap::new();
+                    for &s in &kids {
+                        *totals.entry(dom.nodes[s].tag.as_str()).or_insert(0) += 1;
+                    }
+                    let mut seen: HashMap<&str, usize> = HashMap::new();
+                    let mut prev = 0;
+                    for (at, &s) in kids.iter().enumerate() {
+                        let tag = dom.nodes[s].tag.as_str();
+                        let typed = seen.entry(tag).or_insert(0);
+                        out[s] = Place { prev, at, of: kids.len(), typed_at: *typed, typed_of: totals.get(tag).copied().unwrap_or(0) };
+                        *typed += 1;
+                        prev = s;
+                    }
+                }
+                out
+            });
+            places[e]
+        }
+    }
+
+    fn matches_compound(m: &Matcher<'_>, e: usize, c: &Compound) -> bool {
+        let dom = m.dom;
         let n = &dom.nodes[e];
         if c.tag.as_ref().is_some_and(|t| *t != n.tag) {
             return false;
@@ -578,26 +630,27 @@ mod css {
             return false;
         }
         c.pseudo.iter().all(|(p, k)| {
-            let sib = element_siblings(dom, e);
-            let typed: Vec<usize> = sib.iter().copied().filter(|&s| dom.nodes[s].tag == n.tag).collect();
+            let place = m.place(e);
             match p.as_str() {
-                "first-child" => sib.first() == Some(&e),
-                "last-child" => sib.last() == Some(&e),
-                "nth-child" => sib.get(k.wrapping_sub(1)) == Some(&e),
-                "nth-of-type" => typed.get(k.wrapping_sub(1)) == Some(&e),
-                "first-of-type" => typed.first() == Some(&e),
-                "last-of-type" => typed.last() == Some(&e),
+                "first-child" => place.at == 0,
+                "last-child" => place.at + 1 == place.of,
+                "nth-child" => place.at + 1 == *k,
+                "nth-of-type" => place.typed_at + 1 == *k,
+                "first-of-type" => place.typed_at == 0,
+                "last-of-type" => place.typed_at + 1 == place.typed_of,
                 _ => false,
             }
         })
     }
 
-    pub fn matches(dom: &Dom, e: usize, chain: &Complex) -> bool {
-        matches_from(dom, e, chain, 0)
+    pub fn matches(m: &Matcher<'_>, e: usize, chain: &Complex) -> bool {
+        // A (element, step) pair is tried once: a try that matched would already have ended the search.
+        matches_from(m, e, chain, 0, &mut HashSet::new())
     }
 
-    fn matches_from(dom: &Dom, e: usize, chain: &Complex, k: usize) -> bool {
-        if !matches_compound(dom, e, &chain[k].1) {
+    fn matches_from(m: &Matcher<'_>, e: usize, chain: &Complex, k: usize, tried: &mut HashSet<(usize, usize)>) -> bool {
+        let dom = m.dom;
+        if !tried.insert((e, k)) || !matches_compound(m, e, &chain[k].1) {
             return false;
         }
         if k + 1 == chain.len() {
@@ -607,18 +660,23 @@ mod css {
         match chain[k].0 {
             '>' => {
                 let p = dom.nodes[e].parent;
-                dom.is_element(p) && matches_from(dom, p, chain, next)
+                dom.is_element(p) && matches_from(m, p, chain, next, tried)
             }
-            '+' | '~' => {
-                let sib = element_siblings(dom, e);
-                let pos = sib.iter().position(|&s| s == e).unwrap_or(0);
-                if chain[k].0 == '+' {
-                    pos > 0 && matches_from(dom, sib[pos - 1], chain, next)
-                } else {
-                    sib[..pos].iter().any(|&s| matches_from(dom, s, chain, next))
+            '+' => {
+                let prev = m.place(e).prev;
+                prev != 0 && matches_from(m, prev, chain, next, tried)
+            }
+            '~' => {
+                let mut prev = m.place(e).prev;
+                while prev != 0 {
+                    if matches_from(m, prev, chain, next, tried) {
+                        return true;
+                    }
+                    prev = m.place(prev).prev;
                 }
+                false
             }
-            _ => dom.ancestors(e).any(|a| matches_from(dom, a, chain, next)),
+            _ => dom.ancestors(e).any(|a| matches_from(m, a, chain, next, tried)),
         }
     }
 }
@@ -966,6 +1024,22 @@ mod tests {
         assert_eq!((ids("ul li").as_str(), ids("body > li").as_str(), ids("li > ul > li").as_str()), ("abcd", "", "b"), "a child is nearer than a descendant");
         assert_eq!((ids("#a + li").as_str(), ids("#a ~ li").as_str(), ids("ul + p").as_str()), ("c", "cd", "e"));
         assert!(d.select("a[").is_none());
+    }
+
+    #[test]
+    fn a_long_descendant_chain_on_a_deep_page_finishes() {
+        let d = Dom::parse(&"<div>".repeat(60));
+        assert_eq!(d.select("div div").unwrap().len(), 59);
+        assert_eq!(d.select("div div div div div div div div").unwrap().len(), 53);
+        assert!(d.select("div div div div div div div div span").unwrap().is_empty());
+    }
+
+    #[test]
+    fn sibling_checks_on_a_wide_list_finish() {
+        let d = Dom::parse(&"<i></i>".repeat(20_000));
+        assert_eq!(d.select("i:first-child").unwrap().len(), 1);
+        assert_eq!(d.select("i:last-child").unwrap().len(), 1);
+        assert_eq!(d.select("i + i").unwrap().len(), 19_999);
     }
 
     #[test]

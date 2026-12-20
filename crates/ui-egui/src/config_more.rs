@@ -356,23 +356,13 @@ fn duplicates(ui: &mut Ui, d: &mut crawlcraft_core::config::DuplicateChecks) {
 /// Content › Embeddings: whose numbers are compared, and from where on pages are alike or off the subject.
 fn embeddings(ui: &mut Ui, c: &mut CrawlConfig, selected: &mut Option<usize>) {
     use crate::pages_dialog::number;
-    use crawlcraft_core::embeddings::{EmbeddingChecks, RELEVANCE_RANGE, SIMILAR_RANGE};
+    use crawlcraft_core::embeddings::{RELEVANCE_RANGE, SIMILAR_RANGE};
     let e = &mut c.embeddings;
     section(ui, "General Settings", None, |ui| {
         switch(ui, &mut e.enabled, &tr("Enable Embeddings"), &tr("The embeddings come from a prompt of that kind in Configuration > API Access > AI."));
         ui.add_enabled_ui(e.enabled, |ui| {
             field(ui, &tr("Embedding Prompt"), "", |ui| {
-                let name = |p: &crawlcraft_core::ai::Prompt| format!("{}: {}", p.provider.label(), p.name.trim());
-                let chosen = EmbeddingChecks::prompts(&c.ai).find(|p| p.name.trim() == e.prompt).map(name).unwrap_or_default();
-                let shown = egui::ComboBox::from_id_salt("cfg_embedding").selected_text(&chosen).width(260.0).show_ui(ui, |ui| {
-                    for p in EmbeddingChecks::prompts(&c.ai) {
-                        if crate::widgets::dropdown_item(ui, p.name.trim() == e.prompt, &name(p), None).clicked() {
-                            e.prompt = p.name.trim().to_string();
-                        }
-                    }
-                });
-                let label = format!("{}: {chosen}", tr("Embedding Prompt"));
-                shown.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &label));
+                crate::semantic_pane::prompt_list(ui, "cfg_embedding", &c.ai, &mut e.prompt);
             });
         });
     });

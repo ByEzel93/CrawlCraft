@@ -100,17 +100,8 @@ impl EmbeddingChecks {
         rules.map(|i| format!("Filter rule {} needs two valid regular expressions", i + 1))
     }
 
-    /// The numbers of `r`, if it is a page of the Content tab that has them.
-    fn vector<'a>(&self, r: &'a PageRecord) -> Option<&'a [f32]> {
-        match r.ai.get(self.prompt.trim()) {
-            Some(Answer::Embedding(v)) if TabId::Content.includes(r) => Some(v),
-            _ => None,
-        }
-    }
-
     fn pages<'a>(&self, records: &'a [PageRecord], indexable_only: bool, ignore_paginated: bool) -> Vec<Page<'a>> {
-        let covered = |r: &&PageRecord| !(indexable_only && r.indexability == Indexability::NonIndexable || ignore_paginated && !r.rel_prev.is_empty());
-        records.iter().filter(covered).filter_map(|r| Some(Page::new(r, self.vector(r)?))).collect()
+        pages(records, &self.prompt, indexable_only, ignore_paginated, |r| TabId::Content.includes(r))
     }
 
     fn compared<'a>(&self, records: &'a [PageRecord]) -> Vec<Page<'a>> {
@@ -232,6 +223,120 @@ impl EmbeddingChecks {
     }
 }
 
+/// The numbers the prompt gave for `r`.
+fn vector<'a>(r: &'a PageRecord, prompt: &str) -> Option<&'a [f32]> {
+    match r.ai.get(prompt.trim()) {
+        Some(Answer::Embedding(v)) => Some(v),
+        _ => None,
+    }
+}
+
+/// The pages with numbers from `prompt` that `keep` lets through.
+fn pages<'a>(records: &'a [PageRecord], prompt: &str, indexable_only: bool, ignore_paginated: bool, keep: impl Fn(&PageRecord) -> bool) -> Vec<Page<'a>> {
+    let left_out = |r: &PageRecord| indexable_only && r.indexability == Indexability::NonIndexable || ignore_paginated && !r.rel_prev.is_empty();
+    records.iter().filter(|r| !left_out(r) && keep(r)).filter_map(|r| Some(Page::new(r, vector(r, prompt)?))).collect()
+}
+
+/// How many pages have an answer to `prompt`, and how many of those are numbers.
+pub fn counted(records: &[PageRecord], prompt: &str, keep: impl Fn(&PageRecord) -> bool) -> (usize, usize) {
+    let asked = records.iter().filter(|r| r.ai.contains_key(prompt.trim()) && keep(r));
+    asked.fold((0, 0), |(all, numbers), r| (all + 1, numbers + usize::from(vector(r, prompt).is_some())))
+}
+
+/// What the Semantic Search tab's two views look at and how much they list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SearchChoices {
+    pub most: usize,
+    pub indexable_only: bool,
+    pub ignore_paginated: bool,
+    /// Takes the average of the pages searched from each before it is scored. A search's alone.
+    pub mean_centring: bool,
+    /// Only pages with a higher score are listed. A search's alone.
+    pub above: f64,
+}
+
+impl Default for SearchChoices {
+    fn default() -> Self {
+        SearchChoices { most: 10, indexable_only: false, ignore_paginated: false, mean_centring: false, above: 0.0 }
+    }
+}
+
+/// A page found, with its score.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hit {
+    pub address: String,
+    pub title: String,
+    pub score: f64,
+}
+
+impl Hit {
+    fn new(page: &Page<'_>, score: f64) -> Hit {
+        Hit { address: page.record.address.clone(), title: page.record.titles.first().cloned().unwrap_or_default(), score }
+    }
+}
+
+/// The pages nearest in meaning to the numbers of a search term, the nearest first.
+pub fn search(records: &[PageRecord], prompt: &str, term: &[f32], c: &SearchChoices, keep: impl Fn(&PageRecord) -> bool) -> Vec<Hit> {
+    let pages = pages(records, prompt, c.indexable_only, c.ignore_paginated, keep);
+    let centre = if c.mean_centring { average(&pages) } else { None };
+    let term: Vec<f64> = term.iter().map(|&x| f64::from(x)).collect();
+    let mut found: Vec<(&Page<'_>, f64)> = pages.iter().map(|p| (p, p.score_from(centre.as_deref(), &term))).filter(|f| f.1 > c.above).collect();
+    found.sort_by(|a, b| b.1.total_cmp(&a.1));
+    found.into_iter().take(c.most).map(|(p, score)| Hit::new(p, score)).collect()
+}
+
+/// The page nearest the average of all, and those furthest from it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Centroid {
+    pub nearest: Hit,
+    /// The furthest first. A page with nothing in common with the average isn't listed, as in the
+    /// original.
+    pub outliers: Vec<Hit>,
+}
+
+impl Centroid {
+    /// `None` when no pages have numbers, or not all as many.
+    pub fn of(records: &[PageRecord], prompt: &str, c: &SearchChoices, keep: impl Fn(&PageRecord) -> bool) -> Option<Centroid> {
+        let pages = pages(records, prompt, c.indexable_only, c.ignore_paginated, keep);
+        let centre = average(&pages)?;
+        let mut scored: Vec<(&Page<'_>, f64)> = pages.iter().map(|p| (p, p.score_to(&centre))).filter(|f| f.1 > 0.0).collect();
+        scored.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let (page, score) = *scored.last()?;
+        Some(Centroid { nearest: Hit::new(page, score), outliers: scored.iter().take(c.most).map(|(p, score)| Hit::new(p, *score)).collect() })
+    }
+}
+
+/// The scores in ten ranges for a chart: each range's name and how many scores are in it.
+pub fn score_ranges(scores: &[f64]) -> Vec<(String, usize)> {
+    const RANGES: usize = 10;
+    const WIDTHS: [f64; 8] = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2];
+    let least = scores.iter().copied().fold(f64::INFINITY, f64::min);
+    let most = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let (mut width, mut first) = (0.1, 0.0);
+    if !scores.is_empty() {
+        let needed = (most - least) / (RANGES - 1) as f64;
+        width = WIDTHS.into_iter().find(|w| *w >= needed).unwrap_or(0.2);
+        first = ((least / width).floor() * width).min(1.0 - RANGES as f64 * width);
+    }
+    let mut counts = [0; RANGES];
+    for s in scores {
+        let at = ((s - first) / width).floor().clamp(0.0, (RANGES - 1) as f64) as usize;
+        if let Some(n) = counts.get_mut(at) {
+            *n += 1;
+        }
+    }
+    let places = if width >= 0.1 {
+        1
+    } else if width >= 0.01 {
+        2
+    } else {
+        3
+    };
+    // Never "-0.0".
+    let edge = |i: usize| first + width * i as f64 + 0.0;
+    counts.into_iter().enumerate().map(|(i, n)| (format!("{:.places$}-{:.places$}", edge(i), edge(i + 1)), n)).collect()
+}
+
 /// What comparing one page came to, by the pages' places in the list compared.
 #[derive(Default)]
 struct Found {
@@ -268,11 +373,17 @@ impl<'a> Page<'a> {
     }
 
     fn score_to(&self, other: &[f64]) -> f64 {
+        self.score_from(None, other)
+    }
+
+    /// The cosine to `other`, with `centre` taken from this page's numbers first.
+    fn score_from(&self, centre: Option<&[f64]>, other: &[f64]) -> f64 {
         if self.numbers.len() != other.len() {
             return 0.0;
         }
+        let centre = centre.unwrap_or_default().iter().copied().chain(std::iter::repeat(0.0));
         let (mut product, mut a, mut b) = (0.0, 0.0, 0.0);
-        for (x, y) in self.numbers.iter().map(|&x| f64::from(x)).zip(other) {
+        for (x, y) in self.numbers.iter().zip(centre).map(|(&x, c)| f64::from(x) - c).zip(other) {
             product += x * y;
             a += x * x;
             b += y * y;
@@ -412,6 +523,47 @@ mod tests {
         let found = compute(&pages, &c).similar;
         assert_eq!(found["https://s/en/a"].address, "https://s/en/b");
         assert_eq!(found["https://s/de/a"].address, "https://s/en/a", "no rule: every page");
+    }
+
+    #[test]
+    fn a_search_lists_the_nearest_pages_first() {
+        let mut pages = [page("https://s/a", &[1.0, 0.0]), page("https://s/b", &[1.0, 1.0]), page("https://s/c", &[-1.0, 0.1]), page("https://s/x", &[1.0])];
+        pages[0].indexability = Indexability::NonIndexable;
+        pages[1].rel_prev = vec!["https://s/a".into()];
+        let found = |c: &SearchChoices| search(&pages, "Meaning", &[1.0, 0.0], c, |_| true).into_iter().map(|h| h.address).collect::<Vec<_>>();
+        let all = SearchChoices::default();
+        assert_eq!(found(&all), ["https://s/a", "https://s/b"], "what points the other way and what can't be compared are left out");
+        assert_eq!(found(&SearchChoices { most: 1, ..all }), ["https://s/a"]);
+        assert_eq!(found(&SearchChoices { above: 0.8, ..all }), ["https://s/a"]);
+        assert_eq!(found(&SearchChoices { indexable_only: true, ..all }), ["https://s/b"]);
+        assert_eq!(found(&SearchChoices { ignore_paginated: true, ..all }), ["https://s/a"]);
+        assert!(search(&pages, "Meaning", &[1.0, 0.0], &all, |r| r.address == "https://s/c").is_empty());
+        assert_eq!(counted(&pages, "Meaning", |r| r.address != "https://s/x"), (3, 3));
+    }
+
+    #[test]
+    fn mean_centring_spreads_scores_that_are_close_together() {
+        let pages = [page("https://s/a", &[10.0, 1.0]), page("https://s/b", &[10.0, -1.0])];
+        let c = SearchChoices { mean_centring: true, ..Default::default() };
+        let found = search(&pages, "Meaning", &[0.0, 1.0], &c, |_| true);
+        assert_eq!(found.iter().map(|h| (h.address.as_str(), h.score)).collect::<Vec<_>>(), [("https://s/a", 1.0)]);
+    }
+
+    #[test]
+    fn the_centroid_has_a_nearest_page_and_outliers() {
+        let pages = [page("https://s/a", &[1.0, 0.1]), page("https://s/b", &[1.0, 0.0]), page("https://s/c", &[0.2, 1.0])];
+        let c = Centroid::of(&pages, "Meaning", &SearchChoices { most: 2, ..Default::default() }, |_| true).expect("three pages");
+        assert_eq!(c.nearest.address, "https://s/a");
+        assert_eq!(c.outliers.iter().map(|h| h.address.as_str()).collect::<Vec<_>>(), ["https://s/c", "https://s/b"]);
+        assert_eq!(Centroid::of(&pages, "Another", &SearchChoices::default(), |_| true), None);
+    }
+
+    #[test]
+    fn scores_fall_into_ten_ranges_as_wide_as_they_need() {
+        let named = |scores: &[f64]| score_ranges(scores).into_iter().filter(|r| r.1 > 0).collect::<Vec<_>>();
+        assert_eq!((score_ranges(&[]).len(), score_ranges(&[])[0].0.as_str()), (10, "0.0-0.1"));
+        assert_eq!(named(&[0.5, 0.514, 0.55]), [("0.50-0.51".into(), 1), ("0.51-0.52".into(), 1), ("0.55-0.56".into(), 1)]);
+        assert_eq!(named(&[1.0]), [("0.999-1.000".into(), 1)], "the last range ends at 1");
     }
 
     #[test]

@@ -47,6 +47,7 @@ pub mod rule_editor;
 pub mod saved_file;
 pub mod segments_pane;
 pub mod segments_window;
+pub mod semantic_pane;
 pub mod settings_window;
 pub mod show_element;
 pub mod site_pane;
@@ -184,7 +185,7 @@ impl OverviewTab {
             OverviewTab::Segments => !c.segments.is_empty(),
             OverviewTab::Spelling => c.spelling.on(),
             OverviewTab::ResponseTimes => c.extracts(Item::ResponseTime),
-            OverviewTab::SemanticSearch => false,
+            OverviewTab::SemanticSearch => c.embeddings.enabled,
             _ => true,
         }
     }
@@ -297,6 +298,7 @@ pub struct Shell {
     pub segments_view: segments_pane::SegmentsView,
     pub site_view: site_pane::SiteView,
     pub proofing: proofing_panes::View,
+    pub semantic: semantic_pane::State,
     pub settings: settings_window::SettingsState,
     /// The Sitemaps menu's export window, when open.
     pub sitemap: Option<sitemap_window::SitemapWindow>,
@@ -400,6 +402,7 @@ impl Default for Shell {
             segments_view: Default::default(),
             site_view: Default::default(),
             proofing: Default::default(),
+            semantic: Default::default(),
             settings: settings_window::SettingsState::default(),
             sitemap: None,
             multi: None,
@@ -471,6 +474,7 @@ impl Shell {
             self.selected_url = None;
             self.selection.clear();
             self.anchor_url = None;
+            self.semantic = Default::default();
         }
     }
 

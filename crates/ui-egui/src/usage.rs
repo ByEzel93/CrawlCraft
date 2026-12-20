@@ -163,6 +163,7 @@ impl Event {
             Command::ExportStructure(Sheet::Tree(_), _) => "Site Structure",
             Command::ExportStructure(Sheet::CrawlDepth, _) => "Crawl Depth",
             Command::ExportStructure(Sheet::ResponseTimes, _) => "Response Times",
+            Command::ExportMeaning(..) => "Semantic Search",
             _ => return None,
         };
         Some(Event::Export(name.to_string()))

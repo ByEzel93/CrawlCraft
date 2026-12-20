@@ -2253,8 +2253,8 @@ fn prompts_run_on_every_page_before_the_crawl_ends() {
 #[test]
 fn pages_alike_in_meaning_are_found_once_the_crawl_ends() {
     use crawlcraft_core::ai::{Kind, Prompt, Provider, Target};
-    use crawlcraft_core::{FilterId, TabId};
-    use crawlcraft_engine::{bulk::Bulk, reports};
+    use crawlcraft_core::{FilterId, TabId, embeddings::SearchChoices};
+    use crawlcraft_engine::{bulk::Bulk, reports, semantic_search::Listed};
     // The stand-in places a text by its length: the first two are nearly alike, the empty one is far off.
     let base = serve_with(|path| match path {
         "/" => r#"<html><head><title>Shoes for running</title></head><body><a href="/b">b</a><a href="/c">c</a></body></html>"#.into(),
@@ -2285,6 +2285,20 @@ fn pages_alike_in_meaning_are_found_once_the_crawl_ends() {
     let written = std::fs::read_to_string(&path).expect("written");
     let _ = std::fs::remove_file(&path);
     assert_eq!(written.lines().count(), 3, "{written}");
+
+    // A search term is embedded like the pages; the stand-in's key decides whether it answers.
+    let choices = SearchChoices::default();
+    let found = s.search_meaning("Place".into(), "Shoes for running".into(), choices).recv().expect("an answer").expect("numbers");
+    assert_eq!((found[0].address.clone(), found[0].title.as_str()), (format!("{base}/"), "Shoes for running"));
+    assert!(found[0].score > 0.999_999 && found[1].address == format!("{base}/b"));
+    assert!(s.search_meaning("Another".into(), "Shoes".into(), choices).recv().expect("an answer").is_err());
+    let centroid = s.find_centroid("Place".into(), choices).recv().expect("an answer").expect("pages with numbers");
+    assert_eq!(centroid.outliers.len(), 2, "the page without a title was sent nowhere");
+    assert_eq!(centroid.nearest.address, centroid.outliers[1].address);
+    s.dispatch(Command::ExportMeaning(Listed::Search, found, path.clone())).expect("export");
+    let written = std::fs::read_to_string(&path).expect("written");
+    let _ = std::fs::remove_file(&path);
+    assert!(written.contains("Rank") && written.contains("Shoes for running"), "{written}");
 
     // The window goes on while they are compared, and hears of the result by itself.
     s.compare_beside();

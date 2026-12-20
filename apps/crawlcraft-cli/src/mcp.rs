@@ -88,21 +88,21 @@ impl Tools for Crawler {
             tool(
                 "crawl_start",
                 "Start a crawl",
-                "Forget the current results and crawl a site from this URL, in the background.",
+                "Forget the current results and crawl a site from this URL, in the background. Fails while a crawl is running: stop it first.",
                 object(json!({"url": string("The URL to start from.")}), &["url"]),
                 Effect::Replaces,
             ),
             tool(
                 "crawl_list",
                 "Crawl a list of URLs",
-                "Forget the current results and crawl only these URLs (list mode).",
+                "Forget the current results and crawl only these URLs (list mode). Fails while a crawl is running: stop it first.",
                 object(json!({"urls": urls_prop("The URLs to crawl.")}), &["urls"]),
                 Effect::Replaces,
             ),
             tool(
                 "crawl_sitemap_list",
                 "Crawl the URLs in a sitemap",
-                "Forget the current results, download this XML sitemap (or sitemap index) and crawl only the URLs it lists.",
+                "Forget the current results, download this XML sitemap (or sitemap index) and crawl only the URLs it lists. Fails while a crawl is running: stop it first.",
                 object(json!({"url": string("The sitemap's URL.")}), &["url"]),
                 Effect::Replaces,
             ),
@@ -177,14 +177,14 @@ impl Tools for Crawler {
             tool(
                 "crawl_open",
                 "Open a saved crawl",
-                "Replace the current results with a crawl saved earlier (.crawlcraft), with its configuration.",
+                "Replace the current results with a crawl saved earlier (.crawlcraft), with its configuration. Fails while a crawl is running: stop it first.",
                 object(json!({"path": path_prop(Access::Read)}), &["path"]),
                 Effect::Replaces,
             ),
             tool(
                 "crawl_library",
                 "Use a crawl library folder",
-                "A crawl library is a folder of saved crawls with an index (the CrawlCraft window keeps one; Settings › Storage Mode shows where). `list` shows its crawls; `save` saves the current crawl under `id` (a new id when left out); `open` replaces the results with crawl `id`; `rename`, `keep`, `unkeep` and `delete` change crawl `id`; `purge` deletes the crawls last saved more than `days` days ago, except those kept. The folder must be inside the allowed folders.",
+                "A crawl library is a folder of saved crawls with an index (the CrawlCraft window keeps one; Settings › Storage Mode shows where). `list` shows its crawls; `save` saves the current crawl under `id` (a new id when left out); `open` replaces the results with crawl `id` (fails while a crawl is running: stop it first); `rename`, `keep`, `unkeep` and `delete` change crawl `id`; `purge` deletes the crawls last saved more than `days` days ago, except those kept. The folder must be inside the allowed folders.",
                 object(
                     json!({
                         "action": {"type": "string", "enum": ["list", "save", "open", "rename", "keep", "unkeep", "delete", "purge"], "description": "What to do."},

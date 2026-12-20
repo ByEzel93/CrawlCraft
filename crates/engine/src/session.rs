@@ -595,6 +595,9 @@ impl Session {
 
     /// Starts crawling from `input` (what was typed in the address field).
     pub fn start(&mut self, input: &str) -> Result<(), String> {
+        if self.state() == SpiderState::Active {
+            return Err("Pause or stop the crawl before starting a new crawl".into());
+        }
         let start = urls::parse_start(input).ok_or_else(|| format!("\"{input}\" isn't a web address that can be crawled."))?;
         self.check_rules()?;
         self.clear();
@@ -627,6 +630,9 @@ impl Session {
     /// to: the crawl depth is limited to 0, as the modelled program sets it for a list. Redirects
     /// and canonicals are followed only with `always_follow_redirects`/`always_follow_canonicals`.
     pub fn start_list(&mut self, text: &str) -> Result<ListSummary, String> {
+        if self.state() == SpiderState::Active {
+            return Err("Pause or stop the crawl before starting a new list crawl".into());
+        }
         let list = urls::read_url_list(text);
         let Some(first) = list.urls.first().cloned() else {
             return Err("No valid URLs found".into());
@@ -655,6 +661,9 @@ impl Session {
     /// then crawls the URLs they list, as [`Session::start_list`] does. Returns how many sitemaps
     /// were queued.
     pub fn start_sitemap_list(&mut self, text: &str) -> Result<usize, String> {
+        if self.state() == SpiderState::Active {
+            return Err("Pause or stop the crawl before starting a new sitemap crawl".into());
+        }
         let list = urls::read_url_list(text);
         let Some(first) = list.urls.first().cloned() else {
             return Err("No valid URLs found".into());

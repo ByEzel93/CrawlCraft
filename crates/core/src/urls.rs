@@ -45,7 +45,9 @@ pub fn read_url_list(text: &str) -> UrlList {
                 l.starts_with("http://") || l.starts_with("https://")
             })
             .collect();
-        let found: Vec<Url> = if cells.is_empty() {
+        let found: Vec<Url> = if let Some(u) = whole_url(t).filter(|_| cells.len() == 1) {
+            vec![u]
+        } else if cells.is_empty() {
             let single = !t.contains([',', '\t', ';', ' ']);
             if single { parse_start(t).into_iter().collect() } else { Vec::new() }
         } else {
@@ -63,6 +65,16 @@ pub fn read_url_list(text: &str) -> UrlList {
         }
     }
     out
+}
+
+/// The line as one `http(s)` URL, when it has no spaces or tabs: its `,` and `;` belong to the URL
+/// (`?ids=1,2`, `;jsessionid=…`), so it is not split into CSV cells.
+fn whole_url(t: &str) -> Option<Url> {
+    let lower = t.to_ascii_lowercase();
+    if t.contains([' ', '\t']) || !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return None;
+    }
+    parse_start(t)
 }
 
 /// Resolves `href` against `base`, dropping the fragment. Only http(s) results are kept.
@@ -288,6 +300,15 @@ mod tests {
         assert!(got[1].starts_with("https://a.example"));
         assert_eq!(l.duplicates, 1);
         assert_eq!(l.invalid.len(), 1);
+    }
+
+    #[test]
+    fn a_url_with_commas_or_semicolons_is_read_whole() {
+        let l = read_url_list("https://a.test/?ids=1,2\nhttps://a.test/x;jsessionid=abc\n\"https://a.test/x\",200,OK\n");
+        let got: Vec<String> = l.urls.iter().map(key).collect();
+        assert_eq!(got.len(), 2, "the quoted CSV cell repeats the second URL's base, so only the first two count");
+        assert!(got[0].ends_with("?ids=1,2"), "{got:?}");
+        assert!(got[1].ends_with(";jsessionid=abc"), "{got:?}");
     }
 
     #[test]

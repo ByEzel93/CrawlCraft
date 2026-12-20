@@ -161,6 +161,32 @@ impl Default for AppSettings {
     }
 }
 
+/// The settings as this process last read or wrote them, to tell what it changed from what another window did.
+static KNOWN: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
+
+fn remember(v: Option<serde_json::Value>) {
+    *KNOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = v;
+}
+
+/// The settings in a file's bytes. None when they don't read as settings: merging into those would keep them broken.
+fn readable(bytes: &[u8]) -> Option<serde_json::Value> {
+    serde_json::from_slice::<AppSettings>(bytes).ok().and_then(|s| serde_json::to_value(s).ok())
+}
+
+/// The file's settings with only the fields this window changed (`mine` against `known`) replaced,
+/// so a save does not undo what another running window saved meanwhile.
+fn merge(known: Option<&serde_json::Value>, on_disk: Option<serde_json::Value>, mine: &serde_json::Value) -> serde_json::Value {
+    let (Some(known), Some(serde_json::Value::Object(mut file)), serde_json::Value::Object(now)) = (known, on_disk, mine) else {
+        return mine.clone();
+    };
+    for (k, v) in now {
+        if known.get(k) != Some(v) {
+            file.insert(k.clone(), v.clone());
+        }
+    }
+    serde_json::Value::Object(file)
+}
+
 impl AppSettings {
     fn path() -> Option<PathBuf> {
         crate::i18n::settings_file("settings.json")
@@ -169,15 +195,25 @@ impl AppSettings {
     /// The saved settings, or the defaults; the message, if any, says what was wrong with the file.
     pub fn load() -> (AppSettings, Option<String>) {
         match Self::path() {
-            Some(p) => crate::saved_file::load_json(&p),
+            Some(p) => {
+                let (settings, problem) = crate::saved_file::load_json::<AppSettings>(&p);
+                remember(serde_json::to_value(&settings).ok());
+                (settings, problem)
+            }
             None => (AppSettings::default(), None),
         }
     }
 
     pub fn save(&self) -> Result<(), String> {
         let path = Self::path().ok_or_else(|| "No home folder to save the settings in.".to_string())?;
-        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        crawlcraft_engine::session::write_whole(&path, text.as_bytes())
+        let mine = serde_json::to_value(self).map_err(|e| e.to_string())?;
+        let known = KNOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let on_disk = std::fs::read(&path).ok().and_then(|b| readable(&b));
+        let merged = merge(known.as_ref(), on_disk, &mine);
+        let text = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())?;
+        crawlcraft_engine::session::write_whole(&path, text.as_bytes())?;
+        remember(Some(mine));
+        Ok(())
     }
 
     /// The accent colour these settings ask for.
@@ -305,6 +341,7 @@ fn decode(text: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn the_assistant_config_is_json_that_keeps_odd_paths_whole() {
@@ -326,5 +363,29 @@ mod tests {
         let s = AppSettings { proxy: true, ..Default::default() };
         assert!(!s.errors().is_empty());
         assert!(AppSettings::default().errors().is_empty());
+    }
+
+    #[test]
+    fn two_windows_that_change_different_fields_keep_both_changes() {
+        let known = json!({"retention": "Never", "accent": 1});
+        // Another window saved a new retention; this one changed only the accent.
+        let on_disk = json!({"retention": "Days", "accent": 1});
+        let mine = json!({"retention": "Never", "accent": 2});
+        let merged = merge(Some(&known), Some(on_disk), &mine);
+        assert_eq!(merged, json!({"retention": "Days", "accent": 2}));
+    }
+
+    #[test]
+    fn without_a_known_state_or_a_readable_file_this_window_wins() {
+        let mine = json!({"a": 1});
+        assert_eq!(merge(None, Some(json!({"a": 2})), &mine), mine);
+        assert_eq!(merge(Some(&json!({"a": 0})), None, &mine), mine);
+    }
+
+    #[test]
+    fn a_file_that_will_not_read_as_settings_is_replaced_whole() {
+        assert_eq!(readable(br#"{"retention": 5}"#), None);
+        let mine = serde_json::to_value(AppSettings::default()).unwrap();
+        assert_eq!(readable(mine.to_string().as_bytes()), Some(mine));
     }
 }

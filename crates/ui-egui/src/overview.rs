@@ -270,6 +270,11 @@ fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<St
     egui::ScrollArea::vertical().id_salt("overview_tree").auto_shrink([false, false]).show(&mut child, |ui| {
         for row in rows {
             let (r, resp) = ui.allocate_exact_size(vec2(body.width() - scroll_w, rh), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TreeItem, true, &row.label));
+            if let Some(g) = &row.group {
+                let open = !collapsed.contains(g);
+                ui.ctx().accesskit_node_builder(resp.id, |n| n.set_expanded(open));
+            }
             // A tab's heading row isn't highlighted: its "All" row stands for it.
             let selected = row.group.is_none() && row.target.is_some() && row.target == shell.overview_selected;
             if selected && scroll_to {
@@ -540,8 +545,9 @@ fn slice_at(d: egui::Vec2, inner: f32, outer: f32, slices: &[(usize, usize)]) ->
 
 #[cfg(test)]
 mod tests {
-    use super::{in_tree, slice_at};
+    use super::{TreeRow, in_tree, slice_at};
     use egui::vec2;
+    use std::collections::HashSet;
 
     #[test]
     fn a_search_shows_matches_in_their_groups_and_all_of_a_matching_group() {
@@ -560,5 +566,25 @@ mod tests {
         assert_eq!(at(0.0, -75.0), Some(7), "twelve o'clock");
         assert_eq!(at(10.0, 10.0), None, "inside the hole");
         assert_eq!(at(120.0, 0.0), None, "outside the ring");
+    }
+
+    #[test]
+    fn tree_rows_are_named_and_a_group_says_whether_it_is_open() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let rows = [
+            TreeRow { depth: 0, label: "Crawl Data".into(), urls: None, percent: None, group: Some("data".into()), target: None },
+            TreeRow { depth: 1, label: "Titles".into(), urls: Some(3), percent: None, group: None, target: None },
+        ];
+        let collapsed = HashSet::from(["data".to_string()]);
+        let mut shell = crate::Shell::default();
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 300.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| super::tree(&mut shell, ui, &rows, &collapsed, &mut None, false));
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("an accessibility tree");
+        let group = tree.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some("Crawl Data")).expect("the group is named");
+        assert_eq!(group.role(), egui::accesskit::Role::TreeItem);
+        assert_eq!(group.is_expanded(), Some(false), "a collapsed group says so");
+        assert!(tree.nodes.iter().any(|(_, n)| n.label() == Some("Titles")), "a leaf row is named too");
     }
 }

@@ -351,7 +351,7 @@ fn swatch(ui: &mut Ui, hue: f32, chosen: bool) -> egui::Response {
     if resp.hovered() && !chosen {
         ui.painter().circle_stroke(c, 10.5, egui::Stroke::new(1.0, Theme::c().control_border));
     }
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, tr("Accent Colour")));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, format!("{}: {hue:.0}°", tr("Accent Colour"))));
     resp
 }
 
@@ -401,8 +401,9 @@ fn language_page(shell: &mut Shell, ui: &mut Ui) {
 
 fn network(shell: &mut Shell, ui: &mut Ui) {
     let d = &mut shell.settings.draft;
-    let field = |ui: &mut Ui, text: &mut String, hint: &str, password: bool| {
-        ui.add(egui::TextEdit::singleline(text).hint_text(hint).password(password).desired_width(260.0));
+    let field = |ui: &mut Ui, text: &mut String, name: &str, hint: &str, password: bool| {
+        let edit = ui.add(egui::TextEdit::singleline(text).hint_text(hint).password(password).desired_width(260.0));
+        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, name));
     };
     card(ui, "Proxy", None, |ui| {
         setting(ui, &tr("Use proxy server"), &tr("Send every request through an HTTP proxy."), |ui| {
@@ -410,10 +411,11 @@ fn network(shell: &mut Shell, ui: &mut Ui) {
         });
         if d.proxy {
             divider(ui);
-            setting(ui, &tr("Address"), "", |ui| field(ui, &mut d.proxy_host, "proxy.example.com", false));
+            setting(ui, &tr("Address"), "", |ui| field(ui, &mut d.proxy_host, &tr("Address"), "proxy.example.com", false));
             divider(ui);
             setting(ui, &tr("Port"), "", |ui| {
-                ui.add(egui::DragValue::new(&mut d.proxy_port).range(1..=65535));
+                let port = ui.add(egui::DragValue::new(&mut d.proxy_port).range(1..=65535));
+                port.widget_info(|| egui::WidgetInfo { label: Some(tr("Port")), ..egui::WidgetInfo::drag_value(true, f64::from(d.proxy_port)) });
             });
             divider(ui);
             setting(ui, &tr("Use proxy credentials"), &tr("The password is kept until CrawlCraft quits; it is never saved."), |ui| {
@@ -421,9 +423,9 @@ fn network(shell: &mut Shell, ui: &mut Ui) {
             });
             if d.proxy_credentials {
                 divider(ui);
-                setting(ui, &tr("User name"), "", |ui| field(ui, &mut d.proxy_user, "", false));
+                setting(ui, &tr("User name"), "", |ui| field(ui, &mut d.proxy_user, &tr("User name"), "", false));
                 divider(ui);
-                setting(ui, &tr("Password"), "", |ui| field(ui, &mut d.proxy_password, "", true));
+                setting(ui, &tr("Password"), "", |ui| field(ui, &mut d.proxy_password, &tr("Password"), "", true));
             }
         }
     });
@@ -796,5 +798,45 @@ fn mcp_server(shell: &mut Shell, ui: &mut Ui) {
                 }
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Each accent swatch has its own name, so a screen reader can tell them apart.
+    #[test]
+    fn each_accent_swatch_is_named_by_its_hue() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 300.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            for hue in super::ACCENT_PRESETS {
+                super::swatch(ui, hue, false);
+            }
+        });
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("an accessibility tree");
+        let names: Vec<&str> = tree.nodes.iter().filter_map(|(_, n)| n.label()).filter(|l| l.starts_with("Accent Colour")).collect();
+        assert_eq!(names.len(), super::ACCENT_PRESETS.len(), "{names:?}");
+        let distinct: std::collections::HashSet<&str> = names.iter().copied().collect();
+        assert_eq!(distinct.len(), names.len(), "no two swatches share a name: {names:?}");
+    }
+
+    /// The proxy's fields are named, so a screen reader says what the focused field is for.
+    #[test]
+    fn the_proxy_fields_are_named() {
+        let mut shell = crate::Shell::default();
+        shell.settings.draft.proxy = true;
+        shell.settings.draft.proxy_credentials = true;
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| super::network(&mut shell, ui));
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("an accessibility tree");
+        let labels: Vec<&str> = tree.nodes.iter().filter_map(|(_, n)| n.label()).collect();
+        for name in ["Address", "Port", "User name", "Password"] {
+            assert!(labels.contains(&name), "{name} is named: {labels:?}");
+        }
     }
 }

@@ -215,7 +215,8 @@ fn toolbar(shell: &mut Shell, b: &mut Board, ui: &mut Ui) {
     if let Some(i) = pick.filter(|i| *i != b.current) {
         b.switch_to(i);
     }
-    ui.menu_button("☰", |ui| layout_menu(shell, b, ui));
+    let menu = ui.menu_button("☰", |ui| layout_menu(shell, b, ui));
+    menu.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Dashboard layouts")));
     ui.add_space(12.0);
     if ui.button(tr("Save Image")).clicked() {
         let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -744,4 +745,21 @@ fn take_picture(shell: &mut Shell, b: &mut Board, ctx: &egui::Context) {
         Ok(()) => (format!("{} {}", tr("Exported to"), path.display()), false),
         Err(e) => (format!("{} {e}", tr("The image couldn't be saved:")), true),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    /// The layout menu's button has a name, so a screen reader doesn't read out only its "☰" glyph.
+    #[test]
+    fn the_layout_menu_is_named() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = crate::Shell::default();
+        let mut board = super::Board::default();
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 300.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| super::toolbar(&mut shell, &mut board, ui));
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("an accessibility tree");
+        assert!(tree.nodes.iter().any(|(_, n)| n.label() == Some("Dashboard layouts")), "the layout menu says what it is");
+    }
 }

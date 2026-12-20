@@ -392,14 +392,14 @@
       "group": "layout",
       "value": 615,
       "unit": "pt",
-      "source": "original's saved window preferences on this computer"
+      "source": "original's saved window preferences on this computer; CrawlCraft lays out its right pane at 612 (ui-egui theme.rs RIGHT_PANE)"
     },
     {
       "name": "lower pane height",
       "group": "layout",
       "value": 315,
       "unit": "pt",
-      "source": "original's saved window preferences on this computer"
+      "source": "original's saved window preferences on this computer; CrawlCraft lays out its lower pane at 318 (ui-egui theme.rs LOWER_PANE)"
     },
     {
       "name": "theme",

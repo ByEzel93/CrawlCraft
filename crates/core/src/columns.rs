@@ -852,6 +852,8 @@ impl Column {
                 | C::HtmlWordCount
                 | C::JsWordCount
                 | C::WordCountChange
+                | C::JsWordPercent
+                | C::ClosestSimilarity
                 | C::JsConsole(_)
                 | C::InSitemaps
                 | C::SitemapEntries

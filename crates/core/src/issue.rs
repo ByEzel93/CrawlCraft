@@ -54,8 +54,39 @@ pub struct IssueChange {
 
 /// The issues a person changed, by the name of their tab and filter (`page_titles:Missing`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
+#[serde(from = "BTreeMap<String, IssueChange>", into = "BTreeMap<String, IssueChange>")]
 pub struct IssueChanges(BTreeMap<String, IssueChange>);
+
+/// Response Codes issues that 0.1.7 and before kept for internal and external URLs together.
+const ONCE_BOTH_SIDES: [(&str, &str, bool); 8] = [
+    ("BlockedByRobots", "Blocked", false),
+    ("NoResponse", "NoResponse", true),
+    ("ClientError", "ClientError", true),
+    ("ServerError", "ServerError", true),
+    ("Redirection", "Redirection", false),
+    ("Response(None, BlockedResource)", "BlockedResource", true),
+    ("Response(None, MetaRefresh)", "MetaRefresh", false),
+    ("Response(None, HttpRefresh)", "HttpRefresh", false),
+];
+
+impl From<BTreeMap<String, IssueChange>> for IssueChanges {
+    /// A change to an issue that is now two goes to both.
+    fn from(mut saved: BTreeMap<String, IssueChange>) -> Self {
+        for (old, check, external_too) in ONCE_BOTH_SIDES {
+            let Some(change) = saved.remove(&format!("response_codes:{old}")) else { continue };
+            for side in ["Internal", "External"].into_iter().take(1 + usize::from(external_too)) {
+                saved.entry(format!("response_codes:Response(Some({side}), {check})")).or_insert(change);
+            }
+        }
+        IssueChanges(saved)
+    }
+}
+
+impl From<IssueChanges> for BTreeMap<String, IssueChange> {
+    fn from(c: IssueChanges) -> Self {
+        c.0
+    }
+}
 
 impl IssueChanges {
     pub fn get(&self, issue: &str) -> IssueChange {
@@ -97,5 +128,15 @@ mod tests {
         assert_eq!(serde_json::from_str::<IssueChanges>(&saved).expect("loads"), c);
         c.change("h1:Missing", |i| *i = IssueChange::default());
         assert!(c.is_empty());
+    }
+
+    #[test]
+    fn changes_saved_for_both_sides_go_to_each() {
+        let saved = r#"{"response_codes:ClientError":{"disabled":true},"response_codes:Redirection":{"disabled":true},"h1:Missing":{"disabled":true}}"#;
+        let c: IssueChanges = serde_json::from_str(saved).expect("loads");
+        let names: Vec<&str> = c.names().collect();
+        let side = |s: &str, check: &str| format!("response_codes:Response(Some({s}), {check})");
+        assert_eq!(names, ["h1:Missing", &side("External", "ClientError"), &side("Internal", "ClientError"), &side("Internal", "Redirection")]);
+        assert!(c.get(&side("External", "ClientError")).disabled);
     }
 }

@@ -272,6 +272,17 @@ impl LinkRecord {
         self.kind != LinkKind::Uncrawlable
     }
 
+    /// The link's type, as the link tables name it.
+    pub fn type_label(&self) -> &'static str {
+        match self.kind {
+            LinkKind::Canonical if self.origin == LinkOrigin::Http => "HTTP Canonical",
+            LinkKind::RelNext if self.origin == LinkOrigin::Http => "HTTP Rel Next",
+            LinkKind::RelPrev if self.origin == LinkOrigin::Http => "HTTP Rel Prev",
+            LinkKind::Hreflang if self.origin == LinkOrigin::Http => "HTTP Hreflang",
+            kind => kind.label(),
+        }
+    }
+
     /// A link the page declares rather than shows: a redirect, canonical, pagination or hreflang.
     pub fn declared(from: &str, to: &str, kind: LinkKind) -> LinkRecord {
         LinkRecord {
@@ -295,7 +306,22 @@ impl LinkRecord {
     }
 }
 
-/// One `<link rel="alternate" hreflang>` annotation.
+/// How many of a page's declared links its `Link` response header named. They are the last of their lists.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct FromHeader {
+    pub canonicals: usize,
+    pub next: usize,
+    pub prev: usize,
+    pub hreflang: usize,
+}
+
+/// The links of the HTML and those of the `Link` header, which named the last `from_header`.
+pub fn by_origin<T>(list: &[T], from_header: usize) -> (&[T], &[T]) {
+    list.split_at_checked(list.len().saturating_sub(from_header)).unwrap_or((list, &[]))
+}
+
+/// One hreflang annotation, of a `<link rel="alternate">` or the `Link` header.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Hreflang {
     pub code: String,
@@ -388,7 +414,10 @@ pub struct PageRecord {
     pub meta_refresh: Option<String>,
     /// The page's `<base href>`, against which its relative URLs resolve.
     pub base_href: Option<String>,
+    /// Those of the HTML, then the one of the `Link` header.
     pub canonicals: Vec<String>,
+    /// How many of the canonicals, next and prev pages and hreflang entries the `Link` header named.
+    pub from_header: FromHeader,
     pub redirect_url: Option<String>,
     pub size_bytes: u64,
     /// The body's bytes as they came over the network; none in crawls saved before it was counted.
@@ -562,6 +591,7 @@ pub struct PageAudit {
     pub title_outside_head: bool,
     pub meta_outside_head: bool,
     pub canonical_outside_head: bool,
+    pub robots_outside_head: bool,
     pub canonical_invalid_attr: bool,
     /// Canonical hrefs as written were relative.
     pub canonical_relative: bool,
@@ -662,6 +692,7 @@ impl PageRecord {
             meta_refresh: None,
             base_href: None,
             canonicals: Vec::new(),
+            from_header: FromHeader::default(),
             redirect_url: None,
             size_bytes: 0,
             transferred_bytes: None,

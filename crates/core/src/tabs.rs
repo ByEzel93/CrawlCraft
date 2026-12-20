@@ -335,6 +335,7 @@ impl TabId {
                 F::NoTranslate,
                 F::UnavailableAfter,
                 F::Refresh,
+                F::OutsideHead,
             ],
             TabId::Social => vec![
                 F::All,
@@ -511,21 +512,20 @@ impl TabId {
             | TabId::H1
             | TabId::H2
             | TabId::Content
-            | TabId::Canonicals
-            | TabId::Directives
             | TabId::Pagination
             | TabId::Hreflang
             | TabId::Links
             | TabId::Social
             | TabId::StructuredData => crawled_html && r.status_code < 300,
+            // A PDF names its canonical in the `Link` header.
+            TabId::Canonicals => r.internal && (r.is_html() || r.kind == ContentKind::Pdf) && (200..300).contains(&r.status_code),
             TabId::Amp => r.internal && r.status_code > 0,
-            TabId::Validation => r.internal && (200..300).contains(&r.status_code),
+            // Any type of file: an X-Robots-Tag, a snippet or a prompt can be about an image or a PDF.
+            TabId::Validation | TabId::Directives | TabId::CustomJavaScript | TabId::Ai => r.internal && (200..300).contains(&r.status_code),
             TabId::Mobile | TabId::Accessibility | TabId::JavaScript | TabId::CustomSearch | TabId::CustomExtraction => {
                 crawled_html && (200..300).contains(&r.status_code)
             }
-            TabId::CustomJavaScript => r.internal && (200..300).contains(&r.status_code) && (r.is_html() || r.audit.snippets.iter().any(|s| !s.is_empty())),
             TabId::PageSpeed => r.pagespeed.is_some(),
-            TabId::Ai => crawled_html && (200..300).contains(&r.status_code),
             TabId::Sitemaps => r.internal && ((r.is_html() && r.status_code > 0) || r.sitemap_entries.is_some()),
             _ => false,
         }
@@ -1843,6 +1843,7 @@ fn directive(f: FilterId, r: &PageRecord) -> bool {
         F::NoTranslate => r.has_directive("notranslate"),
         F::UnavailableAfter => r.has_directive("unavailable_after"),
         F::Refresh => r.meta_refresh.is_some(),
+        F::OutsideHead => r.audit.robots_outside_head,
         _ => false,
     }
 }
@@ -1857,6 +1858,7 @@ fn javascript(f: FilterId, r: &PageRecord) -> bool {
             let first = |v: &[String]| v.first().map(|s| s.trim().to_string());
             let only = |raw: &[String], now: &[String]| raw.is_empty() && !now.is_empty();
             let updated = |raw: &[String], now: &[String]| matches!((first(raw), first(now)), (Some(a), Some(b)) if a != b);
+            let html_canonicals = crate::page::by_origin(&r.canonicals, r.from_header.canonicals).0;
             let robots = |v: &[String], word: &str| v.iter().any(|m| m.to_ascii_lowercase().split([',', ' ']).any(|t| t == word || t == "none"));
             match f {
                 F::TitleJsOnly => only(&j.raw_titles, &r.titles),
@@ -1865,8 +1867,8 @@ fn javascript(f: FilterId, r: &PageRecord) -> bool {
                 F::H1JsUpdated => updated(&j.raw_h1, &r.h1),
                 F::MetaJsOnly => only(&j.raw_metas, &r.meta_descriptions),
                 F::MetaJsUpdated => updated(&j.raw_metas, &r.meta_descriptions),
-                F::CanonicalJsOnly => only(&j.raw_canonicals, &r.canonicals),
-                F::CanonicalMismatch => updated(&j.raw_canonicals, &r.canonicals),
+                F::CanonicalJsOnly => only(&j.raw_canonicals, html_canonicals) && r.from_header.canonicals == 0,
+                F::CanonicalMismatch => updated(&j.raw_canonicals, html_canonicals),
                 F::NoindexOnlyHtml => robots(&j.raw_meta_robots, "noindex") && !robots(&r.meta_robots, "noindex"),
                 F::NofollowOnlyHtml => robots(&j.raw_meta_robots, "nofollow") && !robots(&r.meta_robots, "nofollow"),
                 F::ContainsJsLinks => !j.js_outlinks.is_empty(),
@@ -2239,6 +2241,22 @@ mod tests {
         based.meta_refresh = Some("0; url=live".into());
         based.base_href = Some("/other/".into());
         assert!(redirect(&respected, &based), "resolved against the page's base, it goes elsewhere");
+    }
+
+    #[test]
+    fn files_of_any_type_are_in_the_tabs_that_can_be_about_them() {
+        let mut image = page("https://a.test/logo.png", "");
+        image.kind = ContentKind::Image;
+        image.content_type = "image/png".into();
+        image.x_robots_tag = Some("noindex".into());
+        let (a, t) = (Analysis::compute(&[], &[], &SitemapInfo::default()), Thresholds::default());
+        assert!(matches(TabId::Directives, FilterId::Noindex, &image, &a, &t), "its X-Robots-Tag counts");
+        for tab in [TabId::Directives, TabId::CustomJavaScript, TabId::Ai, TabId::Validation] {
+            assert!(tab.includes(&image), "{}", tab.title());
+        }
+        assert!(!TabId::Links.includes(&image) && !TabId::PageTitles.includes(&image), "these are about pages");
+        image.status_code = 404;
+        assert!(!TabId::Directives.includes(&image), "only what answered 2xx");
     }
 
     #[test]

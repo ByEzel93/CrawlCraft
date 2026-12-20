@@ -183,7 +183,7 @@ impl LinkRow {
     pub(crate) fn named(&self, name: &str) -> &str {
         let l = &self.link;
         match name {
-            "Type" => l.kind.label(),
+            "Type" => l.type_label(),
             "From" => &l.from,
             "To" => &l.to,
             "Anchor Text" => &l.anchor,

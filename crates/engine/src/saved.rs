@@ -49,6 +49,9 @@ struct SavedCrawl {
     /// The Crawl Analysis steps that ran. Older files don't have it: their analysis always ran.
     #[serde(default = "every_step")]
     analysed: Option<BTreeSet<Step>>,
+    /// URLs found and not crawled (absent in older files).
+    #[serde(default)]
+    uncrawled: Option<usize>,
 }
 
 fn every_step() -> Option<BTreeSet<Step>> {
@@ -80,6 +83,7 @@ impl Session {
             return Err("Pause or stop the crawl before saving it".into());
         }
         let elapsed_secs = self.progress().elapsed_secs;
+        let uncrawled = self.uncrawled();
         let saved = {
             let s = self.lock();
             if s.data.records.is_empty() && s.data.left_out.is_empty() {
@@ -101,6 +105,7 @@ impl Session {
                 sitemaps: (*s.data.sitemaps).clone(),
                 list_order: s.data.list_order.clone(),
                 analysed: s.analysed.clone(),
+                uncrawled,
             }
         };
         let n = saved.records.len();
@@ -155,6 +160,7 @@ impl Session {
         links.iter_mut().for_each(|l| s.texts.share(l));
         s.seen = seen;
         s.analysed = saved.analysed;
+        s.uncrawled = saved.uncrawled;
         let generation = s.data.generation + 1;
         let index: HashMap<String, usize> = saved.records.iter().enumerate().map(|(i, r)| (r.address.clone(), i)).collect();
         let n = saved.records.len();

@@ -40,6 +40,9 @@ struct Args {
     /// A saved crawl to open, given without `--open`.
     #[arg(conflicts_with_all = ["crawl", "list", "open"])]
     file: Option<PathBuf>,
+    /// Open this crawl of the crawl library, by its id.
+    #[arg(long, value_name = "ID", conflicts_with_all = ["crawl", "list", "open", "file"])]
+    library_crawl: Option<String>,
     /// Interface language for this run (`en`, `tr`), without changing the saved choice.
     #[arg(long)]
     lang: Option<String>,
@@ -224,6 +227,7 @@ fn main() -> eframe::Result<()> {
     };
     let crawl = args.crawl || list.is_some();
     let open = args.open.clone().or_else(|| args.file.clone());
+    let library_crawl = args.library_crawl.clone();
     let screenshot = args.screenshot.clone();
     // Screenshot mode makes no update check, not even when asked for.
     let check_updates = args.check_updates && !quiet;
@@ -293,6 +297,9 @@ fn main() -> eframe::Result<()> {
             }
             if let Some(file) = open {
                 shell.run(crawlcraft_engine::Command::OpenCrawl(file));
+            }
+            if let Some(id) = library_crawl {
+                crawlcraft_ui_egui::crawls::open(&mut shell, id);
             }
             if let Some(t) = lower_tab {
                 shell.detail_tab = t;

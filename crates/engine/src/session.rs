@@ -266,6 +266,7 @@ pub(crate) struct Shared {
     pub(crate) pagespeed: crate::requests::Queue<String>,
     pub(crate) analytics: crate::analytics::Asked,
     pub(crate) search_console: crate::requests::Queue<crate::search_console::Part>,
+    pub(crate) inspections: crate::requests::Queue<String>,
     /// AI prompts to run on pages.
     pub(crate) ai: crate::ai::Queues,
     /// Speed: the earliest the next request may start.
@@ -335,6 +336,7 @@ impl Shared {
             pagespeed: Default::default(),
             analytics: Default::default(),
             search_console: Default::default(),
+            inspections: Default::default(),
             ai: Default::default(),
             next_slot: None,
             throttle: Throttle::default(),
@@ -428,7 +430,7 @@ impl Shared {
 
     /// No API is being asked about a page.
     fn apis_idle(&self) -> bool {
-        self.pagespeed.idle() && self.analytics.queue.idle() && self.search_console.idle() && self.ai.idle()
+        self.pagespeed.idle() && self.analytics.queue.idle() && self.search_console.idle() && self.inspections.idle() && self.ai.idle()
     }
 
     pub(crate) fn finish_if_done(&mut self) -> bool {
@@ -437,6 +439,7 @@ impl Shared {
             self.pagespeed.dismiss();
             self.analytics.queue.dismiss();
             self.search_console.dismiss();
+            self.inspections.dismiss();
             self.ai.all().for_each(crate::requests::Queue::dismiss);
             self.replacing.clear();
             self.state = SpiderState::Idle;
@@ -889,6 +892,7 @@ impl Session {
         crate::pagespeed::join_crawl(&self.shared, &config);
         crate::analytics::join_crawl(&self.shared, &config);
         crate::search_console::join_crawl(&self.shared, &config);
+        crate::url_inspection::join_crawl(&self.shared, &config);
         crate::ai::join_crawl(&self.shared, &config);
         let threads = config.max_threads.clamp(1, 32);
         for _ in 0..threads {
@@ -962,6 +966,7 @@ impl Session {
             s.pagespeed.cancel();
             s.analytics.queue.cancel();
             s.search_console.cancel();
+            s.inspections.cancel();
             s.ai.all().for_each(crate::requests::Queue::cancel);
             if let Some(r) = s.recheck.take() {
                 r.cancel();
@@ -2084,6 +2089,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         return;
     }
     crate::pagespeed::offer(s, &record);
+    crate::url_inspection::offer(s, &record, config);
     crate::ai::offer(s, &record, config);
     s.data.put(record);
     s.data.generation += 1;

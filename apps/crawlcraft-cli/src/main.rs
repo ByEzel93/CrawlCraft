@@ -190,6 +190,9 @@ struct CrawlArgs {
     /// CRAWLCRAFT_SEARCH_CONSOLE_TOKEN.
     #[arg(long, value_name = "PROPERTY")]
     search_console: Option<String>,
+    /// With --search-console: also ask Google what its index holds about each page (2,000 a day).
+    #[arg(long, requires = "search_console")]
+    inspect_urls: bool,
     /// Also write every URL's links: `all_inlinks.csv`, `all_outlinks.csv`, `all_images.csv` and
     /// `all_resources.csv`.
     #[arg(long)]
@@ -269,6 +272,7 @@ fn main() -> ExitCode {
                 pagespeed,
                 analytics,
                 search_console,
+                inspect_urls,
                 links,
                 reports,
                 bulk,
@@ -363,6 +367,7 @@ fn main() -> ExitCode {
                 pagespeed,
                 analytics,
                 search_console,
+                inspect_urls,
                 links,
                 reports,
                 bulk,
@@ -480,6 +485,7 @@ struct Options {
     pagespeed: Option<String>,
     analytics: Option<String>,
     search_console: Option<String>,
+    inspect_urls: bool,
     links: bool,
     reports: Vec<Report>,
     bulk: Vec<Bulk>,
@@ -699,6 +705,7 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
             return Err(format!("--pagespeed needs an API key in the environment variable {}", crawlcraft_engine::pagespeed::KEY_VARIABLE));
         }
     }
+    c.search_console.inspection.enabled |= o.inspect_urls;
     google_services(&mut c, o.analytics.as_ref(), o.search_console.as_ref())?;
     c.green_hosting |= o.green_hosting;
     if o.javascript {

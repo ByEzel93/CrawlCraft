@@ -2442,6 +2442,7 @@ fn serve_google(host: String, asked: std::sync::Arc<std::sync::Mutex<Vec<serde_j
                 let site = |url: String, level: &str| json!({"siteUrl": url, "permissionLevel": level});
                 let all = [
                     site("sc-domain:a.test".into(), "siteOwner"),
+                    site(format!("sc-domain:{host}"), "siteOwner"),
                     site(format!("http://{host}/"), "siteFullUser"),
                     site("https://b.test/".into(), "siteUnverifiedUser"),
                 ];
@@ -2457,6 +2458,22 @@ fn serve_google(host: String, asked: std::sync::Arc<std::sync::Mutex<Vec<serde_j
                 };
                 asked.lock().expect("lock").push(ask);
                 ("200 OK", json!({"rows": rows}))
+            } else if path == "/searchconsole.googleapis.com/v1/urlInspection/index:inspect" {
+                let ask: Value = serde_json::from_slice(&body).unwrap_or_default();
+                let (page, site) = (ask["inspectionUrl"].as_str().unwrap_or_default(), ask["siteUrl"].as_str().unwrap_or_default());
+                if site.starts_with("sc-domain:") {
+                    ("429 Too Many Requests", json!({"error": {"message": "Quota exceeded for sc-domain property: queries per day"}}))
+                } else {
+                    let (verdict, rich) = if page.ends_with("/quiet") { ("NEUTRAL", "VERDICT_UNSPECIFIED") } else { ("PASS", "FAIL") };
+                    let item = json!({"name": "Shoe", "issues": [{"issueMessage": "Missing price", "severity": "ERROR"}]});
+                    let index =
+                        json!({"verdict": verdict, "coverageState": "Some state", "sitemap": ["https://a.test/s.xml"], "referringUrls": ["https://b.test/"]});
+                    let items = json!({"verdict": rich, "detectedItems": [{"richResultType": "Product", "items": [item, {"name": "Boot"}]}]});
+                    (
+                        "200 OK",
+                        json!({"inspectionResult": {"inspectionResultLink": "https://search.google.com/x", "indexStatusResult": index, "richResultsResult": items}}),
+                    )
+                }
             } else {
                 ("404 Not Found", json!({"error": {"message": path}}))
             };
@@ -2585,7 +2602,11 @@ fn search_console_numbers_join_the_crawl() {
     c.apis.google.permissions.insert(GoogleService::SearchConsole, Secret("lasting".into()));
     c.apis.google.endpoint = Some(serve_google(base.replace("http://", ""), std::sync::Arc::clone(&asked)));
     let own = format!("{base}/");
-    assert_eq!(search_console::properties(&c), Ok(vec![own.clone(), "sc-domain:a.test".into()]), "only verified ones");
+    assert_eq!(
+        search_console::properties(&c),
+        Ok(vec![own.clone(), format!("sc-domain:{}", base.replace("http://", "")), "sc-domain:a.test".into()]),
+        "only verified ones"
+    );
     assert_eq!(search_console::find(&c, "a.test"), Ok("sc-domain:a.test".into()));
     assert!(search_console::find(&c, "b.test").is_err());
     assert_eq!(search_console::not_ready(&c), Some(search_console::NO_PROPERTY.into()));
@@ -2623,4 +2644,64 @@ fn search_console_numbers_join_the_crawl() {
     assert_eq!(numbers(&s, "/unlinked"), Some(Some("6 100 0.0600 2.50".into())), "one page is asked about anew");
     assert_eq!(numbers(&s, "/"), Some(Some("7 100 0.0700 2.50".into())));
     assert_eq!(asked.lock().expect("lock").len(), 3, "the check, the crawl and the one page");
+}
+
+#[test]
+fn url_inspection_is_asked_about_each_page_until_the_allowance_ends() {
+    use crawlcraft_core::config::{GoogleService, Secret};
+    use crawlcraft_core::url_inspection::Detail;
+    use crawlcraft_core::{Column, FilterId, TabId};
+    use crawlcraft_engine::bulk::Bulk;
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><title>Home</title></head><body><a href="/quiet">q</a><a href="/hidden">h</a></body></html>"#.into(),
+        "/hidden" => r#"<html><head><meta name="robots" content="noindex"></head><body>x</body></html>"#.into(),
+        _ => "<html><head><title>Other</title></head><body>x</body></html>".into(),
+    });
+    let host = base.replace("http://", "");
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.apis.google.client_id = "app".into();
+    c.apis.google.permissions.insert(GoogleService::SearchConsole, Secret("lasting".into()));
+    c.apis.google.endpoint = Some(serve_google(host.clone(), std::sync::Arc::default()));
+    let file = std::env::temp_dir().join(format!("crawlcraft-inspected-{}.csv", std::process::id()));
+    let export = |s: &mut Session, bulk| {
+        s.dispatch(Command::ExportBulk(bulk, file.clone()))?;
+        let text = std::fs::read_to_string(&file).expect("read").replace(&base, "");
+        let _ = std::fs::remove_file(&file);
+        Ok::<_, String>(text)
+    };
+    assert!(export(&mut s, Bulk::RichResults).is_err(), "nothing was inspected");
+
+    // The domain's allowance is used up, so the requests go through the other property of the site.
+    c.search_console.property = format!("sc-domain:{host}");
+    (c.search_console.enabled, c.search_console.inspection.enabled) = (true, true);
+    (c.search_console.inspection.many_properties, c.search_console.inspection.skip_non_indexable) = (true, true);
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let progress = s.inspection_progress();
+    assert_eq!((progress.done, progress.failed, progress.halted), (2, 0, None));
+    let a = s.analysis();
+    let cell = |s: &Session, path: &str, d| s.with_data(|all| all.get(&format!("{base}{path}")).map(|r| Column::Inspection(d).value(r, &a))).expect("page");
+    assert_eq!(cell(&s, "/", Detail::Summary), "URL is on Google, but has issues");
+    assert_eq!((cell(&s, "/quiet", Detail::Summary), cell(&s, "/hidden", Detail::Status)), ("URL is not on Google".into(), String::new()));
+    let shown = |filter| {
+        let test = |r: &&crawlcraft_core::PageRecord| crawlcraft_core::tabs::matches(TabId::SearchConsole, filter, r, &a, &c.thresholds);
+        s.with_data(|d| d.records.iter().filter(test).map(|r| r.address.replace(&base, "")).collect::<Vec<_>>())
+    };
+    assert_eq!((shown(FilterId::IndexableNotOnGoogle), shown(FilterId::InvalidRichResult)), (vec!["/quiet".to_string()], vec!["/".to_string()]));
+    let rich = export(&mut s, Bulk::RichResults).expect("export");
+    assert!(rich.contains("/,Indexable,,Invalid,Product,Error,Shoe,Missing price") && rich.contains("/,Indexable,,Invalid,Product,,Boot,"), "{rich}");
+    assert!(export(&mut s, Bulk::ReferringPages).expect("export").contains("https://b.test/,/quiet"));
+    assert!(export(&mut s, Bulk::InspectedSitemaps).expect("export").contains("/quiet,https://a.test/s.xml"));
+
+    // With that property alone there is nothing left to ask.
+    c.search_console.inspection.many_properties = false;
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::RequestSearchConsole(vec![format!("{base}/quiet")])).expect("request");
+    s.wait(|_| {});
+    let progress = s.inspection_progress();
+    assert_eq!((progress.done, progress.skipped), (0, 1));
+    assert!(progress.halted.is_some_and(|why| why.contains("quota for today")));
+    assert_eq!(cell(&s, "/quiet", Detail::Status), "Success", "the earlier answer stays");
 }

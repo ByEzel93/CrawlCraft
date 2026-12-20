@@ -456,12 +456,7 @@ fn export_menu(shell: &Shell) -> Vec<Entry> {
     let names = shell.session.custom_names();
     let tabs = TabId::ALL.into_iter().filter(|t| t.supported()).map(|t| act(t.title(), MenuAction::ExportTab(t))).collect();
     let mut menu = vec![sub("Tabs", tabs)];
-    for node in bulk::menu(names[0].len(), names[1].len()) {
-        if matches!(node, bulk::Node::Group("Accessibility", _)) {
-            menu.push(sub_off("URL Inspection", &["Rich Results", "Referring Pages", "Sitemaps"]));
-        }
-        menu.push(export_entry(node, &names));
-    }
+    menu.extend(bulk::menu(names[0].len(), names[1].len()).into_iter().map(|node| export_entry(node, &names)));
     menu.extend([sub_off("AI", &["Images", "Text to Speech Audio"]), Entry::Separator, act("Multi-Export", MenuAction::MultiExport)]);
     menu
 }

@@ -9,8 +9,9 @@ use crawlcraft_core::config::{ContentArea, MarkdownExport};
 use crawlcraft_core::crosspage::{anchor_phrases, is_localhost, is_non_descriptive, link_text, normalise_anchor};
 use crawlcraft_core::extraction::Item;
 use crawlcraft_core::tabs::{Resp, Side, matches, near_pairs};
+use crawlcraft_core::url_inspection::Inspection;
 use crawlcraft_core::{
-    Analysis, CrawlConfig, FilterId, LinkKind, LinkOrigin, LinkRecord, PageRecord, PathType, TabId, Thresholds, archive, html, markdown, urls,
+    Analysis, Column, CrawlConfig, FilterId, LinkKind, LinkOrigin, LinkRecord, PageRecord, PathType, TabId, Thresholds, archive, html, markdown, urls,
 };
 
 use crate::export;
@@ -45,6 +46,10 @@ pub enum Bulk {
     Cookies,
     /// Every structured data item of a filter's pages.
     Structured(FilterId),
+    /// What Google's index holds about the inspected pages.
+    RichResults,
+    ReferringPages,
+    InspectedSitemaps,
     ExactDuplicates,
     NearDuplicates,
     SemanticallySimilar,
@@ -232,6 +237,9 @@ impl Bulk {
             Bulk::ResponseHeaders => "web.response_headers".into(),
             Bulk::Cookies => "web.cookies".into(),
             Bulk::Structured(filter) => of(TabId::StructuredData, filter),
+            Bulk::RichResults => "url_inspection.rich_results".into(),
+            Bulk::ReferringPages => "url_inspection.referring_pages".into(),
+            Bulk::InspectedSitemaps => "url_inspection.sitemaps".into(),
             Bulk::ExactDuplicates => "content.exact_duplicates".into(),
             Bulk::NearDuplicates => "content.near_duplicates".into(),
             Bulk::SemanticallySimilar => "content.semantically_similar".into(),
@@ -266,6 +274,9 @@ impl Bulk {
             Bulk::ResponseHeaders => plain("All HTTP Response Headers"),
             Bulk::Cookies => plain("All Cookies"),
             Bulk::Structured(filter) => plain(&filter.label(TabId::StructuredData, th)),
+            Bulk::RichResults => plain("Rich Results"),
+            Bulk::ReferringPages => plain("Referring Pages"),
+            Bulk::InspectedSitemaps => plain("Sitemaps"),
             Bulk::ExactDuplicates => plain("Exact Duplicates"),
             Bulk::NearDuplicates => plain("Near Duplicates"),
             Bulk::SemanticallySimilar => plain("Semantically Similar"),
@@ -283,6 +294,11 @@ impl Bulk {
     /// It writes a folder of files, not one CSV file.
     pub fn is_folder(self) -> bool {
         matches!(self, Bulk::Pages(_) | Bulk::Issues(_))
+    }
+
+    /// It's made of what Google's URL Inspection answered.
+    pub(crate) fn inspects(self) -> bool {
+        matches!(self, Bulk::RichResults | Bulk::ReferringPages | Bulk::InspectedSitemaps)
     }
 
     /// The filters it can't answer for until Crawl Analysis has run.
@@ -337,6 +353,11 @@ impl Bulk {
             Bulk::ResponseHeaders => headers(d),
             Bulk::Cookies => reports::cookies_of(d.records.iter()),
             Bulk::Structured(filter) => reports::structured_items(d, |r| c.shows(TabId::StructuredData, filter, r)),
+            Bulk::RichResults => rich_results(c),
+            Bulk::ReferringPages => {
+                inspected(c, &["Referring Page", "Inspected URL"], |page, i| i.referring.iter().map(|u| vec![u.clone(), page.into()]).collect())
+            }
+            Bulk::InspectedSitemaps => inspected(c, &["Inspected URL", "Sitemap"], |page, i| i.sitemaps.iter().map(|u| vec![page.into(), u.clone()]).collect()),
             Bulk::ExactDuplicates => exact_duplicates(c),
             Bulk::NearDuplicates => near_duplicates(c),
             Bulk::SemanticallySimilar => {
@@ -354,6 +375,39 @@ impl Bulk {
             _ => Table::default(),
         }
     }
+}
+
+/// A few rows about each page Google's URL Inspection answered for.
+fn inspected(c: &Crawl<'_>, headers: &[&str], rows: impl Fn(&str, &Inspection) -> Vec<Vec<String>>) -> Table {
+    let mut t = Table::new(headers);
+    for r in c.data.records.iter() {
+        t.rows.extend(r.inspection.iter().flat_map(|i| rows(&r.address, i)));
+    }
+    t
+}
+
+/// Each problem of a page's rich results; an item without any has one line.
+fn rich_results(c: &Crawl<'_>) -> Table {
+    let columns = [Column::Address, Column::Segments, Column::Indexability, Column::IndexabilityStatus];
+    let columns = columns.into_iter().filter(|col| *col != Column::Segments || !c.analysis.segments.is_empty()).collect::<Vec<_>>();
+    let mut t = Table::new(&[]);
+    t.headers = columns.iter().map(|col| col.header_in(c.analysis)).collect();
+    t.headers.extend(["Rich Results", "Rich Results Type", "Severity", "Item Name", "Rich Results Issue Type"].map(String::from));
+    for r in c.data.records.iter() {
+        let Some(i) = &r.inspection else { continue };
+        let page: Vec<String> = columns.iter().map(|col| col.value(r, c.analysis)).collect();
+        for (kind, item) in i.kinds.iter().flat_map(|k| k.items.iter().map(move |item| (k, item))) {
+            let mut row = |severity: &str, problem: &str| {
+                let more = [i.rich_verdict(), &kind.name, severity, &item.name, problem].map(String::from);
+                t.rows.push(page.iter().cloned().chain(more).collect());
+            };
+            if item.issues.is_empty() {
+                row("", "");
+            }
+            item.issues.iter().for_each(|p| row(p.level(), &p.text));
+        }
+    }
+    t
 }
 
 /// "Inlinks" or "Outlinks" for the name of a filter's export; none when the filter says it.
@@ -758,6 +812,7 @@ pub fn menu(searches: usize, extractors: usize) -> Vec<Node> {
         menu.push(Node::Group("Custom Extraction", links(TabId::CustomExtraction, &nth(extractors).map(F::Extractor).collect::<Vec<_>>())));
     }
     menu.extend([
+        Node::Group("URL Inspection", [Bulk::RichResults, Bulk::ReferringPages, Bulk::InspectedSitemaps].map(one).into()),
         Node::Group("Accessibility", accessibility),
         Node::Group("Issues", [None, Some(IssueKind::Issue), Some(IssueKind::Warning), Some(IssueKind::Opportunity)].map(|k| one(Bulk::Issues(k))).into()),
     ]);

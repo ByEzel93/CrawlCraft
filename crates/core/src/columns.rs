@@ -7,6 +7,7 @@ use crate::search_console::Measure;
 use crate::spelling::ErrorKind;
 use crate::structured::Severity;
 use crate::tabs::{Analysis, FilterId, Resp, TabId, page_co2, page_rating, readability_band, readability_rank, refresh_target};
+use crate::url_inspection::Detail;
 use crate::{pixels, urls};
 
 /// Which element an "Occurrences" column counts.
@@ -279,6 +280,8 @@ pub enum Column {
     Analytics(crate::analytics::Metric),
     /// One of its numbers in Search Console.
     Search(crate::search_console::Measure),
+    /// A part of URL Inspection's answer about it.
+    Inspection(Detail),
     /// Whether the AI prompts were answered, and what failed.
     AiStatus,
     /// An AI prompt's answer.
@@ -465,6 +468,7 @@ impl TabId {
         let mut v = numbered(&self.list(filter), a);
         match self {
             TabId::Analytics => v.extend(visits(a)),
+            TabId::SearchConsole => v.extend(Detail::ALL.map(C::Inspection)),
             TabId::PageSpeed => insert_after(&mut v, C::PageSpeedStatus, speed(a)),
             TabId::CustomSearch | TabId::CustomExtraction | TabId::CustomJavaScript => v.extend(custom(a, filter).filter(|c| self.owns(*c))),
             TabId::Ai => {
@@ -482,6 +486,9 @@ impl TabId {
                 }
                 if a.searches_read {
                     more.extend(SEARCH);
+                }
+                if a.inspected {
+                    more.extend(Detail::ALL.map(C::Inspection));
                 }
                 more.extend(prompts(a));
                 if a.rendered {
@@ -752,6 +759,7 @@ impl Column {
             C::PageSpeed(m) => m.info().label,
             C::Analytics(m) => m.info().heading,
             C::Search(m) => m.heading(),
+            C::Inspection(d) => d.heading(),
             C::A11yAll => "All Violations",
             C::A11yLevel(l) => match l {
                 crate::a11y::Level::Wcag2A => "WCAG 2.0 A Violations",
@@ -857,6 +865,7 @@ impl Column {
             C::UniqueExternalOutlinks | C::UniqueExternalJsOutlinks => 180.0,
             C::CrawlTimestamp | C::ClosestSimilarity | C::ExternalOutlinks | C::Analytics(_) => 150.0,
             C::Indexability | C::Status => 135.0,
+            C::Inspection(d) => d.width(),
             C::ClosestSimilar => 500.0,
             C::SimilarScore | C::Relevance => 70.0,
             C::SimilarCount => 120.0,
@@ -924,6 +933,7 @@ impl Column {
                 | C::A11yAll
                 | C::A11yLevel(_)
                 | C::Search(_)
+                | C::Inspection(Detail::Days)
                 | C::SearchHits(_)
                 | C::HtmlWordCount
                 | C::JsWordCount
@@ -1034,6 +1044,7 @@ impl Column {
             C::Ai(i) => a.prompts.get(usize::from(i)).and_then(|n| r.ai.get(n)).map(crate::ai::Answer::text).unwrap_or_default(),
             C::PageSpeedStatus => r.pagespeed.as_ref().map(|p| p.status()).unwrap_or_default(),
             C::Analytics(m) => r.analytics.as_ref().and_then(|n| n.value(m)).map(|v| m.text(v)).unwrap_or_default(),
+            C::Inspection(d) => r.inspection.as_ref().map(|i| d.text(i)).unwrap_or_default(),
             C::Search(m) => r.search.as_ref().map(|n| m.text(n)).unwrap_or_default(),
             C::PageSpeed(m) => r.pagespeed.as_ref().and_then(|p| p.value(m)).map(|v| m.text(v)).unwrap_or_default(),
             C::A11yAll => r.audit.a11y.iter().map(|(_, n)| n).sum::<u32>().to_string(),

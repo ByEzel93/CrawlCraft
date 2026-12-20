@@ -3606,3 +3606,92 @@ Yemen	Yemen
 South Africa	Güney Afrika
 Zambia	Zambiya
 Zimbabwe	Zimbabve
+Google's index doesn't hold these pages, so they don't show in search. Pages that can't be indexed are among them.	Google'ın dizininde bu sayfalar yok, bu yüzden aramada görünmezler. Dizine eklenemeyen sayfalar da bunların arasındadır.
+Look at the Coverage column for the reason, and decide for each page whether it should be indexed.	Nedeni için Kapsam sütununa bakın ve her sayfanın dizine eklenmesi gerekip gerekmediğine karar verin.
+These pages can be indexed, yet Google doesn't have them in its index. It may not know them, or have found them not worth indexing.	Bu sayfalar dizine eklenebilir, ama Google'ın dizininde yoklar. Google bunları bilmiyor ya da dizine eklemeye değer bulmamış olabilir.
+Look at the Coverage column for the reason. Link to the important ones from other pages, list them in the sitemap and give them content of their own.	Nedeni için Kapsam sütununa bakın. Önemli olanlara başka sayfalardan bağlantı verin, site haritasına ekleyin ve kendilerine ait içerik verin.
+Google has these pages in its index, but found problems with their mobile usability, AMP or rich results that can keep them from showing at their best.	Google'ın dizininde bu sayfalar var, ama mobil kullanılabilirlik, AMP ya da zengin sonuçlarda en iyi biçimde görünmelerini engelleyebilecek sorunlar bulundu.
+Use the filters for mobile, AMP and rich results to see which kind of problem each page has, and fix it.	Her sayfada hangi tür sorun olduğunu görmek için mobil, AMP ve zengin sonuç filtrelerini kullanın ve sorunu giderin.
+Google indexed another URL than the canonical these pages name. A canonical is a hint, and other signals pointed elsewhere.	Google, bu sayfaların belirttiği canonical yerine başka bir URL'yi dizine eklemiş. Canonical bir ipucudur; diğer işaretler başka yeri göstermiş.
+Compare the two canonical columns. If Google's choice is wrong, make links, redirects and the sitemap point to the URL you want.	İki canonical sütununu karşılaştırın. Google'ın seçimi yanlışsa bağlantılar, yönlendirmeler ve site haritası istediğiniz URL'yi göstersin.
+Google found these pages hard to use on a phone. It stopped checking this in December 2023, so only older crawls show it.	Google bu sayfaların telefonda zor kullanıldığını bulmuş. Bu kontrolü Aralık 2023'te bıraktı, bu yüzden yalnızca eski taramalarda görünür.
+Fix what the Mobile Usability Issues column names, such as a missing viewport or text that is too small.	Mobil Kullanılabilirlik Sorunları sütununda yazanları giderin; örneğin eksik viewport ya da çok küçük yazı.
+The AMP version of these pages has an error that keeps it out of Google's index.	Bu sayfaların AMP sürümünde, Google'ın dizinine girmesini engelleyen bir hata var.
+Fix what the AMP Issues column names, then check the page with an AMP validator.	AMP Sorunları sütununda yazanları giderin, sonra sayfayı bir AMP doğrulayıcıyla kontrol edin.
+At least one rich result of these pages has an error, so Google can't show it in search.	Bu sayfaların en az bir zengin sonucunda hata var, bu yüzden Google onu aramada gösteremez.
+See the kinds in the Rich Results Type Errors column and each problem in Bulk Export › URL Inspection › Rich Results, and fix them.	Türleri Zengin Sonuç Türü Hataları sütununda, her sorunu Toplu Dışa Aktarma › URL Denetimi › Zengin Sonuçlar dosyasında görün ve giderin.
+Inspect	Denetle
+Asks Google what its index holds about each crawled page. Google allows 2,000 pages a day for each property.	Taranan her sayfa için dizininde ne olduğunu Google'a sorar. Google her mülk için günde 2.000 sayfaya izin verir.
+Enable URL Inspection	URL Denetimini Etkinleştir
+Internal HTML pages, PDF files and pages robots.txt blocks are asked about as they are crawled.	Dahili HTML sayfaları, PDF dosyaları ve robots.txt'nin engellediği sayfalar tarandıkça sorulur.
+Ignore Non-Indexable URLs for URL Inspection	URL Denetiminde Dizinlenemeyen URL'leri Yok Say
+Pages that can't be indexed aren't asked about, to spare the day's allowance.	Dizine eklenemeyen sayfalar, günlük hakkı harcamamak için sorulmaz.
+Use Multiple Properties	Birden Fazla Mülk Kullan
+Shares the requests among the properties of the chosen one's domain. Each page is asked about through the one closest to it.	İstekleri, seçilen mülkün alan adındaki mülkler arasında paylaştırır. Her sayfa kendisine en yakın mülkten sorulur.
+Successful Requests	Başarılı İstekler
+Failed Requests	Başarısız İstekler
+The limits of the URL Inspection API	URL Denetimi API'sinin sınırları
+The URL Inspection API's quota for today is used up	URL Denetimi API'sinin bugünkü kotası doldu
+This export needs URL Inspection: switch it on in Configuration › API Access › Google Search Console	Bu dışa aktarma için URL Denetimi gerekiyor: Yapılandırma › API Erişimi › Google Search Console bölümünden açın
+URL Inspection API Status	URL Denetimi API Durumu
+URL Inspection API Error	URL Denetimi API Hatası
+Coverage	Kapsam
+Last Crawl	Son Tarama
+Days Since Last Crawled	Son Taramadan Bu Yana Gün
+Crawled As	Tarayan
+Crawl Allowed	Taramaya İzin
+Page Fetch	Sayfa Alma
+Indexing Allowed	Dizine Eklemeye İzin
+User-Declared Canonical	Kullanıcının Belirttiği Canonical
+Google-Selected Canonical	Google'ın Seçtiği Canonical
+Mobile Usability	Mobil Kullanılabilirlik
+Mobile Usability Issues	Mobil Kullanılabilirlik Sorunları
+AMP Results	AMP Sonuçları
+AMP Issues	AMP Sorunları
+Rich Results Types	Zengin Sonuç Türleri
+Rich Results Type Errors	Zengin Sonuç Türü Hataları
+Rich Results Type Warnings	Zengin Sonuç Türü Uyarıları
+Referring Page	Yönlendiren Sayfa
+Inspected URL	Denetlenen URL
+Sitemap	Site Haritası
+Rich Results Type	Zengin Sonuç Türü
+Item Name	Öğe Adı
+Rich Results Issue Type	Zengin Sonuç Sorunu
+URL is Not on Google	URL Google'da Yok
+Indexable URL Not Indexed	Dizinlenebilir URL Dizinde Değil
+URL is on Google But Has Issues	URL Google'da Ama Sorunlu
+User-Declared Canonical Not Selected	Kullanıcının Canonical'ı Seçilmedi
+Page is Not Mobile Friendly	Sayfa Mobil Uyumlu Değil
+AMP URL Invalid	AMP URL'si Geçersiz
+Rich Result Invalid	Zengin Sonuç Geçersiz
+URL is on Google	URL Google'da
+URL is not on Google	URL Google'da yok
+URL is on Google, but has issues	URL Google'da, ama sorunları var
+Valid	Geçerli
+Valid with warnings	Uyarılarla geçerli
+Invalid	Geçersiz
+Desktop user-agent	Masaüstü user-agent
+Mobile user-agent	Mobil user-agent
+Unknown user-agent	Bilinmeyen user-agent
+Successful	Başarılı
+Soft 404	Yumuşak 404
+Not found (404)	Bulunamadı (404)
+Unauthorized (401)	Yetkisiz (401)
+Server error (5xx)	Sunucu hatası (5xx)
+Redirect error	Yönlendirme hatası
+Forbidden (403)	Yasak (403)
+Another client error (4xx)	Başka bir istemci hatası (4xx)
+Internal error	İç hata
+Invalid URL	Geçersiz URL
+No: noindex in a robots meta tag	Hayır: robots meta etiketinde noindex
+No: noindex in an X-Robots-Tag header	Hayır: X-Robots-Tag başlığında noindex
+No: blocked by robots.txt	Hayır: robots.txt engelliyor
+Page is mobile friendly	Sayfa mobil uyumlu
+Page is not mobile friendly	Sayfa mobil uyumlu değil
+Uses incompatible plugins	Uyumsuz eklentiler kullanıyor
+Viewport not set	Viewport ayarlanmamış
+Viewport not set to device-width	Viewport device-width değil
+Content wider than screen	İçerik ekrandan geniş
+Text too small to read	Yazı okunamayacak kadar küçük
+Clickable elements too close together	Tıklanan öğeler birbirine çok yakın
+Unknown issue	Bilinmeyen sorun

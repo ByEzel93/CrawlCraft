@@ -5,12 +5,15 @@ use crate::config_pages::section;
 use crate::custom_window::combo;
 use crate::google_account::{Asked, Login, SignIn, TypedDays, WIDE, explain, matching, period, pick};
 use crate::i18n::tr;
-use crate::pages_dialog::{divider, field};
-use crate::widgets::dropdown_item;
+use crate::pages_dialog::{divider, field, switch};
+use crate::widgets::{dropdown_item, open_in_browser};
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::config::GoogleService;
 use crawlcraft_core::search_console::{Device, QueryFilter, Results, SearchConsoleConfig, countries};
+use crawlcraft_core::url_inspection::InspectionConfig;
+use crawlcraft_engine::requests::Progress;
 use crawlcraft_engine::search_console;
+use crawlcraft_engine::url_inspection::QUOTA_PAGE;
 use egui::{ComboBox, PopupCloseBehavior, ScrollArea, TextEdit, Ui};
 
 const CRAWL_NEW: [&str; 2] =
@@ -25,10 +28,18 @@ pub struct State {
     days: TypedDays,
     /// What is typed to find a country.
     country: String,
+    /// How far URL Inspection is in this crawl.
+    inspected: Progress,
 }
 
 impl Default for State {
     fn default() -> Self {
+        State::new(Progress::default())
+    }
+}
+
+impl State {
+    pub fn new(inspected: Progress) -> State {
         State {
             part: 0,
             sign_in: SignIn::to(GoogleService::SearchConsole),
@@ -36,16 +47,20 @@ impl Default for State {
             connecting: Connecting::default(),
             days: None,
             country: String::new(),
+            inspected,
         }
     }
 }
 
 pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
-    parts(ui, "search_console_parts", &["Account", "Search Analytics"].map(tr), &mut st.part);
+    parts(ui, "search_console_parts", &["Account", "Search Analytics", "URL Inspection"].map(tr), &mut st.part);
     if st.part == 0 {
         return section(ui, "Account", None, |ui| account(ui, c, st));
     }
     let c = &mut c.search_console;
+    if st.part == 2 {
+        return section(ui, "URL Inspection", None, |ui| inspection(ui, &mut c.inspection, &st.inspected));
+    }
     section(ui, "Date Range", None, |ui| period(ui, &mut c.period, &mut st.days));
     ui.add_space(8.0);
     section(ui, "Dimension Filter", None, |ui| dimensions(ui, c, &mut st.country));
@@ -59,7 +74,7 @@ fn account(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
         Login::Out => {}
         Login::JustLeft => {
             c.search_console.enabled = false;
-            *st = State { part: st.part, ..State::default() };
+            *st = State { part: st.part, ..State::new(std::mem::take(&mut st.inspected)) };
         }
         Login::In => property(ui, c, st),
     }
@@ -87,6 +102,36 @@ fn property(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
     }
     let (missing, config) = (search_console::not_ready(c), c.clone());
     st.connecting.show(ui, &mut c.search_console.enabled, missing, false, move || search_console::check(&config));
+}
+
+fn inspection(ui: &mut Ui, c: &mut InspectionConfig, done: &Progress) {
+    explain(ui, "Asks Google what its index holds about each crawled page. Google allows 2,000 pages a day for each property.");
+    switch(
+        ui,
+        &mut c.enabled,
+        &tr("Enable URL Inspection"),
+        &tr("Internal HTML pages, PDF files and pages robots.txt blocks are asked about as they are crawled."),
+    );
+    switch(
+        ui,
+        &mut c.skip_non_indexable,
+        &tr("Ignore Non-Indexable URLs for URL Inspection"),
+        &tr("Pages that can't be indexed aren't asked about, to spare the day's allowance."),
+    );
+    switch(
+        ui,
+        &mut c.many_properties,
+        &tr("Use Multiple Properties"),
+        &tr("Shares the requests among the properties of the chosen one's domain. Each page is asked about through the one closest to it."),
+    );
+    for (label, n) in [("Successful Requests", done.done), ("Failed Requests", done.failed)] {
+        field(ui, &tr(label), "", |ui| {
+            ui.label(n.to_string());
+        });
+    }
+    if ui.link(tr("The limits of the URL Inspection API")).clicked() {
+        open_in_browser(ui.ctx(), &[QUOTA_PAGE]);
+    }
 }
 
 fn dimensions(ui: &mut Ui, c: &mut SearchConsoleConfig, typed: &mut String) {

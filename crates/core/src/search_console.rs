@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use crate::PageRecord;
 use crate::google::{Matching, Numbers, Period, short, without_scheme};
 use crate::json::Field;
+use crate::url_inspection::InspectionConfig;
 
 /// The most rows Search Console gives in one answer.
 pub const PAGE_ROWS: u32 = 25_000;
@@ -155,6 +156,7 @@ pub struct SearchConsoleConfig {
     pub query_text: String,
     #[serde(flatten)]
     pub matching: Matching,
+    pub inspection: InspectionConfig,
 }
 
 impl SearchConsoleConfig {

@@ -44,6 +44,7 @@ pub mod sitemap_export;
 pub mod snippets;
 pub mod spelling;
 pub mod throttle;
+pub mod url_inspection;
 mod wire;
 
 pub use commands::{COMMANDS, Command, CommandInfo};

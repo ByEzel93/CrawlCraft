@@ -512,15 +512,37 @@ const CRAWLING: &[&str] = &["crawl_start", "crawl_list", "crawl_sitemap_list", "
 /// Commands that replace the settings from a file.
 const LOADS_SETTINGS: &[&str] = &["config_load", "crawl_open", "crawl_library"];
 
+/// The Archive Website, Markdown and Custom JavaScript switches, each with whether it is on and its folder.
+fn saving_switches(c: &CrawlConfig) -> [(&'static str, bool, &String); 3] {
+    [
+        ("Archive Website", c.render.archive, &c.render.archive_folder),
+        ("Markdown", c.markdown.save, &c.markdown.folder),
+        ("Custom JavaScript", !c.snippets.is_empty(), &c.snippet_folder),
+    ]
+}
+
+/// A note for each saving switch that is on with no folder chosen, where nothing would be saved.
+fn unsaved_note(c: &CrawlConfig) -> Option<String> {
+    let notes: Vec<String> = saving_switches(c)
+        .into_iter()
+        .filter(|(_, on, folder)| *on && folder.trim().is_empty())
+        .map(|(what, ..)| format!("{what} is on but no folder is chosen, so nothing is saved until one is chosen."))
+        .collect();
+    (!notes.is_empty()).then(|| notes.join(" "))
+}
+
+/// Adds a note about saving to a command's reply.
+fn with_note(reply: Value, note: Option<String>) -> Value {
+    match note {
+        Some(note) => Value::String(format!("{}\n{note}", reply.as_str().unwrap_or_default())),
+        None => reply,
+    }
+}
+
 impl Crawler {
     /// Refuses settings that would save pages outside the write folders.
     fn saving_allowed(&self, c: &CrawlConfig) -> Result<(), String> {
-        let folders = [
-            ("Archive Website", c.render.archive, &c.render.archive_folder),
-            ("Markdown", c.markdown.save, &c.markdown.folder),
-            ("Custom JavaScript", !c.snippets.is_empty(), &c.snippet_folder),
-        ];
-        for (what, on, folder) in folders {
+        for (what, on, folder) in saving_switches(c) {
             if on && !folder.trim().is_empty() {
                 self.roots.check(Path::new(folder), Access::Write).map_err(|e| format!("{what} can't save there: {e}"))?;
             }
@@ -660,16 +682,21 @@ impl Crawler {
                     return Err("`snippets` run only while pages are rendered: set `render.mode` to \"JavaScript\" too.".into());
                 }
                 self.saving_allowed(&c)?;
-                command(&mut self.session, Command::SetConfig(Box::new(c)))
+                let note = unsaved_note(&c);
+                let saved = command(&mut self.session, Command::SetConfig(Box::new(c)))?;
+                Ok(with_note(saved, note))
             }
             "config_load" => {
                 let path = self.path(args, Access::Read)?;
                 // Checked before it's loaded. A file that isn't a profile is left to the command to
                 // report.
+                let mut note = None;
                 if let Some(c) = std::fs::read_to_string(&path).ok().and_then(|t| CrawlConfig::from_json(&t).ok()) {
                     self.saving_allowed(&c)?;
+                    note = unsaved_note(&c);
                 }
-                command(&mut self.session, Command::LoadConfig(path))
+                let loaded = command(&mut self.session, Command::LoadConfig(path))?;
+                Ok(with_note(loaded, note))
             }
             "config_save" => {
                 let path = self.path(args, Access::Write)?;

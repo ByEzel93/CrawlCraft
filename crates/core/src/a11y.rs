@@ -244,15 +244,44 @@ const REQUIRED_ATTRS: &[(&str, &[&str])] = &[
 struct Page<'a> {
     dom: &'a Dom,
     ids: HashMap<&'a str, u32>,
+    /// The first element with each id.
+    first: HashMap<&'a str, usize>,
+    /// Whether `text_of` is non-empty, for each node.
+    text: Vec<bool>,
+    /// Whether a descendant is named by its alt text, or is an svg named by its label or a title.
+    alt: Vec<bool>,
 }
 
 impl Page<'_> {
     fn new(dom: &Dom) -> Page<'_> {
         let mut ids: HashMap<&str, u32> = HashMap::new();
-        for id in dom.elements().filter_map(|e| dom.attr(e, "id")) {
-            *ids.entry(id).or_default() += 1;
+        let mut first: HashMap<&str, usize> = HashMap::new();
+        for e in dom.elements() {
+            if let Some(id) = dom.attr(e, "id") {
+                *ids.entry(id).or_default() += 1;
+                first.entry(id).or_insert(e);
+            }
         }
-        Page { dom, ids }
+        // A child comes after its parent, so one pass from the last node sees every subtree whole.
+        let len = dom.nodes.len();
+        let (mut text, mut alt, mut title) = (vec![false; len], vec![false; len], vec![false; len]);
+        for i in (1..len).rev() {
+            let node = &dom.nodes[i];
+            let tag = node.tag.as_str();
+            if node.tag.is_empty() {
+                text[i] = !crate::html::collapse(&node.text).is_empty();
+            } else if matches!(tag, "script" | "style") {
+                text[i] = false;
+            }
+            let has = |a: &str| dom.attr(i, a).is_some_and(|v| !v.trim().is_empty());
+            let image = matches!(tag, "img" | "area") || (tag == "input" && dom.attr(i, "type") == Some("image"));
+            let named = (image && has("alt")) || (tag == "svg" && (has("aria-label") || title[i]));
+            let parent = node.parent;
+            text[parent] |= text[i];
+            title[parent] |= tag == "title" || title[i];
+            alt[parent] |= named || alt[i];
+        }
+        Page { dom, ids, first, text, alt }
     }
 
     fn attr(&self, n: usize, a: &str) -> Option<&str> {
@@ -284,22 +313,12 @@ impl Page<'_> {
     }
 
     fn labelledby(&self, n: usize) -> bool {
-        self.attr(n, "aria-labelledby").is_some_and(|v| {
-            v.split_whitespace().any(|id| self.dom.elements().find(|&e| self.dom.attr(e, "id") == Some(id)).is_some_and(|e| !self.dom.text_of(e).is_empty()))
-        })
+        self.attr(n, "aria-labelledby").is_some_and(|v| v.split_whitespace().any(|id| self.first.get(id).is_some_and(|&e| self.text[e])))
     }
 
     /// Whether `n` has a name from ARIA, its title, its text or the alt text of images inside.
     fn named(&self, n: usize) -> bool {
-        self.has_text_attr(n, "aria-label")
-            || self.labelledby(n)
-            || !self.dom.text_of(n).is_empty()
-            || self.has_text_attr(n, "title")
-            || self.dom.descendants(n).into_iter().any(|d| {
-                let t = self.dom.nodes[d].tag.as_str();
-                (t == "img" || t == "area" || (t == "input" && self.attr(d, "type") == Some("image"))) && self.has_text_attr(d, "alt")
-                    || (t == "svg" && (self.has_text_attr(d, "aria-label") || self.dom.descendants(d).into_iter().any(|x| self.dom.nodes[x].tag == "title")))
-            })
+        self.has_text_attr(n, "aria-label") || self.labelledby(n) || self.text[n] || self.has_text_attr(n, "title") || self.alt[n]
     }
 
     fn role(&self, n: usize) -> Option<&str> {
@@ -748,6 +767,25 @@ mod tests {
 
     fn failing(html: &str) -> Vec<&'static str> {
         check(&Dom::parse(html)).violations.into_iter().map(|(i, _)| RULES[i as usize].id).collect()
+    }
+
+    #[test]
+    fn a_name_comes_from_the_labelling_element_its_text_or_its_alt_text() {
+        let dom = Dom::parse(
+            "<span id=a>Name</span><button aria-labelledby=\"x a\"></button><span id=b></span><button aria-labelledby=b></button>\
+             <div><img src=x alt=Logo></div><div></div>",
+        );
+        let p = Page::new(&dom);
+        let named: Vec<bool> = dom.by_tag("button").chain(dom.by_tag("div")).map(|n| p.named(n)).collect();
+        assert_eq!(named, [true, false, true, false]);
+    }
+
+    #[test]
+    fn deeply_nested_unnamed_links_are_all_found_unnamed() {
+        // Unclosed links nest, so each link's subtree is the rest of the page. None has a name.
+        let dom = Dom::parse(&format!("<html><body>{}</body></html>", "<a href=/x>".repeat(20_000)));
+        let p = Page::new(&dom);
+        assert_eq!(dom.by_tag("a").filter(|&n| !p.named(n)).count(), 20_000);
     }
 
     #[test]

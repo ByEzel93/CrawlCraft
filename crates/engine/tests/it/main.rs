@@ -1726,6 +1726,47 @@ fn a_respected_noindex_page_is_followed_but_left_out_of_the_results() {
     again.stop();
 }
 
+/// A page whose origin sends one X-Robots-Tag and Refresh line, and a CDN adds a second of each.
+fn serve_repeated_headers() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let extra = match path.as_str() {
+                "/" => "X-Robots-Tag: noarchive\r\nX-Robots-Tag: noindex\r\n",
+                "/refresh" => "Refresh: 5\r\nRefresh: 0; url=/after\r\n",
+                _ => "",
+            };
+            let body = "<html><body><a href=\"/refresh\">page</a></body></html>";
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn repeated_x_robots_tag_and_refresh_lines_are_all_read() {
+    let base = serve_repeated_headers();
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let status =
+        |s: &Session, address: &str| s.with_data(|d| d.records.iter().find(|r| r.address == address).map(|r| r.indexability_status.clone())).expect("record");
+    let robots = status(&s, &format!("{base}/"));
+    assert!(robots.contains("noindex"), "the second X-Robots-Tag line counts: {robots:?}");
+    let refresh = status(&s, &format!("{base}/refresh"));
+    assert!(refresh.contains("Redirected"), "a second Refresh line with a URL counts: {refresh:?}");
+}
+
 #[test]
 fn a_page_cut_off_inside_a_tag_does_not_hold_up_the_crawl() {
     let base = serve_with(|path| if path == "/" { "<title>T</title><a href=\"/x\">x</a><b é".into() } else { String::new() });

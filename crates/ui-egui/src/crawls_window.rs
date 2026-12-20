@@ -1,0 +1,758 @@
+//! File › Crawls: the crawl library as a tree of projects and crawls, with filters, a search, a row
+//! menu and the totals. Crawls are dragged onto projects. The rows and the commands on them are in
+//! `crawls.rs` and the engine's library.
+
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crawlcraft_engine::library::{Entry, Project, Status};
+use crawlcraft_engine::{Command, CrawlMode, SpiderState};
+use egui::{Context, Ui, vec2};
+
+use crate::Shell;
+use crate::app_settings::StorageChoice;
+use crate::crawls::{Ask, Listing, listed, run, size};
+use crate::i18n::{decimal, search_matches, tr, tr_args};
+use crate::theme::Theme;
+use crate::widgets::{CellMark, DataTable, Glyph, RowSelection, TableState, TreeCell, icon_button, not_yet, not_yet_combo, primary_button, rows_text};
+
+/// A row: a project, or a crawl.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Key {
+    Project(String),
+    Crawl(String),
+}
+
+/// File › Crawls between frames.
+#[derive(Default)]
+pub struct CrawlsWindow {
+    pub open: bool,
+    table: TableState,
+    /// The table's width the columns were last made to fill.
+    fitted: f32,
+    selection: BTreeSet<Key>,
+    focus: Option<Key>,
+    anchor: Option<Key>,
+    /// The projects that are folded.
+    closed: BTreeSet<String>,
+    filter: Filter,
+    search: String,
+}
+
+impl CrawlsWindow {
+    /// Forgets rows that are gone.
+    fn forget(&mut self, there: impl Fn(&Key) -> bool) {
+        self.selection.retain(&there);
+        self.focus = self.focus.take().filter(&there);
+        self.anchor = self.anchor.take().filter(&there);
+    }
+}
+
+/// Which crawls the window lists; `None` is All.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Filter {
+    mode: Option<CrawlMode>,
+    status: Option<Status>,
+    headless: Option<bool>,
+}
+
+impl Filter {
+    fn lets(self, e: &Entry) -> bool {
+        self.mode.is_none_or(|m| m == e.mode) && self.status.is_none_or(|s| s == e.status) && self.headless.is_none_or(|h| h == e.headless)
+    }
+}
+
+/// The columns, with their widths before they are made to fill the table.
+const COLUMNS: [(&str, f32); 11] = [
+    ("Name", 118.0),
+    ("URL", 128.0),
+    ("Mode", 58.0),
+    ("Status", 82.0),
+    ("Headless", 72.0),
+    ("URLs", 52.0),
+    ("% Complete", 80.0),
+    ("Modified", 142.0),
+    ("Size", 76.0),
+    ("Version", 76.0),
+    ("Locked", 60.0),
+];
+const MODIFIED: usize = 7;
+const VERSION: usize = 9;
+const LOCKED: usize = 10;
+
+/// What a row shows: a crawl's own data, or a project's, from the crawls in it.
+#[derive(Clone, Debug)]
+struct Row {
+    key: Key,
+    name: String,
+    crawl: Option<Entry>,
+    modified: String,
+    bytes: u64,
+    locked: bool,
+    /// A crawl in a locked project: locked by that.
+    by_project: bool,
+    /// A project with rows under it.
+    branch: bool,
+    open: bool,
+}
+
+impl Row {
+    fn of_crawl(id: &str, e: &Entry, by_project: bool) -> Row {
+        Row {
+            key: Key::Crawl(id.into()),
+            name: e.name.clone(),
+            modified: e.saved_at.clone(),
+            bytes: e.bytes,
+            locked: e.keep || by_project,
+            by_project,
+            branch: false,
+            open: false,
+            crawl: Some(e.clone()),
+        }
+    }
+
+    fn cell(&self, col: usize) -> String {
+        let crawl = |f: &dyn Fn(&Entry) -> String| self.crawl.as_ref().map(f).unwrap_or_default();
+        match col {
+            0 => self.name.clone(),
+            1 => crawl(&|e| e.start.clone().unwrap_or_default()),
+            2 => crawl(&|e| tr(e.mode.label())),
+            3 => crawl(&|e| tr(e.status.label())),
+            4 => crawl(&|e| if e.headless { tr("Yes") } else { String::new() }),
+            5 => crawl(&|e| e.urls.to_string()),
+            6 => crawl(&|e| e.percent.map(percent).unwrap_or_default()),
+            MODIFIED => self.modified.clone(),
+            8 => size(self.bytes),
+            VERSION => crawl(&|e| e.version.clone().unwrap_or_else(|| tr("Unknown"))),
+            _ => String::new(),
+        }
+    }
+
+    /// What the column is sorted by: the size by its bytes, the lock by whether it is on.
+    fn sorted_by(&self, col: usize) -> String {
+        match col {
+            8 => self.bytes.to_string(),
+            LOCKED => u8::from(self.locked).to_string(),
+            _ => self.cell(col),
+        }
+    }
+
+    fn mark(&self, col: usize) -> Option<CellMark> {
+        match (col, &self.crawl) {
+            (VERSION, Some(e)) => Some(match age(e) {
+                Some(Ordering::Equal) => CellMark::Current,
+                Some(Ordering::Less) => CellMark::Older,
+                Some(Ordering::Greater) => CellMark::Issue,
+                None => CellMark::Question,
+            }),
+            (LOCKED, _) => Some(CellMark::Tick { on: self.locked, enabled: !self.by_project }),
+            _ => None,
+        }
+    }
+
+    /// What the pointer over a cell says.
+    fn hint(&self, col: usize) -> Option<&'static str> {
+        match (col, &self.crawl) {
+            (VERSION, Some(e)) => Some(match age(e) {
+                Some(Ordering::Equal) => "Saved by this version of CrawlCraft.",
+                Some(Ordering::Less) => "Saved by an older version of CrawlCraft.",
+                Some(Ordering::Greater) => "Saved by a newer version of CrawlCraft.",
+                None => "Saved by an older version of CrawlCraft that didn't note which.",
+            }),
+            (LOCKED, None) if self.locked => Some("This project is locked: Crawl Retention deletes none of its crawls."),
+            (LOCKED, None) => Some("This project isn't locked. Each of its crawls can be locked by itself."),
+            (LOCKED, _) if self.by_project => Some("This crawl is locked because its project is."),
+            (LOCKED, _) if self.locked => Some("This crawl is locked: Crawl Retention doesn't delete it."),
+            (LOCKED, _) => Some("This crawl isn't locked: Crawl Retention deletes it once it is old enough."),
+            _ => None,
+        }
+    }
+}
+
+/// How the version that saved a crawl compares with this one.
+fn age(e: &Entry) -> Option<Ordering> {
+    let of = crate::updates::parse_version;
+    Some(of(e.version.as_deref()?)?.cmp(&of(crate::updates::VERSION)?))
+}
+
+/// A share with two decimals at most, never rounded up to 100%.
+fn percent(p: f32) -> String {
+    let text = decimal((f64::from(p) * 100.0).floor() / 100.0, 2);
+    let short = text.trim_end_matches('0').trim_end_matches(['.', ',']);
+    format!("{short}%")
+}
+
+/// The rows in the table's order: projects and the crawls in no project, each project's crawls
+/// under it. With a filter or a search only the projects with a crawl to show are there, and a
+/// project whose name is found shows all its crawls.
+fn rows(list: &Listing, window: &CrawlsWindow) -> Vec<Row> {
+    let words = window.search.trim();
+    let narrowed = !words.is_empty() || window.filter != Filter::default();
+    let found = |text: &str| words.is_empty() || search_matches(text, words);
+    let mut inside: BTreeMap<&str, Vec<Row>> = BTreeMap::new();
+    let mut top: Vec<Row> = Vec::new();
+    for (id, e) in &list.crawls {
+        let project = e.project.as_deref().and_then(|p| list.projects.get_key_value(p));
+        let named = project.is_some_and(|(p, _)| found(p));
+        if !window.filter.lets(e) || !(named || found(&e.name) || e.start.as_deref().is_some_and(found)) {
+            continue;
+        }
+        match project {
+            Some((name, p)) => inside.entry(name).or_default().push(Row::of_crawl(id, e, p.keep)),
+            None => top.push(Row::of_crawl(id, e, false)),
+        }
+    }
+    for (name, p) in &list.projects {
+        let shown = inside.contains_key(name.as_str());
+        if narrowed && !shown && (window.filter != Filter::default() || !found(name)) {
+            continue;
+        }
+        top.push(of_project(list, name, p, shown, !window.closed.contains(name)));
+    }
+    let sort = window.table.sort;
+    crate::widgets::sort_by_column(&mut top, sort, Row::sorted_by);
+    let mut out = Vec::new();
+    for row in top {
+        let under = match &row.key {
+            Key::Project(name) if row.open => inside.remove(name.as_str()),
+            _ => None,
+        };
+        out.push(row);
+        if let Some(mut crawls) = under {
+            crate::widgets::sort_by_column(&mut crawls, sort, Row::sorted_by);
+            out.extend(crawls);
+        }
+    }
+    out
+}
+
+fn of_project(list: &Listing, name: &str, project: &Project, branch: bool, open: bool) -> Row {
+    let crawls = || list.crawls.iter().map(|(_, e)| e).filter(|e| e.project.as_deref() == Some(name));
+    Row {
+        key: Key::Project(name.into()),
+        name: name.into(),
+        crawl: None,
+        modified: crawls().map(|e| e.saved_at.clone()).max().unwrap_or_default(),
+        bytes: crawls().map(|e| e.bytes).sum(),
+        locked: project.keep,
+        by_project: false,
+        branch,
+        open,
+    }
+}
+
+/// What the person asked for this frame.
+enum Action {
+    Fold(String),
+    Open(String),
+    OpenNew(String),
+    Duplicate(String),
+    Export(String, String),
+    Lock(Vec<Key>, bool),
+    Move(Vec<String>, Option<String>),
+    Ask(Ask),
+}
+
+/// The selected rows, and what can be done with them.
+struct Picked<'a> {
+    rows: Vec<&'a Row>,
+    projects: &'a BTreeMap<String, Project>,
+    /// The crawl shown while it runs: it can't be deleted.
+    running: Option<&'a str>,
+    /// Nothing is running, so a crawl can be opened.
+    idle: bool,
+}
+
+impl Picked<'_> {
+    fn crawls(&self) -> Vec<String> {
+        self.rows.iter().filter_map(|r| if let Key::Crawl(id) = &r.key { Some(id.clone()) } else { None }).collect()
+    }
+
+    fn keys(&self) -> Vec<Key> {
+        self.rows.iter().map(|r| r.key.clone()).collect()
+    }
+
+    /// The one crawl that is selected, and nothing else.
+    fn crawl(&self) -> Option<(&str, &Entry)> {
+        match self.rows.as_slice() {
+            [Row { key: Key::Crawl(id), crawl: Some(e), .. }] => Some((id, e)),
+            _ => None,
+        }
+    }
+
+    fn deletable(&self) -> bool {
+        let holds_running = |r: &Row| match &r.key {
+            Key::Crawl(id) => Some(id.as_str()) == self.running,
+            Key::Project(_) => false,
+        };
+        !self.rows.is_empty() && !self.rows.iter().any(|r| holds_running(r))
+    }
+
+    fn open(&self) -> Option<Action> {
+        self.crawl().filter(|_| self.idle).map(|(id, _)| Action::Open(id.into()))
+    }
+
+    fn rename(&self) -> Option<Action> {
+        let [row] = self.rows.as_slice() else { return None };
+        Some(Action::Ask(Ask::Rename(row.key.clone(), row.name.clone())))
+    }
+
+    fn delete(&self) -> Option<Action> {
+        self.deletable().then(|| Action::Ask(Ask::Delete(self.keys())))
+    }
+}
+
+pub fn show(shell: &mut Shell, ctx: &Context) {
+    if !shell.library.window.open {
+        return;
+    }
+    let mut open = true;
+    let list = listed();
+    let mut window = std::mem::take(&mut shell.library.window);
+    window.forget(|k| match k {
+        Key::Project(p) => list.projects.contains_key(p),
+        Key::Crawl(id) => list.crawls.iter().any(|(i, _)| i == id),
+    });
+    let mut action = None;
+    crate::widgets::dialog(tr("Crawls"), ctx).open(&mut open).default_size([976.0, 500.0]).min_size([700.0, 260.0]).show(ctx, |ui| {
+        bars(ui, &mut window, &list);
+        if shell.app.storage == StorageChoice::Memory {
+            let note = tr("Crawls are kept in memory only (Settings › Storage Mode), so new crawls aren't added here.");
+            ui.label(egui::RichText::new(note).color(Theme::c().text_muted).size(Theme::FONT_SMALL));
+        }
+        ui.add_space(3.0);
+        let under = 2.0 * Theme::CONTROL_HEIGHT + 24.0;
+        let height = (ui.available_height() - under).max(120.0);
+        let idle = shell.state() == SpiderState::Idle;
+        let running = shell.library.id.as_deref().filter(|_| !idle);
+        let shown = ui.allocate_ui(vec2(ui.available_width(), height), |ui| table(ui, &mut window, &list, (idle, running))).inner;
+        action = shown.1;
+        totals(ui, &shown.0, &list);
+        let picked = picked(&window, &shown.0, &list, (idle, running));
+        action = action.take().or(buttons(ui, &picked));
+    });
+    window.open = open;
+    shell.library.window = window;
+    if let Some(a) = action {
+        act(shell, a);
+    }
+}
+
+/// The rows selected, of those shown.
+fn picked<'a>(window: &CrawlsWindow, rows: &'a [Row], list: &'a Listing, (idle, running): (bool, Option<&'a str>)) -> Picked<'a> {
+    Picked { rows: rows.iter().filter(|r| window.selection.contains(&r.key)).collect(), projects: &list.projects, running, idle }
+}
+
+/// The two bars over the table: folding, reading again and the search, then the filters.
+fn bars(ui: &mut Ui, window: &mut CrawlsWindow, list: &Listing) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        if icon_button(ui, Glyph::Minus, &tr("Collapse All")).clicked() {
+            window.closed = list.projects.keys().cloned().collect();
+        }
+        if icon_button(ui, Glyph::Plus, &tr("Expand All")).clicked() {
+            window.closed.clear();
+        }
+        ui.add_space(5.0);
+        if icon_button(ui, Glyph::Reset, &tr("Read the library again")).clicked() {
+            crate::crawls::changed();
+        }
+        ui.add_space(5.0);
+        crate::widgets::search_field(ui, &mut window.search, 250.0, "crawls_search", &tr("Search"))
+            .on_hover_text(tr("Searches the names of projects and crawls, and the URLs"));
+    });
+    ui.add_space(2.0);
+    ui.horizontal(|ui| {
+        let now = window.filter;
+        let count = |f: Filter| list.crawls.iter().filter(|(_, e)| f.lets(e)).count();
+        let modes: Vec<_> = CrawlMode::ALL.iter().map(|m| (m.label(), Some(*m))).collect();
+        choice(ui, "Mode:", &modes, &mut window.filter.mode, |mode| count(Filter { mode, ..now }));
+        ui.separator();
+        let statuses: Vec<_> = Status::ALL.iter().map(|s| (s.label(), Some(*s))).collect();
+        choice(ui, "Status:", &statuses, &mut window.filter.status, |status| count(Filter { status, ..now }));
+        ui.separator();
+        let run_as = [("Headless", Some(true)), ("GUI", Some(false))];
+        choice(ui, "Run as:", &run_as, &mut window.filter.headless, |headless| count(Filter { headless, ..now }));
+        ui.separator();
+        ui.label(tr("Trigger:"));
+        not_yet_combo(ui, "crawls_trigger", "All");
+    });
+}
+
+/// A filter's drop-down: All and each of `options`, with how many crawls it leaves.
+fn choice<T: Copy + PartialEq>(ui: &mut Ui, label: &str, options: &[(&str, Option<T>)], now: &mut Option<T>, count: impl Fn(Option<T>) -> usize) {
+    let text = |name: &str, v: Option<T>| format!("{} ({})", tr(name), count(v));
+    let all = std::iter::once(("All", None)).chain(options.iter().copied());
+    let shown = all.clone().find(|(_, v)| v == now).map(|(name, v)| text(name, v)).unwrap_or_default();
+    ui.label(tr(label));
+    egui::ComboBox::from_id_salt(("crawls", label)).selected_text(shown).show_ui(ui, |ui| {
+        for (name, v) in all {
+            ui.selectable_value(now, v, text(name, v));
+        }
+    });
+}
+
+/// The tree, its keys and its row menu. Returns the rows shown and what was asked for.
+fn table(ui: &mut Ui, window: &mut CrawlsWindow, list: &Listing, state: (bool, Option<&str>)) -> (Vec<Row>, Option<Action>) {
+    window.table.ensure(&COLUMNS.map(|c| c.1));
+    window.table.open_sorted(Some((MODIFIED, false)));
+    window.table.drags = true;
+    let width = ui.available_width() - Theme::table_scroll().bar_width - 2.0;
+    if (width - window.fitted).abs() > 0.5 {
+        window.table.fill(width);
+        window.fitted = width;
+    }
+    let rows = rows(list, window);
+    let headers = COLUMNS.map(|c| tr(c.0));
+    let numeric = [false, false, false, false, false, true, true, false, true, false, false];
+    let marked: BTreeSet<usize> = rows.iter().enumerate().filter(|(_, r)| window.selection.contains(&r.key)).map(|(i, _)| i).collect();
+    let at = |k: &Option<Key>| k.as_ref().and_then(|k| rows.iter().position(|r| r.key == *k));
+    let mut selection = RowSelection { focus: at(&window.focus), anchor: at(&window.anchor), rows: marked.clone() };
+    let empty =
+        tr(if list.crawls.is_empty() { "No crawls yet. Crawl a site, or bring a saved crawl in with File › Import..." } else { "No matching crawls" });
+    let place = |r: usize| {
+        let row = rows.get(r);
+        let nested = row.and_then(|r| r.crawl.as_ref()).and_then(|e| e.project.as_ref()).is_some_and(|p| list.projects.contains_key(p));
+        TreeCell {
+            depth: usize::from(nested),
+            folder: row.is_some_and(|r| r.crawl.is_none()),
+            branch: row.is_some_and(|r| r.branch),
+            open: row.is_some_and(|r| r.open),
+            bare: false,
+        }
+    };
+    let cell = |r: usize, c: usize| rows.get(r).map(|r| r.cell(c)).unwrap_or_default();
+    let ev = DataTable {
+        id: "crawl_library",
+        name: &tr("Crawls"),
+        headers: &headers,
+        numeric: &numeric,
+        rows: rows.len(),
+        selected: selection.focus.filter(|f| marked.contains(f)),
+        marked: Some(&|r| marked.contains(&r)),
+        row_numbers: false,
+        chooser: false,
+        empty: Some(&empty),
+        tree: Some(&place),
+        marks: Some(&|r, c| rows.get(r).and_then(|r| r.mark(c))),
+    }
+    .show(ui, &mut window.table, cell);
+    let key = |r: usize| rows.get(r).map(|r| r.key.clone());
+    if selection.apply(&ev, rows.len()) {
+        window.selection = selection.rows.iter().filter_map(|&r| key(r)).collect();
+        window.focus = selection.focus.and_then(key);
+        window.anchor = selection.anchor.and_then(key);
+    }
+    if let Some(Key::Project(p)) = ev.toggled_row.and_then(key) {
+        fold_project(window, &p);
+    }
+    let picked = picked(window, &rows, list, state);
+    let mut action = None;
+    if let Some(resp) = &ev.response {
+        let tip = ev.hovered.and_then(|(r, c)| rows.get(r)?.hint(c));
+        if let Some(tip) = tip {
+            resp.clone().on_hover_text_at_pointer(tr(tip));
+        }
+        if !picked.rows.is_empty() {
+            let text = || rows_text(selection.rows.iter().copied(), COLUMNS.len(), cell);
+            resp.context_menu(|ui| action = menu(ui, &picked, &text));
+        }
+        if resp.has_focus() && ui.ctx().memory(|m| m.focused()) == Some(resp.id) {
+            action = action.or(keys(ui, &picked));
+        }
+    }
+    let asked = ev.double_clicked_row.and(picked.open()).or_else(|| lock_click(&rows, &ev)).or_else(|| dropped(&rows, &picked, ev.dropped));
+    match action.or(asked) {
+        Some(Action::Fold(p)) => {
+            fold_project(window, &p);
+            (rows, None)
+        }
+        action => (rows, action),
+    }
+}
+
+fn fold_project(window: &mut CrawlsWindow, name: &str) {
+    if !window.closed.remove(name) {
+        window.closed.insert(name.into());
+    }
+}
+
+/// Enter opens a crawl or folds a project, Delete asks to delete.
+fn keys(ui: &Ui, picked: &Picked<'_>) -> Option<Action> {
+    let (enter, delete) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)));
+    match picked.rows.as_slice() {
+        [Row { key: Key::Project(p), .. }] if enter => Some(Action::Fold(p.clone())),
+        _ if enter => picked.open(),
+        _ if delete => picked.delete(),
+        _ => None,
+    }
+}
+
+/// A click on a row's lock box.
+fn lock_click(rows: &[Row], ev: &crate::widgets::TableEvents) -> Option<Action> {
+    let row = ev.clicked_row.filter(|_| ev.clicked_col == Some(LOCKED)).and_then(|r| rows.get(r))?;
+    (!row.by_project).then(|| Action::Lock(vec![row.key.clone()], !row.locked))
+}
+
+/// Crawls dropped on a row go in its project: the project itself, or the one the crawl there is in.
+fn dropped(rows: &[Row], picked: &Picked<'_>, drop: Option<(usize, usize)>) -> Option<Action> {
+    let (from, to) = drop?;
+    let (source, target) = (rows.get(from)?, rows.get(to)?);
+    let Key::Crawl(id) = &source.key else { return None };
+    let project = match (&target.key, &target.crawl) {
+        (Key::Project(p), _) => Some(p.clone()),
+        (_, crawl) => crawl.as_ref().and_then(|e| e.project.clone()).filter(|p| picked.projects.contains_key(p)),
+    };
+    // A row dragged from outside the selection goes alone.
+    let ids = picked.crawls();
+    let ids = if ids.contains(id) { ids } else { vec![id.clone()] };
+    let moves = rows.iter().any(|r| matches!(&r.key, Key::Crawl(i) if ids.contains(i)) && r.crawl.as_ref().is_some_and(|e| e.project != project));
+    moves.then_some(Action::Move(ids, project))
+}
+
+/// A line of the row menu, greyed out without an action; picked, the action goes to `out`.
+fn item(ui: &mut Ui, out: &mut Option<Action>, label: &str, action: Option<Action>) {
+    if ui.add_enabled(action.is_some(), egui::Button::new(tr(label))).clicked() {
+        *out = action;
+        ui.close();
+    }
+}
+
+/// The row menu, for the rows selected.
+fn menu(ui: &mut Ui, picked: &Picked<'_>, text: &dyn Fn() -> String) -> Option<Action> {
+    let mut out = None;
+    let out = &mut out;
+    let crawls = picked.crawls();
+    let only_crawls = crawls.len() == picked.rows.len();
+    let one = picked.crawl();
+    if let Some((id, e)) = one {
+        item(ui, out, "Open", picked.open());
+        item(ui, out, "Open in New Window...", Some(Action::OpenNew(id.into())));
+        item(ui, out, "Rename", picked.rename());
+        item(ui, out, "Duplicate Crawl", Some(Action::Duplicate(id.into())));
+        item(ui, out, "Export", Some(Action::Export(id.into(), e.name.clone())));
+        if ui.button(tr("Copy Crawl Id")).clicked() {
+            ui.ctx().copy_text(id.into());
+            ui.close();
+        }
+        ui.separator();
+    } else if !only_crawls {
+        if picked.rows.len() == 1 {
+            item(ui, out, "Rename", picked.rename());
+        }
+        item(ui, out, "Delete", picked.delete());
+        ui.separator();
+    }
+    if only_crawls {
+        ui.add_enabled_ui(!picked.projects.is_empty(), |ui| {
+            ui.menu_button(tr("Move to Project"), |ui| {
+                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                    for name in picked.projects.keys() {
+                        let there = picked.rows.iter().all(|r| r.crawl.as_ref().is_some_and(|e| e.project.as_ref() == Some(name)));
+                        if ui.add_enabled(!there, egui::Button::new(name)).clicked() {
+                            *out = Some(Action::Move(crawls.clone(), Some(name.clone())));
+                            ui.close();
+                        }
+                    }
+                });
+            });
+        });
+        item(ui, out, "Move to New Project...", Some(Action::Ask(Ask::NewProject(crawls.clone(), String::new()))));
+        ui.separator();
+    }
+    let own: Vec<&&Row> = picked.rows.iter().filter(|r| !r.by_project).collect();
+    let lock = |on: bool| own.iter().any(|r| r.locked != on).then(|| Action::Lock(own.iter().map(|r| r.key.clone()).collect(), on));
+    item(ui, out, "Lock", lock(true));
+    item(ui, out, "Unlock", lock(false));
+    if only_crawls {
+        ui.separator();
+        item(ui, out, "Delete", picked.delete());
+        if picked.rows.iter().any(|r| r.crawl.as_ref().is_some_and(|e| e.project.is_some())) {
+            item(ui, out, "Remove from Project", Some(Action::Move(crawls, None)));
+        }
+        if picked.rows.len() == 2 {
+            ui.separator();
+            not_yet(ui, egui::Button::new(tr("Compare")));
+        }
+    }
+    ui.separator();
+    if ui.button(tr("Copy")).clicked() {
+        ui.ctx().copy_text(text());
+        ui.close();
+    }
+    out.take()
+}
+
+/// How many crawls are shown of how many, the projects, and the room used and left.
+fn totals(ui: &mut Ui, rows: &[Row], list: &Listing) {
+    // A folded project's crawls count as shown.
+    let shown: usize = rows
+        .iter()
+        .map(|r| match &r.key {
+            Key::Crawl(_) => 1,
+            Key::Project(p) if r.branch && !r.open => list.crawls.iter().filter(|(_, e)| e.project.as_ref() == Some(p)).count(),
+            Key::Project(_) => 0,
+        })
+        .sum();
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), Theme::CONTROL_HEIGHT), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if let Some(free) = list.free {
+            ui.label(tr_args("Free: {0}", &[&size(free)]));
+            ui.separator();
+        }
+        ui.label(tr_args("Used: {0}", &[&size(list.crawls.iter().map(|(_, e)| e.bytes).sum())]));
+        ui.separator();
+        ui.label(tr_args("Projects: {0}", &[&list.projects.len().to_string()]));
+        ui.separator();
+        ui.label(tr_args("Crawls: {0} of {1}", &[&shown.to_string(), &list.crawls.len().to_string()]));
+    });
+}
+
+/// The buttons at the bottom: Delete and Rename at the left, the rest at the right.
+fn buttons(ui: &mut Ui, picked: &Picked<'_>) -> Option<Action> {
+    let mut out = None;
+    ui.horizontal(|ui| {
+        if ui.add_enabled(picked.deletable(), egui::Button::new(tr("Delete"))).clicked() {
+            out = picked.delete();
+        }
+        if ui.add_enabled(picked.rows.len() == 1, egui::Button::new(tr("Rename"))).clicked() {
+            out = picked.rename();
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if primary_button(ui, &tr("Open"), picked.open().is_some()).clicked() {
+                out = picked.open();
+            }
+            if ui.button(tr("New Project")).clicked() {
+                out = Some(Action::Ask(Ask::NewProject(Vec::new(), String::new())));
+            }
+            not_yet(ui, egui::Button::new(tr("Compare")));
+        });
+    });
+    out
+}
+
+fn act(shell: &mut Shell, action: Action) {
+    match action {
+        Action::Open(id) => {
+            crate::crawls::open(shell, id);
+            if !shell.message.as_ref().is_some_and(|m| m.1) {
+                shell.library.window.open = false;
+            }
+        }
+        Action::OpenNew(id) => crate::menu::new_window(shell, &["--library-crawl", &id]),
+        Action::Duplicate(id) => {
+            run(shell, |dir| Command::LibraryDuplicate { dir, id });
+        }
+        Action::Export(id, name) => {
+            if let Some(to) = crate::menu::ask_where_to_save(&name) {
+                run(shell, |dir| Command::LibraryExport { dir, id, to });
+            }
+        }
+        Action::Lock(keys, keep) => {
+            for key in keys {
+                run(shell, |dir| match key {
+                    Key::Crawl(id) => Command::LibraryKeep { dir, id, keep },
+                    Key::Project(name) => Command::LibraryKeepProject { dir, name, keep },
+                });
+            }
+        }
+        Action::Move(ids, project) => {
+            run(shell, |dir| Command::LibraryMove { dir, ids, project });
+        }
+        Action::Ask(ask) => shell.library.ask = Some(ask),
+        Action::Fold(p) => fold_project(&mut shell.library.window, &p),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(name: &str, at: &str, project: Option<&str>) -> Entry {
+        Entry {
+            name: name.into(),
+            start: Some(format!("https://{name}/")),
+            mode: CrawlMode::Spider,
+            saved_at: at.into(),
+            urls: 3,
+            bytes: 2048,
+            keep: false,
+            project: project.map(str::to_string),
+            status: Status::Finished,
+            percent: Some(100.0),
+            version: Some(crate::updates::VERSION.into()),
+            headless: false,
+        }
+    }
+
+    fn library() -> Listing {
+        let crawls = [
+            ("1", entry("one.example", "2026-01-03", Some("Shops"))),
+            ("2", entry("two.example", "2026-01-01", None)),
+            ("3", Entry { status: Status::Paused, mode: CrawlMode::List, ..entry("three.example", "2026-01-05", Some("Shops")) }),
+            ("4", entry("four.example", "2026-01-04", Some("gone"))),
+        ];
+        Listing {
+            crawls: crawls.into_iter().map(|(id, e)| (id.to_string(), e)).collect(),
+            projects: [("Shops".to_string(), Project { keep: true }), ("Empty".to_string(), Project::default())].into(),
+            ..Listing::default()
+        }
+    }
+
+    fn names(list: &Listing, window: &CrawlsWindow) -> Vec<String> {
+        rows(list, window).into_iter().map(|r| r.name).collect()
+    }
+
+    fn window() -> CrawlsWindow {
+        let mut w = CrawlsWindow::default();
+        w.table.open_sorted(Some((MODIFIED, false)));
+        w
+    }
+
+    #[test]
+    fn crawls_are_under_their_project_newest_first() {
+        let (list, mut w) = (library(), window());
+        assert_eq!(names(&list, &w), ["Shops", "three.example", "one.example", "four.example", "two.example", "Empty"]);
+        let all = rows(&list, &w);
+        assert!(all[1].locked && all[1].by_project && !all[3].locked, "a locked project locks its crawls");
+        assert_eq!((all[0].modified.as_str(), all[0].bytes), ("2026-01-05", 4096));
+        fold_project(&mut w, "Shops");
+        assert_eq!(names(&list, &w), ["Shops", "four.example", "two.example", "Empty"]);
+    }
+
+    #[test]
+    fn filters_and_the_search_leave_only_projects_with_a_match() {
+        let (list, mut w) = (library(), window());
+        w.filter.status = Some(Status::Paused);
+        assert_eq!(names(&list, &w), ["Shops", "three.example"]);
+        w.filter.mode = Some(CrawlMode::Spider);
+        assert!(names(&list, &w).is_empty());
+        w.filter = Filter::default();
+        w.search = "two.ex".into();
+        assert_eq!(names(&list, &w), ["two.example"]);
+        w.search = "shops".into();
+        assert_eq!(names(&list, &w), ["Shops", "three.example", "one.example"], "a project found by its name shows its crawls");
+        w.search = "empty".into();
+        assert_eq!(names(&list, &w), ["Empty"]);
+    }
+
+    #[test]
+    fn a_dropped_crawl_goes_where_the_row_under_it_is() {
+        let (list, mut w) = (library(), window());
+        let rows = rows(&list, &w);
+        let to = |w: &CrawlsWindow, from, to| match dropped(&rows, &picked(w, &rows, &list, (true, None)), Some((from, to))) {
+            Some(Action::Move(ids, project)) => Some((ids, project)),
+            _ => None,
+        };
+        assert_eq!(to(&w, 4, 1), Some((vec!["2".into()], Some("Shops".into()))), "on a crawl: its project");
+        assert_eq!(to(&w, 1, 4), Some((vec!["3".into()], None)), "on one without a project: out of it");
+        assert_eq!(to(&w, 1, 0), None, "it is there already");
+        assert_eq!(to(&w, 0, 5), None, "projects don't go in projects");
+        w.selection = [Key::Crawl("2".into()), Key::Crawl("4".into())].into();
+        assert_eq!(to(&w, 4, 5), Some((vec!["4".into(), "2".into()], Some("Empty".into()))), "the selection goes together");
+    }
+
+    #[test]
+    fn a_share_is_never_rounded_up() {
+        assert_eq!([100.0, 99.999, 50.5, 0.0].map(percent), ["100%", "99.99%", "50.5%", "0%"]);
+    }
+}

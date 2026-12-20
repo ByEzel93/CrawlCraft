@@ -62,6 +62,13 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "library.save", description: "Save the crawl to the crawl library under an id" },
     CommandInfo { id: "library.open", description: "Open a crawl from the crawl library" },
     CommandInfo { id: "library.rename", description: "Rename a crawl in the crawl library" },
+    CommandInfo { id: "library.duplicate", description: "Copy a crawl in the crawl library" },
+    CommandInfo { id: "library.export", description: "Write a crawl of the crawl library to a file of its own" },
+    CommandInfo { id: "library.move", description: "Put library crawls in a project, or take them out" },
+    CommandInfo { id: "library.new_project", description: "Make a project in the crawl library, with crawls in it" },
+    CommandInfo { id: "library.rename_project", description: "Rename a project in the crawl library" },
+    CommandInfo { id: "library.keep_project", description: "Keep a project's crawls whatever the retention period, or stop keeping them" },
+    CommandInfo { id: "library.delete_project", description: "Delete a project and the crawls in it from the crawl library" },
     CommandInfo { id: "library.keep", description: "Keep a library crawl whatever the retention period, or stop keeping it" },
     CommandInfo { id: "library.delete", description: "Delete a crawl from the crawl library" },
     CommandInfo { id: "library.purge", description: "Delete the library crawls older than a number of days, except those kept" },
@@ -171,6 +178,8 @@ pub enum Command {
     LibrarySave {
         dir: PathBuf,
         id: String,
+        /// Crawled without a window.
+        headless: bool,
     },
     LibraryOpen {
         dir: PathBuf,
@@ -189,6 +198,43 @@ pub enum Command {
     LibraryDelete {
         dir: PathBuf,
         id: String,
+    },
+    LibraryDuplicate {
+        dir: PathBuf,
+        id: String,
+    },
+    /// Writes a library crawl to a saved-crawl file.
+    LibraryExport {
+        dir: PathBuf,
+        id: String,
+        to: PathBuf,
+    },
+    /// Puts library crawls in a project, or in none.
+    LibraryMove {
+        dir: PathBuf,
+        ids: Vec<String>,
+        project: Option<String>,
+    },
+    LibraryNewProject {
+        dir: PathBuf,
+        name: String,
+        ids: Vec<String>,
+    },
+    LibraryRenameProject {
+        dir: PathBuf,
+        from: String,
+        to: String,
+    },
+    LibraryKeepProject {
+        dir: PathBuf,
+        name: String,
+        keep: bool,
+    },
+    /// Deletes a project and its crawls, except `except` (the one open).
+    LibraryDeleteProject {
+        dir: PathBuf,
+        name: String,
+        except: Option<String>,
     },
     /// Deletes crawls older than `days`, except those kept and `except` (the one open).
     LibraryPurge {
@@ -250,8 +296,19 @@ impl Command {
             Command::LibraryKeep { .. } => "library.keep",
             Command::LibraryDelete { .. } => "library.delete",
             Command::LibraryPurge { .. } => "library.purge",
+            Command::LibraryDuplicate { .. } => "library.duplicate",
+            Command::LibraryExport { .. } => "library.export",
+            Command::LibraryMove { .. } => "library.move",
+            Command::LibraryNewProject { .. } => "library.new_project",
+            Command::LibraryRenameProject { .. } => "library.rename_project",
+            Command::LibraryKeepProject { .. } => "library.keep_project",
+            Command::LibraryDeleteProject { .. } => "library.delete_project",
         }
     }
+}
+
+fn kept(keep: bool) -> String {
+    if keep { "Kept whatever the retention period" } else { "Deleted after the retention period" }.into()
 }
 
 const NO_SEGMENTS: &str = "There are no segments: add them under Configuration, Segments";
@@ -372,18 +429,33 @@ impl Session {
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
             Command::ExportIssues(path) => self.write_issues_overview(&path).map(|n| format!("Exported {n} issues to {}", path.display())),
-            Command::LibrarySave { dir, id } => self.save_to_library(&dir, &id).map(|n| format!("Saved {n} URLs to the crawl library")),
+            Command::LibrarySave { dir, id, headless } => self.save_to_library(&dir, &id, headless).map(|n| format!("Saved {n} URLs to the crawl library")),
             Command::LibraryOpen { dir, id } => {
                 let name = crate::library::list(&dir)
                     .into_iter()
                     .find(|(i, _)| *i == id)
                     .map(|(_, e)| e.name)
                     .ok_or_else(|| format!("There is no crawl `{id}` in the library"))?;
-                self.open_crawl(&crate::library::file(&dir, &id)).map(|n| format!("Opened {name} ({n} URLs)"))
+                let n = self.open_crawl(&crate::library::file(&dir, &id))?;
+                self.lock().in_library = Some((dir, id));
+                Ok(format!("Opened {name} ({n} URLs)"))
             }
             Command::LibraryRename { dir, id, name } => crate::library::rename(&dir, &id, &name).map(|()| format!("Renamed to {}", name.trim())),
-            Command::LibraryKeep { dir, id, keep } => crate::library::keep(&dir, &id, keep)
-                .map(|()| if keep { "Kept whatever the retention period".into() } else { "Deleted after the retention period".into() }),
+            Command::LibraryKeep { dir, id, keep } => crate::library::keep(&dir, &id, keep).map(|()| kept(keep)),
+            Command::LibraryKeepProject { dir, name, keep } => crate::library::keep_project(&dir, &name, keep).map(|()| kept(keep)),
+            Command::LibraryDuplicate { dir, id } => crate::library::duplicate(&dir, &id).map(|copy| format!("Copied the crawl as {copy}")),
+            Command::LibraryExport { dir, id, to } => crate::library::export(&dir, &id, &to).map(|()| format!("Saved the crawl to {}", to.display())),
+            Command::LibraryMove { dir, ids, project } => crate::library::move_crawls(&dir, &ids, project.as_deref()).map(|()| match project {
+                Some(p) => format!("Moved {} crawls to {p}", ids.len()),
+                None => format!("Took {} crawls out of their project", ids.len()),
+            }),
+            Command::LibraryNewProject { dir, name, ids } => {
+                crate::library::new_project(&dir, &name, &ids).map(|()| format!("Made the project {}", name.trim()))
+            }
+            Command::LibraryRenameProject { dir, from, to } => crate::library::rename_project(&dir, &from, &to).map(|()| format!("Renamed to {}", to.trim())),
+            Command::LibraryDeleteProject { dir, name, except } => {
+                crate::library::delete_project(&dir, &name, except.as_deref()).map(|n| format!("Deleted the project {name} and {n} crawls"))
+            }
             Command::LibraryDelete { dir, id } => crate::library::delete(&dir, &id).map(|()| "Deleted the crawl".into()),
             Command::LibraryPurge { dir, days, except } => crate::library::purge(&dir, days, except.as_deref(), chrono::Local::now().naive_local())
                 .map(|n| format!("Deleted {n} crawls older than {days} days")),

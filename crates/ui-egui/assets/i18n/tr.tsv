@@ -1250,6 +1250,7 @@ Example:	Örnek:
 Date	Tarih
 Date and Time	Tarih ve Saat
 Report Name	Rapor Adı
+Project	Proje
 Exports are written to the Downloads folder. A file with the same name is replaced.	Dışa aktarılan dosyalar İndirilenler klasörüne yazılır. Aynı adlı bir dosya varsa yerine yazılır.
 Memory	Bellek
 Database	Veritabanı
@@ -1258,6 +1259,9 @@ Find an installed Chrome or Chromium	Kurulu bir Chrome veya Chromium bul
 Found:	Bulunan:
 None found on this computer.	Bu bilgisayarda bulunamadı.
 Use this browser	Bu tarayıcıyı kullan
+Don't use a browser	Tarayıcı kullanma
+JavaScript rendering and logging in through a browser window aren't available then.	Bu durumda JavaScript oluşturma ve tarayıcı penceresinden giriş yapma kullanılamaz.
+The browser is turned off in Settings › Embedded Browser.	Tarayıcı Ayarlar › Gömülü Tarayıcı bölümünde kapatılmış.
 Browse...	Gözat...
 The browser is used when Configuration › Spider › Rendering is set to JavaScript.	Tarayıcı, Yapılandırma › Örümcek › Oluşturma JavaScript olarak ayarlandığında kullanılır.
 How the window looks.	Pencerenin görünümü.
@@ -1346,8 +1350,6 @@ One regular expression a line; it is searched for anywhere in the URL.	Her satı
 Keep the crawl from asking a site for too much at once.	Taramanın bir siteden aynı anda çok fazla istekte bulunmasını önler.
 The name robots.txt rules are matched against.	robots.txt kurallarının eşleştirildiği ad.
 Load a configuration saved as JSON.	JSON olarak kaydedilmiş bir yapılandırmayı yükler.
-A crawl marked Keep in File › Crawls is never deleted automatically, and neither is the one open.	Dosya › Taramalar'da Sakla olarak işaretlenen tarama ve açık olan tarama hiçbir zaman otomatik silinmez.
-A kept crawl isn't deleted when the retention period (Settings › Crawl Retention) is over.	Saklanan bir tarama, saklama süresi (Ayarlar › Tarama Saklama) dolduğunda silinmez.
 A local disk is best; a network or cloud-synced folder can be slow or lose files.	En iyisi yerel bir disktir; ağ ya da bulutla eşitlenen bir klasör yavaş olabilir veya dosya kaybedebilir.
 Applies to the crawls already in the library as soon as you press OK.	Tamam'a bastığınız anda kütüphanedeki taramalara da uygulanır.
 Crawl library	Tarama kütüphanesi
@@ -1356,24 +1358,16 @@ Crawls already in the library stay in the old folder when you choose another; mo
 Crawls are kept in memory only (Settings › Storage Mode), so new crawls aren't added here.	Taramalar yalnızca bellekte tutuluyor (Ayarlar › Depolama Modu), bu yüzden yeni taramalar buraya eklenmez.
 Crawls are kept in memory while CrawlCraft is open and are gone when it closes, unless you export them (File › Export...).	Taramalar CrawlCraft açıkken bellekte tutulur ve dışa aktarmadıysanız (Dosya › Dışa Aktar...) kapanınca kaybolur.
 Custom number of days	Özel gün sayısı
-Delete Crawl	Taramayı Sil
 Delete crawls automatically after	Taramaları şu süre sonra otomatik sil
 Delete this crawl from the library? This can't be undone:	Bu tarama kütüphaneden silinsin mi? Bu geri alınamaz:
-Delete...	Sil...
-Don't Keep	Saklama
 Each crawl is saved to the folder below when it stops or pauses, and again when the window closes, so File › Crawls can open it later. Crawls are kept in memory while you work.	Her tarama durduğunda ya da duraklatıldığında ve pencere kapanırken aşağıdaki klasöre kaydedilir; Dosya › Taramalar ile sonra yeniden açılabilir. Çalışırken taramalar bellekte tutulur.
 Folder	Klasör
-Folder:	Klasör:
-Keep	Sakla
 Memory only	Yalnızca bellek
-No crawls in the library yet.	Kütüphanede henüz tarama yok.
 Open	Aç
 Rename Crawl	Taramayı Yeniden Adlandır
 Reset	Sıfırla
-Show Folder	Klasörü Göster
 The crawl couldn't be saved to the library:	Tarama kütüphaneye kaydedilemedi:
 There is no folder for the crawl library.	Tarama kütüphanesi için bir klasör yok.
-Saved	Kaydedildi
 Size	Boyut
 30 Days	30 Gün
 7 Days	7 Gün
@@ -2701,10 +2695,6 @@ robots.txt blocks files these pages load while they are rendered. Search engines
 Allow the scripts, styles and data the page needs to show its content.	Sayfanın içeriğini göstermek için gereken betik, stil ve verilere izin verin.
 Scripts on these pages reported errors while the page was rendered. Parts of the page may not work or may be missing.	Bu sayfalardaki betikler sayfa işlenirken hata bildirdi. Sayfanın bir kısmı çalışmayabilir ya da eksik olabilir.
 Read the errors in the Chrome Console Log tab below, and open the page in a browser to see what they break.	Hataları aşağıdaki Chrome Konsol Günlüğü sekmesinde okuyun ve neyi bozduklarını görmek için sayfayı tarayıcıda açın.
-Scripts on these pages wrote warnings to the browser's console. They work for now, but something may stop working later.	Bu sayfalardaki betikler tarayıcı konsoluna uyarı yazdı. Şimdilik çalışıyorlar ama ileride bir şey çalışmayabilir.
-Read the warnings in the Chrome Console Log tab below and replace outdated code.	Uyarıları aşağıdaki Chrome Konsol Günlüğü sekmesinde okuyun, eskimiş kodu değiştirin.
-Chrome reported problems with these pages, for example with cookies, security headers or blocked requests.	Chrome bu sayfalarda sorun bildirdi; örneğin çerezler, güvenlik başlıkları ya da engellenen isteklerle ilgili.
-Read them in the Chrome Console Log tab below and correct what each one names.	Aşağıdaki Chrome Konsol Günlüğü sekmesinde okuyun ve her birinin belirttiğini düzeltin.
 These pages break a rule of WCAG 2.0 level A, the least a page needs to be usable by people with disabilities.	Bu sayfalar, engelli kişilerin bir sayfayı kullanabilmesi için gereken en temel düzey olan WCAG 2.0 A'nın bir kuralını bozuyor.
 Start here: these problems shut people out. The details below show each rule and the elements that break it.	Buradan başlayın: bu sorunlar insanları dışarıda bırakır. Aşağıdaki ayrıntılar her kuralı ve onu bozan öğeleri gösterir.
 These pages break a rule of WCAG 2.0 level AA, the level most laws ask for.	Bu sayfalar, çoğu yasanın istediği düzey olan WCAG 2.0 AA'nın bir kuralını bozuyor.
@@ -2938,3 +2928,65 @@ Nothing to pause: the crawl is idle	Duraklatılacak bir şey yok: tarama boşta
 Nothing to pause: the crawl is paused	Duraklatılacak bir şey yok: tarama zaten duraklatılmış
 Nothing to resume: the crawl is idle	Sürdürülecek bir şey yok: tarama boşta
 Nothing to resume: the crawl is active	Sürdürülecek bir şey yok: tarama zaten sürüyor
+Read the library again	Kütüphaneyi yeniden oku
+Searches the names of projects and crawls, and the URLs	Proje ve tarama adlarında ve URL'lerde arar
+Mode:	Mod:
+Status:	Durum:
+Run as:	Çalıştırma:
+Trigger:	Tetikleyen:
+Headless	Penceresiz
+GUI	Pencereli
+Interrupted	Yarıda Kaldı
+Finished	Bitti
+Modified	Değiştirilme
+Locked	Kilitli
+URL	URL
+Saved by this version of CrawlCraft.	Bu CrawlCraft sürümüyle kaydedildi.
+Saved by an older version of CrawlCraft.	Daha eski bir CrawlCraft sürümüyle kaydedildi.
+Saved by a newer version of CrawlCraft.	Daha yeni bir CrawlCraft sürümüyle kaydedildi.
+Saved by an older version of CrawlCraft that didn't note which.	Sürümünü not etmeyen daha eski bir CrawlCraft ile kaydedildi.
+This project is locked: Crawl Retention deletes none of its crawls.	Bu proje kilitli: Tarama Saklama içindeki hiçbir taramayı silmez.
+This project isn't locked. Each of its crawls can be locked by itself.	Bu proje kilitli değil. İçindeki taramalar tek tek kilitlenebilir.
+This crawl is locked because its project is.	Bu tarama, projesi kilitli olduğu için kilitli.
+This crawl is locked: Crawl Retention doesn't delete it.	Bu tarama kilitli: Tarama Saklama onu silmez.
+This crawl isn't locked: Crawl Retention deletes it once it is old enough.	Bu tarama kilitli değil: yeterince eskiyince Tarama Saklama onu siler.
+No crawls yet. Crawl a site, or bring a saved crawl in with File › Import...	Henüz tarama yok. Bir site tarayın ya da Dosya › İçe Aktar... ile kayıtlı bir tarama getirin
+No matching crawls	Eşleşen tarama yok
+Open in New Window...	Yeni Pencerede Aç...
+Duplicate Crawl	Taramayı Çoğalt
+Copy Crawl Id	Tarama Kimliğini Kopyala
+Move to Project	Projeye Taşı
+Move to New Project...	Yeni Projeye Taşı...
+Remove from Project	Projeden Çıkar
+Lock	Kilitle
+Unlock	Kilidi Aç
+New Project	Yeni Proje
+Rename Project	Projeyi Yeniden Adlandır
+Free: {0}	Boş: {0}
+Used: {0}	Kullanılan: {0}
+Projects: {0}	Projeler: {0}
+Crawls: {0} of {1}	Taramalar: {0} / {1}
+Delete from the Library	Kütüphaneden Sil
+Delete the project {0} and the crawls in it? This can't be undone.	{0} projesi ve içindeki taramalar silinsin mi? Bu geri alınamaz.
+Delete these {0} items from the library? This can't be undone.	Kütüphaneden bu {0} öğe silinsin mi? Bu geri alınamaz.
+A project goes with the crawls in it.	Proje, içindeki taramalarla birlikte silinir.
+A crawl locked in File › Crawls, or in a locked project there, is never deleted automatically, and neither is the one open.	Dosya › Taramalar'da kilitli olan ya da kilitli bir projede bulunan taramalar ve açık olan tarama hiçbir zaman otomatik silinmez.
+The robots.txt of another site blocks files your pages use, such as scripts, styles or images. A search engine may see the pages without them.	Başka bir sitenin robots.txt dosyası, sayfalarının kullandığı betik, stil veya görsel gibi dosyaları engelliyor. Arama motoru sayfaları bunlar olmadan görebilir.
+Host the files a page needs on your own site, or use a provider that lets crawlers fetch them.	Sayfanın ihtiyaç duyduğu dosyaları kendi sitende barındır veya tarayıcıların almasına izin veren bir sağlayıcı kullan.
+Links lead to other sites that gave no answer: the connection failed, timed out or was refused, or the host name couldn't be found.	Bağlantılar yanıt vermeyen başka sitelere gidiyor: bağlantı kurulamadı, zaman aşımına uğradı, reddedildi veya sunucu adı bulunamadı.
+Open the links in a browser. Remove or replace those that don't work there either; some sites only refuse crawlers.	Bağlantıları bir tarayıcıda aç. Orada da çalışmayanları kaldır veya değiştir; bazı siteler yalnızca tarama programlarını reddeder.
+Links lead to pages of other sites that answered with a 4xx error, most often because the page is gone.	Bağlantılar, başka sitelerin 4xx hatasıyla yanıt veren sayfalarına gidiyor; çoğunlukla sayfa artık yoktur.
+Link to the page's new address or to another source, or remove the link. Some sites answer crawlers with 403 while visitors see the page.	Sayfanın yeni adresine veya başka bir kaynağa bağlantı ver ya da bağlantıyı kaldır. Bazı siteler, ziyaretçiler sayfayı görürken tarama programlarına 403 yanıtı verir.
+Links lead to other sites whose server failed to answer (5xx). It may be for a moment, or only for crawlers.	Bağlantılar, sunucusu yanıt veremeyen (5xx) başka sitelere gidiyor. Bu kısa süreli olabilir veya yalnızca tarama programlarında görülebilir.
+Try the links again later, and replace those that keep failing.	Bağlantıları daha sonra yeniden dene, hata vermeyi sürdürenleri değiştir.
+These pages ask search engines not to index the images on them.	Bu sayfalar, arama motorlarından üzerlerindeki görselleri dizine eklememesini istiyor.
+Remove noimageindex if the images should be found in image search.	Görseller görsel aramada bulunsun istiyorsan noimageindex yönergesini kaldır.
+These pages use noodp, which told search engines not to take descriptions from the Open Directory Project. That directory closed in 2017.	Bu sayfalar noodp kullanıyor; bu yönerge arama motorlarına açıklamaları Open Directory Project'ten almamasını söylüyordu. O dizin 2017'de kapandı.
+Remove it: it has no effect any more.	Kaldır: artık hiçbir etkisi yok.
+These pages use noydir, which told Yahoo not to take descriptions from its directory. That directory closed in 2014.	Bu sayfalar noydir kullanıyor; bu yönerge Yahoo'ya açıklamaları kendi dizininden almamasını söylüyordu. O dizin 2014'te kapandı.
+These pages ask search engines not to offer a translation in the results.	Bu sayfalar, arama motorlarından sonuçlarda çeviri önermemesini istiyor.
+Remove notranslate if people who read another language should be able to use the page.	Sayfayı başka dilde okuyanlar da kullanabilsin istiyorsan notranslate yönergesini kaldır.
+These pages name a date after which search engines should no longer show them.	Bu sayfalar, arama motorlarının kendilerini artık göstermemesi gereken bir tarih belirtiyor.
+Check the date. Remove it from pages that should stay in the results.	Tarihi kontrol et. Sonuçlarda kalması gereken sayfalardan kaldır.
+The robots meta tag of these pages isn't in the head. Search engines may not see it, or may read it from a place it wasn't meant for.	Bu sayfaların robots meta etiketi head içinde değil. Arama motorları onu görmeyebilir veya olmaması gereken bir yerden okuyabilir.
+Move the tag into the head. If it is there in the source, look for an element before it that ends the head too early.	Etiketi head içine taşı. Kaynakta zaten oradaysa, ondan önce head bölümünü erken bitiren bir öğe ara.

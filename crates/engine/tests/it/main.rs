@@ -105,6 +105,12 @@ fn a_crawl_again_that_cannot_start_its_browser_keeps_the_old_rows() {
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     assert!(s.respider(&[format!("{base}/linked")]).is_err(), "the browser can't be started");
     assert_eq!(urls(&s), before, "and the results stay");
+
+    let mut c = s.config();
+    (c.system.browser, c.system.no_browser) = (None, true);
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    let why = s.respider(&[format!("{base}/linked")]).expect_err("no browser may be started");
+    assert!(why.contains("turned off"), "{why}");
 }
 
 #[test]
@@ -147,9 +153,11 @@ fn a_library_crawl_is_saved_listed_opened_and_deleted() {
     let dir = std::env::temp_dir().join(format!("crawlcraft-library-trip-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let found = s.with_data(|d| d.records.len());
-    assert_eq!(s.save_to_library(&dir, "site-1"), Ok(found));
+    assert_eq!(s.save_to_library(&dir, "site-1", false), Ok(found));
     let listed = library::list(&dir);
     assert_eq!(listed.iter().map(|(id, e)| (id.as_str(), e.urls)).collect::<Vec<_>>(), [("site-1", found)]);
+    let (status, percent) = (listed[0].1.status, listed[0].1.percent);
+    assert_eq!((status, percent), (library::Status::Finished, Some(100.0)), "every URL found was crawled");
     assert!(library::file(&dir, "site-1").is_file());
 
     let mut opened = Session::default();
@@ -160,6 +168,71 @@ fn a_library_crawl_is_saved_listed_opened_and_deleted() {
     assert!(!library::file(&dir, "site-1").exists(), "its file is removed");
     assert!(library::list(&dir).is_empty(), "and its line leaves the index");
     assert!(library::delete(&dir, "site-1").is_err(), "a crawl that is gone can't be deleted again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_library_knows_how_far_a_crawl_got() {
+    use crawlcraft_engine::library::{self, Status};
+    let base = serve_with(|path| {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let n: u32 = path.trim_start_matches('/').parse().unwrap_or(0);
+        format!("<html><body><a href=\"/{}\">next</a></body></html>", n + 1)
+    });
+    let dir = std::env::temp_dir().join(format!("crawlcraft-how-far-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut s = Session::default();
+    let saved = |s: &mut Session| {
+        s.save_to_library(&dir, "a", false).expect("save");
+        let (_, e) = library::list(&dir).remove(0);
+        (e.status, e.percent.is_some_and(|p| p < 100.0))
+    };
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    while s.with_data(|d| d.records.is_empty()) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    s.dispatch(Command::Pause).expect("pause");
+    assert_eq!(saved(&mut s), (Status::Paused, true));
+    s.dispatch(Command::Stop).expect("stop");
+    assert_eq!(saved(&mut s), (Status::Interrupted, true));
+    let mut opened = Session::default();
+    opened.dispatch(Command::OpenCrawl(library::file(&dir, "a"))).expect("open");
+    assert_eq!(saved(&mut opened), (Status::Interrupted, true), "the file remembers it");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn export_names_follow_the_crawl_in_the_library() {
+    use crawlcraft_engine::library;
+    let base = serve();
+    let dir = std::env::temp_dir().join(format!("crawlcraft-names-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let of = |s: &Session| {
+        let n = s.names();
+        (n.domain, n.name, n.project)
+    };
+    let made = crawlcraft_engine::export_name::crawl_name(&format!("{base}/"));
+    let host = "127.0.0.1".to_string();
+    assert_eq!(of(&s), (host.clone(), made.clone(), String::new()));
+    s.save_to_library(&dir, "a", false).expect("save");
+    assert_eq!(of(&s), (host.clone(), made.clone(), String::new()), "nobody named it yet");
+    library::rename(&dir, "a", "Spring").expect("rename");
+    library::new_project(&dir, "Shop", &["a".into()]).expect("project");
+    assert_eq!(of(&s), (host.clone(), "Spring".into(), "Shop".into()));
+
+    let mut opened = Session::default();
+    opened.dispatch(Command::LibraryOpen { dir: dir.clone(), id: "a".into() }).expect("open");
+    assert_eq!(of(&opened), (host, "Spring".into(), "Shop".into()));
+    assert_eq!(opened.names().started, s.names().started, "the crawl's own time, not now");
+
+    opened.dispatch(Command::StartList(format!("{base}/linked"))).expect("list");
+    opened.wait(|_| {});
+    let (domain, name, project) = of(&opened);
+    assert_eq!((domain.as_str(), project.as_str()), ("list", ""), "a new crawl isn't the one in the library");
+    assert_ne!(name, "Spring");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use crawlcraft_core::json::Field;
 use crawlcraft_core::snippets::Outcome;
-use crawlcraft_core::{ConsoleEntry, CrawlConfig, RenderWait, Resource};
+use crawlcraft_core::{ConsoleEntry, CrawlConfig, RenderWait, Resource, SystemSettings};
 use serde_json::{Value, json};
 
 use crate::cdp::{self, Browser, Gate, Page};
@@ -63,9 +63,12 @@ pub fn installed_browser() -> Option<std::path::PathBuf> {
     cdp::find_browser()
 }
 
-/// The browser to use: the one chosen in Settings, else the one found.
-pub(crate) fn browser_for(config: &CrawlConfig) -> Result<std::path::PathBuf, String> {
-    match config.system.browser.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+/// The browser to use: the one chosen in Settings, else the one found. Everything that starts a browser asks here.
+pub fn browser_for(system: &SystemSettings) -> Result<std::path::PathBuf, String> {
+    if system.no_browser {
+        return Err("The browser is turned off in Settings › Embedded Browser.".into());
+    }
+    match system.browser.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
         Some(chosen) => {
             let p = std::path::PathBuf::from(chosen);
             if p.is_file() { Ok(p) } else { Err(format!("The browser chosen in Settings › Embedded Browser wasn't found: {chosen}")) }
@@ -78,7 +81,7 @@ impl Renderer {
     /// Starts the browser, logged in where the person is, or says why it can't.
     pub fn launch(config: &CrawlConfig) -> Result<Renderer, String> {
         let (width, height) = config.render.window();
-        let browser = Browser::launch(&browser_for(config)?, width, height, config.system.proxy.as_ref())?;
+        let browser = Browser::launch(&browser_for(&config.system)?, width, height, config.system.proxy.as_ref())?;
         if !config.auth.logins.is_empty() {
             crate::login::give_cookies(&mut browser.new_page(Duration::from_secs(10))?, &config.auth)?;
         }

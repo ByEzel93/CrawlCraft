@@ -29,6 +29,7 @@ use url::Url;
 use crate::auth;
 use crate::cdp::{Gate, Pass};
 use crate::charset;
+use crate::export_name::CrawlNames;
 use crate::fetch::{self, Failure, Fetched};
 use crate::frontier::{Frontier, host_of};
 use crate::overview::FilterCounts;
@@ -43,6 +44,9 @@ pub enum CrawlMode {
     Spider,
     List,
 }
+
+/// How [`Shared::started_at`] is written.
+const STARTED_AT: &str = "%Y-%m-%d %H:%M:%S";
 
 impl CrawlMode {
     pub const ALL: [CrawlMode; 2] = [CrawlMode::Spider, CrawlMode::List];
@@ -220,6 +224,8 @@ pub(crate) struct Shared {
     pub(crate) started: Option<Instant>,
     /// Wall-clock start of the crawl, "YYYY-MM-DD HH:MM:SS".
     pub(crate) started_at: Option<String>,
+    /// The library folder and id the crawl is saved as, once it is in the library.
+    pub(crate) in_library: Option<(std::path::PathBuf, String)>,
     /// When the crawl stopped or ran out of URLs; the clock stops there.
     pub(crate) ended: Option<Instant>,
     paused_for: Duration,
@@ -254,6 +260,8 @@ pub(crate) struct Shared {
     passwords_asked: HashSet<String>,
     /// The Crawl Analysis steps that ran on these results; `None` before it has run.
     pub(crate) analysed: Option<BTreeSet<Step>>,
+    /// URLs found and not crawled when the crawl was stopped; none when a file doesn't say.
+    pub(crate) uncrawled: Option<usize>,
     /// URLs queued to be crawled again. Their old rows stay until the new ones are read.
     replacing: HashSet<String>,
 }
@@ -273,6 +281,7 @@ impl Shared {
         Shared {
             data: CrawlData::default(),
             queue: Frontier::default(),
+            uncrawled: Some(0),
             seen: HashSet::new(),
             in_flight: 0,
             state: SpiderState::Idle,
@@ -291,6 +300,7 @@ impl Shared {
             cookies: crawlcraft_core::cookies::Jar::default(),
             started: None,
             started_at: None,
+            in_library: None,
             ended: None,
             paused_for: Duration::ZERO,
             paused_at: None,
@@ -496,12 +506,31 @@ impl Session {
         self.lock().start.as_ref().map(|u| u.to_string())
     }
 
-    /// Reads the crawl data under the lock.
     /// When the crawl started ("YYYY-MM-DD HH:MM:SS"), if one has.
     pub fn started_at(&self) -> Option<String> {
         self.lock().started_at.clone()
     }
 
+    /// What an export's file name can say about the crawl.
+    pub fn names(&self) -> CrawlNames {
+        let (start, mode, started, saved) = {
+            let s = self.lock();
+            (s.start.clone(), s.mode, s.started_at.clone(), s.in_library.clone())
+        };
+        let entry = saved.and_then(|(dir, id)| crate::library::entry(&dir, &id));
+        let given = entry.as_ref().filter(|e| e.is_named()).map(|e| e.name.clone());
+        CrawlNames {
+            domain: match (mode, &start) {
+                (CrawlMode::List, Some(_)) => mode.label().to_lowercase(),
+                (_, start) => start.as_ref().and_then(Url::host_str).unwrap_or_default().to_string(),
+            },
+            name: given.or_else(|| start.map(|u| crate::export_name::crawl_name(u.as_str()))).unwrap_or_default(),
+            project: entry.and_then(|e| e.project).unwrap_or_default(),
+            started: started.and_then(|t| chrono::NaiveDateTime::parse_from_str(&t, STARTED_AT).ok()).unwrap_or_else(|| chrono::Local::now().naive_local()),
+        }
+    }
+
+    /// Reads the crawl data under the lock.
     pub fn with_data<R>(&self, f: impl FnOnce(&CrawlData) -> R) -> R {
         f(&self.lock().data)
     }
@@ -609,6 +638,13 @@ impl Session {
             self.counts = (g, Arc::new(c));
         }
         self.counts.1.clone()
+    }
+
+    /// How many URLs were found and not crawled when the crawl stopped or paused; unknown for a
+    /// crawl opened from a file that doesn't say.
+    pub fn uncrawled(&self) -> Option<usize> {
+        let s = self.lock();
+        s.uncrawled.map(|n| n + s.queue.jobs().count() + s.in_flight)
     }
 
     pub fn progress(&self) -> Progress {
@@ -876,6 +912,8 @@ impl Session {
             s.paused_for += ended.duration_since(p);
         }
         s.state = SpiderState::Idle;
+        let left = s.queue.jobs().count() + s.in_flight;
+        s.uncrawled = s.uncrawled.map(|n| n + left);
         s.queue.clear();
         s.replacing.clear();
         s.in_flight = 0;
@@ -1059,7 +1097,8 @@ fn begin(s: &mut Shared, mode: CrawlMode, start: &Url) -> Result<(), String> {
     s.stop = false;
     s.state = SpiderState::Active;
     s.started = Some(Instant::now());
-    s.started_at = Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
+    s.started_at = Some(chrono::Local::now().format(STARTED_AT).to_string());
+    s.in_library = None;
     Ok(())
 }
 
@@ -1145,7 +1184,8 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
                 let mut s = lock(&shared);
                 s.done(&job);
                 match outcome {
-                    _ if s.stop => {}
+                    // Not crawled: stop() counts it with what is left.
+                    _ if s.stop => s.queue.push_back(job),
                     Some(outcome) => apply(&mut s, job, outcome, &config, &start),
                     None => {
                         job.tries += 1;
@@ -1719,6 +1759,7 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
         title_outside_head: s.title_outside_head,
         meta_outside_head: s.meta_outside_head,
         canonical_outside_head: s.canonical_outside_head,
+        robots_outside_head: s.robots_outside_head,
         canonical_invalid_attr: s.canonical_invalid_attr,
         canonical_relative: s.canonicals.iter().any(|c| Url::parse(c.trim()).is_err()),
         canonical_fragment: s.canonicals.iter().any(|c| c.contains('#')),

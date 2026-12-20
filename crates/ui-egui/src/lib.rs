@@ -13,6 +13,7 @@ pub mod config_more;
 pub mod config_pages;
 pub mod config_window;
 pub mod crawls;
+pub mod crawls_window;
 pub mod custom_window;
 pub mod dashboard;
 pub mod dashboard_model;
@@ -589,8 +590,7 @@ impl Shell {
     /// Where an export of `report` goes (a folder when `ext` is empty): the Downloads folder, named as Settings › Export File
     /// Name says.
     pub fn export_path(&self, report: &str, ext: &str) -> std::path::PathBuf {
-        let start = self.session.start_url();
-        let parts = export_name::NameParts { report, start: start.as_deref(), now: chrono::Local::now() };
+        let parts = export_name::NameParts { report, crawl: &self.session.names() };
         menu::downloads().join(export_name::file_name(&self.app.export_name, &parts, ext))
     }
 

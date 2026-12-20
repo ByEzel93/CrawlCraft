@@ -149,8 +149,8 @@ order estimated). CrawlCraft uses these pairs for every filter it has:
 | Issue | Medium | Meta Description: Multiple, Outside head; H1: Missing |
 | Issue | Low | URL: Multiple Slashes, Contains Space, Broken Bookmark; Images: Missing Alt Text, Missing Alt Attribute; Social: images that fail, are relative or too large, tags outside the head |
 | Warning | High | Response Codes, Internal: Blocked by robots.txt, Blocked Resource; Directives: Noindex, Nofollow, None; Canonicals: Canonicalised; Content: Lorem Ipsum, Soft 404; Validation: elements before or not meant for the head |
-| Warning | Medium | Response Codes: Internal Redirect Chain, External Blocked Resource; H1: Multiple; Canonicals: Missing, Unlinked; Content: Near Duplicates; Directives: Unavailable After |
-| Warning | Low | Response Codes: Internal Redirection (3xx, Meta Refresh, HTTP Refresh), External No Response, Client Error, Server Error; Directives: Nosnippet, NoImageIndex, NoODP, NoYDIR, NoTranslate; Canonicals: Multiple, relative; H2: Missing, Multiple; Security: missing HSTS, CSP, X-Content-Type-Options, X-Frame-Options, secure Referrer-Policy; URL: Non ASCII, Uppercase, Parameters, Repetitive Path |
+| Warning | Medium | Response Codes: Internal Redirect Chain, External Blocked Resource; H1: Multiple; Canonicals: Missing, Unlinked; Content: Near Duplicates, Semantically Similar; Directives: Unavailable After |
+| Warning | Low | Response Codes: Internal Redirection (3xx, Meta Refresh, HTTP Refresh), External No Response, Client Error, Server Error; Directives: Nosnippet, NoImageIndex, NoODP, NoYDIR, NoTranslate; Canonicals: Multiple, relative; Content: Low Relevance Content; H2: Missing, Multiple; Security: missing HSTS, CSP, X-Content-Type-Options, X-Frame-Options, secure Referrer-Policy; URL: Non ASCII, Uppercase, Parameters, Repetitive Path |
 | Opportunity | Medium | Page Titles: Duplicate, Over/Below characters, Over/Below pixels; Content: Low Content Pages; Images: Over 100 KB |
 | Opportunity | Low | Page Titles: Same as H1; Meta Description: Missing, Duplicate, Over/Below characters, Over/Below pixels; H1, H2: Duplicate, Over characters; Images: Alt Text Over characters, Missing Size Attributes; URL: Underscores, Over characters; Structured Data: Rich Result warnings |
 
@@ -1156,6 +1156,28 @@ own words, unless marked as our choice.
 - Files that can't be written are counted in the status bar together with Archive Website's. The
   MCP server refuses a folder outside its write folders.
 
+## Embeddings
+
+Configuration › Content › Embeddings compares pages by the numbers an AI prompt of the kind Embeddings made
+of them. The rules, ranges and defaults are the original's (jar); everything is off until switched on.
+
+- Which pages: those of the Content tab with numbers from the chosen prompt. Each of the two checks leaves
+  out non-indexable pages (on) and pages with a `rel="prev"` (on for similarity, off for relevance).
+- Semantic Similarity: the score is the cosine of two pages' numbers, 0 when they can't be compared. A
+  page's columns show the highest score, the page it is with and how many are above the threshold (0.95;
+  0.5 to 1). The filter lists pages with at least one above it.
+- Filter rules are pairs of regular expressions: the first rule found in a page's URL leaves only the pages
+  whose URL its second expression is found in. No rule: every page.
+- Low Relevance: the score is the cosine to the average of the pages covered; the filter lists those below
+  the threshold (0.4; 0 to 0.9). Numbers of different lengths have no average, so no page has a score.
+- Both run with the Content step of Crawl Analysis. The result is kept until the numbers or the settings
+  change. The window compares on other threads and shows the filters empty meanwhile; the command line and
+  automation wait (ours). The time grows with the square of the pages: about ten seconds for 20,000 pages of
+  1,536 numbers on an Apple M3.
+- Duplicate Details has a choice: Duplicates, or the pages above the threshold, the closest first, at most
+  100 for a page. Both texts stand side by side without marks. Bulk Export › Content writes the same for
+  every page of the filter.
+
 ## Crawl Analysis
 
 Some filters compare pages with the whole crawl, so they are filled by an analysis and not while
@@ -1180,7 +1202,7 @@ crawling. Source: jar (`seo.spider.config.CrawlAnalysisConfig`, the filter list
 | Pagination | Unlinked Pagination URLs, Pagination Loop |
 | Hreflang | Unlinked hreflang URLs |
 | Links | Follow & Nofollow Inlinks, Internal Nofollow Inlinks Only, High Crawl Depth, Non-Indexable Page Inlinks Only |
-| Content | Near Duplicates |
+| Content | Near Duplicates, Semantically Similar, Low Relevance Content |
 | Sitemaps | URLs in, not in and in multiple sitemaps, Orphan URLs, Non-Indexable URLs in Sitemap |
 | AMP | Non-200 Response, Missing Non-AMP Return Link |
 | Social | Non-200 and over 5MB images, for Open Graph and X Cards |

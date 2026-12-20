@@ -93,11 +93,6 @@ impl SettingsPage {
     pub fn id(self) -> String {
         format!("{self:?}").to_ascii_lowercase()
     }
-
-    /// Pages that do something in this version (the rest say they don't yet).
-    pub fn available(self) -> bool {
-        true
-    }
 }
 
 /// The language choice on the Language page.
@@ -224,7 +219,6 @@ fn list(ui: &mut Ui, shell: &mut Shell) {
             label: &label,
             depth: 0,
             chosen: shell.settings.page == p,
-            available: p.available(),
             error: page_errors(&shell.settings.draft, p),
             changed: false,
             group: None,

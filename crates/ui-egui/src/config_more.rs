@@ -35,6 +35,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         Page::ExcludeUrls => matcher(ui, c, &mut st.test_exclude, false),
         Page::ContentArea => content_area(ui, c),
         Page::Duplicates => duplicates(ui, &mut c.duplicates),
+        Page::Embeddings => embeddings(ui, c, &mut st.row),
         Page::CrawlAnalysis => crawl_analysis(ui, &mut c.crawl_analysis),
         Page::Markdown => markdown(ui, &mut c.markdown),
         Page::LinkPositions => link_positions(ui, c, &mut st.test_link_path),
@@ -134,6 +135,32 @@ fn rewriting(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, selected: &mut
     section(ui, "Test", None, |ui| rewrite_test(ui, c, test));
 }
 
+/// Add, Make a Copy, Delete, Delete All and the order of a table of [`pairs`].
+fn rule_buttons<T: Clone + Default>(ui: &mut Ui, list: &mut Vec<T>, selected: &mut Option<usize>) {
+    let sel = selected.filter(|i| *i < list.len());
+    if ui.button(tr("Add")).clicked() {
+        list.push(T::default());
+        *selected = Some(list.len() - 1);
+    }
+    if ui.add_enabled(sel.is_some(), egui::Button::new(tr("Make a Copy"))).clicked()
+        && let Some((i, copy)) = sel.and_then(|i| Some((i, list.get(i)?.clone())))
+    {
+        list.insert(i + 1, copy);
+        *selected = Some(i + 1);
+    }
+    if ui.add_enabled(sel.is_some(), egui::Button::new(tr("Delete"))).clicked()
+        && let Some(i) = sel
+    {
+        list.remove(i);
+        *selected = None;
+    }
+    if ui.add_enabled(!list.is_empty(), egui::Button::new(tr("Delete All"))).clicked() {
+        list.clear();
+        *selected = None;
+    }
+    move_buttons(ui, list, selected);
+}
+
 fn move_buttons<T>(ui: &mut Ui, list: &mut [T], selected: &mut Option<usize>) {
     let sel = selected.filter(|i| *i < list.len());
     if ui.add_enabled(sel.is_some_and(|i| i > 0), egui::Button::new(tr("Move Up"))).clicked()
@@ -156,6 +183,8 @@ fn pairs(ui: &mut Ui, id: &str, list: &mut [(String, String)], selected: &mut Op
         ui.label(egui::RichText::new(tr(empty)).color(Theme::c().text_muted));
         return;
     }
+    // Measured outside: in the grid a cell is as wide as its heading.
+    let w = ((ui.available_width() - 70.0) / 2.0).clamp(160.0, 300.0);
     egui::Grid::new(id).num_columns(3).striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
         ui.label("");
         ui.label(egui::RichText::new(tr(heads.0)).strong());
@@ -165,9 +194,8 @@ fn pairs(ui: &mut Ui, id: &str, list: &mut [(String, String)], selected: &mut Op
             if ui.selectable_label(*selected == Some(i), format!("{}", i + 1)).clicked() {
                 *selected = Some(i);
             }
-            let w = ((ui.available_width() - 16.0) / 2.0).clamp(160.0, 300.0);
-            ui.add(egui::TextEdit::singleline(a).hint_text(tr(hints.0)).desired_width(w));
-            ui.add(egui::TextEdit::singleline(b).hint_text(tr(hints.1)).desired_width(w));
+            ui.add_sized([w, 22.0], egui::TextEdit::singleline(a).hint_text(tr(hints.0)));
+            ui.add_sized([w, 22.0], egui::TextEdit::singleline(b).hint_text(tr(hints.1)));
             ui.end_row();
         }
     });
@@ -322,6 +350,65 @@ fn duplicates(ui: &mut Ui, d: &mut crawlcraft_core::config::DuplicateChecks) {
         );
         switch(ui, &mut d.near, &tr("Enable Near Duplicates"), &tr("Also find pages whose content is nearly, but not exactly, the same."));
         ui.add_enabled_ui(d.near, |ui| number(ui, &tr("Near Duplicate Similarity Threshold (%)"), &mut d.near_threshold, 1..=100));
+    });
+}
+
+/// Content › Embeddings: whose numbers are compared, and from where on pages are alike or off the subject.
+fn embeddings(ui: &mut Ui, c: &mut CrawlConfig, selected: &mut Option<usize>) {
+    use crate::pages_dialog::number;
+    use crawlcraft_core::embeddings::{EmbeddingChecks, RELEVANCE_RANGE, SIMILAR_RANGE};
+    let e = &mut c.embeddings;
+    section(ui, "General Settings", None, |ui| {
+        switch(ui, &mut e.enabled, &tr("Enable Embeddings"), &tr("The embeddings come from a prompt of that kind in Configuration > API Access > AI."));
+        ui.add_enabled_ui(e.enabled, |ui| {
+            field(ui, &tr("Embedding Prompt"), "", |ui| {
+                let name = |p: &crawlcraft_core::ai::Prompt| format!("{}: {}", p.provider.label(), p.name.trim());
+                let chosen = EmbeddingChecks::prompts(&c.ai).find(|p| p.name.trim() == e.prompt).map(name).unwrap_or_default();
+                let shown = egui::ComboBox::from_id_salt("cfg_embedding").selected_text(&chosen).width(260.0).show_ui(ui, |ui| {
+                    for p in EmbeddingChecks::prompts(&c.ai) {
+                        if crate::widgets::dropdown_item(ui, p.name.trim() == e.prompt, &name(p), None).clicked() {
+                            e.prompt = p.name.trim().to_string();
+                        }
+                    }
+                });
+                let label = format!("{}: {chosen}", tr("Embedding Prompt"));
+                shown.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &label));
+            });
+        });
+    });
+    let s = &mut e.similar;
+    section(ui, "Semantic Similarity", None, |ui| {
+        ui.add_enabled_ui(e.enabled, |ui| {
+            switch(ui, &mut s.enabled, &tr("Enable Semantic Similarity"), &tr("Find pages that say much the same, even in other words."));
+            ui.add_enabled_ui(s.enabled, |ui| {
+                number(ui, &tr("Semantic Similarity Threshold"), &mut s.above, SIMILAR_RANGE);
+                switch(ui, &mut s.indexable_only, &tr("Only Check Indexable Pages for Semantic Similarity"), "");
+                switch(ui, &mut s.ignore_paginated, &tr("Ignore Paginated Pages for Semantic Similarity"), &tr("Leaves out page 2 and later of a series."));
+            });
+        });
+    });
+    section(ui, "Embedding Filter Rules", None, |ui| {
+        let help =
+            "Pages whose URL matches the first expression are compared only with those that match the second. The first rule that matches a page counts.";
+        ui.label(egui::RichText::new(tr(help)).color(Theme::c().text_muted));
+        ui.add_space(6.0);
+        ui.add_enabled_ui(e.enabled && s.enabled, |ui| {
+            let hint = "Enter Regular Expression";
+            pairs(ui, "cfg_embedding_rules", &mut s.rules, selected, ("Regex", "Other Regex"), (hint, hint), "No filter rules configured");
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| rule_buttons(ui, &mut s.rules, selected));
+        });
+    });
+    let r = &mut e.relevance;
+    section(ui, "Low Relevance", None, |ui| {
+        ui.add_enabled_ui(e.enabled, |ui| {
+            switch(ui, &mut r.enabled, &tr("Enable Low Relevance"), &tr("Find pages far from the average of the site's pages."));
+            ui.add_enabled_ui(r.enabled, |ui| {
+                number(ui, &tr("Low Relevance Threshold"), &mut r.below, RELEVANCE_RANGE);
+                switch(ui, &mut r.indexable_only, &tr("Only Check Indexable Pages for Low Relevance"), "");
+                switch(ui, &mut r.ignore_paginated, &tr("Ignore Paginated Pages for Low Relevance"), &tr("Leaves out page 2 and later of a series."));
+            });
+        });
     });
 }
 

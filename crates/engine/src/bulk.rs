@@ -47,6 +47,7 @@ pub enum Bulk {
     Structured(FilterId),
     ExactDuplicates,
     NearDuplicates,
+    SemanticallySimilar,
     LanguageErrors,
     LanguageSummary,
     BlockedResources,
@@ -233,6 +234,7 @@ impl Bulk {
             Bulk::Structured(filter) => of(TabId::StructuredData, filter),
             Bulk::ExactDuplicates => "content.exact_duplicates".into(),
             Bulk::NearDuplicates => "content.near_duplicates".into(),
+            Bulk::SemanticallySimilar => "content.semantically_similar".into(),
             Bulk::LanguageErrors => "content.language_errors".into(),
             Bulk::LanguageSummary => "content.language_errors_summary".into(),
             Bulk::BlockedResources => "javascript.blocked_resources".into(),
@@ -266,6 +268,7 @@ impl Bulk {
             Bulk::Structured(filter) => plain(&filter.label(TabId::StructuredData, th)),
             Bulk::ExactDuplicates => plain("Exact Duplicates"),
             Bulk::NearDuplicates => plain("Near Duplicates"),
+            Bulk::SemanticallySimilar => plain("Semantically Similar"),
             Bulk::LanguageErrors => plain("Spelling & Grammar Errors"),
             Bulk::LanguageSummary => plain("Spelling & Grammar Errors Summary"),
             Bulk::BlockedResources => plain("Pages with Blocked Resources"),
@@ -287,6 +290,7 @@ impl Bulk {
         match self {
             Bulk::Links(tab, filter) => Some((tab, filter)),
             Bulk::NearDuplicates => Some((TabId::Content, FilterId::NearDuplicates)),
+            Bulk::SemanticallySimilar => Some((TabId::Content, FilterId::SemanticallySimilar)),
             _ => None,
         }
     }
@@ -335,6 +339,10 @@ impl Bulk {
             Bulk::Structured(filter) => reports::structured_items(d, |r| c.shows(TabId::StructuredData, filter, r)),
             Bulk::ExactDuplicates => exact_duplicates(c),
             Bulk::NearDuplicates => near_duplicates(c),
+            Bulk::SemanticallySimilar => {
+                let shown = |r: &&PageRecord| c.shows(TabId::Content, FilterId::SemanticallySimilar, r);
+                reports::similar(d, &c.analysis.options, &d.records.iter().filter(shown).map(|r| r.address.clone()).collect::<Vec<_>>())
+            }
             Bulk::LanguageErrors => reports::build(Report::LanguageErrors, d, c.analysis, c.config, c.counts),
             Bulk::LanguageSummary => reports::build(Report::LanguageErrorsSummary, d, c.analysis, c.config, c.counts),
             Bulk::BlockedResources => {
@@ -730,7 +738,7 @@ pub fn menu(searches: usize, extractors: usize) -> Vec<Node> {
             ],
         ),
         Node::Group("Content", {
-            let mut v = vec![one(Bulk::ExactDuplicates), one(Bulk::NearDuplicates)];
+            let mut v = vec![one(Bulk::ExactDuplicates), one(Bulk::NearDuplicates), one(Bulk::SemanticallySimilar)];
             v.extend(links(TabId::Content, &[F::Soft404]));
             v.extend([one(Bulk::LanguageErrors), one(Bulk::LanguageSummary)]);
             v

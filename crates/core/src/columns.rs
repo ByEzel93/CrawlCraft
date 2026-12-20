@@ -263,6 +263,10 @@ pub enum Column {
     SocialTag(&'static str),
     ClosestSimilarity,
     NearDuplicateCount,
+    ClosestSimilar,
+    SimilarScore,
+    SimilarCount,
+    Relevance,
     Viewport,
     MobileAlt,
     A11yAll,
@@ -360,7 +364,16 @@ impl TabId {
                 &READING,
                 &[C::TextRatio, C::CrawlDepth, C::FolderDepth, C::LinkScore, C::Inlinks, C::UniqueInlinks, C::UniqueJsInlinks, C::ShareOfPages],
                 &OUTLINKS,
-                &[C::ClosestSimilarity, C::NearDuplicateCount, C::LanguageErrors(ErrorKind::Spelling), C::LanguageErrors(ErrorKind::Grammar)],
+                &[
+                    C::ClosestSimilarity,
+                    C::NearDuplicateCount,
+                    C::ClosestSimilar,
+                    C::SimilarScore,
+                    C::SimilarCount,
+                    C::Relevance,
+                    C::LanguageErrors(ErrorKind::Spelling),
+                    C::LanguageErrors(ErrorKind::Grammar),
+                ],
                 &[C::Hash, C::ResponseTime, C::LastModified, C::RedirectUrl, C::RedirectType, C::Cookies, C::Language, C::HttpVersion],
                 &[C::MobileAlt, C::EncodedAddress, C::CrawlTimestamp],
             ]),
@@ -487,6 +500,8 @@ impl TabId {
             (TabId::H2, F::Duplicate) => nth(Many::H2),
             (TabId::Content, F::ExactDuplicates) => C::Hash,
             (TabId::Content, F::NearDuplicates) => return Some((C::ClosestSimilarity, false)),
+            (TabId::Content, F::SemanticallySimilar) => return Some((C::SimilarScore, false)),
+            (TabId::Content, F::LowRelevance) => C::Relevance,
             (TabId::Social, F::DuplicateOgTitle) => C::SocialTag("og:title"),
             (TabId::Social, F::DuplicateOgDescription) => C::SocialTag("og:description"),
             (TabId::Social, F::DuplicateXTitle) => C::SocialTag("twitter:title"),
@@ -528,6 +543,8 @@ fn content(filter: FilterId) -> Vec<Column> {
         F::NearDuplicates => {
             return join(&[&[C::Address, C::ClosestSimilarity, C::NearDuplicateCount], &INDEXABILITY, &[nth(Many::Canonical)]]);
         }
+        F::SemanticallySimilar => vec![C::ClosestSimilar, C::SimilarScore, C::SimilarCount],
+        F::LowRelevance => vec![C::Relevance],
         F::LowContentPages => vec![C::WordCount],
         F::ReadabilityDifficult | F::ReadabilityVeryDifficult => READING.to_vec(),
         F::Soft404 => join(&[&TITLE, &H1, &H2, &[C::WordCount]]),
@@ -535,7 +552,7 @@ fn content(filter: FilterId) -> Vec<Column> {
         F::LoremIpsum => vec![C::WordCount],
         _ => join(&[
             &READING,
-            &[C::ClosestSimilarity, C::NearDuplicateCount, C::AllLanguageErrors],
+            &[C::ClosestSimilarity, C::NearDuplicateCount, C::ClosestSimilar, C::SimilarScore, C::SimilarCount, C::Relevance, C::AllLanguageErrors],
             &[C::LanguageErrors(ErrorKind::Spelling), C::LanguageErrors(ErrorKind::Grammar), C::CheckedLanguage, C::Hash],
         ]),
     };
@@ -747,6 +764,10 @@ impl Column {
             C::Snippet(..) => "Snippet",
             C::ClosestSimilarity => "Closest Near Duplicate Match",
             C::NearDuplicateCount => "No. Near Duplicates",
+            C::ClosestSimilar => "Closest Semantically Similar Address",
+            C::SimilarScore => "Semantic Similarity Score",
+            C::SimilarCount => "No. Semantically Similar",
+            C::Relevance => "Semantic Relevance Score",
         }
     }
 
@@ -814,6 +835,9 @@ impl Column {
             C::UniqueExternalOutlinks | C::UniqueExternalJsOutlinks => 180.0,
             C::CrawlTimestamp | C::ClosestSimilarity | C::ExternalOutlinks => 150.0,
             C::Indexability | C::Status => 135.0,
+            C::ClosestSimilar => 500.0,
+            C::SimilarScore | C::Relevance => 70.0,
+            C::SimilarCount => 120.0,
             C::NearDuplicateCount | C::HtmlMeta | C::AllLanguageErrors => 140.0,
             C::JsMeta => 198.0,
             C::JsWordCount | C::JsCanonical => 166.0,
@@ -871,6 +895,9 @@ impl Column {
                 | C::AllLanguageErrors
                 | C::LanguageErrors(_)
                 | C::NearDuplicateCount
+                | C::SimilarScore
+                | C::SimilarCount
+                | C::Relevance
                 | C::Co2
                 | C::A11yAll
                 | C::A11yLevel(_)
@@ -900,6 +927,7 @@ impl Column {
             return String::new();
         }
         let language = |of: &dyn Fn(&crate::spelling::PageErrors) -> String| r.audit.language.as_deref().map(of).unwrap_or_default();
+        let similar = |of: &dyn Fn(&crate::embeddings::Closest) -> String| a.semantic.similar.get(&r.address).map(of).unwrap_or_default();
         let fetched = r.status_code > 0;
         let some = |v: &Option<String>| v.clone().unwrap_or_default();
         match self {
@@ -1019,6 +1047,10 @@ impl Column {
             C::ClosestSimilarity => a.near.get(&r.address).map(|n| format!("{:.0}%", n.1 * 100.0)).unwrap_or_default(),
             C::NearDuplicateCount if !a.options.duplicates.near || a.waits_for(TabId::Content, FilterId::NearDuplicates).is_some() => String::new(),
             C::NearDuplicateCount => a.near.get(&r.address).map(|n| n.0).unwrap_or(0).to_string(),
+            C::ClosestSimilar => similar(&|s| s.address.clone()),
+            C::SimilarScore => similar(&|s| format!("{:.6}", s.score)),
+            C::SimilarCount => similar(&|s| s.count.to_string()),
+            C::Relevance => a.semantic.relevance.get(&r.address).map(|s| format!("{s:.6}")).unwrap_or_default(),
             C::Readability => r.audit.reading_ease.map(|s| readability_band(s).to_string()).unwrap_or_default(),
             C::AllLanguageErrors => language(&|l| l.errors.len().to_string()),
             C::LanguageErrors(ErrorKind::Spelling) if r.audit.language.as_ref().is_some_and(|l| l.no_dictionary) => String::new(),
@@ -1032,6 +1064,7 @@ impl Column {
         match self {
             C::LinkScore => Some(Step::LinkScore).filter(|s| !a.options.steps.contains(s)),
             C::ClosestSimilarity | C::NearDuplicateCount => a.waits_for(TabId::Content, FilterId::NearDuplicates),
+            C::ClosestSimilar | C::SimilarScore | C::SimilarCount | C::Relevance => a.waits_for(TabId::Content, FilterId::SemanticallySimilar),
             _ => None,
         }
     }
@@ -1203,7 +1236,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(sorted, 11);
+        assert_eq!(sorted, 13);
         assert_eq!(TabId::PageTitles.usual_sort(FilterId::All), None);
     }
 

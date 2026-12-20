@@ -232,7 +232,7 @@ fn list(ui: &mut Ui, w: &mut MultiWindow) {
     for p in MultiPage::ALL {
         let n = p.chosen(&w.draft);
         let label = if n > 0 { format!("{} ({n})", tr(p.label())) } else { tr(p.label()) };
-        let row = PageRow { label: &label, depth: 0, chosen: w.page == p, available: true, error: false, changed: n > 0, group: None };
+        let row = PageRow { label: &label, depth: 0, chosen: w.page == p, error: false, changed: n > 0, group: None };
         if page_row(ui, &row).chosen && w.page != p {
             w.page = p;
             w.search.clear();

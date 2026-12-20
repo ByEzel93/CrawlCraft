@@ -110,7 +110,7 @@ impl DetailTab {
             DetailTab::ViewSource | DetailTab::Ngrams => c.extracts(Item::Html) || (rendered && c.extracts(Item::RenderedHtml)),
             DetailTab::HttpHeaders => c.extracts(Item::HttpHeaders),
             DetailTab::Cookies => c.extracts(Item::Cookies),
-            DetailTab::DuplicateDetails => c.extracts(Item::Hash) || c.duplicates.near,
+            DetailTab::DuplicateDetails => c.extracts(Item::Hash) || c.duplicates.near || c.embeddings.finds_similar(),
             DetailTab::AccessibilityDetails => c.extracts(Item::Accessibility),
             DetailTab::RenderedPage => rendered,
             DetailTab::ChromeConsoleLog => rendered && c.render.console_log,
@@ -218,7 +218,7 @@ impl OverviewTab {
 type RowKey = (u64, TabId, FilterId, String, Option<(usize, bool)>);
 
 /// What a lower tab's lines depend on: tab, view generation, URLs, search and sort.
-type DetailRowsKey = (DetailTab, u64, Vec<String>, String, Option<(usize, bool)>);
+type DetailRowsKey = (table_search::Place, u64, Vec<String>, String, Option<(usize, bool)>);
 
 /// The rows of the current tab and filter, sorted, cached by data generation.
 #[derive(Default)]
@@ -337,6 +337,7 @@ pub struct Shell {
 impl Default for Shell {
     fn default() -> Self {
         let mut session = Session::default();
+        session.compare_beside();
         // The default profile (Configuration > Profiles), if one was saved.
         if let Some(c) = config_more::default_profile_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| CrawlConfig::from_json(&t).ok()) {
             session.set_config(c);
@@ -620,7 +621,7 @@ impl Shell {
         make: impl FnOnce(&crawlcraft_engine::session::CrawlData, &crawlcraft_core::AnalysisOptions) -> details::TextRows,
     ) -> Arc<details::TextRows> {
         let place = self.lower_place();
-        let key = (self.detail_tab, self.session.view_generation(), urls.to_vec(), self.lower_text(place), self.detail_table.sort);
+        let key = (place, self.session.view_generation(), urls.to_vec(), self.lower_text(place), self.detail_table.sort);
         if let Some((k, rows)) = &self.detail_rows
             && *k == key
         {
@@ -680,7 +681,13 @@ impl Shell {
     /// The lower table that is open, or the first when a tab has two.
     pub(crate) fn lower_place(&self) -> table_search::Place {
         let tab = self.detail_tab;
-        if link_panes::by_anchor(self, tab) { table_search::Place::Anchors(tab) } else { table_search::Place::Tab(tab) }
+        if link_panes::by_anchor(self, tab) {
+            table_search::Place::Anchors(tab)
+        } else if tab == DetailTab::DuplicateDetails && self.duplicates.similar {
+            table_search::Place::Similar
+        } else {
+            table_search::Place::Tab(tab)
+        }
     }
 
     /// Forgets the lower table's selection when it shows something else.
@@ -727,7 +734,7 @@ impl Shell {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
         }
-        if state == SpiderState::Active || self.session.language_progress().is_some() {
+        if state == SpiderState::Active || self.session.language_progress().is_some() || self.session.is_comparing() {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
         }
         if !self.native_menu {

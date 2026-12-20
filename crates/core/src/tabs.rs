@@ -289,6 +289,8 @@ impl TabId {
                 vec![
                     F::All,
                     F::NearDuplicates,
+                    F::SemanticallySimilar,
+                    F::LowRelevance,
                     F::ExactDuplicates,
                     F::LowContentPages,
                     F::ReadabilityDifficult,
@@ -706,6 +708,8 @@ pub enum FilterId {
     NonOkXImage,
     XImageOver5Mb,
     NearDuplicates,
+    SemanticallySimilar,
+    LowRelevance,
     AmpNonOk,
     AmpMissingReturn,
     AmpMissingCanonicalToNonAmp,
@@ -1030,6 +1034,8 @@ impl FilterId {
             F::NonOkXImage => "Non-200 X Card Image URL".into(),
             F::XImageOver5Mb => "X Card Image Over 5MB".into(),
             F::NearDuplicates => "Near Duplicates".into(),
+            F::SemanticallySimilar => "Semantically Similar".into(),
+            F::LowRelevance => "Low Relevance Content".into(),
             F::AmpNonOk => "Non-200 Response".into(),
             F::AmpMissingReturn => "Missing Non-AMP Return Link".into(),
             F::AmpMissingCanonicalToNonAmp => "Missing Canonical to Non-AMP".into(),
@@ -1119,6 +1125,9 @@ pub struct Analysis {
     pub x_descriptions: HashMap<String, usize>,
     /// Near duplicates per address: (how many other pages, closest similarity 0 to 1).
     pub near: HashMap<String, (u32, f32)>,
+    /// What the pages' embeddings say about them, and whether that is still being worked out.
+    pub semantic: std::sync::Arc<crate::embeddings::Semantic>,
+    pub semantic_pending: bool,
     /// Link Score per address (see [`crate::link_score`]).
     pub link_scores: HashMap<String, u8>,
     /// The configured segments, and the positions of those each URL is in (see
@@ -1152,7 +1161,7 @@ pub struct Analysis {
 }
 
 /// Which pages the on-page checks leave out, and the anchor text counted as non-descriptive.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AnalysisOptions {
     /// Non-indexable pages are not flagged by the filters [`issue_of_indexable`] names, and don't
     /// count as anyone's duplicate title, description, keywords, heading or social tag.
@@ -1165,6 +1174,7 @@ pub struct AnalysisOptions {
     pub respect_self_refresh: bool,
     /// What counts as a duplicate in the Content tab.
     pub duplicates: crate::config::DuplicateChecks,
+    pub embeddings: crate::embeddings::EmbeddingChecks,
     /// The Crawl Analysis steps that have run; the filters of the others stay empty.
     pub steps: std::collections::BTreeSet<Step>,
     /// How many redirects a Link Score is passed through.
@@ -1181,6 +1191,7 @@ impl Default for AnalysisOptions {
             non_descriptive_anchors: crosspage::default_non_descriptive_anchors(),
             respect_self_refresh: false,
             duplicates: Default::default(),
+            embeddings: Default::default(),
             steps: Step::ALL.into(),
             max_redirects: 10,
             pagespeed_metrics: crate::pagespeed::PageSpeedConfig::default().metrics,
@@ -1196,6 +1207,7 @@ impl From<&crate::CrawlConfig> for AnalysisOptions {
             non_descriptive_anchors: c.non_descriptive_anchors.clone(),
             respect_self_refresh: c.respect_self_refresh,
             duplicates: c.duplicates.clone(),
+            embeddings: c.embeddings.clone(),
             steps: Step::ALL.into(),
             max_redirects: c.max_redirects,
             pagespeed_metrics: c.pagespeed.metrics.clone(),
@@ -1395,9 +1407,10 @@ impl Analysis {
         self.inlinks.get(url).copied().unwrap_or((0, 0))
     }
 
-    /// The Crawl Analysis step that fills `filter` of `tab`, when it hasn't run.
+    /// The Crawl Analysis step that fills `filter` of `tab`, when it hasn't run or is still at it.
     pub fn waits_for(&self, tab: TabId, filter: FilterId) -> Option<Step> {
-        Step::of(tab, filter).filter(|s| !self.options.steps.contains(s))
+        let comparing = self.semantic_pending && matches!(filter, FilterId::SemanticallySimilar | FilterId::LowRelevance);
+        Step::of(tab, filter).filter(|s| comparing || !self.options.steps.contains(s))
     }
 
     pub fn flags_of(&self, url: &str) -> PageFlags {
@@ -1522,6 +1535,8 @@ pub fn holds(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thr
         TabId::H2 => text_element(filter, &r.h2, &a.h2s, t.h2_over_chars, 0, (u32::MAX, 0, false), r),
         TabId::Content => match filter {
             FilterId::NearDuplicates => a.near.get(&r.address).is_some_and(|n| n.0 > 0),
+            FilterId::SemanticallySimilar => a.semantic.similar.get(&r.address).is_some_and(|s| s.count > 0),
+            FilterId::LowRelevance => a.semantic.relevance.get(&r.address).is_some_and(|s| *s < a.options.embeddings.relevance.below),
             FilterId::ExactDuplicates => r.hash != 0 && a.options.checks_content(r) && a.hashes.get(&r.hash).copied().unwrap_or(0) > 1,
             FilterId::LowContentPages => r.word_count < t.low_content_words,
             // Flesch bands: 30 to 49 is difficult, under 30 very difficult.

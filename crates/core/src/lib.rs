@@ -5,6 +5,7 @@
 //! - [`columns`]: the main tables' columns, by tab and filter.
 //! - [`custom`]: user-set custom searches and extractors.
 //! - [`dom`]: a forgiving HTML tree with CSS selector and XPath subsets.
+//! - [`embeddings`]: pages alike in meaning, and pages far from what the site is about.
 //! - [`extraction`]: what is read from each URL, and what a record does without.
 //! - [`flatten`]: a rendered page's shadow roots and iframes, written into its HTML.
 //! - [`html`]: a small, forgiving HTML scanner that pulls out the SEO elements of a page.
@@ -31,6 +32,7 @@ pub mod crawl_analysis;
 pub mod crosspage;
 pub mod custom;
 pub mod dom;
+pub mod embeddings;
 pub mod extraction;
 pub mod flatten;
 pub mod html;

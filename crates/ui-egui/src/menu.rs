@@ -279,7 +279,7 @@ pub fn generation(shell: &Shell) -> u64 {
 
 /// A configuration page item: opens the dialog there, or is disabled when the page isn't built.
 fn page(p: Page) -> Entry {
-    if p.available() { act(p.label(), MenuAction::Config(p)) } else { off(p.label()) }
+    act(p.label(), MenuAction::Config(p))
 }
 
 fn page_sub(p: Page) -> Entry {
@@ -520,7 +520,6 @@ fn export_entry(node: bulk::Node, names: &[Vec<String>; 2]) -> Entry {
             // The exports of a group that this version can't make yet, each at its place.
             let missing: &[(usize, &str)] = match label {
                 "Web" => &[(1, "Archived Website"), (5, "All PDF Documents"), (6, "All PDF Content"), (7, "All HTTP Request Headers")],
-                "Content" => &[(2, "Semantically Similar")],
                 _ => &[],
             };
             for (at, name) in missing {

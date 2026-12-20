@@ -20,7 +20,6 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page, locked: bool) {
         Page::Advanced => advanced(ui, &mut shell.config_draft, locked),
         Page::Preferences => preferences(ui, &mut shell.config_draft, locked),
         p if !p.children().is_empty() => group(shell, ui, p),
-        p if !p.available() => crate::pages_dialog::not_yet(ui),
         p => crate::config_more::content(shell, ui, p),
     }
 }
@@ -32,8 +31,7 @@ fn group(shell: &mut Shell, ui: &mut Ui, p: Page) {
             if i > 0 {
                 crate::pages_dialog::divider(ui);
             }
-            let color = if k.available() { Theme::accent() } else { Theme::c().text_disabled };
-            let link = ui.add(egui::Label::new(egui::RichText::new(tr(k.label())).color(color)).sense(egui::Sense::click()));
+            let link = ui.add(egui::Label::new(egui::RichText::new(tr(k.label())).color(Theme::accent())).sense(egui::Sense::click()));
             if link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 shell.config_ui.page = k;
             }

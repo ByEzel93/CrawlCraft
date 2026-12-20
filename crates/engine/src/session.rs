@@ -17,6 +17,7 @@ use crawlcraft_core::rules::{self, UrlRules};
 use crawlcraft_core::segments::Pick;
 use crawlcraft_core::{ConsoleEntry, JsAudit, Rendering};
 
+use crate::comparing::Comparing;
 use crate::render::{Rendered, Renderer};
 use crawlcraft_core::html::{self, Scanned};
 use crawlcraft_core::tabs::indexability_of;
@@ -419,6 +420,7 @@ pub struct Session {
     analysis: (u64, Arc<Analysis>),
     /// When the analysis was last worked out, to space the recounts out during a crawl.
     analysed_at: Option<Instant>,
+    comparing: Comparing,
     counts: (u64, Arc<FilterCounts>),
     /// The segment the tables, counts and exports show.
     pick: Pick,
@@ -465,6 +467,7 @@ impl Session {
             renderer: Weak::new(),
             analysis: (u64::MAX, Arc::new(Analysis::default())),
             analysed_at: None,
+            comparing: Comparing::default(),
             counts: (u64::MAX, Arc::new(FilterCounts::default())),
             pick: Pick::All,
         }
@@ -543,16 +546,22 @@ impl Session {
     /// at most every [`RECOUNT_EVERY`] while one does. The lock is held only to copy the handles
     /// of what it reads (`analysis_input`); the work runs while the workers go on.
     pub fn analysis(&mut self) -> Arc<Analysis> {
-        let (g, active) = {
+        let (mut g, active, settled) = {
             let s = self.lock();
-            (s.data.generation, s.state == SpiderState::Active)
+            (s.data.generation, s.state == SpiderState::Active, s.ai.idle())
         };
+        if !active && self.comparing.news(settled) {
+            let mut s = self.lock();
+            s.data.generation += 1;
+            g = s.data.generation;
+        }
         let due = !active || self.analysed_at.is_none_or(|t| t.elapsed() >= RECOUNT_EVERY);
         if self.analysis.0 != g && due {
-            let (generation, mut a) = {
-                let input = self.analysis_input();
-                (input.generation, input.compute())
-            };
+            let input = self.analysis_input();
+            let wanted = input.options.steps.contains(&Step::Content);
+            let (semantic, pending) = if wanted { self.comparing.look(&input.records, &input.options.embeddings, settled) } else { Default::default() };
+            let (generation, mut a) = (input.generation, input.compute());
+            (a.semantic, a.semantic_pending) = (semantic, pending);
             a.pick = self.pick;
             // Keyed by the generation it was worked out from: once the data has moved on, the next
             // call sees the mismatch and works it out again. Only this thread touches the cache.
@@ -560,6 +569,17 @@ impl Session {
             self.analysed_at = Some(Instant::now());
         }
         self.analysis.1.clone()
+    }
+
+    /// Has the pages' embeddings compared on a thread of their own, as their number may take
+    /// minutes. Their filters and columns are empty until then.
+    pub fn compare_beside(&mut self) {
+        self.comparing.beside = true;
+    }
+
+    /// Whether embeddings are being compared.
+    pub fn is_comparing(&self) -> bool {
+        self.comparing.running()
     }
 
     /// Copies, under one short lock, what the analysis and the counts read. The vectors are only

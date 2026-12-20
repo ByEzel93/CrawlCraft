@@ -53,7 +53,7 @@ pub fn cell(l: &LinkRow, col: usize) -> String {
     }
 }
 
-fn combo(ui: &mut Ui, name: &str, shown: &str, width: f32, add: impl FnOnce(&mut Ui)) {
+pub(crate) fn combo(ui: &mut Ui, name: &str, shown: &str, width: f32, add: impl FnOnce(&mut Ui)) {
     let resp = egui::ComboBox::from_id_salt(("links", name)).width(width).selected_text(shown).show_ui(ui, add).response;
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{}: {shown}", tr(name))));
     ui.add_space(4.0);

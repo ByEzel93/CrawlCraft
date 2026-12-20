@@ -2251,6 +2251,53 @@ fn prompts_run_on_every_page_before_the_crawl_ends() {
 }
 
 #[test]
+fn pages_alike_in_meaning_are_found_once_the_crawl_ends() {
+    use crawlcraft_core::ai::{Kind, Prompt, Provider, Target};
+    use crawlcraft_core::{FilterId, TabId};
+    use crawlcraft_engine::{bulk::Bulk, reports};
+    // The stand-in places a text by its length: the first two are nearly alike, the empty one is far off.
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><title>Shoes for running</title></head><body><a href="/b">b</a><a href="/c">c</a></body></html>"#.into(),
+        "/b" => "<html><head><title>Shoes to run in</title></head><body>x</body></html>".into(),
+        _ => "<html><head><title></title></head><body>y</body></html>".into(),
+    });
+    let mut s = Session::default();
+    let mut c = s.config();
+    let mut place = Prompt { name: "Place".into(), targets: vec![Target::Title], ..Prompt::default() };
+    place.set(Provider::OpenAi, Kind::Embeddings);
+    c.ai.prompts = vec![place];
+    (c.ai.openai.enabled, c.ai.openai.per_minute, c.ai.openai.server) = (true, 6000, serve_ai());
+    c.apis.ai_keys.insert(Provider::OpenAi, crawlcraft_core::config::Secret("good".into()));
+    (c.embeddings.enabled, c.embeddings.prompt) = (true, "Place".into());
+    (c.embeddings.similar.enabled, c.embeddings.relevance.enabled) = (true, true);
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let in_filter = |s: &mut Session, f: FilterId| s.filter_counts().get(TabId::Content, f);
+    assert_eq!(in_filter(&mut s, FilterId::SemanticallySimilar), 2);
+    let a = s.analysis();
+    let closest = a.semantic.similar.get(&format!("{base}/")).expect("compared");
+    assert_eq!((closest.address.as_str(), closest.count), (format!("{base}/b").as_str(), 1));
+    let listed = s.with_data(|d| reports::similar(d, &a.options, &[format!("{base}/")]));
+    assert_eq!(listed.rows.iter().map(|r| r[1].clone()).collect::<Vec<_>>(), [format!("{base}/b")]);
+    let path = std::env::temp_dir().join(format!("crawlcraft-similar-{}.csv", std::process::id()));
+    s.dispatch(Command::ExportBulk(Bulk::SemanticallySimilar, path.clone())).expect("export");
+    let written = std::fs::read_to_string(&path).expect("written");
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(written.lines().count(), 3, "{written}");
+
+    // The window goes on while they are compared, and hears of the result by itself.
+    s.compare_beside();
+    c.embeddings.similar.above = 1.0;
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    let first = s.analysis();
+    assert!(first.semantic_pending && first.waits_for(TabId::Content, FilterId::SemanticallySimilar).is_some());
+    wait_until(CRAWL_LIMIT, || !s.analysis().semantic_pending);
+    assert!(!s.is_comparing() && s.analysis().semantic.similar.len() >= 2);
+    assert_eq!(in_filter(&mut s, FilterId::SemanticallySimilar), 0, "nothing is above 1");
+}
+
+#[test]
 fn a_pages_source_is_saved_as_the_view_shows_it() {
     use crawlcraft_engine::bulk::PageFile;
     let base = serve_with(|_| "<html><head><title>T</title></head><body><h1>Shoes</h1><p>Light &amp; strong</p></body></html>".into());

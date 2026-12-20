@@ -164,6 +164,22 @@ impl eframe::App for App {
 
 fn main() -> eframe::Result<()> {
     let args = Args::parse();
+    // Screenshot mode keeps its settings, recent lists, usage counts and crawl library in a folder
+    // of its own, so the picture never reads or changes the person's files. The folder is removed at exit.
+    let scratch = if args.screenshot.is_some() {
+        match crawlcraft_engine::private_temp::folder("screenshot") {
+            Ok(dir) => {
+                crawlcraft_engine::library::set_app_folder(dir.clone());
+                Some(dir)
+            }
+            Err(e) => {
+                eprintln!("Couldn't make a folder for the screenshot: {e}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
     crawlcraft_ui_egui::debug_window::note_crashes();
     let quiet = args.screenshot.is_some();
     // The app id names the window to Linux desktops (Wayland app id, X11 class), so it matches
@@ -209,7 +225,8 @@ fn main() -> eframe::Result<()> {
     let crawl = args.crawl || list.is_some();
     let open = args.open.clone().or_else(|| args.file.clone());
     let screenshot = args.screenshot.clone();
-    let check_updates = args.check_updates;
+    // Screenshot mode makes no update check, not even when asked for.
+    let check_updates = args.check_updates && !quiet;
     let right_tab = args.right_tab.as_deref().and_then(|t| crawlcraft_ui_egui::OverviewTab::ALL.into_iter().find(|o| o.title().eq_ignore_ascii_case(t)));
     let lower_tab = args.lower_tab.as_deref().and_then(|t| crawlcraft_ui_egui::DetailTab::ALL.into_iter().find(|o| o.title().eq_ignore_ascii_case(t)));
     let select = args.select.clone();
@@ -235,7 +252,7 @@ fn main() -> eframe::Result<()> {
         Some((_, found)) => found,
         None => None,
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "CrawlCraft",
         options,
         Box::new(move |cc| {
@@ -246,6 +263,10 @@ fn main() -> eframe::Result<()> {
                 }
             }
             let mut shell = Shell::default();
+            if quiet {
+                // No check at start: a picture's run looks for no update.
+                shell.updates.prefs.auto = false;
+            }
             // After the shell: it holds the saved theme and accent the visuals are made from.
             shell.apply_theme(&cc.egui_ctx, true);
             if let Some(t) = tab {
@@ -283,7 +304,7 @@ fn main() -> eframe::Result<()> {
                 let choices = crawlcraft_core::segments::Pick::choices(&shell.session.config().segments);
                 match choices.iter().find(|(_, n)| n.eq_ignore_ascii_case(&name)) {
                     Some((pick, _)) => shell.run(crawlcraft_engine::Command::ShowSegment(*pick)),
-                    None => shell.message = Some((format!("There is no segment {name}"), true)),
+                    None => shell.message = Some((crawlcraft_ui_egui::i18n::tr_args("There is no segment {0}", &[&name]), true)),
                 }
             }
             if let Some(a) = menu_action {
@@ -296,7 +317,10 @@ fn main() -> eframe::Result<()> {
                 crawlcraft_ui_egui::list_mode::set_mode(&mut shell, crawlcraft_engine::CrawlMode::List);
                 match std::fs::read_to_string(&file) {
                     Ok(text) => crawlcraft_ui_egui::list_mode::crawl_text(&mut shell, text),
-                    Err(e) => shell.message = Some((format!("Couldn't read {}: {e}", file.display()), true)),
+                    Err(e) => {
+                        shell.message =
+                            Some((crawlcraft_ui_egui::i18n::tr_args("Couldn't read {0}: {1}", &[&file.display().to_string(), &e.to_string()]), true))
+                    }
                 }
             }
             // On macOS the menus go in the system menu bar at the top of the screen.
@@ -323,7 +347,11 @@ fn main() -> eframe::Result<()> {
                 title_bar_styled: false,
             }))
         }),
-    )
+    );
+    if let Some(dir) = scratch {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    result
 }
 
 /// The app icon (window, Dock and taskbar). macOS gets the render padded onto Apple's icon grid
@@ -337,4 +365,40 @@ fn app_icon() -> Option<egui::IconData> {
     let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?.into_rgba8();
     let (width, height) = img.dimensions();
     Some(egui::IconData { rgba: img.into_raw(), width, height })
+}
+
+#[cfg(test)]
+mod tests {
+    // The packaging sources, as text. A release build can't run in a unit test, so these guard
+    // what the scripts and the workflow ship: NOTICE travels with every licence text.
+    const MACOS_BUNDLE: &str = include_str!("../../../scripts/macos-bundle.sh");
+    const DMG_SETTINGS: &str = include_str!("../../../packaging/macos/dmg/settings.py");
+    const LINUX_PACKAGE: &str = include_str!("../../../scripts/linux-package.sh");
+    const RELEASE: &str = include_str!("../../../.github/workflows/release.yml");
+
+    #[test]
+    fn every_archive_ships_notice_with_the_licences() {
+        let sources = [("macos-bundle.sh", MACOS_BUNDLE), ("settings.py", DMG_SETTINGS), ("linux-package.sh", LINUX_PACKAGE), ("release.yml", RELEASE)];
+        for (name, source) in sources {
+            let licence_lines: Vec<&str> = source.lines().filter(|line| line.contains("LICENSE-APACHE")).collect();
+            assert!(!licence_lines.is_empty(), "{name} ships no licence text");
+            for line in licence_lines {
+                assert!(line.contains("NOTICE") && line.contains("LICENSE-MIT"), "{name} ships a licence without NOTICE: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn deb_installs_a_copyright_file() {
+        assert!(LINUX_PACKAGE.contains("usr/share/doc/crawlcraft/copyright"));
+    }
+
+    /// Release builds take these from the file, so a missing one is found here rather than in Finder.
+    #[test]
+    fn info_plist_declares_its_versions() {
+        let plist = include_str!("../macos/Info.plist");
+        for key in ["CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion"] {
+            assert!(plist.contains(&format!("<key>{key}</key>")), "Info.plist lacks {key}");
+        }
+    }
 }

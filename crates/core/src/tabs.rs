@@ -1732,12 +1732,12 @@ fn response_kind(k: Resp, r: &PageRecord, a: &Analysis) -> bool {
     match k {
         Resp::All => true,
         Resp::Blocked => r.blocked_by_robots || r.robots_disallowed,
-        Resp::BlockedResource => r.blocked_by_robots && !r.is_html(),
+        Resp::BlockedResource => (r.blocked_by_robots || r.robots_disallowed) && !r.is_html(),
         Resp::NoResponse => no_response,
         Resp::Success => (200..300).contains(&r.status_code),
         Resp::Redirection => (300..400).contains(&r.status_code),
         Resp::MetaRefresh => r.meta_refresh.as_deref().is_some_and(refresh_url) && !(a.options.respect_self_refresh && refreshes_itself(r)),
-        Resp::HttpRefresh => r.header("refresh").is_some_and(refresh_url),
+        Resp::HttpRefresh => r.header_lines("refresh").any(refresh_url),
         Resp::RedirectChain => a.flags_of(&r.address).redirect_chain,
         Resp::RedirectLoop => a.flags_of(&r.address).redirect_loop,
         Resp::ClientError => (400..500).contains(&r.status_code),
@@ -2126,7 +2126,7 @@ pub const NON_INDEXABLE_REASONS: [&str; 10] = [
 pub fn indexability_of(r: &PageRecord, config: &crate::CrawlConfig) -> (Indexability, String) {
     let refresh = r.meta_refresh.as_deref().is_some_and(|v| refresh_target(v).is_some());
     let reloads = refresh && refreshes_itself(r);
-    let sent_on = (refresh && !reloads) || r.header("refresh").is_some_and(|v| refresh_target(v).is_some());
+    let sent_on = (refresh && !reloads) || r.http_refresh().is_some();
     let barred = match r.status_code {
         _ if r.too_large => Some("Max Page Size Exceeded"),
         _ if r.blocked_by_robots || r.robots_disallowed => Some("Blocked by robots.txt"),
@@ -2199,6 +2199,7 @@ mod tests {
         assert_eq!((why(&c, &reload), why(&strict, &reload)), (String::new(), "Self Referencing Meta Refresh".into()));
         assert_eq!(why(&c, &|r| r.meta_refresh = Some("0; url=/new".into())), "Redirected");
         assert_eq!(why(&c, &|r| r.meta_refresh = Some("30".into())), "", "a plain reload names no address");
+        assert_eq!(why(&c, &|r| r.x_robots_tag = Some("googlebot: noindex".into())), "noindex", "Google's own directives count too");
         for (value, gone) in [
             ("unavailable_after: 2010-06-25", true),
             ("unavailable_after: 25 Jun 2010 15:00:00 PST", true),

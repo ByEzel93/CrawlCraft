@@ -218,6 +218,8 @@ fn chosen<'a>(d: &'a CrawlData, table: LinkTable, urls: &[String], view: &LinkVi
         .iter()
         .filter_map(|l| Some((*order.get(table.ends(l).0)?, l)))
         .filter(|(_, l)| (kinds.is_empty() || kinds.contains(&l.kind)) && view.shows(d, l))
+        // Uncrawlable links aren't inlinks (MECHANICS.md), so the Inlinks column leaves them out too.
+        .filter(|(_, l)| table != LinkTable::Inlinks || l.kind != LinkKind::Uncrawlable)
         .collect();
     found.sort_by_key(|(i, _)| *i);
     found.into_iter().map(|(_, l)| l).collect()
@@ -359,5 +361,19 @@ mod tests {
         compare(vec![link("https://a.test/a"), link("gone")], &mut rendered, &base);
         let got: Vec<(&str, LinkOrigin)> = rendered.iter().map(|l| (l.href.as_str(), l.origin)).collect();
         assert_eq!(got, [("/a", LinkOrigin::Both), ("/a", LinkOrigin::Rendered), ("/new", LinkOrigin::Rendered), ("gone", LinkOrigin::Html)]);
+    }
+
+    #[test]
+    fn the_inlinks_tab_lists_no_uncrawlable_link() {
+        let d = CrawlData {
+            links: vec![
+                LinkRecord::declared("https://a.com/", "https://a.com/x", LinkKind::Uncrawlable),
+                LinkRecord::declared("https://a.com/", "https://a.com/x", LinkKind::Hyperlink),
+            ],
+            ..CrawlData::default()
+        };
+        let got = rows(&d, LinkTable::Inlinks, &["https://a.com/x".to_string()], &LinkView::default(), usize::MAX);
+        assert_eq!(got.len(), 1, "only the crawlable link is an inlink");
+        assert!(got.iter().all(|r| r.link.kind == LinkKind::Hyperlink));
     }
 }

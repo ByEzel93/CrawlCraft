@@ -113,7 +113,7 @@ pub fn overflow_button(ui: &mut Ui, rest: Rect, top: bool, id: &str) -> Response
     ui.painter().rect_filled(r, Theme::radius(), fill);
     ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::c().border_strong), StrokeKind::Inside);
     triangle_down(ui.painter(), r.center(), 4.5, Theme::c().text);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "All tabs"));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::tr("All tabs")));
     resp
 }
 
@@ -1645,6 +1645,21 @@ pub fn placeholder(ui: &mut Ui, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::{RowSelection, TableEvents};
+
+    #[test]
+    fn the_overflow_button_is_named() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let rest = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 40.0));
+        let input = egui::RawInput { screen_rect: Some(rest), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            super::overflow_button(ui, rest, true, "tabs");
+        });
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("an accessibility tree");
+        let name = crate::i18n::tr("All tabs");
+        assert!(tree.nodes.iter().any(|(_, n)| n.label() == Some(name.as_str())), "{name}");
+    }
 
     fn click(row: usize, shift: bool, command: bool) -> TableEvents {
         TableEvents { clicked_row: Some(row), modifiers: egui::Modifiers { shift, command, ..Default::default() }, ..Default::default() }

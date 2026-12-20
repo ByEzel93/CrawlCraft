@@ -103,7 +103,7 @@ fn to_ask(config: &CrawlConfig) -> Result<Vec<Provider>, String> {
 
 /// A connection to one provider.
 struct Asker {
-    agent: fetch::Client,
+    agent: Result<fetch::Client, String>,
     provider: Provider,
     key: Option<String>,
     not_ready: Option<String>,
@@ -212,7 +212,11 @@ impl Asker {
 
     fn run(&self, p: &Prompt, message: &str) -> Verdict {
         let (url, body) = self.request(p, message);
-        match fetch::post(&self.agent, &url, MAX_ANSWER, &self.headers(), &body.to_string()) {
+        let agent = match &self.agent {
+            Ok(agent) => agent,
+            Err(why) => return Verdict::Halt(why.clone()),
+        };
+        match fetch::post(agent, &url, MAX_ANSWER, &self.headers(), &body.to_string()) {
             Ok(f) => {
                 self.learn_pace(&f);
                 verdict(&f, self.provider, p.kind)
@@ -240,7 +244,8 @@ impl Asker {
             Provider::Anthropic => self.url("v1/models?limit=1000", ""),
             _ => self.url("v1/models", &self.settings.paths.models),
         };
-        let f = fetch::get(&self.agent, &url, MAX_ANSWER, &self.headers()).map_err(|e| e.reason)?;
+        let agent = self.agent.as_ref().map_err(String::clone)?;
+        let f = fetch::get(agent, &url, MAX_ANSWER, &self.headers()).map_err(|e| e.reason)?;
         let v: Value = serde_json::from_slice(&f.body).unwrap_or_default();
         if f.status != 200 {
             return Err(explain(&f, &v, self.provider).0);
@@ -259,6 +264,9 @@ impl Api for Asker {
     type Failure = String;
 
     fn ready(&self) -> Result<(), String> {
+        if let Err(why) = &self.agent {
+            return Err(why.clone());
+        }
         self.not_ready.clone().map_or(Ok(()), Err)
     }
 

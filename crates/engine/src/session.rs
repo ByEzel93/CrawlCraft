@@ -235,7 +235,7 @@ impl Shared {
         *n
     }
 
-    fn new(config: CrawlConfig) -> Shared {
+    pub(crate) fn new(config: CrawlConfig) -> Shared {
         Shared {
             data: CrawlData::default(),
             queue: Frontier::default(),

@@ -77,7 +77,7 @@ impl TabId {
             TabId::Sitemaps => c.crawl_sitemaps,
             TabId::Analytics => c.analytics.enabled,
             TabId::SearchConsole => c.search_console.enabled,
-            TabId::LinkMetrics => c.majestic.enabled,
+            TabId::LinkMetrics => c.majestic.enabled || c.ahrefs.enabled,
             TabId::PageSpeed => c.pagespeed.enabled,
             TabId::Ai => !c.ai.prompts.is_empty(),
             TabId::CustomSearch => !c.custom_searches.is_empty(),
@@ -1213,6 +1213,8 @@ pub struct Analysis {
     pub(crate) inspected: bool,
     /// Majestic answered about one.
     pub(crate) majestic_read: bool,
+    /// Ahrefs answered about one.
+    pub(crate) ahrefs_read: bool,
     /// Google Analytics gave numbers for some page.
     pub visits_read: bool,
     /// Search Console did.
@@ -1246,6 +1248,8 @@ pub struct AnalysisOptions {
     pub analytics_metrics: Vec<crate::analytics::Metric>,
     /// Majestic's, in the Link Metrics tab.
     pub majestic_metrics: Vec<crate::majestic::Group>,
+    /// Ahrefs', in the Link Metrics tab.
+    pub ahrefs_metrics: Vec<crate::ahrefs::Group>,
 }
 
 impl Default for AnalysisOptions {
@@ -1262,6 +1266,7 @@ impl Default for AnalysisOptions {
             pagespeed_metrics: crate::pagespeed::PageSpeedConfig::default().metrics,
             analytics_metrics: crate::analytics::AnalyticsConfig::default().chosen(),
             majestic_metrics: crate::majestic::MajesticConfig::default().metrics,
+            ahrefs_metrics: crate::ahrefs::AhrefsConfig::default().metrics,
         }
     }
 }
@@ -1280,6 +1285,7 @@ impl From<&crate::CrawlConfig> for AnalysisOptions {
             pagespeed_metrics: c.pagespeed.metrics.clone(),
             analytics_metrics: c.analytics.chosen(),
             majestic_metrics: c.majestic.metrics.clone(),
+            ahrefs_metrics: c.ahrefs.metrics.clone(),
         }
     }
 }
@@ -1399,6 +1405,7 @@ impl Analysis {
             a.speed_read |= r.pagespeed.is_some();
             a.inspected |= r.inspection.is_some();
             a.majestic_read |= r.majestic.is_some();
+            a.ahrefs_read |= r.ahrefs.is_some();
             a.pages += u32::from(r.internal && r.is_html() && r.status_code == 200);
         }
         a.count_links(links);

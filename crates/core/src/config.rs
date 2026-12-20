@@ -407,6 +407,9 @@ pub struct ApiAccess {
     pub majestic_key: Secret,
     /// Where Majestic's API is, when not at Majestic (the tests' own server).
     pub majestic_endpoint: Option<String>,
+    pub ahrefs_key: Secret,
+    /// Where Ahrefs' API is, when not at Ahrefs (the tests' own server).
+    pub ahrefs_endpoint: Option<String>,
     /// The AI providers' keys.
     pub ai_keys: std::collections::BTreeMap<crate::ai::Provider, Secret>,
     pub google: GoogleAccess,
@@ -767,6 +770,7 @@ pub struct CrawlConfig {
     /// Configuration › API Access › Google Search Console.
     pub search_console: crate::search_console::SearchConsoleConfig,
     pub majestic: crate::majestic::MajesticConfig,
+    pub ahrefs: crate::ahrefs::AhrefsConfig,
     pub ai: crate::ai::AiConfig,
     #[serde(skip)]
     pub apis: ApiAccess,
@@ -1087,6 +1091,7 @@ impl Default for CrawlConfig {
             analytics: Default::default(),
             search_console: Default::default(),
             majestic: Default::default(),
+            ahrefs: Default::default(),
             ai: Default::default(),
             apis: ApiAccess::default(),
             auth: Authentication::default(),

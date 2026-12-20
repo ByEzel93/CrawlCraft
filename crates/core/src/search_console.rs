@@ -133,9 +133,23 @@ impl QueryFilter {
     }
 }
 
-/// Every country, as Google's three letters and its English name.
-pub fn countries() -> impl Iterator<Item = (&'static str, &'static str)> {
-    include_str!("../data/countries.txt").lines().filter_map(|l| l.split_once('\t'))
+/// A country by its ISO 3166 codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Country {
+    /// The three letters Google Search Console knows it by.
+    pub three: &'static str,
+    /// The two letters other APIs use.
+    pub two: &'static str,
+    /// Its English name.
+    pub name: &'static str,
+}
+
+/// Every country.
+pub fn countries() -> impl Iterator<Item = Country> {
+    include_str!("../data/countries.txt").lines().filter(|l| !l.starts_with('#')).filter_map(|l| {
+        let mut parts = l.split('\t');
+        Some(Country { three: parts.next()?, two: parts.next()?, name: parts.next()? })
+    })
 }
 
 /// Configuration › API Access › Google Search Console.
@@ -333,6 +347,7 @@ mod tests {
     #[test]
     fn every_country_has_three_letters() {
         assert_eq!(countries().count(), 249);
-        assert!(countries().all(|(id, name)| id.len() == 3 && id.bytes().all(|b| b.is_ascii_lowercase()) && !name.is_empty()));
+        let lower = |id: &str, n: usize| id.len() == n && id.bytes().all(|b| b.is_ascii_lowercase());
+        assert!(countries().all(|c| lower(c.three, 3) && lower(c.two, 2) && !c.name.is_empty()));
     }
 }

@@ -3738,3 +3738,52 @@ At best every URL shares its subdomain and domain, which are asked about once; a
 No Majestic API key is set	Majestic API anahtarı girilmemiş
 There are no crawled pages to ask Majestic about	Majestic'e sorulacak taranmış sayfa yok
 Asking Majestic: {}	Majestic'e soruluyor: {}
+Gather Ahrefs' link and search metrics for the crawled pages. They show in the Link Metrics tab.	Taranan sayfalar için Ahrefs'in bağlantı ve arama metriklerini toplar. Bunlar Bağlantı Metrikleri sekmesinde görünür.
+Ahrefs is asked about each internal HTML page and PDF as it's crawled. Its metrics show in the Link Metrics tab. It takes an Ahrefs subscription with API access.	Her dahili HTML sayfası ve PDF tarandıkça Ahrefs'e sorulur. Metrikleri Bağlantı Metrikleri sekmesinde görünür. API erişimi olan bir Ahrefs aboneliği gerekir.
+Subscription	Abonelik
+API Units Limit (Key)	API Birimi Sınırı (Anahtar)
+API Units Left (Key)	Kalan API Birimi (Anahtar)
+API Units Limit (Workspace)	API Birimi Sınırı (Çalışma Alanı)
+API Units Left (Workspace)	Kalan API Birimi (Çalışma Alanı)
+Targets a URL: {0} at best, {1} at worst	URL başına hedef: en iyi {0}, en kötü {1}
+API units left for this key: {0}	Bu anahtarın kalan API birimi: {0}
+At best every URL shares its host, which is asked about once; at worst none does. Ahrefs counts units by the rows and fields it sends back.	En iyi durumda her URL aynı ana makineyi paylaşır ve o bir kez sorulur; en kötü durumda hiçbiri paylaşmaz. Ahrefs birimleri gönderdiği satır ve alanlara göre sayar.
+The search numbers (traffic, keywords and their value) can be of one country, and of the last month or the average of the last twelve.	Arama sayıları (trafik, anahtar kelimeler ve değerleri) tek bir ülkeye ait olabilir; son ayın ya da son on iki ayın ortalaması olabilir.
+Volume Mode	Hacim Modu
+Average	Ortalama
+URL (Exact URL http + https)	URL (Tam URL http + https)
+Path (domain.com/path/*)	Yol (domain.com/yol/*)
+*.domain/* (domain with all its subdomains)	*.alanadı/* (tüm alt alan adlarıyla birlikte alan adı)
+domain/* (domain without subdomains)	alanadı/* (alt alan adları olmadan alan adı)
+Exact	Tam
+Exact (http + https)	Tam (http + https)
+Subdomains	Alt Alan Adları
+URL Rating	URL Derecesi
+Domain Rating	Alan Adı Derecesi
+Ahrefs Rank	Ahrefs Sıralaması
+Backlinks (follow)	Geri Bağlantılar (follow)
+Backlinks (internal)	Geri Bağlantılar (dahili)
+Backlinks (nofollow)	Geri Bağlantılar (nofollow)
+Backlinks (redirect)	Geri Bağlantılar (yönlendirme)
+Referring Domains (follow)	Yönlendiren Alan Adları (follow)
+Referring Domains (nofollow)	Yönlendiren Alan Adları (nofollow)
+Organic Traffic	Organik Trafik
+Top Organic Traffic By Country	Ülkeye Göre En Yüksek Organik Trafik
+Organic Cost	Organik Maliyet
+Organic Keywords	Organik Anahtar Kelimeler
+Organic Keywords {}-{}	Organik Anahtar Kelimeler {}-{}
+Organic Keywords {}+	Organik Anahtar Kelimeler {}+
+Organic Keywords Top {}	Organik Anahtar Kelimeler İlk {}
+Linked Domains	Bağlantı Verilen Alan Adları
+Linked Domains (follow)	Bağlantı Verilen Alan Adları (follow)
+Outgoing Links	Giden Bağlantılar
+Outgoing Links (follow)	Giden Bağlantılar (follow)
+Paid Ads	Ücretli Reklamlar
+Paid Cost	Ücretli Maliyet
+Paid Keywords	Ücretli Anahtar Kelimeler
+Paid Traffic	Ücretli Trafik
+Referring IP Subnets	Yönlendiren IP Alt Ağları
+Ahrefs Request Status	Ahrefs İstek Durumu
+No Ahrefs API key is set	Ahrefs API anahtarı girilmemiş
+There are no crawled pages to ask Ahrefs about	Ahrefs'e sorulacak taranmış sayfa yok
+Asking Ahrefs: {}	Ahrefs'e soruluyor: {}

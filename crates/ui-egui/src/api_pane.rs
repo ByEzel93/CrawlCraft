@@ -61,6 +61,7 @@ impl Api {
             Api::SearchConsole => shell.session.search_console_progress(),
             Api::PageSpeed => shell.session.pagespeed_progress(),
             Api::Majestic => shell.session.majestic_progress(),
+            Api::Ahrefs => shell.session.ahrefs_progress(),
             Api::Ai(p) => shell.session.ai_progress().into_iter().find(|(q, _)| *q == p).map(|(_, n)| n).unwrap_or_default(),
             _ => Progress::default(),
         }
@@ -73,6 +74,7 @@ impl Api {
             Api::SearchConsole => Some(c.search_console.enabled && crawlcraft_engine::search_console::not_ready(c).is_none()),
             Api::PageSpeed => Some(c.pagespeed.enabled && crawlcraft_engine::pagespeed::not_ready(c).is_none()),
             Api::Majestic => Some(c.majestic.enabled && crawlcraft_engine::majestic::not_ready(c).is_none()),
+            Api::Ahrefs => Some(c.ahrefs.enabled && crawlcraft_engine::ahrefs::not_ready(c).is_none()),
             Api::Ai(p) => Some(connected(c, p)),
             _ => None,
         }
@@ -261,7 +263,8 @@ impl Shell {
     pub fn request_api(&mut self) {
         let config = self.session.config();
         let ai = !config.ai.prompts.is_empty();
-        let (visits, searches, links) = (config.analytics.enabled, config.search_console.enabled, config.majestic.enabled);
+        let (visits, searches) = (config.analytics.enabled, config.search_console.enabled);
+        let links = config.majestic.enabled || config.ahrefs.enabled;
         // With nothing set up, PageSpeed says what is missing.
         if config.pagespeed.enabled || !(ai || visits || searches || links) {
             self.run(Command::RequestPageSpeed(Vec::new()));
@@ -269,7 +272,8 @@ impl Shell {
         let more = [
             (visits, Command::RequestAnalytics(Vec::new())),
             (searches, Command::RequestSearchConsole(Vec::new())),
-            (links, Command::RequestMajestic(Vec::new())),
+            (config.majestic.enabled, Command::RequestMajestic(Vec::new())),
+            (config.ahrefs.enabled, Command::RequestAhrefs(Vec::new())),
             (ai, Command::RequestAi(Vec::new(), None)),
         ];
         for (_, command) in more.into_iter().filter(|(wanted, _)| *wanted) {

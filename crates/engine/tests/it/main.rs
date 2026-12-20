@@ -2803,3 +2803,107 @@ fn majestic_metrics_fill_the_link_metrics_tab() {
     assert!(s.majestic_progress().halted.is_some_and(|why| why.contains("key is wrong")));
     assert_eq!(cell(&s, "/a", Cell::Number(Level::Exact, Metric::ExternalBacklinks)), exact.len().to_string(), "the earlier answer stays");
 }
+
+/// Ahrefs' API for the tests: it takes the key "k" and writes down each request's targets.
+fn serve_ahrefs(asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let head: Vec<String> = (&mut reader).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
+            let path = head.first().and_then(|l| l.split(' ').nth(1)).unwrap_or_default().to_string();
+            let header =
+                |name: &str| head.iter().find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()));
+            let mut body = vec![0; header("content-length").and_then(|n| n.parse().ok()).unwrap_or(0)];
+            let _ = reader.read_exact(&mut body);
+            let sent: Value = serde_json::from_slice(&body).unwrap_or_default();
+            let targets: Vec<Value> = sent["targets"].as_array().cloned().unwrap_or_default();
+            let line = targets
+                .iter()
+                .map(|t| format!("{}:{}:{}", t["mode"].as_str().unwrap_or(""), t["protocol"].as_str().unwrap_or(""), t["url"].as_str().unwrap_or("")))
+                .collect::<Vec<_>>();
+            asked.lock().expect("lock").push(format!("{path} {} {}", sent["country"].as_str().unwrap_or("-"), line.join(" ")));
+            let (status, answer) = if header("authorization").as_deref() != Some("Bearer k") {
+                (401, json!({"error": "The key is wrong"}))
+            } else if path.starts_with("/v3/subscription-info/limits-and-usage") {
+                (
+                    200,
+                    json!({"limits_and_usage": {"subscription": "Standard", "units_limit_api_key": 1000, "units_usage_api_key": 250, "units_limit_workspace": 5000, "units_usage_workspace": 0}}),
+                )
+            } else if path == "/v3/batch-analysis/batch-analysis" {
+                let row = |(i, t): (usize, &Value)| {
+                    let url = t["url"].as_str().unwrap_or_default();
+                    match t["mode"].as_str() {
+                        Some("domain") => json!({"index": i, "domain_rating": 42, "org_traffic_top_by_country": [["tr", 70], ["de", 3]]}),
+                        _ => json!({"index": i, "url_rating": url.len() as f64 / 2.0, "backlinks": 7}),
+                    }
+                };
+                (200, json!({"targets": targets.iter().enumerate().map(row).collect::<Vec<_>>()}))
+            } else {
+                (404, json!({"error": path}))
+            };
+            let (mut s, answer) = (&stream, answer.to_string());
+            let _ = write!(s, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+        }
+    });
+    format!("http://{addr}/v3")
+}
+
+#[test]
+fn ahrefs_metrics_fill_the_link_metrics_tab() {
+    use crawlcraft_core::Column;
+    use crawlcraft_core::ahrefs::{Cell, Group, Level, Metric};
+    use crawlcraft_core::config::Secret;
+    use crawlcraft_engine::ahrefs;
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><title>Home</title></head><body><a href="/a/b">a</a></body></html>"#.into(),
+        _ => "<html><head><title>Other</title></head><body>x</body></html>".into(),
+    });
+    let asked = std::sync::Arc::default();
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.apis.ahrefs_endpoint = Some(serve_ahrefs(std::sync::Arc::clone(&asked)));
+    c.apis.ahrefs_key = Secret("k".into());
+    let units = ahrefs::check(&c).expect("the key is taken");
+    assert_eq!((units.subscription.as_str(), units.key_limit - units.key_used), ("Standard", 750));
+    c.ahrefs.enabled = true;
+    c.ahrefs.country = "tr".into();
+    let group = |level, metric| Group { level, metric };
+    c.ahrefs.metrics = vec![
+        group(Level::Both, Metric::UrlRating),
+        group(Level::Path, Metric::Backlinks),
+        group(Level::Domain, Metric::DomainRating),
+        group(Level::Domain, Metric::TopTrafficByCountry),
+    ];
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let progress = s.ahrefs_progress();
+    assert_eq!((progress.done, progress.failed, progress.halted), (2, 0, None));
+    let a = s.analysis();
+    let cell = |s: &Session, path: &str, c: Cell| s.with_data(|d| d.get(&format!("{base}{path}")).map(|r| Column::Ahrefs(c).value(r, &a))).expect("page");
+    let bare = format!("{base}/a/b").replace("http://", "");
+    assert_eq!(cell(&s, "/a/b", Cell::Value(Level::Both, Metric::UrlRating)), (bare.len() as f64 / 2.0).to_string());
+    assert_eq!(cell(&s, "/a/b", Cell::Value(Level::Path, Metric::Backlinks)), "7");
+    assert_eq!(cell(&s, "/", Cell::Value(Level::Domain, Metric::DomainRating)), "42");
+    assert_eq!(cell(&s, "/a/b", Cell::Value(Level::Domain, Metric::TopTrafficByCountry)), "tr -> 70, de -> 3");
+    assert_eq!(cell(&s, "/", Cell::Status), "Success");
+    let headings: Vec<String> = crawlcraft_core::TabId::LinkMetrics.columns_in(crawlcraft_core::FilterId::All, &a).iter().map(|c| c.header()).collect();
+    assert!(headings.contains(&"Ahrefs Domain Rating - Domain".to_string()) && headings.contains(&"Ahrefs Request Status".to_string()), "{headings:?}");
+    let asked: Vec<String> = asked.lock().expect("lock").clone();
+    let batches: Vec<&String> = asked.iter().filter(|a| a.starts_with("/v3/batch-analysis")).collect();
+    assert_eq!(batches.iter().filter(|a| a.contains("domain:both:")).count(), 1, "the domain is asked about once: {asked:?}");
+    assert!(batches.iter().all(|a| a.contains(" tr ")), "{asked:?}");
+    assert!(batches.iter().any(|a| a.contains(&format!("prefix:both:{}/a/", bare.split('/').next().unwrap_or_default()))), "{asked:?}");
+
+    // A key Ahrefs refuses stops the requests.
+    c.apis.ahrefs_key = Secret("wrong".into());
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::RequestAhrefs(vec![format!("{base}/a/b")])).expect("request");
+    s.wait(|_| {});
+    assert!(s.ahrefs_progress().halted.is_some_and(|why| why.contains("key is wrong")));
+    assert_eq!(cell(&s, "/a/b", Cell::Value(Level::Path, Metric::Backlinks)), "7", "the earlier answer stays");
+}

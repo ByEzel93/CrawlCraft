@@ -1,250 +1,250 @@
-# ISO 3166 countries: the three letters Google Search Console knows them by, and their names.
-abw	Aruba
-afg	Afghanistan
-ago	Angola
-aia	Anguilla
-ala	Åland Islands
-alb	Albania
-and	Andorra
-are	United Arab Emirates
-arg	Argentina
-arm	Armenia
-asm	American Samoa
-ata	Antarctica
-atf	French Southern Territories
-atg	Antigua & Barbuda
-aus	Australia
-aut	Austria
-aze	Azerbaijan
-bdi	Burundi
-bel	Belgium
-ben	Benin
-bes	Caribbean Netherlands
-bfa	Burkina Faso
-bgd	Bangladesh
-bgr	Bulgaria
-bhr	Bahrain
-bhs	Bahamas
-bih	Bosnia & Herzegovina
-blm	St. Barthélemy
-blr	Belarus
-blz	Belize
-bmu	Bermuda
-bol	Bolivia
-bra	Brazil
-brb	Barbados
-brn	Brunei
-btn	Bhutan
-bvt	Bouvet Island
-bwa	Botswana
-caf	Central African Republic
-can	Canada
-cck	Cocos (Keeling) Islands
-che	Switzerland
-chl	Chile
-chn	China
-civ	Côte d’Ivoire
-cmr	Cameroon
-cod	Congo - Kinshasa
-cog	Congo - Brazzaville
-cok	Cook Islands
-col	Colombia
-com	Comoros
-cpv	Cape Verde
-cri	Costa Rica
-cub	Cuba
-cuw	Curaçao
-cxr	Christmas Island
-cym	Cayman Islands
-cyp	Cyprus
-cze	Czechia
-deu	Germany
-dji	Djibouti
-dma	Dominica
-dnk	Denmark
-dom	Dominican Republic
-dza	Algeria
-ecu	Ecuador
-egy	Egypt
-eri	Eritrea
-esh	Western Sahara
-esp	Spain
-est	Estonia
-eth	Ethiopia
-fin	Finland
-fji	Fiji
-flk	Falkland Islands
-fra	France
-fro	Faroe Islands
-fsm	Micronesia
-gab	Gabon
-gbr	United Kingdom
-geo	Georgia
-ggy	Guernsey
-gha	Ghana
-gib	Gibraltar
-gin	Guinea
-glp	Guadeloupe
-gmb	Gambia
-gnb	Guinea-Bissau
-gnq	Equatorial Guinea
-grc	Greece
-grd	Grenada
-grl	Greenland
-gtm	Guatemala
-guf	French Guiana
-gum	Guam
-guy	Guyana
-hkg	Hong Kong SAR China
-hmd	Heard & McDonald Islands
-hnd	Honduras
-hrv	Croatia
-hti	Haiti
-hun	Hungary
-idn	Indonesia
-imn	Isle of Man
-ind	India
-iot	British Indian Ocean Territory
-irl	Ireland
-irn	Iran
-irq	Iraq
-isl	Iceland
-isr	Israel
-ita	Italy
-jam	Jamaica
-jey	Jersey
-jor	Jordan
-jpn	Japan
-kaz	Kazakhstan
-ken	Kenya
-kgz	Kyrgyzstan
-khm	Cambodia
-kir	Kiribati
-kna	St. Kitts & Nevis
-kor	South Korea
-kwt	Kuwait
-lao	Laos
-lbn	Lebanon
-lbr	Liberia
-lby	Libya
-lca	St. Lucia
-lie	Liechtenstein
-lka	Sri Lanka
-lso	Lesotho
-ltu	Lithuania
-lux	Luxembourg
-lva	Latvia
-mac	Macao SAR China
-maf	St. Martin
-mar	Morocco
-mco	Monaco
-mda	Moldova
-mdg	Madagascar
-mdv	Maldives
-mex	Mexico
-mhl	Marshall Islands
-mkd	North Macedonia
-mli	Mali
-mlt	Malta
-mmr	Myanmar (Burma)
-mne	Montenegro
-mng	Mongolia
-mnp	Northern Mariana Islands
-moz	Mozambique
-mrt	Mauritania
-msr	Montserrat
-mtq	Martinique
-mus	Mauritius
-mwi	Malawi
-mys	Malaysia
-myt	Mayotte
-nam	Namibia
-ncl	New Caledonia
-ner	Niger
-nfk	Norfolk Island
-nga	Nigeria
-nic	Nicaragua
-niu	Niue
-nld	Netherlands
-nor	Norway
-npl	Nepal
-nru	Nauru
-nzl	New Zealand
-omn	Oman
-pak	Pakistan
-pan	Panama
-pcn	Pitcairn Islands
-per	Peru
-phl	Philippines
-plw	Palau
-png	Papua New Guinea
-pol	Poland
-pri	Puerto Rico
-prk	North Korea
-prt	Portugal
-pry	Paraguay
-pse	Palestinian Territories
-pyf	French Polynesia
-qat	Qatar
-reu	Réunion
-rou	Romania
-rus	Russia
-rwa	Rwanda
-sau	Saudi Arabia
-sdn	Sudan
-sen	Senegal
-sgp	Singapore
-sgs	South Georgia & South Sandwich Islands
-shn	St. Helena
-sjm	Svalbard & Jan Mayen
-slb	Solomon Islands
-sle	Sierra Leone
-slv	El Salvador
-smr	San Marino
-som	Somalia
-spm	St. Pierre & Miquelon
-srb	Serbia
-ssd	South Sudan
-stp	São Tomé & Príncipe
-sur	Suriname
-svk	Slovakia
-svn	Slovenia
-swe	Sweden
-swz	Eswatini
-sxm	Sint Maarten
-syc	Seychelles
-syr	Syria
-tca	Turks & Caicos Islands
-tcd	Chad
-tgo	Togo
-tha	Thailand
-tjk	Tajikistan
-tkl	Tokelau
-tkm	Turkmenistan
-tls	Timor-Leste
-ton	Tonga
-tto	Trinidad & Tobago
-tun	Tunisia
-tur	Türkiye
-tuv	Tuvalu
-twn	Taiwan
-tza	Tanzania
-uga	Uganda
-ukr	Ukraine
-umi	U.S. Outlying Islands
-ury	Uruguay
-usa	United States
-uzb	Uzbekistan
-vat	Vatican City
-vct	St. Vincent & Grenadines
-ven	Venezuela
-vgb	British Virgin Islands
-vir	U.S. Virgin Islands
-vnm	Vietnam
-vut	Vanuatu
-wlf	Wallis & Futuna
-wsm	Samoa
-yem	Yemen
-zaf	South Africa
-zmb	Zambia
-zwe	Zimbabwe
+# ISO 3166 countries: the three letters Google Search Console knows them by, the two letters other APIs use, and their names.
+abw	aw	Aruba
+afg	af	Afghanistan
+ago	ao	Angola
+aia	ai	Anguilla
+ala	ax	Åland Islands
+alb	al	Albania
+and	ad	Andorra
+are	ae	United Arab Emirates
+arg	ar	Argentina
+arm	am	Armenia
+asm	as	American Samoa
+ata	aq	Antarctica
+atf	tf	French Southern Territories
+atg	ag	Antigua & Barbuda
+aus	au	Australia
+aut	at	Austria
+aze	az	Azerbaijan
+bdi	bi	Burundi
+bel	be	Belgium
+ben	bj	Benin
+bes	bq	Caribbean Netherlands
+bfa	bf	Burkina Faso
+bgd	bd	Bangladesh
+bgr	bg	Bulgaria
+bhr	bh	Bahrain
+bhs	bs	Bahamas
+bih	ba	Bosnia & Herzegovina
+blm	bl	St. Barthélemy
+blr	by	Belarus
+blz	bz	Belize
+bmu	bm	Bermuda
+bol	bo	Bolivia
+bra	br	Brazil
+brb	bb	Barbados
+brn	bn	Brunei
+btn	bt	Bhutan
+bvt	bv	Bouvet Island
+bwa	bw	Botswana
+caf	cf	Central African Republic
+can	ca	Canada
+cck	cc	Cocos (Keeling) Islands
+che	ch	Switzerland
+chl	cl	Chile
+chn	cn	China
+civ	ci	Côte d’Ivoire
+cmr	cm	Cameroon
+cod	cd	Congo - Kinshasa
+cog	cg	Congo - Brazzaville
+cok	ck	Cook Islands
+col	co	Colombia
+com	km	Comoros
+cpv	cv	Cape Verde
+cri	cr	Costa Rica
+cub	cu	Cuba
+cuw	cw	Curaçao
+cxr	cx	Christmas Island
+cym	ky	Cayman Islands
+cyp	cy	Cyprus
+cze	cz	Czechia
+deu	de	Germany
+dji	dj	Djibouti
+dma	dm	Dominica
+dnk	dk	Denmark
+dom	do	Dominican Republic
+dza	dz	Algeria
+ecu	ec	Ecuador
+egy	eg	Egypt
+eri	er	Eritrea
+esh	eh	Western Sahara
+esp	es	Spain
+est	ee	Estonia
+eth	et	Ethiopia
+fin	fi	Finland
+fji	fj	Fiji
+flk	fk	Falkland Islands
+fra	fr	France
+fro	fo	Faroe Islands
+fsm	fm	Micronesia
+gab	ga	Gabon
+gbr	gb	United Kingdom
+geo	ge	Georgia
+ggy	gg	Guernsey
+gha	gh	Ghana
+gib	gi	Gibraltar
+gin	gn	Guinea
+glp	gp	Guadeloupe
+gmb	gm	Gambia
+gnb	gw	Guinea-Bissau
+gnq	gq	Equatorial Guinea
+grc	gr	Greece
+grd	gd	Grenada
+grl	gl	Greenland
+gtm	gt	Guatemala
+guf	gf	French Guiana
+gum	gu	Guam
+guy	gy	Guyana
+hkg	hk	Hong Kong SAR China
+hmd	hm	Heard & McDonald Islands
+hnd	hn	Honduras
+hrv	hr	Croatia
+hti	ht	Haiti
+hun	hu	Hungary
+idn	id	Indonesia
+imn	im	Isle of Man
+ind	in	India
+iot	io	British Indian Ocean Territory
+irl	ie	Ireland
+irn	ir	Iran
+irq	iq	Iraq
+isl	is	Iceland
+isr	il	Israel
+ita	it	Italy
+jam	jm	Jamaica
+jey	je	Jersey
+jor	jo	Jordan
+jpn	jp	Japan
+kaz	kz	Kazakhstan
+ken	ke	Kenya
+kgz	kg	Kyrgyzstan
+khm	kh	Cambodia
+kir	ki	Kiribati
+kna	kn	St. Kitts & Nevis
+kor	kr	South Korea
+kwt	kw	Kuwait
+lao	la	Laos
+lbn	lb	Lebanon
+lbr	lr	Liberia
+lby	ly	Libya
+lca	lc	St. Lucia
+lie	li	Liechtenstein
+lka	lk	Sri Lanka
+lso	ls	Lesotho
+ltu	lt	Lithuania
+lux	lu	Luxembourg
+lva	lv	Latvia
+mac	mo	Macao SAR China
+maf	mf	St. Martin
+mar	ma	Morocco
+mco	mc	Monaco
+mda	md	Moldova
+mdg	mg	Madagascar
+mdv	mv	Maldives
+mex	mx	Mexico
+mhl	mh	Marshall Islands
+mkd	mk	North Macedonia
+mli	ml	Mali
+mlt	mt	Malta
+mmr	mm	Myanmar (Burma)
+mne	me	Montenegro
+mng	mn	Mongolia
+mnp	mp	Northern Mariana Islands
+moz	mz	Mozambique
+mrt	mr	Mauritania
+msr	ms	Montserrat
+mtq	mq	Martinique
+mus	mu	Mauritius
+mwi	mw	Malawi
+mys	my	Malaysia
+myt	yt	Mayotte
+nam	na	Namibia
+ncl	nc	New Caledonia
+ner	ne	Niger
+nfk	nf	Norfolk Island
+nga	ng	Nigeria
+nic	ni	Nicaragua
+niu	nu	Niue
+nld	nl	Netherlands
+nor	no	Norway
+npl	np	Nepal
+nru	nr	Nauru
+nzl	nz	New Zealand
+omn	om	Oman
+pak	pk	Pakistan
+pan	pa	Panama
+pcn	pn	Pitcairn Islands
+per	pe	Peru
+phl	ph	Philippines
+plw	pw	Palau
+png	pg	Papua New Guinea
+pol	pl	Poland
+pri	pr	Puerto Rico
+prk	kp	North Korea
+prt	pt	Portugal
+pry	py	Paraguay
+pse	ps	Palestinian Territories
+pyf	pf	French Polynesia
+qat	qa	Qatar
+reu	re	Réunion
+rou	ro	Romania
+rus	ru	Russia
+rwa	rw	Rwanda
+sau	sa	Saudi Arabia
+sdn	sd	Sudan
+sen	sn	Senegal
+sgp	sg	Singapore
+sgs	gs	South Georgia & South Sandwich Islands
+shn	sh	St. Helena
+sjm	sj	Svalbard & Jan Mayen
+slb	sb	Solomon Islands
+sle	sl	Sierra Leone
+slv	sv	El Salvador
+smr	sm	San Marino
+som	so	Somalia
+spm	pm	St. Pierre & Miquelon
+srb	rs	Serbia
+ssd	ss	South Sudan
+stp	st	São Tomé & Príncipe
+sur	sr	Suriname
+svk	sk	Slovakia
+svn	si	Slovenia
+swe	se	Sweden
+swz	sz	Eswatini
+sxm	sx	Sint Maarten
+syc	sc	Seychelles
+syr	sy	Syria
+tca	tc	Turks & Caicos Islands
+tcd	td	Chad
+tgo	tg	Togo
+tha	th	Thailand
+tjk	tj	Tajikistan
+tkl	tk	Tokelau
+tkm	tm	Turkmenistan
+tls	tl	Timor-Leste
+ton	to	Tonga
+tto	tt	Trinidad & Tobago
+tun	tn	Tunisia
+tur	tr	Türkiye
+tuv	tv	Tuvalu
+twn	tw	Taiwan
+tza	tz	Tanzania
+uga	ug	Uganda
+ukr	ua	Ukraine
+umi	um	U.S. Outlying Islands
+ury	uy	Uruguay
+usa	us	United States
+uzb	uz	Uzbekistan
+vat	va	Vatican City
+vct	vc	St. Vincent & Grenadines
+ven	ve	Venezuela
+vgb	vg	British Virgin Islands
+vir	vi	U.S. Virgin Islands
+vnm	vn	Vietnam
+vut	vu	Vanuatu
+wlf	wf	Wallis & Futuna
+wsm	ws	Samoa
+yem	ye	Yemen
+zaf	za	South Africa
+zmb	zm	Zambia
+zwe	zw	Zimbabwe

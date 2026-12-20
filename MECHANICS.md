@@ -1908,7 +1908,7 @@ From the original's panel classes and texts.
   when the crawl is opened, it can be crawled again by its address, and the list-mode export
   still writes its row so the file lines up with the uploaded list.
 
-## Link Metrics and Majestic
+## Link Metrics, Majestic and Ahrefs
 
 The Link Metrics tab holds internal HTML pages and PDFs (and pages robots.txt blocks), with each link provider's
 metrics. Configuration › API Access › Majestic, off at first:
@@ -1926,3 +1926,20 @@ metrics. Configuration › API Access › Majestic, off at first:
 - Headings: "Majestic <metric> - <level>"; the status column says Success or why it failed.
 - Ours: the cost lines count index item units and anchor/topic requests a URL, best when every URL shares its
   subdomain and domain, worst when none does. `crawl --majestic` uses the saved metrics.
+
+Configuration › API Access › Ahrefs, off at first:
+
+- The user's own Ahrefs API key (version 3), entered or in `CRAWLCRAFT_AHREFS_KEY`, is sent as a Bearer token.
+  Connect asks limits-and-usage and shows the subscription and the units left for the key and the workspace.
+- Metrics are chosen at five levels: the exact URL, the URL over HTTP and HTTPS, its folder (prefix), its host with
+  its subdomains and its host alone. URL Rating is only at the first two, Domain Rating and Ahrefs Rank only at the
+  last two. At first: URL Rating, Backlinks, Referring Domains, Organic Traffic, Organic Cost and Organic Keywords of
+  the URL over HTTP and HTTPS. Options: Country Filter (none at first) and Volume Mode (Monthly or Average), which
+  change the traffic, keyword and cost numbers.
+- Each page is asked about as it's crawled, with one batch-analysis request for its levels; a host is asked about
+  once a crawl and shared by its pages. Top Organic Traffic By Country shows as "country -> traffic" pairs.
+- A refused key or used-up units stop the requests; too many requests wait a minute; a server error is tried again.
+- Headings: "Ahrefs <metric> - <level>"; the status column says Success or why it failed. `crawl --ahrefs` uses the
+  saved metrics.
+- Ours: one request a page rather than batches of up to 100 targets, so a page's answer comes as soon as it is
+  crawled; the cost lines count targets a URL, best when every URL shares its host, worst when none does.

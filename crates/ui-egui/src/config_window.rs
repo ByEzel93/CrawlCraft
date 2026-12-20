@@ -55,6 +55,7 @@ pub enum Page {
     SearchConsoleApi,
     PageSpeedApi,
     MajesticApi,
+    AhrefsApi,
     Ai,
     Authentication,
     StandardsAuth,
@@ -79,7 +80,7 @@ pub const TREE: &[(Page, &[Page])] = &[
     (P::UserAgent, &[]),
     (P::HttpHeader, &[]),
     (P::Custom, &[P::CustomSearch, P::CustomExtraction, P::LinkPositions, P::CustomJavaScript]),
-    (P::ApiAccess, &[P::AnalyticsApi, P::SearchConsoleApi, P::PageSpeedApi, P::MajesticApi, P::Ai]),
+    (P::ApiAccess, &[P::AnalyticsApi, P::SearchConsoleApi, P::PageSpeedApi, P::MajesticApi, P::AhrefsApi, P::Ai]),
     (P::Authentication, &[P::StandardsAuth, P::FormsAuth, P::Profiles]),
     (P::Segments, &[]),
     (P::CrawlAnalysis, &[]),
@@ -128,6 +129,7 @@ impl Page {
             P::SearchConsoleApi => "Google Search Console",
             P::PageSpeedApi => "PageSpeed",
             P::MajesticApi => "Majestic",
+            P::AhrefsApi => "Ahrefs",
             P::Ai => "AI",
             P::Authentication => "Authentication",
             P::StandardsAuth => "Standards Based",
@@ -190,6 +192,7 @@ impl Page {
             P::SearchConsoleApi => "Add the clicks, impressions and position each page had in Google's results. Results show in the Search Console tab.",
             P::PageSpeedApi => "Have Google's PageSpeed Insights API test the crawled pages. Results show in the PageSpeed tab.",
             P::MajesticApi => "Gather Majestic's link metrics for the crawled pages. They show in the Link Metrics tab.",
+            P::AhrefsApi => "Gather Ahrefs' link and search metrics for the crawled pages. They show in the Link Metrics tab.",
             P::Speed => "How many requests run at once, and how many a second at most.",
             P::UserAgent => "The user-agent sent with each request, and the one robots.txt is read for.",
             P::HttpHeader => "Extra headers sent with each request.",
@@ -220,6 +223,7 @@ impl Page {
             | P::SearchConsoleApi
             | P::PageSpeedApi
             | P::MajesticApi
+            | P::AhrefsApi
             | P::Ai => Editable::All,
             P::Preferences | P::Advanced => Editable::Some,
             _ => Editable::None,
@@ -327,6 +331,7 @@ impl Page {
             P::SearchConsoleApi => &["search_console"],
             P::PageSpeedApi => &["pagespeed"],
             P::MajesticApi => &["majestic"],
+            P::AhrefsApi => &["ahrefs"],
             P::Ai => &["ai"],
             P::Segments => &["segments"],
             P::Markdown => &["markdown"],
@@ -389,6 +394,7 @@ pub struct State {
     pub search_console: crate::google_search_console::State,
     pub pagespeed: crate::pagespeed::State,
     pub majestic: crate::majestic::State,
+    pub ahrefs: crate::ahrefs::State,
     pub robots: crate::robots_window::Editing,
     pub spelling: crate::spelling_window::State,
     /// The problems the Custom Search and Custom Extraction lists show, kept while each list is unchanged.
@@ -451,6 +457,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_ui.search_console = crate::google_search_console::State::new(shell.session.inspection_progress());
     shell.config_ui.pagespeed = Default::default();
     shell.config_ui.majestic = Default::default();
+    shell.config_ui.ahrefs = Default::default();
     shell.config_ui.robots = Default::default();
     shell.config_ui.spelling = Default::default();
     if let Some(parent) = page.parent() {

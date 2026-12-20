@@ -49,6 +49,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         Page::SearchConsoleApi => crate::google_search_console::page(ui, c, &mut st.search_console),
         Page::PageSpeedApi => crate::pagespeed::page(ui, c, &mut st.pagespeed),
         Page::MajesticApi => crate::majestic::page(ui, c, &mut st.majestic),
+        Page::AhrefsApi => crate::ahrefs::page(ui, c, &mut st.ahrefs),
         Page::Ai => crate::ai_panes::page(shell, ui),
         Page::StandardsAuth => crate::login_panes::standards(shell, ui),
         Page::FormsAuth => crate::login_panes::forms(shell, ui),

@@ -103,6 +103,14 @@ impl Kept {
 const MAX_OF_DOMAIN: usize = 180;
 const MAX_COOKIES: usize = 3000;
 
+/// Whether the rules of a `__Secure-` or `__Host-` name let the cookie be kept, as in browsers: both
+/// ask for `Secure` over https, `__Host-` also for no domain and the path `/`.
+fn prefix_allows(c: &Cookie, https: bool) -> bool {
+    let has = |prefix: &str| c.name.get(..prefix.len()).is_some_and(|p| p.eq_ignore_ascii_case(prefix));
+    let secure = https && c.secure;
+    (!has("__Secure-") || secure) && (!has("__Host-") || (secure && c.domain.is_empty() && c.path == "/"))
+}
+
 /// The longest name and value kept, in bytes.
 const MAX_BYTES: usize = 4096;
 
@@ -131,7 +139,10 @@ impl Jar {
     pub fn store(&mut self, url: &url::Url, headers: &[(String, String)], now: chrono::DateTime<chrono::Utc>) {
         let Some(host) = url.host_str().map(str::to_ascii_lowercase) else { return };
         let https = url.scheme() == "https";
-        for c in from_headers(headers).into_iter().filter(|c| !c.name.is_empty() && c.name.len() + c.value.len() <= MAX_BYTES && (https || !c.secure) && prefix_allows(c, https)) {
+        for c in from_headers(headers)
+            .into_iter()
+            .filter(|c| !c.name.is_empty() && c.name.len() + c.value.len() <= MAX_BYTES && (https || !c.secure) && prefix_allows(c, https))
+        {
             let attr = c.domain.trim_start_matches('.').to_ascii_lowercase();
             // A host that is a public suffix itself can set a cookie for itself alone.
             let host_only = attr.is_empty() || (attr == host && is_public_suffix(&attr));

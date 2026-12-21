@@ -176,9 +176,16 @@ pub fn file(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.{EXTENSION}"))
 }
 
-/// A new crawl id: the time, so ids sort by when the crawl began and don't repeat.
+/// A new crawl id: the time, so ids sort by when the crawl began. Asked again within the same
+/// millisecond, it is the next one, so ids don't repeat.
 pub fn new_id() -> String {
-    chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string()
+    static LAST: std::sync::Mutex<Option<chrono::NaiveDateTime>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let now = chrono::Local::now().naive_local();
+    // A clock put back (summer time) isn't followed until it catches up, or ids could repeat then.
+    let at = last.map_or(now, |l| now.max(l + chrono::Duration::milliseconds(1)));
+    *last = Some(at);
+    at.format("%Y%m%d-%H%M%S-%3f").to_string()
 }
 
 /// Whether `id` could name a file in the library (no folders, nothing hidden).
@@ -519,6 +526,12 @@ mod tests {
         assert_eq!(purge(&dir, 30, None, now), Ok(1), "once nobody shows it, it goes");
         assert!(!open_marker(&dir, "shown").exists() && !open_marker(&dir, "idle").exists(), "a deleted crawl leaves no marker");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ids_made_at_once_differ_and_sort_in_order() {
+        let ids: Vec<String> = (0..50).map(|_| new_id()).collect();
+        assert!(ids.windows(2).all(|w| w[0] < w[1]), "{ids:?}");
     }
 
     #[test]

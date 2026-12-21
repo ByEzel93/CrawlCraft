@@ -3827,3 +3827,65 @@ Moz Request Status	Moz İstek Durumu
 No Moz access token is set	Moz erişim belirteci girilmemiş
 There are no crawled pages to ask Moz about	Moz'a sorulacak taranmış sayfa yok
 Asking Moz: {}	Moz'a soruluyor: {}
+# --- Scheduling ---
+A configuration saved with File › Configuration › Save As...; the default one when empty.	Dosya › Yapılandırma › Farklı Kaydet... ile kaydedilmiş bir yapılandırma; boşsa varsayılan yapılandırma.
+A file of URLs, one a line, or a CSV export.	Her satırda bir URL olan bir dosya ya da bir CSV dışa aktarımı.
+A task that is off stays here but doesn't run.	Kapalı bir görev burada kalır ama çalışmaz.
+Auth Config	Kimlik Doğrulama Yapılandırması
+Auto Compare Crawls	Taramaları Otomatik Karşılaştır
+Clear the whole history of scheduled crawls?	Zamanlanmış taramaların tüm geçmişi temizlensin mi?
+Compares the crawl with the project's latest one.	Taramayı projenin en son taramasıyla karşılaştırır.
+Configure Task	Görevi Yapılandır
+Connected before the crawl starts.	Tarama başlamadan önce bağlanır.
+Copy Command	Komutu Kopyala
+Crawl Seed	Tarama Başlangıcı
+CrawlCraft can't send e-mail yet, so a scheduled crawl sends no notifications.	CrawlCraft henüz e-posta gönderemiyor, bu yüzden zamanlanmış bir tarama bildirim göndermez.
+Crawler Mode	Tarayıcı Modu
+Crawls without a window. Needed for exports and notifications.	Pencere açmadan tarar. Dışa aktarmalar ve bildirimler için gerekir.
+Date/Time	Tarih/Saat
+Delete the task {0}? It is taken out of the system's scheduler too.	{0} görevi silinsin mi? Sistemin zamanlayıcısından da çıkarılır.
+Disable	Kapat
+Duration	Süre
+Edit	Düzenle
+Email Addresses	E-posta Adresleri
+Enable	Aç
+Enabled	Açık
+End	Bitiş
+Exported to {0}	{0} konumuna dışa aktarıldı
+Headless Mode	Arka Plan Modu
+How the crawl starts: with or without a window, what it crawls and with which configuration.	Taramanın nasıl başladığı: pencereli ya da penceresiz, neyi ve hangi yapılandırmayla taradığı.
+Interval	Sıklık
+Keys are never saved, so a scheduled crawl uses an API only when its key is in its environment variable.	Anahtarlar hiç kaydedilmez; zamanlanmış bir tarama bir API'yi ancak anahtarı ortam değişkenindeyse kullanır.
+List Source	Liste Kaynağı
+New Task	Yeni Görev
+Next Run	Sonraki Çalışma
+No Scheduling History	Zamanlama Geçmişi Yok
+No reason given	Neden belirtilmedi
+Once	Bir Kez
+Project Name	Proje Adı
+Run Now	Şimdi Çalıştır
+Running	Çalışıyor
+Scheduled Tasks	Zamanlanmış Görevler
+Scheduling History	Zamanlama Geçmişi
+Sitemap URL	Site Haritası URL'si
+Task	Görev
+Task Name	Görev Adı
+The APIs connected before the crawl starts.	Tarama başlamadan önce bağlanan API'ler.
+The URL of the XML sitemap whose URLs are crawled.	URL'leri taranacak XML site haritasının URL'si.
+The URL the crawl starts at.	Taramanın başladığı URL.
+The crawl library project its crawls go in; made when missing.	Taramalarının gittiği tarama kitaplığı projesi; yoksa oluşturulur.
+The first run, and how often it runs after.	İlk çalışma ve sonrasında ne sıklıkla çalışacağı.
+The task's name and project, and when and how often it runs.	Görevin adı ve projesi, ne zaman ve ne sıklıkla çalıştığı.
+These options are only for headless crawls.	Bu seçenekler yalnızca arka plan taramaları içindir.
+Turn on headless mode	Arka plan modunu aç
+What a headless crawl writes when it is done, and where. Only headless crawls export.	Bir arka plan taraması bittiğinde neyi nereye yazdığı. Yalnızca arka plan taramaları dışa aktarır.
+Where list mode reads its URLs.	Liste modunun URL'lerini okuduğu yer.
+Who is sent an e-mail when a headless crawl is done.	Bir arka plan taraması bittiğinde kime e-posta gönderileceği.
+Who is sent the e-mail, with commas between them.	E-postanın gönderileceği kişiler, aralarında virgülle.
+Without a folder nothing is exported; the crawl is only saved in the crawl library.	Klasör yoksa hiçbir şey dışa aktarılmaz; tarama yalnızca tarama kitaplığına kaydedilir.
+{0} has started in a new window.	{0} yeni bir pencerede başladı.
+{0} has started running in the background. Its crawl goes in the crawl library.	{0} arka planda çalışmaya başladı. Taraması tarama kitaplığına gider.
+Duplicate Task	Görevi Çoğalt
+Hour	Saat
+Minute	Dakika
+Last Refreshed	Son Yenileme

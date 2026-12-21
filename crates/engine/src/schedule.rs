@@ -18,7 +18,7 @@ const HISTORY: &str = "history.json";
 const EXTENSION: &str = "json";
 /// How a task's start and the history's times are written.
 pub const TIME: &str = "%Y-%m-%d %H:%M";
-const STAMP: &str = "%Y-%m-%d %H:%M:%S";
+pub const STAMP: &str = "%Y-%m-%d %H:%M:%S";
 
 /// How often a task runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

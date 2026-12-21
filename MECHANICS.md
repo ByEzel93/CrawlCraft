@@ -224,9 +224,15 @@ and writes one CSV per supported tab, then prints the issues.
   to 49, Very Difficult under 30; Lorem Ipsum Placeholder; Soft 404 (a 200 page whose title or
   H1 says 404 / not found).
 - Images: Missing Image Title (an `<img>` without `title`).
-- Social: Open Graph and X card checks (missing, incomplete, duplicate title and description,
-  multiple, non-canonical og:url, relative image URL, outside `<head>`, cards written with
-  `property=`). The image size and status checks need the images fetched and are left out.
+- Social (from the original's class files): the filters look at four Open Graph tags (`og:url`, `og:title`,
+  `og:description`, `og:image`) and six card tags (`twitter:card`, `site`, `creator`, `title`,
+  `description`, `image`), named by `property` or `name`. Other tags, such as `og:type`, change nothing.
+  - Missing: none of the group's tags. Incomplete: some, but not each with content. A card isn't
+    incomplete when it has a `twitter:card` and all four Open Graph tags, which X falls back on.
+  - Multiple: one of the group's tags twice. Outside `<head>` and Using Property: any of the group's.
+  - Non-Canonical OG URL: `og:url`, resolved, isn't the page's first canonical. A page without a
+    canonical isn't listed.
+  - Relative: any `og:image` (or `twitter:image`) that isn't an absolute URL.
 
 ## Dashboard, AMP, bookmarks, social images, near duplicates
 

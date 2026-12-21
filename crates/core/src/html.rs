@@ -3,7 +3,7 @@
 //! It isn't a full HTML parser: it never builds a tree and tolerates broken markup.
 
 use crate::config::ContentArea;
-use crate::page::{LinkKind, LinkOrigin};
+use crate::page::{LinkKind, LinkOrigin, OG_TAGS, X_TAGS};
 
 /// One link or resource reference found in the page.
 #[derive(Clone, Debug, Default)]
@@ -821,6 +821,24 @@ fn srcset(attrs: &[(String, String)], out: &mut Scanned) {
     }
 }
 
+/// Notes an Open Graph or X Card tag, named by `property` or `name` alike.
+fn social_tag(attrs: &[(String, String)], content: &str, out: &mut Scanned, in_head: bool) {
+    let named = |by: &str| attr(attrs, by).map(|n| n.trim().to_ascii_lowercase());
+    let property = named("property");
+    let name = named("name").filter(|n| Some(n) != property.as_ref());
+    for (n, by_property) in property.map(|n| (n, true)).into_iter().chain(name.map(|n| (n, false))) {
+        if n.starts_with("og:") {
+            out.og_outside_head |= !in_head && OG_TAGS.contains(&n.as_str());
+            out.og.push((n, collapse(content)));
+        } else if n.starts_with("twitter:") {
+            let known = X_TAGS.contains(&n.as_str());
+            out.x_cards_outside_head |= !in_head && known;
+            out.x_cards_by_property |= by_property && known;
+            out.x_cards.push((n, collapse(content)));
+        }
+    }
+}
+
 fn meta(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
     let content = attr(attrs, "content").unwrap_or_default();
     if attr(attrs, "charset").is_some_and(|c| c.trim().eq_ignore_ascii_case("utf-8")) {
@@ -829,22 +847,11 @@ fn meta(attrs: &[(String, String)], out: &mut Scanned, in_head: bool) {
     if attr(attrs, "name").is_some_and(|n| n.trim().eq_ignore_ascii_case("viewport")) && content.replace(' ', "").contains("width=device-width") {
         out.amp.meta_viewport = true;
     }
-    if let Some(p) = attr(attrs, "property").map(|p| p.trim().to_ascii_lowercase()) {
-        if p.starts_with("og:") {
-            out.og.push((p, collapse(&content)));
-            out.og_outside_head |= !in_head;
-        } else if p.starts_with("twitter:") {
-            out.x_cards.push((p, collapse(&content)));
-            out.x_cards_by_property = true;
-            out.x_cards_outside_head |= !in_head;
-        }
+    if attr(attrs, "content").is_some() {
+        social_tag(attrs, &content, out, in_head);
     }
     if let Some(n) = attr(attrs, "name") {
         let n = n.trim().to_ascii_lowercase();
-        if n.starts_with("twitter:") {
-            out.x_cards.push((n.clone(), collapse(&content)));
-            out.x_cards_outside_head |= !in_head;
-        }
         match n.as_str() {
             "description" => {
                 out.meta_outside_head |= !in_head;

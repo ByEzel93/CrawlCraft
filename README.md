@@ -62,9 +62,9 @@ CrawlCraft crawls a website the way a search engine does and shows you what to f
 ## Download
 
 <p align="center">
-<a href="https://github.com/ByEzel93/CrawlCraft/releases/latest"><img src="docs/images/download/macos.svg" width="260" alt="Download for macOS: Apple silicon and Intel, .dmg"></a>
-<a href="https://github.com/ByEzel93/CrawlCraft/releases/latest"><img src="docs/images/download/windows.svg" width="260" alt="Download for Windows: 64-bit, .zip"></a>
-<a href="https://github.com/ByEzel93/CrawlCraft/releases/latest"><img src="docs/images/download/linux.svg" width="260" alt="Download for Linux: AppImage, .deb, .rpm or .tar.gz"></a>
+<a href="https://github.com/ByEzel93/CrawlCraft/releases/latest"><img src="docs/images/download/button-macos.svg" width="260" alt="Download for macOS: Apple silicon and Intel, .dmg"></a>
+<a href="https://github.com/ByEzel93/CrawlCraft/releases/latest"><img src="docs/images/download/button-windows.svg" width="260" alt="Download for Windows: 64-bit, .zip"></a>
+<a href="https://github.com/ByEzel93/CrawlCraft/releases/latest"><img src="docs/images/download/button-linux.svg" width="260" alt="Download for Linux: AppImage, .deb, .rpm or .tar.gz"></a>
 </p>
 
 <p align="center">Free, for Apple silicon and Intel Macs, 64-bit Windows and Linux on x86_64 or aarch64.</p>

@@ -229,10 +229,12 @@ pub enum LinkOrigin {
     Http,
     /// Nowhere in the page: the browser loaded it for a stylesheet or a script.
     Dynamic,
+    /// In an XML sitemap, in the entry of the page.
+    Sitemap,
 }
 
 impl LinkOrigin {
-    pub const ALL: [LinkOrigin; 5] = [LinkOrigin::Html, LinkOrigin::Rendered, LinkOrigin::Both, LinkOrigin::Dynamic, LinkOrigin::Http];
+    pub const ALL: [LinkOrigin; 6] = [LinkOrigin::Html, LinkOrigin::Rendered, LinkOrigin::Both, LinkOrigin::Dynamic, LinkOrigin::Http, LinkOrigin::Sitemap];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -241,6 +243,7 @@ impl LinkOrigin {
             LinkOrigin::Both => "HTML & Rendered HTML",
             LinkOrigin::Http => "HTTP",
             LinkOrigin::Dynamic => "Dynamically Loaded",
+            LinkOrigin::Sitemap => "Sitemap XML",
         }
     }
 }
@@ -308,6 +311,7 @@ impl LinkRecord {
             LinkKind::RelNext if self.origin == LinkOrigin::Http => "HTTP Rel Next",
             LinkKind::RelPrev if self.origin == LinkOrigin::Http => "HTTP Rel Prev",
             LinkKind::Hreflang if self.origin == LinkOrigin::Http => "HTTP Hreflang",
+            LinkKind::Hreflang if self.origin == LinkOrigin::Sitemap => "Sitemap Hreflang",
             kind => kind.label(),
         }
     }
@@ -351,7 +355,7 @@ pub fn by_origin<T>(list: &[T], from_header: usize) -> (&[T], &[T]) {
     list.split_at_checked(list.len().saturating_sub(from_header)).unwrap_or((list, &[]))
 }
 
-/// One hreflang annotation, of a `<link rel="alternate">` or the `Link` header.
+/// One hreflang annotation, of a `<link rel="alternate">`, the `Link` header or the page's entry in a sitemap.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Hreflang {
     pub code: String,
@@ -502,7 +506,11 @@ pub struct PageRecord {
     pub rel_next: Vec<String>,
     /// `<link rel="prev">` URLs, resolved.
     pub rel_prev: Vec<String>,
+    /// Those of the HTML, of the `Link` header, then of the sitemaps.
     pub hreflang: Vec<Hreflang>,
+    /// How many of them XML sitemaps named.
+    #[serde(default)]
+    pub sitemap_hreflang: usize,
     /// An hreflang link sat in `<body>`.
     pub hreflang_outside_head: bool,
     pub structured: StructuredData,
@@ -787,6 +795,7 @@ impl PageRecord {
             rel_next: Vec::new(),
             rel_prev: Vec::new(),
             hreflang: Vec::new(),
+            sitemap_hreflang: 0,
             hreflang_outside_head: false,
             structured: StructuredData::default(),
             empty_hrefs: 0,
@@ -829,6 +838,19 @@ impl PageRecord {
     /// The address other pages should use: the page's canonical, or its own when it has none.
     pub fn canonical_address(&self) -> &str {
         self.canonicals.first().unwrap_or(&self.address)
+    }
+
+    /// Its hreflang annotations by where they are: the HTML, the `Link` header and the sitemaps.
+    pub fn hreflang_by_origin(&self) -> [(&[Hreflang], LinkOrigin); 3] {
+        let (page, sitemap) = by_origin(&self.hreflang, self.sitemap_hreflang);
+        let (html, http) = by_origin(page, self.from_header.hreflang);
+        [(html, LinkOrigin::Html), (http, LinkOrigin::Http), (sitemap, LinkOrigin::Sitemap)]
+    }
+
+    /// Adds what sitemaps say of the page's language versions.
+    pub fn add_sitemap_hreflang(&mut self, more: &[Hreflang]) {
+        self.hreflang.extend_from_slice(more);
+        self.sitemap_hreflang += more.len();
     }
 
     /// The hreflang annotations that name the page itself, by its canonical or its own address.

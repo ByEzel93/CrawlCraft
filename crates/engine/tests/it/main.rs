@@ -2627,7 +2627,9 @@ fn serve_ai() -> String {
             } else if let Some(text) = asked["input"].as_str() {
                 ("200 OK", serde_json::json!({"data": [{"embedding": [text.len(), 1]}]}))
             } else {
-                let said = asked["messages"][0]["content"].as_str().unwrap_or_default();
+                let content = &asked["messages"][0]["content"];
+                // With a picture come a list of it and the words.
+                let said = content.as_str().or_else(|| content[0]["image_url"]["url"].as_str()).unwrap_or_default();
                 match said.contains("Broken") {
                     true => ("400 Bad Request", serde_json::json!({"error": {"message": "I can't"}})),
                     false => ("200 OK", serde_json::json!({"choices": [{"message": {"content": said.to_uppercase()}, "finish_reason": "stop"}]})),
@@ -2675,6 +2677,36 @@ fn prompts_run_on_every_page_before_the_crawl_ends() {
 
     let trial = crawlcraft_engine::ai::try_prompt(&c, &title, &format!("{base}/")).expect("a trial");
     assert_eq!((trial.sent.as_str(), trial.answer), ("Say\n\nHome", Answer::Text("SAY\n\nHOME".into())));
+}
+
+#[test]
+fn an_image_prompt_runs_on_images_alone_and_sends_the_picture() {
+    use crawlcraft_core::ai::{Answer, Content, Prompt, Provider};
+    use crawlcraft_core::config::Secret;
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><body><img src="/a.png"><img src="/b.png"></body></html>"#.into(),
+        "/a.png" => "GIF89a\x01\x01\x01\x01".into(),
+        _ => "<svg/>".into(),
+    });
+    let mut s = Session::default();
+    let mut c = s.config();
+    let mut alt = Prompt { name: "Alt".into(), text: "Describe".into(), ..Prompt::default() };
+    alt.run_on(Content::Image);
+    c.ai.prompts = vec![alt.clone()];
+    (c.ai.openai.enabled, c.ai.openai.per_minute, c.ai.openai.server) = (true, 6000, serve_ai());
+    c.apis.ai_keys.insert(Provider::OpenAi, Secret("good".into()));
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let of = |path: &str| s.with_data(|d| d.get(&format!("{base}{path}")).and_then(|r| r.ai.get("Alt").cloned()));
+    assert_eq!(of("/"), None, "a page is no image");
+    assert_eq!(of("/a.png"), Some(Answer::Text("DATA:IMAGE/GIF;BASE64,R0LGODLHAQEBAQ==".into())), "what the file is, not what its name says");
+    assert!(matches!(of("/b.png"), Some(Answer::Failed(why)) if why.starts_with("Only PNG")));
+
+    let trial = |path: &str| crawlcraft_engine::ai::try_prompt(&c, &alt, &format!("{base}{path}"));
+    let shown = trial("/a.png").expect("a trial");
+    assert_eq!((shown.sent.as_str(), shown.with_image), ("Describe", true));
+    assert!(trial("/").is_err_and(|why| why.ends_with("Image")));
 }
 
 #[test]

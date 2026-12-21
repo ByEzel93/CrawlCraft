@@ -2117,7 +2117,7 @@ Write its names in braces where they belong, such as {page_title}.	İçeriğin a
 Insert...	Ekle...
 Prefix	Önek
 Written in front of the content, for models that expect it. Optional.	Bekleyen modeller için içeriğin önüne yazılır. İsteğe bağlı.
-What is sent of each page.	Her sayfadan ne gönderileceği.
+What is sent of each URL.	Her URL'den ne gönderileceği.
 Run it only on pages in one segment.	Yalnızca bir segmentteki sayfalarda çalıştırın.
 All Pages	Tüm Sayfalar
 Extra Parameters	Ek Parametreler
@@ -2147,6 +2147,17 @@ Models Path	Model Listesi Yolu
 Sent instead of the API key. Those with a key or password aren't saved with a profile or a crawl.	API anahtarının yerine gönderilir. Anahtar ya da parola içerenler profille veya taramayla kaydedilmez.
 No API key is set	API anahtarı girilmemiş
 Missing on the page	Sayfada yok
+The image, and:	Görsel ve:
+Runs On	URL Türü
+PDF Content	PDF İçeriği
+Author	Yazar
+Subject	Konu
+The type of URLs to run the prompt on.	İstemin çalıştırılacağı URL türü.
+The prompt runs on another type of URLs	İstem başka türdeki URL'lerde çalışır
+The image couldn't be loaded	Görsel yüklenemedi
+Only PNG, JPEG, GIF and WebP images can be sent	Yalnızca PNG, JPEG, GIF ve WebP görseller gönderilebilir
+Turn on Store PDF in Configuration > Crawl > Extraction to send what PDFs say	PDF'lerin metnini göndermek için Yapılandırma > Tarama > Çıkarma'da PDF'yi Sakla seçeneğini açın
+Turn on Extract PDF Properties in Configuration > Crawl > Extraction to send them	Bunları göndermek için Yapılandırma > Tarama > Çıkarma'da PDF Özelliklerini Çıkar seçeneğini açın
 There is nothing to send	Gönderilecek bir şey yok
 The answer was cut off at the most tokens allowed	Cevap izin verilen en fazla token sayısında kesildi
 The answer is empty	Cevap boş
@@ -2191,8 +2202,8 @@ Connect	Bağlan
 Disconnect	Bağlantıyı Kes
 Connect anyway	Yine de bağlan
 Not connected: these prompts don't run during a crawl.	Bağlı değil: bu istemler tarama sırasında çalışmaz.
-Runs your prompts on each internal HTML page as it's crawled, on your own computer.	İstemlerinizi her dahili HTML sayfasında tarama sırasında, kendi bilgisayarınızda çalıştırır.
-Runs your prompts on each internal HTML page as it's crawled. The content they name is sent to {0}, which may charge for it.	İstemlerinizi her dahili HTML sayfasında tarama sırasında çalıştırır. İstemlerin adını verdiği içerik {0} hizmetine gönderilir ve ücretli olabilir.
+Runs your prompts on the internal pages, PDFs and images they are for as they're crawled, on your own computer.	İstemlerinizi, seçtiğiniz türdeki dahili sayfa, PDF ve görsellerde tarama sırasında, kendi bilgisayarınızda çalıştırır.
+Runs your prompts on the internal pages, PDFs and images they are for as they're crawled. The content they name is sent to {0}, which may charge for it.	İstemlerinizi, seçtiğiniz türdeki dahili sayfa, PDF ve görsellerde tarama sırasında çalıştırır. İstemlerin adını verdiği içerik {0} hizmetine gönderilir ve ücretli olabilir.
 Prefix (optional)	Önek (isteğe bağlı)
 Edit and Test	Düzenle ve Dene
 List the Models	Modelleri Listele

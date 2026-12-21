@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use crawlcraft_core::CrawlConfig;
-use crawlcraft_core::ai::{Answer, Connection, Extra, Kind, Prompt, Provider, Query, Target};
+use crawlcraft_core::ai::{Answer, Connection, Content, Extra, Kind, Prompt, Provider, Query, Target};
 use crawlcraft_core::snippets::SnippetKind;
 use crawlcraft_engine::ai::{Trial, connected, models, not_ready, try_prompt};
 use egui::{RichText, TextEdit, Ui};
@@ -116,9 +116,9 @@ fn account(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
         muted(
             ui,
             &match p {
-                Provider::Ollama => tr("Runs your prompts on each internal HTML page as it's crawled, on your own computer."),
+                Provider::Ollama => tr("Runs your prompts on the internal pages, PDFs and images they are for as they're crawled, on your own computer."),
                 _ => tr_args(
-                    "Runs your prompts on each internal HTML page as it's crawled. The content they name is sent to {0}, which may charge for it.",
+                    "Runs your prompts on the internal pages, PDFs and images they are for as they're crawled. The content they name is sent to {0}, which may charge for it.",
                     &[p.label()],
                 ),
             },
@@ -137,13 +137,14 @@ fn account(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
     });
 }
 
-/// The columns of the list of prompts: name, type, model, prompt, content.
-const HEADS: [&str; 5] = ["Name", "Type", "Model", "Prompt", "Content"];
-const NAME: f32 = 100.0;
-const TYPE: f32 = 92.0;
-const MODEL: f32 = 110.0;
-const TEXT_MIN: f32 = 120.0;
-const CONTENT: f32 = 92.0;
+/// The columns of the list of prompts: name, type, model, type of URLs, prompt, content.
+const HEADS: [&str; 6] = ["Name", "Type", "Model", "Runs On", "Prompt", "Content"];
+const NAME: f32 = 86.0;
+const TYPE: f32 = 84.0;
+const MODEL: f32 = 92.0;
+const RUNS_ON: f32 = 72.0;
+const TEXT_MIN: f32 = 96.0;
+const CONTENT: f32 = 84.0;
 const BUTTON: f32 = 24.0;
 
 fn prompts_part(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
@@ -194,11 +195,11 @@ fn prompts_part(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
 fn list(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider, known: &[Target]) -> Option<usize> {
     let mut remove = None;
     let gap = 6.0;
-    let fixed = NAME + TYPE + MODEL + CONTENT + 3.0 * BUTTON + 7.0 * gap;
+    let fixed = NAME + TYPE + MODEL + RUNS_ON + CONTENT + 3.0 * BUTTON + 8.0 * gap;
     let width = (ui.available_width() - fixed).max(TEXT_MIN);
     ui.spacing_mut().item_spacing.x = gap;
     ui.horizontal(|ui| {
-        for (head, w) in HEADS.into_iter().zip([NAME, TYPE, MODEL + gap + BUTTON, width, CONTENT]) {
+        for (head, w) in HEADS.into_iter().zip([NAME, TYPE, MODEL + gap + BUTTON, RUNS_ON, width, CONTENT]) {
             let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 18.0), egui::Sense::hover());
             ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, tr(head), Theme::bold(Theme::FONT_SMALL), Theme::c().text_muted);
         }
@@ -221,6 +222,10 @@ fn list(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider, known: &[
                 x.set(p, kind);
                 text(ui, &mut x.model, MODEL, "Model", "");
                 models_list(ui, st, c, &mut x);
+                let mut content = x.content;
+                let types = ui.allocate_ui(egui::vec2(RUNS_ON, BUTTON), |ui| combo(ui, "content", &mut content, &Content::ALL, Content::label, RUNS_ON));
+                types.response.on_hover_text(tr("The type of URLs to run the prompt on."));
+                x.run_on(content);
                 let hint = if x.kind == Kind::Embeddings { "Prefix (optional)" } else { "What to do with the content" };
                 ui.add_enabled_ui(x.kind != Kind::Moderation, |ui| text(ui, &mut x.text, width, hint, &tr(hint)));
                 ui.add_enabled_ui(!x.advanced, |ui| targets(ui, &mut x, known, CONTENT));
@@ -279,6 +284,7 @@ fn targets(ui: &mut Ui, x: &mut Prompt, known: &[Target], width: f32) {
     let chosen: Vec<String> = x.targets.iter().map(|t| tr(&t.label())).collect();
     let shown = if chosen.is_empty() { tr("None") } else { chosen.join(", ") };
     let button = ui.add_sized([width, BUTTON], egui::Button::new(RichText::new(&shown)).truncate()).on_hover_text(shown);
+    let known: Vec<Target> = known.iter().copied().filter(|t| x.can_send(*t)).collect();
     let items: Vec<(String, bool)> = known.iter().map(|t| (tr(&t.label()), x.targets.contains(t))).collect();
     if let Some(t) = crate::widgets::check_menu(&button, &items).and_then(|i| known.get(i)) {
         if x.targets.contains(t) {
@@ -307,6 +313,7 @@ fn what_to_send(ui: &mut Ui, x: &mut Prompt, known: &[Target]) {
         switch(ui, &mut x.advanced, &tr("Place the Content in the Prompt"), &tr("Write its names in braces where they belong, such as {page_title}."));
         if x.advanced {
             let insert = ui.button(tr("Insert..."));
+            let known: Vec<Target> = known.iter().copied().filter(|t| x.can_send(*t)).collect();
             crate::widgets::dropdown(&insert, |ui| {
                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                     for t in known {
@@ -324,7 +331,7 @@ fn what_to_send(ui: &mut Ui, x: &mut Prompt, known: &[Target]) {
         });
     }
     divider(ui);
-    field(ui, &tr("Content"), &tr("What is sent of each page."), |ui| targets(ui, x, known, 200.0));
+    field(ui, &tr("Content"), &tr("What is sent of each URL."), |ui| targets(ui, x, known, 200.0));
 }
 
 fn segment(ui: &mut Ui, x: &mut Prompt, segments: &[String]) {
@@ -427,6 +434,9 @@ fn trial(ui: &mut Ui, st: &mut State, c: &CrawlConfig, x: &Prompt, i: usize) {
                 }
             }
             egui::CollapsingHeader::new(tr("What was sent")).id_salt("sent").show(ui, |ui| {
+                if t.with_image {
+                    muted(ui, &tr("The image, and:"));
+                }
                 egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| muted(ui, &t.sent));
             });
         }

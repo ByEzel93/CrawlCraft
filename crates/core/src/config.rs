@@ -1174,7 +1174,8 @@ impl CrawlConfig {
             K::MetaRefresh | K::HttpRefresh => (self.crawl_meta_refresh, self.store_meta_refresh),
             K::MobileAlternate => (self.crawl_mobile_alternate, self.store_mobile_alternate),
             K::Uncrawlable => (false, self.store_uncrawlable),
-            K::Redirect | K::Sitemap => (true, true),
+            // The browser loads only the kinds of file that are crawled.
+            K::Redirect | K::Sitemap | K::Misc => (true, true),
         }
     }
 

@@ -123,6 +123,8 @@ pub enum LinkKind {
     Hreflang,
     /// Listed in an XML sitemap (queued only; no link record is kept).
     Sitemap,
+    /// A file only the browser asked for, as a stylesheet's background image; fonts have their own kind.
+    Misc,
 }
 
 impl LinkKind {
@@ -149,6 +151,7 @@ impl LinkKind {
             LinkKind::RelPrev => "HTML Rel Prev",
             LinkKind::Hreflang => "HTML Hreflang",
             LinkKind::Sitemap => "XML Sitemap",
+            LinkKind::Misc => "Misc",
         }
     }
 }
@@ -157,7 +160,7 @@ impl LinkKind {
     /// Whether the page loads the URL to show itself.
     pub fn is_resource(self) -> bool {
         use LinkKind as K;
-        matches!(self, K::Image | K::Css | K::Font | K::JavaScript | K::Video | K::Audio | K::Swf | K::Iframe)
+        matches!(self, K::Image | K::Css | K::Font | K::JavaScript | K::Video | K::Audio | K::Swf | K::Iframe | K::Misc)
     }
 }
 
@@ -216,10 +219,12 @@ pub enum LinkOrigin {
     Both,
     /// In the answer's status and headers.
     Http,
+    /// Nowhere in the page: the browser loaded it for a stylesheet or a script.
+    Dynamic,
 }
 
 impl LinkOrigin {
-    pub const ALL: [LinkOrigin; 4] = [LinkOrigin::Html, LinkOrigin::Rendered, LinkOrigin::Both, LinkOrigin::Http];
+    pub const ALL: [LinkOrigin; 5] = [LinkOrigin::Html, LinkOrigin::Rendered, LinkOrigin::Both, LinkOrigin::Dynamic, LinkOrigin::Http];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -227,8 +232,21 @@ impl LinkOrigin {
             LinkOrigin::Rendered => "Rendered HTML",
             LinkOrigin::Both => "HTML & Rendered HTML",
             LinkOrigin::Http => "HTTP",
+            LinkOrigin::Dynamic => "Dynamically Loaded",
         }
     }
+}
+
+/// How large an image is where a page uses it, as width and height in pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ShownSize {
+    /// What its `width` and `height` attributes say.
+    pub attributes: Option<(u32, u32)>,
+    /// The room it has in the rendered page.
+    pub display: Option<(u32, u32)>,
+    /// The file's own size, as the browser found it.
+    pub natural: Option<(u32, u32)>,
 }
 
 /// One link from a crawled page to another URL.
@@ -264,6 +282,9 @@ pub struct LinkRecord {
     /// Whether it leads to the crawled site; not known in crawls saved before this was kept.
     #[serde(default)]
     pub internal: Option<bool>,
+    /// Set for an image with known sizes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<Box<ShownSize>>,
 }
 
 impl LinkRecord {
@@ -302,6 +323,7 @@ impl LinkRecord {
             path_type: PathType::None,
             origin: if matches!(kind, LinkKind::Redirect | LinkKind::HttpRefresh) { LinkOrigin::Http } else { LinkOrigin::Html },
             internal: None,
+            shown: None,
         }
     }
 }

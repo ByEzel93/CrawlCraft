@@ -1,1 +1,6 @@
-Address,Content Type,Size (bytes),Status Code,Status,Alt Text,Inlinks
+﻿Address,Content Type,Size (bytes),Transferred (bytes),IMG Inlinks,Indexability,Indexability Status,Dimensions,Status Code,Status,Alt Text
+http://127.0.0.1:8932/good.png?a,image/png,22134,22134,1,Indexable,,1200x630,200,OK,large
+http://127.0.0.1:8932/good.png?c,image/png,22134,22134,1,Indexable,,1200x630,200,OK,picture
+http://127.0.0.1:8932/logo.svg,image/svg+xml,41,41,1,Indexable,,300x150,200,OK,logo
+http://127.0.0.1:8932/good.png?background,image/png,22134,22134,0,Indexable,,1200x630,200,OK,
+http://127.0.0.1:8932/good.png?b,image/png,22134,22134,0,Indexable,,1200x630,200,OK,

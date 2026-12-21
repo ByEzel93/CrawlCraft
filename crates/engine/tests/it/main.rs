@@ -1092,6 +1092,38 @@ fn a_rendered_page_tells_which_elements_are_small_or_hard_to_read() {
 
 #[test]
 #[ignore = "needs Chrome or Chromium"]
+fn a_rendered_page_tells_background_images_and_images_of_the_wrong_size() {
+    use crawlcraft_core::{FilterId, LinkOrigin, TabId, tabs};
+    // A GIF of 257 by 257 pixels and 8,000 bytes.
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><style>body { background: url(/background.png) }</style></head><body>
+            <img src="/large.png" style="width:20px;height:20px"><img src="/fits.png" width="257" height="257"></body></html>"#
+            .into(),
+        "/background.png" | "/large.png" | "/fits.png" => format!("GIF89a\x01\x01\x01\x01{}", "x".repeat(7_990)),
+        _ => String::new(),
+    });
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.render.mode = crawlcraft_core::Rendering::JavaScript;
+    c.render.screenshots = false;
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
+    let a = s.analysis();
+    s.with_data(|d| {
+        let shown = |f: FilterId| -> Vec<&str> {
+            let wanted = |r: &&crawlcraft_core::PageRecord| tabs::matches(TabId::Images, f, r, &a, &Default::default());
+            d.records.iter().filter(wanted).map(|r| r.address.trim_start_matches(&base)).collect()
+        };
+        assert_eq!(shown(FilterId::BackgroundImages), ["/background.png"]);
+        assert_eq!(shown(FilterId::WrongSizeImages), ["/large.png"]);
+        let link = d.links.iter().find(|l| l.to.ends_with("/background.png")).expect("kept");
+        assert_eq!(link.origin, LinkOrigin::Dynamic);
+    });
+}
+
+#[test]
+#[ignore = "needs Chrome or Chromium"]
 fn a_page_is_rendered_without_the_files_robots_txt_and_exclude_keep_out() {
     let base = serve_with(|path| {
         match path {

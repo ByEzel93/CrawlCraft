@@ -1117,7 +1117,7 @@ impl Column {
             }
             C::OgImage(fact) => fact.of(a.flags_of(&r.address).og_image),
             C::XImage(fact) => fact.of(a.flags_of(&r.address).x_image),
-            C::ImageDimensions => pixels(r.image_size),
+            C::ImageDimensions => pixels(r.image_size.or_else(|| a.images.get(&r.address)?.natural)),
             C::ReadingEase => r.audit.reading_ease.map(|s| format!("{s:.3}")).unwrap_or_default(),
             C::Transferred => r.transferred_bytes.map(|b| b.to_string()).unwrap_or_default(),
             C::TotalTransferred => r.page_weight.or(r.transferred_bytes).map(|b| b.to_string()).unwrap_or_default(),

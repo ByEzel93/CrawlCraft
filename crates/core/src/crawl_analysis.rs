@@ -22,16 +22,18 @@ pub enum Step {
     SearchConsole,
     Amp,
     Social,
+    Images,
 }
 
 impl Step {
-    pub const ALL: [Step; 12] = [
+    pub const ALL: [Step; 13] = [
         Step::LinkScore,
         Step::ResponseCodes,
         Step::Canonicals,
         Step::Pagination,
         Step::Hreflang,
         Step::Links,
+        Step::Images,
         Step::Content,
         Step::Sitemaps,
         Step::Analytics,
@@ -55,6 +57,7 @@ impl Step {
             Step::SearchConsole => TabId::SearchConsole.title(),
             Step::Amp => TabId::Amp.title(),
             Step::Social => TabId::Social.title(),
+            Step::Images => TabId::Images.title(),
         }
     }
 
@@ -72,6 +75,7 @@ impl Step {
             Step::SearchConsole => "Finds pages in Google's results that no page links to.",
             Step::Amp => "Finds AMP pages that fail, or that their main page doesn't name.",
             Step::Social => "Finds Open Graph and X Card images that fail, are too large, or have the wrong format or size.",
+            Step::Images => "Finds background images, and images much larger or smaller than they are shown.",
         }
     }
 
@@ -89,6 +93,7 @@ impl Step {
             (TabId::Analytics, F::OrphanUrls) => Step::Analytics,
             (TabId::SearchConsole, F::OrphanUrls) => Step::SearchConsole,
             (TabId::Amp, F::AmpNonOk | F::AmpMissingReturn) => Step::Amp,
+            (TabId::Images, F::BackgroundImages | F::WrongSizeImages) => Step::Images,
             (TabId::Social, F::NonOkOgImage | F::InvalidOgImage | F::OgImageOver5Mb | F::OgImageWrongSize) => Step::Social,
             (TabId::Social, F::NonOkXImage | F::InvalidXImage | F::XImageOver5Mb | F::XImageWrongSize) => Step::Social,
             _ => return None,

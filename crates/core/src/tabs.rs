@@ -305,7 +305,17 @@ impl TabId {
                 ]
             }
             TabId::Images => {
-                vec![F::All, F::ImageOverKb, F::MissingAltText, F::MissingAltAttribute, F::AltOverChars, F::MissingSizeAttributes, F::MissingImageTitle]
+                vec![
+                    F::All,
+                    F::ImageOverKb,
+                    F::MissingAltText,
+                    F::MissingAltAttribute,
+                    F::AltOverChars,
+                    F::BackgroundImages,
+                    F::WrongSizeImages,
+                    F::MissingSizeAttributes,
+                    F::MissingImageTitle,
+                ]
             }
             TabId::Canonicals => vec![
                 F::All,
@@ -709,6 +719,8 @@ pub enum FilterId {
     AltTextInH1,
     NonSequential,
     MissingImageTitle,
+    BackgroundImages,
+    WrongSizeImages,
     NonIndexableCanonical,
     MultipleConflicting,
     CanonicalRelative,
@@ -1054,6 +1066,8 @@ impl FilterId {
             F::AltTextInH1 => "Alt Text in H1".into(),
             F::NonSequential => "Non-Sequential".into(),
             F::MissingImageTitle => "Missing Image Title".into(),
+            F::BackgroundImages => "Background Images".into(),
+            F::WrongSizeImages => "Incorrectly Sized Images".into(),
             F::NonIndexableCanonical => "Non-Indexable Canonical".into(),
             F::MultipleConflicting => "Multiple Conflicting".into(),
             F::CanonicalRelative => "Canonical Is Relative".into(),
@@ -1362,6 +1376,12 @@ pub struct ImageInfo {
     pub missing_alt_text: bool,
     pub missing_size: bool,
     pub missing_title: bool,
+    /// A stylesheet or script shows it somewhere.
+    pub background: bool,
+    /// It would be a good deal lighter or heavier at the size it is shown somewhere.
+    pub wrong_size: bool,
+    /// Its size as the browser found it.
+    pub natural: Option<(u32, u32)>,
 }
 
 impl Analysis {
@@ -1434,12 +1454,18 @@ impl Analysis {
             a.pages += u32::from(r.internal && r.is_html() && r.status_code == 200);
         }
         a.count_links(links);
+        let judge_images = options.steps.contains(&Step::Images);
+        let image_files: HashMap<&str, &PageRecord> =
+            records.iter().filter(|r| judge_images && r.kind == ContentKind::Image).map(|r| (r.address.as_str(), r)).collect();
         let mut unique: HashMap<&str, std::collections::HashSet<&str>> = HashMap::new();
         for l in links.into_iter().filter(|l| l.kind != LinkKind::Uncrawlable) {
             let e = a.inlinks.entry(l.to.clone()).or_default();
             e.0 += 1;
             if unique.entry(l.to.as_str()).or_default().insert(l.from.as_str()) {
                 e.1 += 1;
+            }
+            if judge_images && l.kind == LinkKind::Misc && l.origin == LinkOrigin::Dynamic {
+                a.images.entry(l.to.clone()).or_default().background = true;
             }
             if l.kind == LinkKind::Image {
                 let info = a.images.entry(l.to.clone()).or_default();
@@ -1458,6 +1484,12 @@ impl Analysis {
                 }
                 if !l.has_size_attrs {
                     info.missing_size = true;
+                }
+                if let Some(shown) = &l.shown {
+                    info.natural = info.natural.or(shown.natural);
+                    if judge_images && !info.wrong_size {
+                        info.wrong_size = image_files.get(l.to.as_str()).is_some_and(|r| crate::image_size::is_wrong(r, l));
+                    }
                 }
             }
         }
@@ -1965,6 +1997,7 @@ fn text_element(f: FilterId, values: &[String], counts: &HashMap<String, usize>,
 fn image(f: FilterId, r: &PageRecord, a: &Analysis, t: &Thresholds) -> bool {
     use FilterId as F;
     let info = a.images.get(&r.address);
+    let ok = (200..300).contains(&r.status_code);
     match f {
         F::ImageOverKb => r.size_bytes > t.image_over_kb * 1024,
         F::MissingAltText => info.is_some_and(|i| i.missing_alt_text),
@@ -1972,6 +2005,8 @@ fn image(f: FilterId, r: &PageRecord, a: &Analysis, t: &Thresholds) -> bool {
         F::AltOverChars => info.and_then(|i| i.alt.as_ref()).is_some_and(|s| s.chars().count() > t.alt_over_chars),
         F::MissingSizeAttributes => info.is_some_and(|i| i.missing_size),
         F::MissingImageTitle => info.is_some_and(|i| i.missing_title),
+        F::BackgroundImages => ok && info.is_some_and(|i| i.background),
+        F::WrongSizeImages => ok && info.is_some_and(|i| i.wrong_size),
         _ => false,
     }
 }
@@ -2618,5 +2653,44 @@ mod tests {
         let a = Analysis::compute(&[], &[], &SitemapInfo::default());
         assert!(matches(TabId::PageTitles, FilterId::OverChars, &long, &a, &t));
         assert!(!matches(TabId::PageTitles, FilterId::OverChars, &short, &a, &t));
+    }
+
+    #[test]
+    fn images_are_judged_by_where_they_come_from_and_how_large_they_are_shown() {
+        use crate::page::ShownSize;
+        let image = |name: &str| {
+            let mut r = page(&format!("https://a.test/{name}"), "");
+            (r.kind, r.status_code, r.size_bytes, r.image_size) = (ContentKind::Image, 200, 10_000, Some((100, 100)));
+            r
+        };
+        let mut gone = image("gone.png");
+        gone.status_code = 404;
+        let records = [image("background.png"), image("large.png"), image("close.png"), image("stretched.png"), image("unknown.png"), gone];
+        let used = |name: &str, display| LinkRecord {
+            shown: Some(Box::new(ShownSize { display, ..Default::default() })),
+            ..LinkRecord::declared("https://a.test/", &format!("https://a.test/{name}"), LinkKind::Image)
+        };
+        let loaded = |name: &str| LinkRecord {
+            origin: LinkOrigin::Dynamic,
+            ..LinkRecord::declared("https://a.test/", &format!("https://a.test/{name}"), LinkKind::Misc)
+        };
+        let links = [
+            loaded("background.png"),
+            loaded("gone.png"),
+            // Fine on one page, twice as wide and high as needed on another.
+            used("large.png", Some((100, 100))),
+            used("large.png", Some((50, 50))),
+            used("close.png", Some((90, 90))),
+            used("stretched.png", Some((200, 200))),
+            used("unknown.png", None),
+        ];
+        let a = Analysis::compute(&records, &links, &Default::default());
+        let shown = |f| -> Vec<&str> {
+            let wanted = |r: &&PageRecord| matches(TabId::Images, f, r, &a, &Thresholds::default());
+            records.iter().filter(wanted).map(|r| r.address.trim_start_matches("https://a.test/")).collect()
+        };
+        assert_eq!(shown(FilterId::BackgroundImages), ["background.png"]);
+        assert_eq!(shown(FilterId::WrongSizeImages), ["large.png", "stretched.png"]);
+        assert!(shown(FilterId::MissingAltAttribute).iter().all(|n| *n != "background.png"), "no img tag, so no alt text to miss");
     }
 }

@@ -1,3 +1,2 @@
-Address,Occurrences,Language,HTML hreflang 1,HTML hreflang 1 URL,HTML hreflang 2,HTML hreflang 2 URL,Indexability,Indexability Status
-http://127.0.0.1:8954/,0,,,,,,Indexable,
-http://127.0.0.1:8954/iletisim,0,,,,,,Indexable,
+﻿Address,Title 1,Occurrences,Language,HTML hreflang 1,HTML hreflang 1 URL,HTTP hreflang 1,HTTP hreflang 1 URL,Indexability,Indexability Status
+http://127.0.0.1:8932/,Images,0,,,,,,Indexable,

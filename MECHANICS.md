@@ -150,9 +150,9 @@ order estimated). CrawlCraft uses these pairs for every filter it has:
 | Issue | Low | URL: Multiple Slashes, Contains Space, Broken Bookmark; Images: Missing Alt Text, Missing Alt Attribute; Social: images that fail, are relative or too large, tags outside the head |
 | Warning | High | Response Codes, Internal: Blocked by robots.txt, Blocked Resource; Directives: Noindex, Nofollow, None; Canonicals: Canonicalised; Content: Lorem Ipsum, Soft 404; Validation: elements before or not meant for the head |
 | Warning | Medium | Response Codes: Internal Redirect Chain, External Blocked Resource; H1: Multiple; Canonicals: Missing, Unlinked; Content: Near Duplicates, Semantically Similar; Directives: Unavailable After |
-| Warning | Low | Response Codes: Internal Redirection (3xx, Meta Refresh, HTTP Refresh), External No Response, Client Error, Server Error; Directives: Nosnippet, NoImageIndex, NoODP, NoYDIR, NoTranslate; Canonicals: Multiple, relative; Content: Low Relevance Content; H2: Missing, Multiple; Security: missing HSTS, CSP, X-Content-Type-Options, X-Frame-Options, secure Referrer-Policy; URL: Non ASCII, Uppercase, Parameters, Repetitive Path |
+| Warning | Low | Images: Background Images; Response Codes: Internal Redirection (3xx, Meta Refresh, HTTP Refresh), External No Response, Client Error, Server Error; Directives: Nosnippet, NoImageIndex, NoODP, NoYDIR, NoTranslate; Canonicals: Multiple, relative; Content: Low Relevance Content; H2: Missing, Multiple; Security: missing HSTS, CSP, X-Content-Type-Options, X-Frame-Options, secure Referrer-Policy; URL: Non ASCII, Uppercase, Parameters, Repetitive Path |
 | Opportunity | Medium | Page Titles: Duplicate, Over/Below characters, Over/Below pixels; Content: Low Content Pages; Images: Over 100 KB |
-| Opportunity | Low | Page Titles: Same as H1; Meta Description: Missing, Duplicate, Over/Below characters, Over/Below pixels; H1, H2: Duplicate, Over characters; Images: Alt Text Over characters, Missing Size Attributes; URL: Underscores, Over characters; Structured Data: Rich Result warnings |
+| Opportunity | Low | Page Titles: Same as H1; Meta Description: Missing, Duplicate, Over/Below characters, Over/Below pixels; H1, H2: Duplicate, Over characters; Images: Alt Text Over characters, Missing Size Attributes, Incorrectly Sized Images; URL: Underscores, Over characters; Structured Data: Rich Result warnings |
 
 The other tabs use the same table, read row by row from the jar on 2026-12-20. Accessibility has one issue for each WCAG
 level; the original has one for each rule (#445).
@@ -238,7 +238,19 @@ and writes one CSV per supported tab, then prints the issues.
     else is. Invalid: its content type isn't JPG, PNG or WebP. Over 5MB: more than 5,242,880 bytes. Incorrect
     Size or Ratio: narrower than 1200 or lower than 630 pixels, or its ratio more than 5% away from 1.91.
   - Size, Dimensions and Ratio columns show the first image. The pixels are read from the start of a PNG, GIF,
-    JPEG or WebP file with a 2xx answer, while Social Meta Tags is on; the Images tab shows them as Dimensions.
+    JPEG or WebP file with a 2xx answer; the Images tab shows them as Dimensions.
+- **Images, only with JavaScript rendering** (from the original's class files; filled by the crawl analysis
+  step Images, for images that answered 2xx):
+  - Dynamically Loaded is the link origin of a file the browser loaded whose address no link of the page
+    names; its type is Font for a font and Misc for others. Ours keeps those of images, stylesheets,
+    scripts, fonts and media, and crawls them. Left out are data a script asked for, which the original
+    lists too, and where a named address redirects to.
+  - Background Images: some link to it is of that origin.
+  - Incorrectly Sized Images: somewhere the file would differ by more than 4,096 bytes, larger or smaller,
+    if it shrank or grew with its area to the room its element has. That room is the element's inner width
+    and height; a hidden image has none, so all of it counts. An image named in `srcset` or by a `<source>`
+    gets the size of its `<img>`. When the file's own pixels can't be read (SVG, AVIF), the browser's are taken.
+  - The Image Details tab and the export show the sizes and the savings, negative for a stretched image.
 
 ## Dashboard, AMP, bookmarks, social images, near duplicates
 
@@ -1020,13 +1032,15 @@ when a Retry-After is over two minutes (on).
 
 - Read in the original's jar (notes in `rea-notes/bulk-export-and-links.md`). Columns: Type, From, To, Anchor
   Text, Alt Text, Title, Follow, Target, Rel, Status Code, Status, Link Crawlability, Path Type, Link Path,
-  Link Position, Link Origin, Size, Transferred.
+  Link Position, Link Origin, Size, Transferred. The Image Details tab has its own (class files): From, To, Alt
+  Text, Title, Real Dimensions, Dimensions in Attributes, Display Dimensions, Potential Savings, Path Type,
+  Link Path, Link Position, Link Origin, Size, Transferred.
 - **Path Type** is how the address is written: Absolute (`scheme://`), Protocol-Relative (`//`),
   Root-Relative (`/`), else Path-Relative. N/A for links that aren't read from an element.
 - **Link Crawlability:** Uncrawlable for an address a click leads to that isn't in an `<a href>`.
-- **Link Origin:** HTML, Rendered HTML, both, or HTTP for redirects. In JavaScript mode the served and the
+- **Link Origin:** HTML, Rendered HTML, both, Dynamically Loaded, or HTTP for redirects. In JavaScript mode the served and the
   rendered links are paired one to one by kind and address. Links only in the served page are listed and
-  crawled too. The original also tells resources the browser loads by itself; we don't yet.
+  crawled too. Dynamically Loaded is told under Images above.
 - **Filters:** a link type, a link origin, and Show Links: Internal, External, Follow, Nofollow, Self
   Referencing. A link in any unticked group is hidden.
 - **Anchors view** (inlinks and outlinks): hyperlinks by anchor text, or by the image's alt text when there is
@@ -1249,7 +1263,8 @@ crawling. Source: jar (`seo.spider.config.CrawlAnalysisConfig`, the filter list
 | Sitemaps | URLs in, not in and in multiple sitemaps, Orphan URLs, Non-Indexable URLs in Sitemap |
 | Analytics | Orphan URLs |
 | AMP | Non-200 Response, Missing Non-AMP Return Link |
-| Social | Non-200 and over 5MB images, for Open Graph and X Cards |
+| Social | Non-200, invalid, over 5MB and incorrectly sized images, for Open Graph and X Cards |
+| Images | Background Images, Incorrectly Sized Images |
 
 **Link Score**
 1. Links that count: hyperlinks, canonicals and redirects between two internal URLs, never a page's

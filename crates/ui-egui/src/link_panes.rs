@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crawlcraft_core::{LinkKind, LinkOrigin};
-use crawlcraft_engine::{LINK_HEADERS, LinkGroup, LinkRow, LinkTable, LinkView, links};
+use crawlcraft_engine::{LinkGroup, LinkRow, LinkTable, LinkView, links};
 use egui::{self, Rect, Ui, pos2};
 
 use crate::details::{Rows, TextRows, arranged, link_table, table_of};
@@ -45,10 +45,11 @@ pub fn by_anchor(shell: &Shell, tab: DetailTab) -> bool {
 }
 
 /// A cell in the interface language: the page's own texts stay as they are.
-pub fn cell(l: &LinkRow, col: usize) -> String {
-    let text = l.cell(col);
-    match LINK_HEADERS.get(col) {
-        Some(&("Type" | "Follow" | "Status" | "Link Crawlability" | "Path Type" | "Link Origin")) if !text.is_empty() => tr(text),
+pub fn cell(l: &LinkRow, table: LinkTable, col: usize) -> String {
+    let name = table.headers().get(col).copied().unwrap_or_default();
+    let text = l.named(name);
+    match name {
+        "Type" | "Follow" | "Status" | "Link Crawlability" | "Path Type" | "Link Origin" if !text.is_empty() => tr(text),
         _ => text.to_string(),
     }
 }
@@ -113,7 +114,7 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui, table: LinkTable) {
 }
 
 /// The kinds of link that can lead to a page, with those most asked for first.
-const INLINK_KINDS: [LinkKind; 18] = [
+const INLINK_KINDS: [LinkKind; 19] = [
     LinkKind::Hyperlink,
     LinkKind::Uncrawlable,
     LinkKind::Image,
@@ -123,6 +124,7 @@ const INLINK_KINDS: [LinkKind; 18] = [
     LinkKind::Video,
     LinkKind::Audio,
     LinkKind::Swf,
+    LinkKind::Misc,
     LinkKind::Iframe,
     LinkKind::Canonical,
     LinkKind::RelNext,
@@ -160,9 +162,9 @@ fn rows(shell: &mut Shell, table: LinkTable, urls: &[String], anchor: Option<&st
             None => links::rows(d, table, urls, &view, limit),
         };
         if searching {
-            all.retain(|l| search.wants(|c| cell(l, c)));
+            all.retain(|l| search.wants(|c| cell(l, table, c)));
         }
-        widgets::sort_by_column(&mut all, sort, cell);
+        widgets::sort_by_column(&mut all, sort, |l, c| cell(l, table, c));
         all.truncate(SHOWN);
         all
     });
@@ -202,7 +204,7 @@ pub fn body(shell: &mut Shell, ui: &mut Ui, table: LinkTable) -> usize {
     let urls = shell.selected_urls();
     if !(shell.links.view(table).by_anchor && has_anchors(table)) {
         let links = rows(shell, table, &urls, None);
-        let rows = Rows::Links(links.clone());
+        let rows = Rows::Links(links.clone(), table);
         if table != LinkTable::Images {
             return table_of(shell, ui, &rows, true);
         }
@@ -232,7 +234,7 @@ pub fn body(shell: &mut Shell, ui: &mut Ui, table: LinkTable) -> usize {
     let shown = widgets::elide(ui.painter(), title, bar.width() - 16.0);
     ui.painter().text(pos2(bar.left() + 8.0, bar.center().y), egui::Align2::LEFT_CENTER, shown, Theme::bold(Theme::FONT), Theme::c().text);
     if let Some(text) = chosen {
-        let rows = Rows::Links(rows(shell, table, &urls, Some(&text)));
+        let rows = Rows::Links(rows(shell, table, &urls, Some(&text)), table);
         let mut below = part(ui, Rect::from_min_max(pos2(full.left(), bar.bottom()), full.max));
         // The table draws with the shell's lower state, so this one's takes its place meanwhile.
         swap(shell);

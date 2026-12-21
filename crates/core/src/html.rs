@@ -3,7 +3,7 @@
 //! It isn't a full HTML parser: it never builds a tree and tolerates broken markup.
 
 use crate::config::ContentArea;
-use crate::page::{LinkKind, LinkOrigin, OG_TAGS, X_TAGS};
+use crate::page::{LinkKind, LinkOrigin, OG_TAGS, ShownSize, X_TAGS};
 
 /// One link or resource reference found in the page.
 #[derive(Clone, Debug, Default)]
@@ -30,6 +30,8 @@ pub struct ScannedLink {
     pub rel: String,
     /// Set when the served page is compared with the rendered one.
     pub origin: LinkOrigin,
+    /// An image's size by its attributes, and in the rendered page.
+    pub shown: Option<Box<ShownSize>>,
 }
 
 /// Names the page area a link path is in.
@@ -711,9 +713,20 @@ fn open(name: &str, attrs: &[(String, String)], cap: &mut Captures, out: &mut Sc
                 if src.trim_start().starts_with("//") {
                     out.protocol_relative += 1;
                 }
-                let has_size_attrs = attr(attrs, "width").is_some() && attr(attrs, "height").is_some();
+                let (width, height) = (attr(attrs, "width"), attr(attrs, "height"));
+                let has_size_attrs = width.is_some() && height.is_some();
+                let attributes = width.as_deref().and_then(pixels).zip(height.as_deref().and_then(pixels));
+                let shown = attributes.is_some().then(|| Box::new(ShownSize { attributes, ..ShownSize::default() }));
                 let has_title = attr(attrs, "title").is_some_and(|t| !t.trim().is_empty());
-                out.links.push(ScannedLink { href: src, alt, has_size_attrs, has_title, kind: LinkKindSlot(Some(LinkKind::Image)), ..ScannedLink::default() });
+                out.links.push(ScannedLink {
+                    href: src,
+                    alt,
+                    has_size_attrs,
+                    has_title,
+                    shown,
+                    kind: LinkKindSlot(Some(LinkKind::Image)),
+                    ..ScannedLink::default()
+                });
             }
             srcset(attrs, out);
         }
@@ -811,6 +824,13 @@ pub fn is_mobile_media(media: &str) -> bool {
     let widest = m.split_once("max-width").map(|(_, rest)| rest.trim_start_matches([':', ' ']));
     let pixels = widest.and_then(|w| w.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse::<u32>().ok());
     m.contains("screen") && pixels.is_some_and(|p| p <= 640)
+}
+
+/// The pixels a `width` or `height` attribute gives: its leading digits, unless it is a share of the page.
+fn pixels(value: &str) -> Option<u32> {
+    let v = value.trim();
+    let digits = v.split(|c: char| !c.is_ascii_digit()).next()?;
+    digits.parse().ok().filter(|_| !v.ends_with('%'))
 }
 
 /// The images an `<img>` or `<source>` lists in `srcset`.

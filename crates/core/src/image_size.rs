@@ -1,4 +1,7 @@
-//! The width and height of an image, from the first bytes of its file: PNG, GIF, JPEG and WebP.
+//! The width and height of an image, from the first bytes of its file (PNG, GIF, JPEG and WebP),
+//! and what its file would weigh at the size a page shows it.
+
+use crate::page::{LinkRecord, PageRecord};
 
 /// The pixels across and down; `None` for other formats, damaged files and an empty image.
 pub fn read(file: &[u8]) -> Option<(u32, u32)> {
@@ -55,6 +58,23 @@ fn webp(file: &[u8]) -> Option<(u32, u32)> {
         b"VP8X" => Some((little(file, 24, 3)? + 1, little(file, 27, 3)? + 1)),
         _ => None,
     }
+}
+
+/// The smallest difference in bytes, larger or smaller, that makes an image's size wrong.
+const WORTH: u64 = 4096;
+
+/// The bytes the image `r` would lose at the size the link `l` shows it, if its file shrank as its area
+/// does; negative when it is stretched. `None` when either size isn't known.
+pub fn savings(r: &PageRecord, l: &LinkRecord) -> Option<i64> {
+    let shown = l.shown.as_ref()?;
+    let area = |(w, h): (u32, u32)| f64::from(w) * f64::from(h);
+    let (real, display) = (area(r.image_size.or(shown.natural)?), area(shown.display?));
+    (real > 0.0).then(|| r.size_bytes as i64 - (r.size_bytes as f64 * display / real).round() as i64)
+}
+
+/// Whether the image `r` has a good deal more or fewer pixels than the link `l` shows.
+pub fn is_wrong(r: &PageRecord, l: &LinkRecord) -> bool {
+    savings(r, l).is_some_and(|s| s.unsigned_abs() > WORTH)
 }
 
 #[cfg(test)]

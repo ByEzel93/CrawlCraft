@@ -735,14 +735,15 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
             shell.message = Some((tr("The default configuration was cleared."), false));
         }
         A::BulkExport(b) => {
-            let path = shell.export_path(&b.id().replace('.', "_"), if b.is_folder() { "" } else { "csv" });
-            shell.run(Command::ExportBulk(b, path));
+            let name = b.id().replace('.', "_");
+            let path = if b.is_folder() { shell.export_path(&name, "") } else { shell.table_path(&name) };
+            shell.run(Command::ExportBulk(b, path, shell.app.export_format));
         }
-        A::ExportTab(tab) => shell.run(Command::ExportCsv { tab, filter: FilterId::All, path: shell.export_path(&format!("{}_all", tab.id()), "csv") }),
+        A::ExportTab(tab) => shell.run(Command::ExportCsv { tab, filter: FilterId::All, path: shell.table_path(&format!("{}_all", tab.id())) }),
         A::MultiExport => crate::multi_window::open(shell),
-        A::CrawlOverview => shell.run(Command::ExportOverview(shell.export_path("crawl_overview", "csv"))),
-        A::IssuesOverview => shell.run(Command::ExportIssues(shell.export_path("issues_overview", "csv"))),
-        A::Report(r) => shell.run(Command::ExportReport(r, shell.export_path(r.id(), "csv"))),
+        A::CrawlOverview => shell.run(Command::ExportOverview(shell.table_path("crawl_overview"))),
+        A::IssuesOverview => shell.run(Command::ExportIssues(shell.table_path("issues_overview"))),
+        A::Report(r) => shell.run(Command::ExportReport(r, shell.table_path(r.id()))),
         A::XmlSitemap => crate::sitemap_window::open(shell, false, Default::default()),
         A::ContentClusters => crate::cluster_window::open(shell),
         A::Analyse => shell.run(Command::Analyse),

@@ -62,7 +62,7 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     let tip = if ready { "Export the rows shown to a CSV file in Downloads" } else { "No item selected" };
     if widgets::light_button(ui, &tr("Export"), 94.5, Glyph::Upload, ready).on_hover_text(tr(tip)).clicked() {
         let table = Table { headers: s.columns().0.iter().map(|h| (*h).to_string()).collect(), rows: s.found.as_ref().clone() };
-        let path = shell.export_path("pagespeed_details", "csv");
+        let path = shell.table_path("pagespeed_details");
         shell.run(Command::ExportTable { table, path });
     }
 }

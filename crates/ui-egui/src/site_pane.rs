@@ -106,7 +106,7 @@ fn export(shell: &mut Shell, ui: &mut Ui, sheet: Sheet, enabled: bool) {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let button = light_button(ui, &tr("Export"), 94.5, Glyph::Upload, enabled);
         if button.on_hover_text(tr("Export this table to a CSV file in Downloads")).clicked() {
-            let path = shell.export_path(&sheet.id(), "csv");
+            let path = shell.table_path(&sheet.id());
             shell.run(Command::ExportStructure(sheet, path));
         }
     });

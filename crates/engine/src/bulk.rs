@@ -20,6 +20,7 @@ use crate::links::{LinkRow, is_internal};
 use crate::overview::FilterCounts;
 use crate::reports::{self, Report, Table};
 use crate::session::{CrawlData, write_whole};
+use crate::sheet::{self, Dest};
 
 /// What [`Bulk::Pages`] writes of each page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -330,16 +331,16 @@ impl Bulk {
         }
     }
 
-    /// Writes it to `path` (see [`Bulk::is_folder`]); returns how many rows or files.
-    pub fn write(self, c: &Crawl<'_>, path: &Path) -> Result<usize, String> {
+    /// Writes it to `to` (see [`Bulk::is_folder`]); returns how many rows or files.
+    pub(crate) fn write(self, c: &Crawl<'_>, to: Dest<'_>) -> Result<usize, String> {
         match self {
-            Bulk::Pages(what) => pages(c, what, path),
-            Bulk::Issues(kind) => issue_files(c, kind, path),
+            Bulk::Pages(what) => pages(c, what, to.path),
+            Bulk::Issues(kind) => issue_files(c, kind, to),
             _ => match self.rule(c) {
-                Some(rule) => link_rows(c, &rule, path),
-                None => reports::csv(&self.table(c), path),
+                Some(rule) => link_rows(c, &rule, to),
+                None => reports::write(&self.table(c), to),
             }
-            .map_err(|e| format!("Couldn't write {}: {e}", path.display())),
+            .map_err(|e| format!("Couldn't write {}: {e}", to.path.display())),
         }
     }
 
@@ -518,7 +519,7 @@ impl Crawl<'_> {
 }
 
 /// Writes the links of `rule`, page by page in crawl order.
-fn link_rows(c: &Crawl<'_>, rule: &Rule<'_>, path: &Path) -> std::io::Result<usize> {
+fn link_rows(c: &Crawl<'_>, rule: &Rule<'_>, to: Dest<'_>) -> std::io::Result<usize> {
     let d = c.data;
     let end = |l: &LinkRecord| if rule.inlinks { l.to.clone() } else { l.from.clone() };
     let wanted: Option<HashSet<&str>> =
@@ -530,7 +531,7 @@ fn link_rows(c: &Crawl<'_>, rule: &Rule<'_>, path: &Path) -> std::io::Result<usi
         let row = LinkRow::new(d, l);
         columns.iter().map(|name| c.link_cell(&row, name)).collect::<Vec<_>>()
     });
-    reports::csv_rows(&columns, rows, path)
+    sheet::write(to, &columns, rows)
 }
 
 /// The form addresses that aren't secure, read again from the kept source.
@@ -706,18 +707,20 @@ fn page_file(what: PageFile, source: &str, r: &PageRecord, area: &ContentArea, o
     }
 }
 
-/// Writes the pages of every issue found, a file for each, and a list of the issues.
-fn issue_files(c: &Crawl<'_>, kind: Option<IssueKind>, folder: &Path) -> Result<usize, String> {
-    new_folder(folder, c.replace)?;
+/// Writes the pages of every issue found, a file or sheet for each, and a list of the issues.
+fn issue_files(c: &Crawl<'_>, kind: Option<IssueKind>, to: Dest<'_>) -> Result<usize, String> {
+    if to.book.is_none() {
+        new_folder(to.path, c.replace)?;
+    }
     let th = &c.config.thresholds;
     let mut found = issues::list(c.counts, c.config);
     found.retain(|i| kind.is_none_or(|k| k == i.kind));
     let failed = |path: &Path, e: std::io::Error| format!("Couldn't write {}: {e}", path.display());
-    let list = folder.join("issues_overview.csv");
-    reports::csv(&issues::table(&found), &list).map_err(|e| failed(&list, e))?;
+    let list = to.table("issues_overview");
+    reports::write(&issues::table(&found), Dest { path: &list, ..to }).map_err(|e| failed(&list, e))?;
     for i in &found {
-        let path = folder.join(format!("{}_{}.csv", i.tab.id(), slug(&i.filter.label(i.tab, th))));
-        export::csv(c.data, c.analysis, th, i.tab, i.filter, &path).map_err(|e| failed(&path, e))?;
+        let path = to.table(&format!("{}_{}", i.tab.id(), slug(&i.filter.label(i.tab, th))));
+        export::tab_rows(c.data, c.analysis, th, i.tab, i.filter, Dest { path: &path, ..to }).map_err(|e| failed(&path, e))?;
     }
     Ok(found.len() + 1)
 }

@@ -786,7 +786,7 @@ and writes one CSV per supported tab, then prints the issues.
 
 - Hreflang: All hreflang URLs has each entry, the page's own too; the four return link reports have the page, the
   other URL, the address expected and the languages, with the original's columns. Pages are those of the Hreflang tab.
-- Our choice: each report is written straight to a CSV file in the downloads folder (named by
+- Our choice: each report is written straight to a CSV or Excel file in the downloads folder (named by
   the export file name setting), like Crawl Overview; the status bar says how many rows.
 - Crawl Overview, its sections in order, from the class files: the site and the dates, times and duration of
   the crawl and the report; counts as a share of the URLs encountered, then as a share of the URLs in the
@@ -818,6 +818,18 @@ and writes one CSV per supported tab, then prints the issues.
   and path, and counts every Set-Cookie of it. The header summary doesn't show the values of cookies and keys.
 - Our choice, for every CSV file: a cell of crawled text that a spreadsheet would run as a formula (it begins with
   `=`, `+`, `-`, `@`, a tab or a carriage return and isn't a number) gets a `'` before it.
+
+## CSV and Excel files
+
+- Every export of a table takes either format: the window by Settings › Export Filename, Multi-Export and a scheduled
+  task by their own choice, the command line by `--format`, and an agent by the ending of the path it gives.
+- From the original's class files, for Excel: a full sheet (1,048,576 rows) goes on in another under the same headings;
+  sheets are named by number and export; a percentage is a number shown as one; blank cells stay empty; a text over
+  32,767 characters is replaced by a note; more than 16,384 columns is an error. One Workbook puts every table of a
+  Multi-Export in one file.
+- Ours: any cell that is a plain number (no zeros in front, 15 digits at most) is stored as one, crawled text too; the
+  original does so for its number columns only. Text is never a formula, so it gets no `'` in front.
+- Not there: the old `.xls` format, which holds 65,536 rows and 256 columns, and Google Sheets.
 
 ## Crawl library (File › Crawls, Storage Mode, Crawl Retention)
 
@@ -1146,8 +1158,7 @@ when a Retry-After is over two minutes (on).
 - "All" issues includes the files of each kind, so those aren't written twice.
 - Our choices: presets are kept in `export_presets.json` in the settings folder, and one saved to a file is what
   the command line's `--multi` takes. The tabs' rows are those of the segment shown; the rest is the whole crawl.
-- Not yet: spreadsheet formats, one workbook for all, Google Sheets, a custom crawl overview and a file for each
-  segment.
+- Not yet: Google Sheets, a custom crawl overview and a file for each segment.
 
 ## Custom Link Positions
 

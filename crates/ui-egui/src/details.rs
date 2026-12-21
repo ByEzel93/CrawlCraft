@@ -118,18 +118,18 @@ pub(crate) fn exportable(tab: DetailTab) -> bool {
 pub(crate) fn export(shell: &mut Shell, tab: DetailTab, urls: &[String]) {
     let urls = urls.to_vec();
     if let Some(table) = link_table(tab) {
-        let path = shell.export_path(table.id(), "csv");
+        let path = shell.table_path(table.id());
         let view = shell.links.view(table);
         shell.run(Command::ExportLinks { table, urls, view, path });
     } else if let Some(table) = detail_table(tab) {
         let table = if table == DetailTable::Duplicates && shell.duplicates.similar { DetailTable::Similar } else { table };
-        let path = shell.export_path(table.id(), "csv");
+        let path = shell.table_path(table.id());
         shell.run(Command::ExportDetails { table, urls, path });
     } else if tab == DetailTab::SpellingDetails {
-        let path = shell.export_path(Report::LanguageErrors.id(), "csv");
+        let path = shell.table_path(Report::LanguageErrors.id());
         shell.run(Command::ExportLanguageErrors { urls, path });
     } else {
-        let path = shell.export_path("url_details", "csv");
+        let path = shell.table_path("url_details");
         shell.run(Command::ExportRows { tab: TabId::Internal, filter: crawlcraft_core::FilterId::All, urls, path });
     }
 }

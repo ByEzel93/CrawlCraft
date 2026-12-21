@@ -177,7 +177,7 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     let has_rows = counts.get(tab, current) > 0;
     let export = light_button(ui, &tr("Export"), 94.5, Glyph::Upload, has_rows);
     if export.on_hover_text(tr("Export this tab and filter to a CSV file in Downloads")).clicked() {
-        let path = shell.export_path(&format!("{}_{}", tab.id(), current.label_in(tab, &th, &a).to_lowercase().replace([' ', '(', ')', '/'], "_")), "csv");
+        let path = shell.table_path(&format!("{}_{}", tab.id(), current.label_in(tab, &th, &a).to_lowercase().replace([' ', '(', ')', '/'], "_")));
         shell.run(Command::ExportCsv { tab, filter: current, path });
     }
     ui.add_space(11.0);

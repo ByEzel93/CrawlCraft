@@ -1,14 +1,12 @@
 //! The Crawl Overview report: when and what was crawled, how many URLs are in every tab and filter,
 //! at each depth and in each range of response times, and the pages with the most inlinks.
 
-use std::io::Write;
-use std::path::Path;
-
 use crawlcraft_core::{Analysis, PageRecord, Thresholds};
 
-use crate::export::{BOM, field, overview};
+use crate::export::overview;
 use crate::overview::FilterCounts;
-use crate::session::{CrawlMode, Session, replace_file};
+use crate::session::{CrawlMode, Session};
+use crate::sheet::{self, Dest};
 use crate::site_structure::{self, Sheet};
 
 /// How many pages the inlinks section lists.
@@ -81,7 +79,7 @@ fn pages(records: &[PageRecord], a: &Analysis) -> Rows {
 
 impl Session {
     /// Writes the Crawl Overview report; returns how many rows it has.
-    pub(crate) fn write_crawl_overview(&mut self, path: &Path) -> Result<usize, String> {
+    pub(crate) fn write_crawl_overview(&mut self, to: Dest<'_>) -> Result<usize, String> {
         let th = self.config().thresholds;
         let (c, a, p) = (self.filter_counts(), self.analysis(), self.progress());
         let now = chrono::Local::now().format(crate::session::STARTED_AT).to_string();
@@ -100,14 +98,9 @@ impl Session {
         rows.extend(counts(&c, p.total, &a, &th));
         rows.push(Vec::new());
         rows.extend(self.with_data(|d| pages(&d.records, &a)));
-        replace_file(path, |f| {
-            f.write_all(BOM)?;
-            for r in &rows {
-                writeln!(f, "{}", r.iter().map(|c| field(c)).collect::<Vec<_>>().join(","))?;
-            }
-            Ok(rows.iter().filter(|r| !r.is_empty()).count())
-        })
-        .map_err(|e| format!("Couldn't write {}: {e}", path.display()))
+        // The empty rows that part its blocks aren't counted.
+        let n = rows.iter().filter(|r| !r.is_empty()).count();
+        sheet::write::<&str, _>(to, &[], rows.iter()).map(|_| n).map_err(|e| format!("Couldn't write {}: {e}", to.path.display()))
     }
 }
 

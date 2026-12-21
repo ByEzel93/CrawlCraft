@@ -225,7 +225,7 @@ pub fn pane(shell: &mut Shell, ui: &mut Ui) {
         .on_hover_text(tr("Export this table to a CSV file in Downloads"))
         .clicked()
     {
-        let path = shell.export_path(Report::LanguageErrorsSummary.id(), "csv");
+        let path = shell.table_path(Report::LanguageErrorsSummary.id());
         shell.run(Command::ExportReport(Report::LanguageErrorsSummary, path));
     }
     check_again(shell, &mut child, &[]);

@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use crawlcraft_engine::export_name::{self, CrawlNames, NameParts};
 use crawlcraft_engine::multi::{MultiExport, Run, tab_id};
+use crawlcraft_engine::sheet::Format;
 use egui::{RichText, Ui};
 use serde::{Deserialize, Serialize};
 
@@ -113,7 +114,7 @@ pub struct MultiWindow {
 fn blank(shell: &Shell, kept: &Result<Kept, String>) -> MultiExport {
     let folder = kept.as_ref().map(|k| k.folder.clone()).unwrap_or_default();
     let folder = if folder.trim().is_empty() { menu::downloads().display().to_string() } else { folder };
-    MultiExport { folder, pattern: shell.app.export_name.clone(), ..MultiExport::default() }
+    MultiExport { folder, pattern: shell.app.export_name.clone(), format: shell.app.export_format, ..MultiExport::default() }
 }
 
 pub fn open(shell: &mut Shell) {
@@ -285,14 +286,33 @@ pub(crate) fn output(ui: &mut Ui, m: &mut MultiExport) {
         }
     });
     card(ui, "Files", None, |ui| {
-        pattern(ui, &mut m.pattern);
+        format(ui, &mut m.format);
+        divider(ui);
+        ui.add_enabled_ui(m.format == Format::Xlsx, |ui| {
+            switch(ui, &mut m.one_workbook, &tr("One Workbook"), &tr("Every table is a sheet of the same Excel file."));
+        });
+        divider(ui);
+        pattern(ui, &mut m.pattern, m.format);
         divider(ui);
         switch(ui, &mut m.skip_empty, &tr("Skip Empty Exports"), &tr("No file is made for an export without a row."));
     });
 }
 
+/// The kind of file tables go to.
+pub(crate) fn format(ui: &mut Ui, format: &mut Format) {
+    setting(ui, &tr("File format"), &tr("For tables; pages, sitemaps and pictures keep their own."), |ui| {
+        egui::ComboBox::from_id_salt("export_format").selected_text(tr(format.label())).width(160.0).show_ui(ui, |ui| {
+            for f in Format::ALL {
+                if crate::widgets::dropdown_item(ui, *format == f, &tr(f.label()), None).clicked() {
+                    *format = f;
+                }
+            }
+        });
+    });
+}
+
 /// The fields of a file name pattern: the pattern, its tokens and an example.
-pub(crate) fn pattern(ui: &mut Ui, pattern: &mut String) {
+pub(crate) fn pattern(ui: &mut Ui, pattern: &mut String, format: Format) {
     setting(ui, &tr("File name"), &tr("Tokens in braces are filled in when you export."), |ui| {
         if ui.add_enabled(pattern.trim() != export_name::DEFAULT, egui::Button::new(tr("Reset to default"))).clicked() {
             *pattern = export_name::DEFAULT.into();
@@ -313,7 +333,7 @@ pub(crate) fn pattern(ui: &mut Ui, pattern: &mut String) {
     divider(ui);
     let parts = NameParts { report: "internal_all", crawl: &CrawlNames::example() };
     setting(ui, &tr("Example:"), "", |ui| {
-        ui.label(RichText::new(export_name::file_name(pattern, &parts, "csv")).monospace().color(Theme::c().text));
+        ui.label(RichText::new(export_name::file_name(pattern, &parts, format.extension())).monospace().color(Theme::c().text));
     });
 }
 

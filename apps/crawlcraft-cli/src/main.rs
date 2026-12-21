@@ -14,8 +14,6 @@ use crawlcraft_engine::multi::MultiExport;
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{COMMANDS, Command, Session, issues, spelling};
 
-mod mcp;
-
 #[derive(Parser)]
 #[command(name = "crawlcraft-cli", version, about = "Crawl a website and export what CrawlCraft finds")]
 struct Cli {
@@ -244,7 +242,7 @@ const INCOMPLETE_EXIT: u8 = 3;
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Cmd::Mcp(a) => match mcp::serve(&a.read_roots, &a.write_roots, a.max_response_bytes) {
+        Cmd::Mcp(a) => match crawlcraft_mcp::serve(&a.read_roots, &a.write_roots, a.max_response_bytes) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{e}");

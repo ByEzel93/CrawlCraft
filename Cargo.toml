@@ -16,9 +16,10 @@ publish = false
 crawlcraft-core = { path = "crates/core" }
 crawlcraft-engine = { path = "crates/engine" }
 crawlcraft-ui-egui = { path = "crates/ui-egui" }
+crawlcraft-mcp = { path = "crates/mcp" }
 
 # storytold/craft-libs, every crate at one rev on its main: the MCP server for agents
-# (`crawlcraft-cli mcp`) and the read/write roots it confines files to (MIT OR Apache-2.0).
+# (crates/mcp) and the read/write roots it confines files to (MIT OR Apache-2.0).
 craft-mcp = { git = "https://github.com/storytold/craft-libs", rev = "d5197fe5a2454d3adc288c117083f5c80429b8b8" }
 craft-mcp-server = { git = "https://github.com/storytold/craft-libs", rev = "d5197fe5a2454d3adc288c117083f5c80429b8b8" }
 # Spelling and grammar, and the store that downloads its Language packs (both MIT OR Apache-2.0).

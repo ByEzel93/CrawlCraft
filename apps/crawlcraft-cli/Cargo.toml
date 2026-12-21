@@ -17,9 +17,8 @@ path = "src/main.rs"
 [dependencies]
 crawlcraft-core = { workspace = true }
 crawlcraft-engine = { workspace = true }
+crawlcraft-mcp = { workspace = true }
 clap = { workspace = true }
-craft-mcp = { workspace = true }
-craft-mcp-server = { workspace = true }
 serde_json = { workspace = true }
 
 [[test]]

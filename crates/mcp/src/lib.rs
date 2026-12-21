@@ -1,4 +1,4 @@
-//! `crawlcraft-cli mcp`: the crawler as an MCP server over stdio, for AI agents. Every tool runs
+//! The crawler as an MCP server, for AI agents (`crawlcraft-cli mcp` serves it over stdio). Every tool runs
 //! an engine command or reads what the crawl found, so an agent can do what the window does. Files
 //! are read only inside the read roots and written only inside the write roots.
 

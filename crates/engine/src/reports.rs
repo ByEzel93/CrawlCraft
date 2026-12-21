@@ -17,6 +17,8 @@ use crawlcraft_core::{Analysis, AnalysisOptions, CrawlConfig, Duplicate, FilterI
 use crate::LinkRow;
 use crate::chains::{self, Follow, Pick};
 use crate::export::{BOM, field, shown};
+use crate::issues::{self, Priority};
+use crate::multi::tab_id;
 use crate::overview::FilterCounts;
 use crate::session::{CrawlData, replace_file};
 
@@ -332,7 +334,6 @@ pub const COOKIE_HEADERS: [&str; 9] = ["Address", "Cookie Name", "Cookie Value",
 
 /// The cookies the responses of these pages set.
 pub fn cookies_of<'a>(pages: impl IntoIterator<Item = &'a PageRecord>) -> Table {
-    let yes_no = |b: bool| if b { "True" } else { "False" }.to_string();
     let mut t = Table::new(&COOKIE_HEADERS);
     for r in pages {
         for k in r.cookies() {
@@ -539,7 +540,7 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, config: &CrawlConfig, 
         R::PageSpeed(audit) => pagespeed_audit(d, audit),
         R::PageSpeedErrors => pagespeed_errors(d),
         R::TargetSize => target_size(d),
-        R::AccessibilitySummary => accessibility(d),
+        R::AccessibilitySummary => accessibility(d, counts, config),
         R::HttpHeaderSummary => headers(d),
         R::CookieSummary => cookies(d),
         R::LanguageErrors => crate::proofing::errors_table(d.records.iter()),
@@ -572,6 +573,11 @@ fn status_text(r: Option<&PageRecord>) -> (String, String) {
         Some(r) => (r.status_code.to_string(), r.status.clone()),
         None => (String::new(), "Not Crawled".into()),
     }
+}
+
+/// How a report writes whether something is so.
+pub(crate) fn yes_no(b: bool) -> String {
+    if b { "True" } else { "False" }.into()
 }
 
 pub(crate) fn indexability(r: &PageRecord) -> &'static str {
@@ -648,7 +654,7 @@ fn parse_errors(d: &CrawlData) -> Table {
 
 /// Every problem the structured data checks found.
 fn structured_errors(d: &CrawlData) -> Table {
-    let mut t = Table::new(&["Address", "Item", "Format", "Severity", "Check", "Problem", "Occurrences"]);
+    let mut t = Table::new(&["Address", "Name", "Format", "Issue Severity", "Validation Type", "Issue Message", "Occurrences"]);
     for r in d.records.iter() {
         for f in &r.structured.findings {
             t.rows.push(vec![
@@ -721,18 +727,18 @@ fn rich_summary(d: &CrawlData) -> Table {
         }
     }
     let mut t = Table::new(&[
-        "Feature",
+        "Rich Results Feature",
         "URLs",
         "Occurrences",
         "% Eligible",
         "Eligible URLs",
-        "URLs with Errors",
-        "URLs with Warnings",
+        "Error URLs",
+        "Warning URLs",
         "Unique Errors",
         "Unique Warnings",
         "Total Errors",
         "Total Warnings",
-        "First Found At",
+        "Sample URL",
     ]);
     let mut sums: Vec<_> = sums.into_iter().collect();
     sums.sort_by_key(|(_, s)| std::cmp::Reverse(s.urls));
@@ -764,15 +770,15 @@ fn structured_summary(d: &CrawlData) -> Table {
         }
     }
     found.sort_by_key(|(_, urls, _)| std::cmp::Reverse(*urls));
-    let mut t = Table::new(&["Item", "Format", "Check", "Severity", "Problem", "URLs", "First Found At"]);
+    let mut t = Table::new(&["Name", "Format", "Validation Type", "Issue Severity", "Number of URLs Affected", "Issue Message", "Sample URL Affected"]);
     for (f, urls, first) in found {
         t.rows.push(vec![
             f.item.clone(),
             f.format.label().into(),
             f.problem.check().into(),
             f.problem.severity().label().into(),
-            f.problem.text(),
             urls.to_string(),
+            f.problem.text(),
             first.to_string(),
         ]);
     }
@@ -878,7 +884,7 @@ fn console(d: &CrawlData) -> Table {
             e.0 += 1;
         }
     }
-    let mut t = Table::new(&["Type", "Message", "Pages", "First Found At"]);
+    let mut t = Table::new(&["Level", "Description", "Number of URLs Affected", "Sample URL Affected"]);
     order.sort_by_key(|k| std::cmp::Reverse(seen.get(k).map_or(0, |e| e.0)));
     for k in order {
         let Some(&(n, first)) = seen.get(&k) else { continue };
@@ -901,12 +907,12 @@ fn whole(n: f64) -> String {
 fn opportunities(d: &CrawlData) -> Table {
     let mut t = Table::new(&[
         "Opportunity",
-        "URLs",
-        "Total Size (Bytes)",
-        "Total Savings (ms)",
-        "Total Savings (Bytes)",
-        "Average Savings (ms)",
-        "Average Savings (Bytes)",
+        "Number of URLs Affected",
+        "Total Size Bytes",
+        "Total Savings ms",
+        "Total Savings Size Bytes",
+        "Average Savings ms",
+        "Average Savings Size Bytes",
     ]);
     let mut rows = Vec::new();
     for audit in Audit::ALL {
@@ -961,7 +967,7 @@ fn coverage(d: &CrawlData, audit: Audit) -> Table {
     }
     let mut rows: Vec<(&str, File)> = files.into_iter().collect();
     rows.sort_by(|a, b| b.1.unused.total_cmp(&a.1.unused));
-    let mut t = Table::new(&["Resource", "Total Bytes", "Average Unused Bytes", "Average Unused %", "URLs", "URLs That Use None of It"]);
+    let mut t = Table::new(&["Resource", "Total Bytes", "Average Unused Bytes", "Average Unused Percentage", "Affected URLs", "Unused URLs"]);
     for (url, f) in rows {
         let n = f.pages as f64;
         t.rows.push(vec![url.into(), whole(f.size), whole(f.unused / n), format!("{:.1}", f.share * 100.0 / n), f.pages.to_string(), f.wholly.to_string()]);
@@ -989,21 +995,69 @@ fn pagespeed_errors(d: &CrawlData) -> Table {
     t
 }
 
-/// Each accessibility rule broken: how many pages and elements.
-fn accessibility(d: &CrawlData) -> Table {
-    let mut by_rule: BTreeMap<u16, (usize, u64)> = BTreeMap::new();
-    for r in d.records.iter() {
-        for (rule, n) in &r.audit.a11y {
-            let e = by_rule.entry(*rule).or_default();
-            e.0 += 1;
-            e.1 += u64::from(*n);
-        }
+/// The accessibility rules some page breaks: how urgent each is, and on what share of the pages. The most common
+/// first. A rule whose issue the person switched off is left out.
+fn accessibility(d: &CrawlData, counts: &FilterCounts, config: &CrawlConfig) -> Table {
+    let mut t = Table::new(&[
+        "Issue",
+        "Guidelines",
+        "User Impact",
+        "Priority",
+        "Total URLs Crawled",
+        "Number of URLs with Violations",
+        "% URLs in Violation",
+        "Sample Affected URL",
+    ]);
+    let pages = counts.get(TabId::Accessibility, FilterId::All);
+    let mut broken: Vec<_> =
+        accessibility_issues(config).map(|(i, rule, priority)| (counts.get(TabId::Accessibility, FilterId::A11yRule(i)), i, rule, priority)).collect();
+    broken.retain(|b| b.0 > 0);
+    broken.sort_by_key(|b| std::cmp::Reverse(b.0));
+    for (urls, i, rule, priority) in broken {
+        let sample = d.records.iter().find(|r| TabId::Accessibility.includes(r) && r.audit.a11y.iter().any(|(at, _)| *at == i));
+        let share = format!("{:.2}", urls as f64 * 100.0 / pages.max(1) as f64);
+        let about = [rule.label, rule.level.label(), rule.impact.label(), priority.label()].map(String::from);
+        t.rows.push(about.into_iter().chain([pages.to_string(), urls.to_string(), share, sample.map(|r| r.address.clone()).unwrap_or_default()]).collect());
     }
-    let mut t = Table::new(&["Rule", "Level", "Pages", "Elements"]);
-    let mut rows: Vec<_> = by_rule.into_iter().filter_map(|(i, v)| crawlcraft_core::a11y::RULES.get(usize::from(i)).map(|rule| (rule, v))).collect();
-    rows.sort_by_key(|(_, (pages, _))| std::cmp::Reverse(*pages));
-    for (rule, (pages, elements)) in rows {
-        t.rows.push(vec![rule.label.into(), rule.level.label().into(), pages.to_string(), elements.to_string()]);
+    t
+}
+
+/// The accessibility rules that count as issues, each with its number and the priority the person gave it.
+fn accessibility_issues(config: &CrawlConfig) -> impl Iterator<Item = (u16, &'static a11y::Rule, Priority)> {
+    issues::rules(&config.issue_changes).into_iter().filter_map(|(_, filter, _, priority)| match filter {
+        FilterId::A11yRule(i) => Some((i, a11y::RULES.get(usize::from(i))?, priority)),
+        _ => None,
+    })
+}
+
+/// Every element that breaks an accessibility rule `filter` picks, with what the rule is about and how to keep to it.
+pub(crate) fn violations(d: &CrawlData, filter: FilterId, config: &CrawlConfig) -> Table {
+    let mut t = Table::new(&[
+        "Issue",
+        "Address",
+        "Location on Page",
+        "Guidelines",
+        "User Impact",
+        "Priority",
+        "Issue Description",
+        "How To Fix",
+        "Help URL",
+        "Elements Not Listed",
+    ]);
+    let wanted = |i: u16, rule: &a11y::Rule| match filter {
+        FilterId::A11yLevel(l) => l == rule.level,
+        FilterId::A11yRule(one) => one == i,
+        _ => true,
+    };
+    for (i, rule, priority) in accessibility_issues(config).filter(|(i, rule, _)| wanted(*i, rule)) {
+        let help = issues::help(&tab_id(TabId::Accessibility, FilterId::A11yRule(i)));
+        let (about, fix) = help.map_or(("", ""), |h| (h.about, h.fix));
+        let pages = d.records.iter().filter(|r| TabId::Accessibility.includes(r));
+        t.rows.extend(a11y::places(pages, rule.broken, i, usize::MAX).into_iter().map(|p| {
+            let more = if p.more > 0 { p.more.to_string() } else { String::new() };
+            let told = [rule.level.label(), rule.impact.label(), priority.label(), about, fix].map(String::from);
+            [rule.label.into(), p.address, p.selector.unwrap_or_default()].into_iter().chain(told).chain([rule.help(), more]).collect()
+        }));
     }
     t
 }
@@ -1050,8 +1104,7 @@ fn cookies(d: &CrawlData) -> Table {
             e.1 += 1;
         }
     }
-    let yes_no = |b: bool| if b { "True" } else { "False" }.to_string();
-    let mut t = Table::new(&["Cookie Name", "Domain", "Path", "Expiry", "Secure", "HttpOnly", "SameSite", "URLs", "First Found At"]);
+    let mut t = Table::new(&["Cookie Name", "Domain", "Path", "Expiration Time", "Secure", "HttpOnly", "SameSite", "Occurrences", "Sample URL"]);
     for key in order {
         let Some((c, n, first)) = seen.get(&key) else { continue };
         t.rows.push(vec![
@@ -1193,6 +1246,29 @@ mod tests {
         r.js = Some(Box::new(crawlcraft_core::JsAudit { failed_urls: vec!["x".into()], ..Default::default() }));
         let old = page_resources(&r, false);
         assert!(old.rows.len() == 1 && old.rows[0].len() == old.headers.len());
+    }
+
+    #[test]
+    fn accessibility_reports_follow_the_persons_issue_changes() {
+        let rule = |id: &str| a11y::RULES.iter().position(|r| r.id == id).expect("a rule") as u16;
+        let broken = |addr: &str, ids: &[&str]| {
+            let mut r = page(addr, 200, None, None);
+            r.audit.a11y = ids.iter().map(|id| (rule(id), 1)).collect();
+            r
+        };
+        let d = data(vec![broken("https://s/a", &["image-alt", "link-name"]), broken("https://s/b", &["image-alt", "tabindex"])]);
+        let mut config = CrawlConfig::default();
+        config.issue_changes.change("accessibility:tabindex", |c| c.disabled = true);
+        config.issue_changes.change("accessibility:link-name", |c| c.priority = Some(Priority::Low));
+        let counts = FilterCounts::compute(&d.records, &Analysis::default(), &config.thresholds);
+        let t = build(Report::AccessibilitySummary, &d, &Analysis::default(), &config, &counts);
+        assert_eq!(t.rows.len(), 2, "one is switched off");
+        assert_eq!((cell(&t, 0, "Number of URLs with Violations"), cell(&t, 0, "% URLs in Violation")), ("2", "100.00"), "the most common first");
+        assert_eq!((cell(&t, 1, "Priority"), cell(&t, 1, "Sample Affected URL")), ("Low", "https://s/a"));
+        let all = violations(&d, FilterId::All, &config);
+        assert_eq!(all.rows.len(), 3, "a row for each place");
+        assert!(!cell(&all, 0, "How To Fix").is_empty());
+        assert_eq!(violations(&d, FilterId::A11yRule(rule("link-name")), &config).rows.len(), 1);
     }
 
     /// The value under a heading of a row.

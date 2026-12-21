@@ -547,20 +547,19 @@ impl TabId {
             | TabId::MetaKeywords
             | TabId::H1
             | TabId::H2
-            | TabId::Content
             | TabId::Pagination
             | TabId::Hreflang
             | TabId::Links
             | TabId::Social
             | TabId::StructuredData => crawled_html && r.status_code < 300,
-            // A PDF names its canonical in the `Link` header.
-            TabId::Canonicals => r.internal && (r.is_html() || r.kind == ContentKind::Pdf) && (200..300).contains(&r.status_code),
+            // A PDF has text to search and check, and names its canonical in the `Link` header.
+            TabId::Content | TabId::CustomSearch | TabId::Canonicals => {
+                r.internal && (r.is_html() || r.kind == ContentKind::Pdf) && (200..300).contains(&r.status_code)
+            }
             TabId::Amp => r.internal && r.status_code > 0,
             // Any type of file: an X-Robots-Tag, a snippet or a prompt can be about an image or a PDF.
             TabId::Validation | TabId::Directives | TabId::CustomJavaScript | TabId::Ai => r.internal && (200..300).contains(&r.status_code),
-            TabId::Mobile | TabId::Accessibility | TabId::JavaScript | TabId::CustomSearch | TabId::CustomExtraction => {
-                crawled_html && (200..300).contains(&r.status_code)
-            }
+            TabId::Mobile | TabId::Accessibility | TabId::JavaScript | TabId::CustomExtraction => crawled_html && (200..300).contains(&r.status_code),
             TabId::Analytics => crawled_html,
             TabId::SearchConsole | TabId::LinkMetrics => {
                 r.internal && (r.blocked_by_robots || ((r.is_html() || r.kind == ContentKind::Pdf) && r.status_code > 0))
@@ -1685,7 +1684,8 @@ pub fn holds(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thr
             FilterId::SemanticallySimilar => a.semantic.similar.get(&r.address).is_some_and(|s| s.count > 0),
             FilterId::LowRelevance => a.semantic.relevance.get(&r.address).is_some_and(|s| *s < a.options.embeddings.relevance.below),
             FilterId::ExactDuplicates => r.hash != 0 && a.options.checks_content(r) && a.hashes.get(&r.hash).copied().unwrap_or(0) > 1,
-            FilterId::LowContentPages => r.word_count < t.low_content_words,
+            // The words of a PDF are only known when its text was read.
+            FilterId::LowContentPages => r.word_count < t.low_content_words && (r.is_html() || r.word_count > 0),
             // Flesch bands: 30 to 49 is difficult, under 30 very difficult.
             FilterId::ReadabilityDifficult => r.audit.reading_ease.is_some_and(|s| (30.0..50.0).contains(&s)),
             FilterId::ReadabilityVeryDifficult => r.audit.reading_ease.is_some_and(|s| s < 30.0),

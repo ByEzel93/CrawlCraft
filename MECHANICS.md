@@ -1443,7 +1443,11 @@ Named, coloured groups of a site's internal URLs. Source: jar (`SegmentInfo`,
   scheme gets `http://`. Neighbouring marks for one address with different texts are one link (jar).
 - Ours: each file is read in a second process, with 1 GB of memory and 20 seconds at most, so a hostile file costs its
   own details and never the crawl. A file that is damaged, protected with a password or over a limit stays a plain row.
-- Not yet: spelling, custom search and AI prompts on a PDF's text.
+- Its text is searched by the custom searches in Page Text; the others don't look at PDFs, and count nothing even for
+  Does Not Contain. It is checked for spelling and grammar in the chosen language, as a PDF names none (all jar). Ours:
+  a line that doesn't end a sentence goes on in the next, and words divided at a line's end are put together.
+- The Content and Custom Search tabs hold internal PDFs that answer 2xx (jar). Ours: one whose text wasn't read isn't a
+  low content page.
 
 ## Structured data
 
@@ -1744,7 +1748,7 @@ From the original's settings classes, its texts and its checker's bytecode; the 
 | Subject | Behaviour | Source |
 |---|---|---|
 | Switches | Spelling and grammar apart, both off by default; a change counts for the next crawl | Observed |
-| What is checked | Of each internal HTML page: the content area's text, the first title and the first meta description | Observed |
+| What is checked | Of each internal HTML page: the content area's text, the first title and the first meta description. Of a PDF, when Store PDF is on: its text and title | Observed |
 | Language | The page's `lang`, or one chosen language for every page. A page that says only `en` takes the chosen kind of English | Observed |
 | A language without a dictionary | Its spelling isn't checked, and the column, the empty table and the CLI say so. (The original checks such a page in the chosen language, which reports every word) | Our choice |
 | Errors kept | At most 400 for each of the three parts of a page | Observed |

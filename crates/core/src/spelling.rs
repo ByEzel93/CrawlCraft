@@ -317,6 +317,30 @@ pub fn plain_text_of(dom: &Dom, area: &ContentArea) -> String {
     paragraphs_of(dom, area, "").iter().map(|p| p.text.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
+/// The text of a PDF in paragraphs. A PDF only has lines, so one that doesn't end a sentence goes on
+/// in the next, and a word divided at the end of a line is put together.
+pub fn pdf_paragraphs(text: &str) -> Vec<Paragraph> {
+    let mut out: Vec<String> = Vec::new();
+    let mut ended = true;
+    for line in text.lines().map(str::trim) {
+        let divided = |s: &str| s.strip_suffix('-').is_some_and(|w| w.ends_with(char::is_alphabetic)) && line.starts_with(char::is_lowercase);
+        match out.last_mut().filter(|_| !ended && !line.is_empty()) {
+            Some(last) if divided(last) => {
+                last.pop();
+                last.push_str(line);
+            }
+            Some(last) => {
+                last.push(' ');
+                last.push_str(line);
+            }
+            None if line.is_empty() => {}
+            None => out.push(line.to_string()),
+        }
+        ended = line.is_empty() || line.ends_with(['.', '!', '?', ':', '…', '。']);
+    }
+    out.iter().map(|p| Paragraph::plain(p)).collect()
+}
+
 /// The text of a page's [cleaned](ContentArea::cleaned) content area in paragraphs, as written in
 /// `language`.
 pub fn paragraphs(html: &str, area: &ContentArea, language: &str) -> Vec<Paragraph> {

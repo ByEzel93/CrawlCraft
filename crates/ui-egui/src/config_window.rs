@@ -201,7 +201,7 @@ impl Page {
             P::HttpHeader => "Extra headers sent with each request.",
             P::Custom => "Your own searches and extractions, run on every internal HTML page.",
             P::LinkPositions => "Name the areas of a page, such as its navigation or footer. The Inlinks and Outlinks tables show which one each link is in.",
-            P::CustomSearch => "Search the source code or text of internal HTML pages. Results show in the Custom Search tab.",
+            P::CustomSearch => "Search the source code or text of internal HTML pages, and the text of PDFs. Results show in the Custom Search tab.",
             P::CustomExtraction => "Extract data from internal HTML pages with XPath, CSS Path or regex. Results show in the Custom Extraction tab.",
             P::CustomJavaScript => "Run your own JavaScript in each rendered page, to read something from it or to change it before it's read.",
             P::Authentication => "Sign in to sites that need it.",

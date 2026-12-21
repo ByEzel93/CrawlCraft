@@ -1779,6 +1779,11 @@ fn fill(
     }
     if r.internal && r.kind == ContentKind::Pdf && (200..300).contains(&r.status_code) && config.pdf.on() && f.body_error.is_none() {
         scanned = read_pdf(&mut r, std::mem::take(&mut f.body), config).filter(|_| job.explore);
+        if let Some(text) = r.pdf_text() {
+            let checker = lock(shared).checker.clone();
+            let (hits, errors) = (custom::search_pdf(text, &config.custom_searches), checker.check_pdf(&r, text).map(Box::new));
+            (r.audit.search_hits, r.audit.language) = (hits, errors);
+        }
     }
     r.audit.snippets = snippets;
     from_link_headers(&mut r, url);

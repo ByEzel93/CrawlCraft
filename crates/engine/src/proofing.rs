@@ -156,7 +156,7 @@ impl Session {
             return Err("Switch the spelling or the grammar check on first".into());
         }
         let wanted: HashSet<&String> = urls.iter().collect();
-        let has_text = |r: &&PageRecord| r.internal && r.is_html() && r.source.is_some();
+        let has_text = |r: &&PageRecord| r.internal && (r.is_html() && r.source.is_some() || r.pdf_text().is_some());
         let pages: Vec<String> =
             s.data.records.iter().filter(has_text).filter(|r| urls.is_empty() || wanted.contains(&r.address)).map(|r| r.address.clone()).collect();
         if pages.is_empty() {
@@ -289,10 +289,16 @@ fn check_again(shared: &Mutex<Shared>, checker: &Checker, state: &Recheck, url: 
             meta_descriptions: r.meta_descriptions.clone(),
             ..PageRecord::new(url.to_string(), true, 0)
         };
-        (page, r.rendered_source.clone().or_else(|| r.source.clone()).unwrap_or_default())
+        match r.pdf_text() {
+            Some(text) => (page, text.to_string(), true),
+            None => (page, r.rendered_source.clone().or_else(|| r.source.clone()).unwrap_or_default(), false),
+        }
     });
     // A page whose check panics counts as checked with nothing found, so the count still ends.
-    let found = page.and_then(|(page, html)| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| checker.check(&page, &html))).ok().flatten());
+    let found = page.and_then(|(page, text, pdf)| {
+        let check = || if pdf { checker.check_pdf(&page, &text) } else { checker.check(&page, &text) };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).ok().flatten()
+    });
     let mut s = lock(shared);
     // The results may be another crawl's by now.
     if state.cancelled.load(Ordering::Relaxed) {

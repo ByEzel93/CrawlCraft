@@ -1,7 +1,8 @@
 //! Writes tables, row by row: a CSV file, an Excel workbook, or a sheet of a workbook that holds several.
 
 use std::cell::RefCell;
-use std::io::{Error, Result, Write};
+use std::fs::File;
+use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::path::{Path, PathBuf};
 
 use rust_xlsxwriter::{Format as CellFormat, Workbook, Worksheet, XlsxError};
@@ -50,12 +51,14 @@ pub(crate) struct Dest<'a> {
     pub format: Format,
     /// The workbook that takes every table instead of a file of its own.
     pub book: Option<&'a RefCell<Book>>,
+    /// Adds the rows to those a CSV file has, each with this first: when its crawl started.
+    pub add: Option<&'a str>,
 }
 
 impl<'a> Dest<'a> {
     /// A file, in the format its ending says.
     pub fn file(path: &'a Path) -> Dest<'a> {
-        Dest { path, format: Format::of(path), book: None }
+        Dest { path, format: Format::of(path), book: None, add: None }
     }
 
     /// The path of the table `name` in this folder.
@@ -79,6 +82,7 @@ pub(crate) fn write<H: AsRef<str>, R: AsRef<[String]>>(to: Dest<'_>, headers: &[
             book.save(to.path)?;
             Ok(n)
         }
+        (None, Format::Csv) if let Some(start) = to.add => add(to.path, start, headers, rows),
         (None, Format::Csv) => replace_file(to.path, |f| {
             f.write_all(BOM)?;
             if !headers.is_empty() {
@@ -92,6 +96,42 @@ pub(crate) fn write<H: AsRef<str>, R: AsRef<[String]>>(to: Dest<'_>, headers: &[
             Ok(n)
         }),
     }
+}
+
+/// The column that says which crawl a row came from, in a file several crawls add to.
+const START: &str = "Crawl Start Timestamp";
+
+/// Writes the rows under those the file at `path` has. Its columns must be the same, or they would no longer line up.
+fn add<H: AsRef<str>, R: AsRef<[String]>>(path: &Path, start: &str, headers: &[H], rows: impl Iterator<Item = R>) -> Result<usize> {
+    let mut head = BOM.to_vec();
+    if !headers.is_empty() {
+        writeln!(head, "{START},{}", line(headers))?;
+    }
+    let mut old = match File::open(path) {
+        Ok(f) if f.metadata()?.len() > 0 => Some(f),
+        Ok(_) => None,
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    if let Some(f) = &mut old {
+        let mut has = Vec::new();
+        f.take(head.len() as u64).read_to_end(&mut has)?;
+        if has != head {
+            return Err(Error::other("its columns aren't those of this export, so nothing was added. Move the file away to start a new one"));
+        }
+    }
+    replace_file(path, |f| {
+        f.write_all(&head)?;
+        if let Some(old) = &mut old {
+            std::io::copy(old, f)?;
+        }
+        let mut n = 0;
+        for r in rows {
+            writeln!(f, "{},{}", field(start), line(r.as_ref()))?;
+            n += 1;
+        }
+        Ok(n)
+    })
 }
 
 fn line<S: AsRef<str>>(cells: &[S]) -> String {

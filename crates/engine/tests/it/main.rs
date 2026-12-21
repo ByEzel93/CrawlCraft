@@ -2410,6 +2410,53 @@ fn a_multi_export_writes_everything_chosen_to_one_folder() {
 }
 
 #[test]
+fn exports_of_several_crawls_are_added_to_the_same_files() {
+    use crawlcraft_engine::multi::MultiExport;
+    static MORE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let base = serve_with(|path| match path {
+        "/" if MORE.load(std::sync::atomic::Ordering::SeqCst) => "<title>Home</title><a href=\"/a\">A</a>".into(),
+        "/" => "<title>Home</title>".into(),
+        _ => "no title".into(),
+    });
+    let dir = std::env::temp_dir().join(format!("crawlcraft-append-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let columns = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+    let mut m = MultiExport { folder: dir.display().to_string(), append: true, skip_empty: true, ..Default::default() };
+    m.tabs = vec!["page_titles:Missing".into()];
+    m.overview_columns = columns(&["total_urls_crawled", "issues_total"]);
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let mut s = Session::default();
+    let mut crawl = |m: &MultiExport| {
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.multi_export(m)
+    };
+    crawl(&m).expect("export");
+    assert!(!dir.join("page_titles_missing.csv").exists(), "no file for no rows");
+    MORE.store(true, std::sync::atomic::Ordering::SeqCst);
+    crawl(&m).expect("export");
+    MORE.store(false, std::sync::atomic::Ordering::SeqCst);
+    crawl(&m).expect("export");
+    assert_eq!(read("page_titles_missing.csv").lines().count(), 2, "a crawl without rows leaves those there are");
+    let overview = read("custom_crawl_overview.csv");
+    let rows: Vec<&str> = overview.lines().collect();
+    assert_eq!(rows.len(), 4, "one heading, and a row for each crawl: {overview}");
+    assert!(rows[0].contains("Crawl Start Timestamp,"), "{overview}");
+    let crawled: Vec<&str> = rows[1..].iter().filter_map(|r| r.split(',').nth(1)).collect();
+    assert!(crawled[0] == crawled[2] && crawled[0] != crawled[1], "{overview}");
+
+    // Other columns would not line up with the rows there are.
+    m.overview_columns = columns(&["issues_total"]);
+    let said = crawl(&m).expect_err("nothing could be written");
+    assert!(said.contains("nothing was added") && read("custom_crawl_overview.csv") == overview, "{said}");
+    m.format = Format::Xlsx;
+    assert!(!m.errors().is_empty(), "only CSV files can be added to");
+    (m.format, m.pattern) = (Format::Csv, "{date}_{report}".into());
+    assert!(!m.errors().is_empty(), "every day would have a file of its own");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_e_mail_brings_the_chosen_csv_exports_in_a_zip() {
     use crawlcraft_engine::mail::{Reports, Summary};
     use crawlcraft_engine::multi::MultiExport;

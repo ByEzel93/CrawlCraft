@@ -1185,6 +1185,11 @@ when a Retry-After is over two minutes (on).
   times, and how many kinds of issues were found (jar). The numbers are those of Crawl Overview.
   - Ours: the depth columns start at 0, the start page, and the response times go up to 9 to 10 seconds before "10s or
     more", as in Crawl Overview. The original names them Depth 1 to 10+ and has no column for 9 to 10 seconds.
+- Several crawls can go in the same files: each adds its rows under the earlier ones', with the time the crawl started in
+  a first column, Crawl Start Timestamp. The headings are written once, and the file name can't hold a date (jar). So a
+  scheduled task with a Custom Crawl Overview keeps a table of its crawls, a row for each. Ours: this is for CSV files,
+  where the original adds to Google Sheets only; a file whose columns have changed is left alone and the export says so,
+  where the original's columns may shift. Sitemaps, saved crawls and pages are replaced.
 - Not yet: Google Sheets.
 
 ## Custom Link Positions

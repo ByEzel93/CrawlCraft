@@ -2235,6 +2235,9 @@ fn a_bulk_export_lists_only_the_links_its_filter_is_about() {
     let unsaid = export("links.internal_outlinks_with_no_anchor_text");
     assert!(unsaid.lines().count() == 2 && unsaid.contains("/,/b,"), "{unsaid}");
     assert!(export("web.response_headers").starts_with("\u{feff}Address,"));
+    let sent = export("web.request_headers");
+    assert!(sent.lines().next().is_some_and(|l| l.starts_with("\u{feff}Address,") && l.contains("user-agent")), "{sent}");
+    assert!(sent.lines().any(|l| l.starts_with("/a,") && l.contains("CrawlCraft")), "{sent}");
 
     let folder = dir.join("text");
     let text = Bulk::Pages(PageFile::Text);

@@ -15,6 +15,7 @@ use crawlcraft_core::tabs::{Column, near_pairs};
 use crawlcraft_core::{Analysis, AnalysisOptions, CrawlConfig, Duplicate, FilterId, Indexability, LinkKind, LinkRecord, PageRecord, TabId, Thresholds};
 
 use crate::LinkRow;
+use crate::chains::{self, Follow, Pick};
 use crate::export::{BOM, field, shown};
 use crate::overview::FilterCounts;
 use crate::session::{CrawlData, replace_file};
@@ -484,11 +485,11 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, config: &CrawlConfig, 
     use Report as R;
     let th = &config.thresholds;
     match report {
-        R::AllRedirects => chains(d, Follow::Redirects, |c| !c.hops.is_empty()),
-        R::RedirectChains => chains(d, Follow::Redirects, |c| c.hops.len() >= 2 || c.looped),
-        R::RedirectCanonicalChains => chains(d, Follow::Both, |c| c.hops.len() >= 2 || c.looped),
-        R::RedirectsToError => chains(d, Follow::Redirects, |c| !c.hops.is_empty() && c.final_status.is_some_and(|s| s == 0 || s >= 400)),
-        R::CanonicalChains => chains(d, Follow::Canonicals, |c| c.hops.len() >= 2 || c.looped),
+        R::AllRedirects => chains::table(d, Follow::Redirects, Pick::Any),
+        R::RedirectChains => chains::table(d, Follow::Redirects, Pick::Chains),
+        R::RedirectCanonicalChains => chains::table(d, Follow::Both, Pick::Chains),
+        R::RedirectsToError => chains::table(d, Follow::Redirects, Pick::Errors),
+        R::CanonicalChains => chains::table(d, Follow::Canonicals, Pick::Chains),
         R::NonIndexableCanonicals => non_indexable_canonicals(d),
         R::Non200Pagination => pagination(d, false),
         R::UnlinkedPagination => pagination(d, true),
@@ -573,131 +574,8 @@ fn status_text(r: Option<&PageRecord>) -> (String, String) {
     }
 }
 
-fn indexability(r: &PageRecord) -> &'static str {
+pub(crate) fn indexability(r: &PageRecord) -> &'static str {
     if r.indexability == Indexability::Indexable { "Indexable" } else { "Non-Indexable" }
-}
-
-// ---------------------------------------------------------------- chains
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Follow {
-    Redirects,
-    Canonicals,
-    Both,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum HopKind {
-    Redirect,
-    Canonical,
-}
-
-/// The step a page takes to another URL: a 3xx with a target, or a canonical other than itself.
-fn step(r: &PageRecord, follow: Follow) -> Option<(&str, HopKind)> {
-    if follow != Follow::Canonicals
-        && (300..400).contains(&r.status_code)
-        && let Some(to) = r.redirect_url.as_deref()
-    {
-        return Some((to, HopKind::Redirect));
-    }
-    if follow != Follow::Redirects
-        && (200..300).contains(&r.status_code)
-        && let Some(c) = r.canonicals.first()
-        && *c != r.address
-    {
-        return Some((c, HopKind::Canonical));
-    }
-    None
-}
-
-/// One chain from a starting URL: the steps taken, where it ended and whether it came back on
-/// itself.
-struct Chain {
-    start: String,
-    hops: Vec<(HopKind, String, Option<u16>)>,
-    looped: bool,
-    final_status: Option<u16>,
-    final_indexability: String,
-}
-
-/// Longest chain followed; a longer one is cut there (and isn't a loop).
-const MAX_HOPS: usize = 64;
-
-fn walk(d: &CrawlData, start: &PageRecord, follow: Follow) -> Chain {
-    let mut seen: HashSet<&str> = HashSet::from([start.address.as_str()]);
-    let mut c =
-        Chain { start: start.address.clone(), hops: Vec::new(), looped: false, final_status: Some(start.status_code), final_indexability: String::new() };
-    let mut at = start;
-    while let Some((to, kind)) = step(at, follow) {
-        let next = d.get(to);
-        c.hops.push((kind, to.to_string(), next.map(|n| n.status_code)));
-        c.final_status = next.map(|n| n.status_code);
-        if !seen.insert(to) {
-            c.looped = true;
-            break;
-        }
-        match next {
-            Some(n) if c.hops.len() < MAX_HOPS => at = n,
-            _ => break,
-        }
-    }
-    c.final_indexability =
-        if c.looped { "Non-Indexable".into() } else { d.get(c.hops.last().map_or(&c.start, |h| &h.1)).map(indexability).unwrap_or("").into() };
-    c
-}
-
-/// Every chain that starts at a URL no other URL steps to (and, for loops, at the first URL of
-/// the loop in crawl order), kept when `keep` says so.
-fn chains(d: &CrawlData, follow: Follow, keep: impl Fn(&Chain) -> bool) -> Table {
-    let targets: HashSet<&str> = d.records.iter().filter_map(|r| step(r, follow)).map(|s| s.0).collect();
-    let mut covered: HashSet<String> = HashSet::new();
-    let mut found = Vec::new();
-    let heads = d.records.iter().filter(|r| step(r, follow).is_some() && !targets.contains(r.address.as_str()));
-    let rest = d.records.iter().filter(|r| step(r, follow).is_some() && targets.contains(r.address.as_str()));
-    for r in heads.chain(rest) {
-        if covered.contains(&r.address) {
-            continue;
-        }
-        let c = walk(d, r, follow);
-        covered.insert(c.start.clone());
-        covered.extend(c.hops.iter().map(|h| h.1.clone()));
-        found.push(c);
-    }
-    let found: Vec<Chain> = found.into_iter().filter(|c| keep(c)).collect();
-    let most = found.iter().map(|c| c.hops.len()).max().unwrap_or(0);
-    let mut t = Table::new(&["Address", "Chain Type", "Number of Hops", "Loop", "Final Address", "Final Status Code", "Final Indexability"]);
-    for i in 1..=most {
-        t.headers.extend([format!("Hop {i} Type"), format!("Hop {i} URL"), format!("Hop {i} Status Code")]);
-    }
-    for c in found {
-        let redirects = c.hops.iter().any(|h| h.0 == HopKind::Redirect);
-        let canonicals = c.hops.iter().any(|h| h.0 == HopKind::Canonical);
-        let kind = match (redirects, canonicals) {
-            (true, true) => "Redirect & Canonical",
-            (false, true) => "Canonical",
-            _ => "HTTP Redirect",
-        };
-        let last = c.hops.last().map(|h| h.1.clone()).unwrap_or_default();
-        let mut row = vec![
-            c.start,
-            kind.into(),
-            c.hops.len().to_string(),
-            if c.looped { "True" } else { "False" }.into(),
-            last,
-            c.final_status.map(|s| s.to_string()).unwrap_or_default(),
-            c.final_indexability,
-        ];
-        for (k, url, status) in &c.hops {
-            row.extend([
-                if *k == HopKind::Redirect { "HTTP Redirect" } else { "Canonical" }.to_string(),
-                url.clone(),
-                status.map(|s| s.to_string()).unwrap_or_default(),
-            ]);
-        }
-        row.resize(t.headers.len(), String::new());
-        t.rows.push(row);
-    }
-    t
 }
 
 fn non_indexable_canonicals(d: &CrawlData) -> Table {
@@ -1317,26 +1195,48 @@ mod tests {
         assert!(old.rows.len() == 1 && old.rows[0].len() == old.headers.len());
     }
 
+    /// The value under a heading of a row.
+    fn cell<'t>(t: &'t Table, row: usize, header: &str) -> &'t str {
+        let at = t.headers.iter().position(|h| h == header).unwrap_or_else(|| panic!("no column {header}"));
+        &t.rows[row][at]
+    }
+
     #[test]
-    fn a_chain_is_listed_once_from_its_first_url_and_a_loop_is_marked() {
+    fn a_chain_is_listed_from_its_first_url_and_a_loop_is_marked() {
         let d = data(vec![
             page("https://s/a", 301, Some("https://s/b"), None),
             page("https://s/b", 302, Some("https://s/c"), None),
             page("https://s/c", 404, None, None),
             page("https://s/single", 301, Some("https://s/ok"), None),
             page("https://s/ok", 200, None, None),
-            page("https://s/x", 301, Some("https://s/y"), None),
             page("https://s/y", 301, Some("https://s/x"), None),
+            page("https://s/x", 301, Some("https://s/y"), None),
+            page("https://s/out", 301, Some("https://s/uncrawled"), None),
         ]);
-        let chains = table(Report::RedirectChains, &d);
-        let starts: Vec<&str> = chains.rows.iter().map(|r| r[0].as_str()).collect();
-        assert!(starts.contains(&"https://s/a") && !starts.contains(&"https://s/b"), "a chain starts at its head only: {starts:?}");
-        assert!(!starts.contains(&"https://s/single"), "one redirect isn't a chain");
-        let looped = chains.rows.iter().find(|r| r[0].ends_with("/x") || r[0].ends_with("/y")).expect("the loop is listed");
-        assert_eq!(looped[3], "True");
-        assert!(table(Report::AllRedirects, &d).rows.len() > chains.rows.len(), "all redirects include single ones");
-        let errors = table(Report::RedirectsToError, &d);
-        assert!(errors.rows.iter().any(|r| r[0].ends_with("/a")) && !errors.rows.iter().any(|r| r[0].ends_with("/single")));
+        let starts = |r: Report| {
+            let t = table(r, &d);
+            (0..t.rows.len()).map(|i| cell(&t, i, "Address").rsplit('/').next().unwrap_or_default().to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(starts(Report::RedirectChains), ["a", "x"], "one redirect isn't a chain, and a loop is there once");
+        assert_eq!(starts(Report::AllRedirects), ["a", "single", "x", "out"]);
+        assert_eq!(starts(Report::RedirectsToError), ["a"], "nothing is known about a URL that wasn't crawled");
+        let t = table(Report::RedirectChains, &d);
+        assert_eq!((cell(&t, 0, "Temp Redirect in Chain"), cell(&t, 0, "Final Status Code"), cell(&t, 0, "Loop")), ("True", "404", "False"));
+        assert_eq!((cell(&t, 0, "Redirect URL 2"), cell(&t, 0, "Status Code 3"), cell(&t, 0, "Redirect URL 3")), ("https://s/c", "404", ""));
+        assert_eq!((cell(&t, 1, "Loop"), cell(&t, 1, "Content 3")), ("True", "Loop Detected"));
+    }
+
+    #[test]
+    fn a_chain_is_listed_for_each_link_to_it_and_in_list_mode_for_each_uploaded_url() {
+        let mut d = data(vec![page("https://s/", 200, None, None), page("https://s/a", 301, Some("https://s/"), None)]);
+        let to_a = |from: &str| LinkRecord { anchor: from.into(), ..LinkRecord::declared(from, "https://s/a", LinkKind::Hyperlink) };
+        d.links = vec![to_a("https://s/"), to_a("https://s/p")].into();
+        let t = table(Report::AllRedirects, &d);
+        assert_eq!([cell(&t, 0, "Source"), cell(&t, 1, "Anchor Text")], ["https://s/", "https://s/p"]);
+        d.list_order = vec!["https://s/a".into(), "https://s/".into()];
+        let t = table(Report::RedirectChains, &d);
+        assert!(!t.headers.iter().any(|h| h == "Source"));
+        assert_eq!((t.rows.len(), cell(&t, 0, "Number of Redirects"), cell(&t, 1, "Number of Redirects")), (2, "1", "0"));
     }
 
     #[test]
@@ -1349,7 +1249,7 @@ mod tests {
         assert!(table(Report::RedirectChains, &d).rows.is_empty(), "one redirect only");
         let both = table(Report::RedirectCanonicalChains, &d);
         assert_eq!(both.rows.len(), 1);
-        assert!(both.rows[0][4].ends_with("/main") && both.rows[0][1].contains("Canonical"));
+        assert_eq!((cell(&both, 0, "Chain Type"), cell(&both, 0, "Final Address")), ("Mixed", "https://s/main"));
     }
 
     #[test]

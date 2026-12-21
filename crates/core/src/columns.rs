@@ -1226,7 +1226,7 @@ fn inlinks(c: Column, url: &str, a: &Analysis) -> String {
 }
 
 /// Where `r` sends its visitors, and by what: its answer's status, or a refresh.
-fn redirect(r: &PageRecord) -> Option<(&'static str, String)> {
+pub fn redirect(r: &PageRecord) -> Option<(&'static str, String)> {
     if let Some(to) = &r.redirect_url {
         let kind = if r.status == "HSTS Policy" { "HSTS Redirect" } else { LinkKind::Redirect.label() };
         return Some((kind, to.clone()));

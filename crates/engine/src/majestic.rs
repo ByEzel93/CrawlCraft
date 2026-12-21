@@ -2,7 +2,7 @@
 //! subdomain or a domain is asked once and shared by its pages.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crawlcraft_core::majestic::{Found, Level, Majestic, MajesticConfig, Wanted, trouble};
@@ -10,7 +10,7 @@ use crawlcraft_core::{CrawlConfig, PageRecord, TabId};
 use serde_json::Value;
 
 use crate::fetch;
-use crate::requests::{self, Api, Progress, Queue, Verdict};
+use crate::requests::{self, Answers, Api, Progress, Queue, Verdict};
 use crate::session::{Session, Shared, lock};
 
 /// The environment variable that holds the API key when none was entered.
@@ -70,7 +70,7 @@ struct Asker {
     key: Option<String>,
     settings: MajesticConfig,
     /// Answers about subdomains and domains, by level and item.
-    shared: Mutex<HashMap<(Level, String), Found>>,
+    shared: Answers<(Level, String), Found>,
 }
 
 type Failing = Verdict<(), String>;
@@ -84,7 +84,7 @@ impl Asker {
             endpoint: config.apis.majestic_endpoint.clone().unwrap_or_else(|| ENDPOINT.into()),
             key: key(config),
             settings: config.majestic.clone(),
-            shared: Mutex::default(),
+            shared: Answers::default(),
         }
     }
 
@@ -115,10 +115,9 @@ impl Asker {
 
     /// What Majestic says of each of `items` at `level`, those already known left out.
     fn about(&self, levels: &[(Level, Wanted, String)]) -> Result<Vec<(Level, Found)>, Failing> {
-        let known =
-            |l: Level, item: &String| l.shared().then(|| self.shared.lock().unwrap_or_else(PoisonError::into_inner).get(&(l, item.clone())).cloned()).flatten();
+        let (known, claim) = self.shared.claim(levels.iter().filter(|(l, ..)| l.shared()).map(|(l, _, item)| (*l, item.clone())));
         let mut found: Vec<(Level, Found)> = Vec::new();
-        let open: Vec<&(Level, Wanted, String)> = levels.iter().filter(|(l, _, item)| known(*l, item).is_none()).collect();
+        let open: Vec<&(Level, Wanted, String)> = levels.iter().filter(|(l, _, item)| !known.contains_key(&(*l, item.clone()))).collect();
         let index: Vec<&&(Level, Wanted, String)> = open.iter().filter(|(_, w, _)| w.index).collect();
         let mut from_index = Vec::new();
         if !index.is_empty() {
@@ -138,15 +137,11 @@ impl Asker {
                 f.topics = Found::topics(&ask("GetTopics", crawlcraft_core::majestic::TOPICS)?);
             }
             if level.shared() {
-                self.shared.lock().unwrap_or_else(PoisonError::into_inner).insert((*level, item.clone()), f.clone());
+                claim.keep((*level, item.clone()), f.clone());
             }
             found.push((*level, f));
         }
-        for (l, _, item) in levels {
-            if let Some(f) = known(*l, item).filter(|_| !found.iter().any(|(x, _)| x == l)) {
-                found.push((*l, f));
-            }
-        }
+        found.extend(known.into_iter().map(|((l, _), f)| (l, f)));
         found.sort_by_key(|(l, _)| *l);
         Ok(found)
     }

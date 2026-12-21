@@ -2,10 +2,10 @@
 //! crawl, in threads of their own, as fast as the settings allow. The crawl ends when both are
 //! through.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::Hash;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -270,6 +270,63 @@ fn work<A: Api>(shared: &Mutex<Shared>, cancel: &AtomicBool, api: &A, crew: u64)
     }
 }
 
+/// Answers about what many pages share, such as their domain. Each is asked for once: while one page
+/// asks, the others wait for its answer.
+pub(crate) struct Answers<K, V> {
+    held: Mutex<Held<K, V>>,
+    changed: Condvar,
+}
+
+struct Held<K, V> {
+    known: HashMap<K, V>,
+    asking: HashSet<K>,
+}
+
+impl<K, V> Default for Answers<K, V> {
+    fn default() -> Self {
+        Answers { held: Mutex::new(Held { known: HashMap::new(), asking: HashSet::new() }), changed: Condvar::new() }
+    }
+}
+
+impl<K: Eq + Hash + Clone, V: Clone> Answers<K, V> {
+    /// The answers about `keys` there are, after waiting for those being asked for, and a claim on
+    /// the others. Another page may ask for them once the claim is dropped.
+    pub(crate) fn claim(&self, keys: impl IntoIterator<Item = K>) -> (HashMap<K, V>, Claim<'_, K, V>) {
+        let keys: HashSet<K> = keys.into_iter().collect();
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        // All at once or none, so two pages never wait for each other.
+        let busy = |h: &mut Held<K, V>| keys.iter().any(|k| h.asking.contains(k) && !h.known.contains_key(k));
+        let mut held = self.changed.wait_while(held, busy).unwrap_or_else(PoisonError::into_inner);
+        let (answered, open): (Vec<K>, Vec<K>) = keys.iter().cloned().partition(|k| held.known.contains_key(k));
+        held.asking.extend(open.iter().cloned());
+        let known = answered.into_iter().filter_map(|k| held.known.get(&k).cloned().map(|v| (k, v))).collect();
+        (known, Claim { answers: self, open })
+    }
+}
+
+/// The right to ask about some things, held until it is dropped.
+pub(crate) struct Claim<'a, K: Eq + Hash, V> {
+    answers: &'a Answers<K, V>,
+    open: Vec<K>,
+}
+
+impl<K: Eq + Hash, V> Claim<'_, K, V> {
+    /// Keeps the answer about one of them.
+    pub(crate) fn keep(&self, key: K, answer: V) {
+        self.answers.held.lock().unwrap_or_else(PoisonError::into_inner).known.insert(key, answer);
+    }
+}
+
+impl<K: Eq + Hash, V> Drop for Claim<'_, K, V> {
+    fn drop(&mut self) {
+        let mut held = self.answers.held.lock().unwrap_or_else(PoisonError::into_inner);
+        for k in &self.open {
+            held.asking.remove(k);
+        }
+        self.answers.changed.notify_all();
+    }
+}
+
 /// Puts threads to work on the queue of `api`.
 pub(crate) fn man<A: Api>(shared: &Arc<Mutex<Shared>>, api: A) {
     let mut s = lock(shared);
@@ -316,7 +373,29 @@ pub(crate) fn google_error(error: &Value) -> (Option<String>, bool) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
+
     use super::*;
+
+    #[test]
+    fn what_pages_share_is_asked_for_once_and_again_after_a_failure() {
+        let answers: Answers<&str, usize> = Answers::default();
+        let asked = AtomicUsize::new(0);
+        // The first to ask gets no answer.
+        let ask = || {
+            let (known, claim) = answers.claim(["a.test"]);
+            if known.is_empty() {
+                let n = asked.fetch_add(1, Ordering::Relaxed);
+                std::thread::sleep(Duration::from_millis(20));
+                if n > 0 {
+                    claim.keep("a.test", n);
+                }
+            }
+        };
+        std::thread::scope(|s| (0..8).for_each(|_| drop(s.spawn(ask))));
+        assert_eq!(asked.load(Ordering::Relaxed), 2);
+        assert_eq!(answers.claim(["a.test", "b.test"]).0, HashMap::from([("a.test", 1)]));
+    }
 
     struct Echo;
 

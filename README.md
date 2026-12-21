@@ -29,22 +29,22 @@ CrawlCraft crawls a website the way a search engine does and shows you what to f
 
 <table>
 <tr>
-<td width="25%" valign="top"><img src="docs/images/icons/crawl.svg" width="44" alt=""><br><br><b>Crawl anything</b><br>A whole site, a list of URLs or an XML sitemap, at the speed you set and within robots.txt.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/issues.svg" width="44" alt=""><br><br><b>Find what’s broken</b><br>Broken links, redirects, duplicates, missing tags, hreflang and accessibility problems, ranked by priority.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/inspect.svg" width="44" alt=""><br><br><b>Inspect every URL</b><br>Its links, images, headers, structured data, search snippet and source.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/render.svg" width="44" alt=""><br><br><b>Render JavaScript</b><br>Open pages in Chrome and compare the result with the raw HTML.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/crawl.svg" width="44" alt=""><br><b>Crawl anything</b><br>A whole site, a list of URLs or an XML sitemap, at the speed you set and within robots.txt.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/issues.svg" width="44" alt=""><br><b>Find what’s broken</b><br>Broken links, redirects, duplicates, missing tags, hreflang and accessibility problems, ranked by priority.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/inspect.svg" width="44" alt=""><br><b>Inspect every URL</b><br>Its links, images, headers, structured data, search snippet and source.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/render.svg" width="44" alt=""><br><b>Render JavaScript</b><br>Open pages in Chrome and compare the result with the raw HTML.</td>
 </tr>
 <tr>
-<td width="25%" valign="top"><img src="docs/images/icons/extract.svg" width="44" alt=""><br><br><b>Extract your data</b><br>Custom search and extraction with text, regex, CSS and XPath, picked on a live page if you like.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/ai.svg" width="44" alt=""><br><br><b>Ask AI about each page</b><br>Run your own prompts on pages, PDFs and images with OpenAI, Gemini, Anthropic or Ollama.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/connect.svg" width="44" alt=""><br><br><b>Bring in your data</b><br>Google Analytics 4, Search Console, PageSpeed Insights and link metrics, next to every URL.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/visualise.svg" width="44" alt=""><br><br><b>See the structure</b><br>Crawl and directory trees, and a map of your content grouped by meaning.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/extract.svg" width="44" alt=""><br><b>Extract your data</b><br>Custom search and extraction with text, regex, CSS and XPath, picked on a live page if you like.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/ai.svg" width="44" alt=""><br><b>Ask AI about each page</b><br>Run your own prompts on pages, PDFs and images with OpenAI, Gemini, Anthropic or Ollama.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/connect.svg" width="44" alt=""><br><b>Bring in your data</b><br>Google Analytics 4, Search Console, PageSpeed Insights and link metrics, next to every URL.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/visualise.svg" width="44" alt=""><br><b>See the structure</b><br>Crawl and directory trees, and a map of your content grouped by meaning.</td>
 </tr>
 <tr>
-<td width="25%" valign="top"><img src="docs/images/icons/export.svg" width="44" alt=""><br><br><b>Export and report</b><br>CSV and Excel files, ready-made reports, XML sitemaps, Markdown and web archives.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/schedule.svg" width="44" alt=""><br><br><b>Schedule crawls</b><br>Run crawls and exports by themselves, daily, weekly or monthly, with a history of every run.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/automate.svg" width="44" alt=""><br><br><b>Automate it</b><br>A command-line crawler, and an MCP server so an AI assistant can crawl for you.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/private.svg" width="44" alt=""><br><br><b>Keep it private</b><br>It runs on your computer. Pages go to an AI or Google service only if you connect one.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/export.svg" width="44" alt=""><br><b>Export and report</b><br>CSV and Excel files, ready-made reports, XML sitemaps, Markdown and web archives.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/schedule.svg" width="44" alt=""><br><b>Schedule crawls</b><br>Run crawls and exports by themselves, daily, weekly or monthly, with a history of every run.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/automate.svg" width="44" alt=""><br><b>Automate it</b><br>A command-line crawler, and an MCP server so an AI assistant can crawl for you.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/private.svg" width="44" alt=""><br><b>Keep it private</b><br>It runs on your computer. Pages go to an AI or Google service only if you connect one.</td>
 </tr>
 </table>
 
@@ -61,7 +61,20 @@ CrawlCraft crawls a website the way a search engine does and shows you what to f
 
 ## Download
 
-Get the latest version from the **[Releases page](https://github.com/ByEzel93/CrawlCraft/releases/latest)**. `<ver>` in the file names is the version number.
+<p align="center">
+<a href="https://github.com/ByEzel93/CrawlCraft/releases/latest"><img src="docs/images/download/macos.svg" width="300" alt="Download for macOS: Apple silicon and Intel, .dmg"></a>
+<a href="https://github.com/ByEzel93/CrawlCraft/releases/latest"><img src="docs/images/download/windows.svg" width="300" alt="Download for Windows: 64-bit, .zip"></a>
+<a href="https://github.com/ByEzel93/CrawlCraft/releases/latest"><img src="docs/images/download/linux.svg" width="300" alt="Download for Linux: AppImage, .deb, .rpm or .tar.gz"></a>
+</p>
+
+<p align="center">Free, for Apple silicon and Intel Macs, 64-bit Windows and Linux on x86_64 or aarch64.</p>
+
+<details>
+<summary><b>Which file do I need?</b></summary>
+
+<br>
+
+`<ver>` in the file names is the version number. Each release also lists a checksum for every file in `SHA256SUMS.txt`.
 
 | System | File | What's in it |
 |---|---|---|
@@ -72,6 +85,8 @@ Get the latest version from the **[Releases page](https://github.com/ByEzel93/Cr
 | Debian, Ubuntu, Mint, Pop!_OS... | `CrawlCraft-<ver>-linux-<arch>.deb` | `sudo apt install ./CrawlCraft-<ver>-linux-<arch>.deb` |
 | Fedora, RHEL and rebuilds, openSUSE... | `CrawlCraft-<ver>-linux-<arch>.rpm` | `sudo dnf install ./CrawlCraft-…rpm` (openSUSE: `sudo zypper install ./CrawlCraft-…rpm`) |
 | Arch, Manjaro and others | `CrawlCraft-<ver>-linux-<arch>.tar.gz` | The AppImage, or `sudo tar -C /usr/local --strip-components=1 -xzf CrawlCraft-…tar.gz` |
+
+</details>
 
 <details>
 <summary><b>Opening it the first time on macOS or Windows</b></summary>

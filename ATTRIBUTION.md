@@ -16,6 +16,7 @@ Every asset in this repository, where it came from and its licence.
 | Stop words of 58 languages | built into the `stop-words` dependency | [Stopwords ISO](https://github.com/stopwords-iso/stopwords-iso), as compiled by [stop-words](https://github.com/cmccomb/rust-stop-words) | The lists MIT; `stop-words` MIT OR Apache-2.0 |
 | README banner | `docs/images/banner.png` | Our own work: drawn by `docs/images/source/make-banner.sh` from the app icon and Roboto | MIT OR Apache-2.0, as CrawlCraft |
 | README icons | `docs/images/icons/` | Our own work, drawn by hand as SVG | MIT OR Apache-2.0, as CrawlCraft |
+| README download buttons | `docs/images/download/` | Our own work, drawn by hand as SVG | MIT OR Apache-2.0, as CrawlCraft |
 
 Dependencies keep their own licences; `deny.toml` lists the ones the project accepts, and
 `cargo deny-check` checks the tree against it.

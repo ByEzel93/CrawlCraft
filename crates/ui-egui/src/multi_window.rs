@@ -247,22 +247,24 @@ fn page(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
         MultiPage::Tabs => picker(ui, &tab_picks(shell), &mut w.draft.tabs, &mut w.search),
         MultiPage::Bulk => picker(ui, &menu::bulk_picks(shell), &mut w.draft.bulk, &mut w.search),
         MultiPage::Reports => picker(ui, &menu::report_picks(), &mut w.draft.reports, &mut w.search),
-        MultiPage::LocalFiles => {
-            let m = &mut w.draft;
-            card(ui, "", None, |ui| {
-                switch(ui, &mut m.sitemap, &tr("XML Sitemap"), &tr("With the choices of Sitemaps › XML Sitemap."));
-                divider(ui);
-                switch(ui, &mut m.images_sitemap, &tr("Images Sitemap"), &tr("With the choices of Sitemaps › Images Sitemap."));
-                divider(ui);
-                switch(ui, &mut m.save_crawl, &tr("Save Crawl"), &tr("The whole crawl, to open in CrawlCraft again."));
-            });
-        }
+        MultiPage::LocalFiles => other_files(ui, &mut w.draft),
         MultiPage::Presets => presets(shell, ui, w),
     }
     ui.add_space(8.0);
 }
 
-fn output(ui: &mut Ui, m: &mut MultiExport) {
+/// The sitemaps and the crawl itself.
+pub(crate) fn other_files(ui: &mut Ui, m: &mut MultiExport) {
+    card(ui, "", None, |ui| {
+        switch(ui, &mut m.sitemap, &tr("XML Sitemap"), &tr("With the choices of Sitemaps › XML Sitemap."));
+        divider(ui);
+        switch(ui, &mut m.images_sitemap, &tr("Images Sitemap"), &tr("With the choices of Sitemaps › Images Sitemap."));
+        divider(ui);
+        switch(ui, &mut m.save_crawl, &tr("Save Crawl"), &tr("The whole crawl, to open in CrawlCraft again."));
+    });
+}
+
+pub(crate) fn output(ui: &mut Ui, m: &mut MultiExport) {
     card(ui, "Folder", None, |ui| {
         setting(ui, &tr("Folder"), "", |ui| {
             if ui.button(tr("Choose...")).clicked()
@@ -316,7 +318,7 @@ pub(crate) fn pattern(ui: &mut Ui, pattern: &mut String) {
 }
 
 /// Each tab's filters.
-fn tab_picks(shell: &mut Shell) -> Vec<Pick> {
+pub(crate) fn tab_picks(shell: &mut Shell) -> Vec<Pick> {
     let (a, th) = (shell.session.analysis(), shell.session.config().thresholds);
     let tabs = crawlcraft_core::TabId::ALL.into_iter().filter(|t| t.supported());
     tabs.map(|t| {
@@ -327,7 +329,7 @@ fn tab_picks(shell: &mut Shell) -> Vec<Pick> {
 }
 
 /// A tree of exports to tick, with a search over it.
-fn picker(ui: &mut Ui, picks: &[Pick], chosen: &mut Vec<String>, search: &mut String) {
+pub(crate) fn picker(ui: &mut Ui, picks: &[Pick], chosen: &mut Vec<String>, search: &mut String) {
     ui.horizontal(|ui| {
         crate::widgets::search_field(ui, search, 280.0, "multi_search", &tr("Search..."));
         ui.add_space(8.0);

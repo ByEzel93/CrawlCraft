@@ -78,6 +78,8 @@ pub enum MenuAction {
     Recent(List, usize),
     /// File › Crawls...: the crawl library.
     Crawls,
+    /// File › Scheduling: the scheduled crawls.
+    Scheduling,
     /// File › Open Recent: a library crawl, by its place in the list.
     LibraryRecent(usize),
     /// File › Close: saves (with library storage) and clears the crawl.
@@ -156,7 +158,7 @@ impl MenuAction {
         v.extend(HelpLink::ALL.map(A::Link));
         v.extend(TabId::ALL.into_iter().filter(|t| t.supported()).map(A::ExportTab));
         v.extend(Report::ALL.map(A::Report));
-        v.extend([A::Import, A::Export, A::Crawls, A::Close, A::Rename, A::Delete]);
+        v.extend([A::Import, A::Export, A::Crawls, A::Scheduling, A::Close, A::Rename, A::Delete]);
         v.extend((0..crate::crawls::RECENT).map(A::LibraryRecent));
         for list in [List::SavedCrawls, List::StartUrls, List::Profiles] {
             v.extend((0..recent::MAX).map(|i| A::Recent(list, i)));
@@ -202,6 +204,7 @@ impl MenuAction {
             A::Link(l) => format!("help.{}", l.id()),
             A::Import => "file.import".into(),
             A::Crawls => "file.crawls".into(),
+            A::Scheduling => "file.scheduling".into(),
             A::LibraryRecent(i) => format!("file.open_recent.{i}"),
             A::Close => "file.close".into(),
             A::Rename => "file.rename".into(),
@@ -316,7 +319,7 @@ fn file_menu() -> Vec<Entry> {
         Entry::Separator,
         recent_sub("Crawl Recent", List::StartUrls),
         Entry::Separator,
-        Entry::Disabled(tr("Scheduling"), Some("CmdOrCtrl+T")),
+        Entry::Action(tr("Scheduling"), MenuAction::Scheduling, Some("CmdOrCtrl+T")),
     ];
     if !cfg!(target_os = "macos") {
         v.extend([
@@ -651,6 +654,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         }
         A::Settings(p) => crate::settings_window::open(shell, p),
         A::Crawls => shell.library.window.open = true,
+        A::Scheduling => crate::scheduling::open(shell),
         A::LibraryRecent(i) => {
             if let Some(id) = crate::crawls::recent_id(i) {
                 crate::crawls::open(shell, id);

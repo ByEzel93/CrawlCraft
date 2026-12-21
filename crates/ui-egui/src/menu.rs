@@ -591,8 +591,9 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
     let state = shell.state();
     let has_crawl = || shell.session.with_data(|d| !d.records.is_empty());
     match a {
-        // These replace the crawl or its settings, so a crawl under way or paused keeps them off.
-        A::Mode(_) | A::Import | A::Recent(..) | A::LibraryRecent(_) | A::ProfileLoad | A::ProfileClearDefault => state == SpiderState::Idle,
+        // These change what the crawl goes by, so one under way or paused keeps them off.
+        A::Mode(_) | A::ProfileLoad | A::ProfileClearDefault | A::Recent(List::Profiles, _) => state == SpiderState::Idle,
+        A::Import | A::Recent(..) | A::LibraryRecent(_) => crate::crawls::may_open(shell),
         A::New | A::Crawls | A::XmlSitemap | A::ImagesSitemap => state != SpiderState::Active,
         // These write what a crawl found, once it stands still.
         A::Export | A::Analyse | A::MultiExport | A::ExportTab(_) | A::BulkExport(_) | A::Report(_) | A::CrawlOverview | A::IssuesOverview | A::Close => {

@@ -3638,3 +3638,72 @@ fn e_mail_is_not_sent_to_a_server_that_offers_no_encryption() {
     let heard = heard.lock().expect("log").concat();
     assert!(!heard.to_ascii_uppercase().contains("AUTH") && !heard.contains("secret"), "{heard}");
 }
+
+/// A site of 24 pages, each linking to the next two and, without following it, to `/hidden`. It is
+/// slow enough to be paused half way, and counts how often each page is asked for.
+fn serve_slow() -> (String, std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, u32>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::new()));
+    let count = asked.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            *count.lock().expect("lock").entry(path.clone()).or_default() += 1;
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            let n: u32 = path.trim_start_matches('/').parse().unwrap_or(0);
+            let links: String = (n + 1..=n + 2).filter(|i| *i < 24).map(|i| format!("<a href=/{i}>{i}</a>")).collect();
+            let body = format!("<title>{n}</title>{links}<a href=/hidden rel=nofollow>h</a>");
+            let mut s = &stream;
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    (format!("http://{addr}"), asked)
+}
+
+#[test]
+fn a_paused_crawl_goes_on_after_it_is_saved_and_opened() {
+    let (base, asked) = serve_slow();
+    let dir = std::env::temp_dir().join(format!("crawlcraft-resume-saved-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("crawl.crawlcraft");
+    let mut s = Session::default();
+    let mut c = s.config();
+    // The limit counts the pages from before the pause too.
+    (c.max_threads, c.max_urls) = (2, 20);
+    s.set_config(c);
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    while s.progress().completed < 6 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    s.dispatch(Command::Pause).expect("pause");
+    s.save_crawl(&file).expect("save");
+    s.clear();
+    let before = asked.lock().expect("lock").clone();
+
+    let mut opened = Session::default();
+    let held = opened.open_crawl(&file).expect("open");
+    assert_eq!(opened.state(), crawlcraft_engine::SpiderState::Paused);
+    assert!(opened.uncrawled().is_some_and(|n| n > 0));
+    let crawled: Vec<String> = opened.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect());
+    opened.dispatch(Command::Resume).expect("resume");
+    opened.wait(|_| {});
+
+    assert_eq!(opened.uncrawled(), Some(0));
+    let all: std::collections::BTreeSet<String> = opened.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect());
+    assert!(held < 20 && all.len() == 20, "{held} pages, then {all:?}");
+    assert!(!all.contains(&format!("{base}/hidden")), "a link left alone before the pause stays so");
+    let now = asked.lock().expect("lock").clone();
+    for url in &crawled {
+        let path = url.strip_prefix(&base).expect("on the site");
+        assert_eq!(now.get(path), before.get(path), "{path} was crawled before the pause");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

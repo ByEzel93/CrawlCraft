@@ -214,9 +214,9 @@ pub fn tick(shell: &mut Shell, ctx: &Context) {
     if ctx.input(|i| i.viewport().close_requested()) {
         let active = shell.state() == SpiderState::Active;
         if active {
-            // Cancel the close, stop the crawl, save it, then close again.
+            // Cancel the close, pause the crawl, save it so that it can be resumed, then close again.
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            shell.run(Command::Stop);
+            shell.run(Command::Pause);
         }
         save_if_changed(shell);
         if active {
@@ -247,6 +247,16 @@ pub fn ask_delete(shell: &mut Shell) {
 
 fn name_of(id: &str) -> String {
     listed().crawls.into_iter().find(|(i, _)| i == id).map(|(_, e)| e.name).unwrap_or_default()
+}
+
+/// Whether a crawl can be opened in place of the one shown: not while that one runs, nor while it
+/// is paused and nothing would save it.
+pub fn may_open(shell: &Shell) -> bool {
+    match shell.state() {
+        SpiderState::Idle => true,
+        SpiderState::Paused => shell.app.storage == StorageChoice::Library,
+        SpiderState::Active => false,
+    }
 }
 
 /// Opens library crawl `id` in the window (saving the one shown first).
@@ -351,7 +361,7 @@ fn delete_confirmed(shell: &mut Shell, key: Key) {
         Key::Project(p) => listed().crawls.iter().any(|(i, e)| i == id && e.project.as_ref() == Some(p)),
     });
     // A crawl that is running goes on: it stays, outside any project.
-    let except = shown.filter(|_| shell.state() != SpiderState::Idle);
+    let except = shown.filter(|_| shell.state() == SpiderState::Active);
     let stays = except.is_some();
     let done = run(shell, |dir| match key {
         Key::Crawl(id) => Command::LibraryDelete { dir, id },

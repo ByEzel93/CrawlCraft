@@ -259,7 +259,7 @@ struct Picked<'a> {
     projects: &'a BTreeMap<String, Project>,
     /// The crawl shown while it runs: it can't be deleted.
     running: Option<&'a str>,
-    /// Nothing is running, so a crawl can be opened.
+    /// A crawl can be opened in place of the one shown.
     idle: bool,
 }
 
@@ -323,8 +323,8 @@ pub fn show(shell: &mut Shell, ctx: &Context) {
         ui.add_space(3.0);
         let under = 2.0 * Theme::CONTROL_HEIGHT + 24.0;
         let height = (ui.available_height() - under).max(120.0);
-        let idle = shell.state() == SpiderState::Idle;
-        let running = shell.library.id.as_deref().filter(|_| !idle);
+        let idle = crate::crawls::may_open(shell);
+        let running = shell.library.id.as_deref().filter(|_| shell.state() == SpiderState::Active);
         let shown = ui.allocate_ui(vec2(ui.available_width(), height), |ui| table(ui, &mut window, &list, (idle, running))).inner;
         action = shown.1;
         totals(ui, &shown.0, &list);

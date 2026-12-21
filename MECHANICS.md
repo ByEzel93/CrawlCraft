@@ -858,6 +858,11 @@ and writes one CSV per supported tab, then prints the issues.
   clears; Rename... and Delete act on the crawl shown once it is in the library.
 - Crawl Retention: Never (default), 30 Days, 7 Days or Custom (days). It applies at start and as
   soon as the setting changes, by last save time; locked crawls and the one open are never deleted.
+- A paused crawl can be saved, opened later and resumed (jar). Ours: the file keeps the URLs still to be crawled, those
+  under way included, and the others the crawl knew of, so nothing is crawled twice and the limits count on from where they
+  were. Cookies, robots.txt files and answers the APIs still owed aren't kept: the first two are fetched anew, the last
+  are asked for with Request API Data. Closing the window pauses a running crawl before saving it. A crawl that was
+  stopped, or saved by an older CrawlCraft, can't be resumed.
 
 ## Graph colours
 

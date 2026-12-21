@@ -1728,7 +1728,6 @@ fn pagination(f: FilterId, r: &PageRecord, x: &PageFlags) -> bool {
 fn hreflang(f: FilterId, r: &PageRecord, x: &PageFlags) -> bool {
     use FilterId as F;
     let has = !r.hreflang.is_empty();
-    let own = r.hreflang.iter().find(|h| h.url == r.address);
     match f {
         F::ContainsHreflang => has,
         F::NonOkHreflang => x.hreflang_non_200,
@@ -1742,13 +1741,13 @@ fn hreflang(f: FilterId, r: &PageRecord, x: &PageFlags) -> bool {
             let mut seen = std::collections::HashSet::new();
             r.hreflang.iter().any(|h| !seen.insert(h.code.to_ascii_lowercase()))
         }
-        F::MissingSelfReference => has && own.is_none(),
-        F::SelfReferenceOnly => has && r.hreflang.iter().all(|h| h.url == r.address),
+        F::MissingSelfReference => has && r.self_hreflang().next().is_none(),
+        F::SelfReferenceOnly => r.hreflang.len() == 1 && r.self_hreflang().next().is_some(),
         F::HtmlLangMismatch => {
-            own.is_some_and(|h| !h.code.eq_ignore_ascii_case("x-default"))
-                && r.language.as_ref().is_some_and(|l| own.is_some_and(|h| codes::language_of(l) != codes::language_of(&h.code)))
+            let mut own = r.self_hreflang().filter(|h| !h.code.eq_ignore_ascii_case("x-default")).peekable();
+            own.peek().is_some() && r.language.as_ref().is_some_and(|l| own.all(|h| codes::language_of(l) != codes::language_of(&h.code)))
         }
-        F::NotUsingCanonical => has && r.canonicals.first().is_some_and(|c| !r.hreflang.iter().any(|h| &h.url == c)),
+        F::NotUsingCanonical => !r.audit.amp.html_amp && r.canonical_address() != r.address && r.hreflang.iter().any(|h| h.url == r.address),
         F::MissingXDefault => has && !r.hreflang.iter().any(|h| h.code.eq_ignore_ascii_case("x-default")),
         F::Missing => !has,
         F::HreflangOutsideHead => r.hreflang_outside_head,

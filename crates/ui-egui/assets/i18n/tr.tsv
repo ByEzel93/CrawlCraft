@@ -2456,8 +2456,8 @@ A language version these pages name doesn't name them back. Search engines ignor
 Put the same full set of hreflang tags on every version.	Her sürüme aynı tam hreflang kümesini koyun.
 Another version names these pages with a different language or region code than they use for themselves.	Başka bir sürüm bu sayfaları, kendilerinin kullandığından farklı bir dil ya da bölge koduyla gösteriyor.
 Use the same code for a page everywhere.	Bir sayfa için her yerde aynı kodu kullanın.
-A language version these pages name has a canonical to another URL, so the hreflang and the canonical disagree.	Bu sayfaların gösterdiği bir dil sürümünün canonical'ı başka bir URL'ye gidiyor; hreflang ile canonical çelişiyor.
-Name the canonical address of each version in hreflang, and let each version's canonical name itself.	hreflang'da her sürümün canonical adresini yazın; her sürümün canonical'ı kendisini göstersin.
+These pages have another URL as their canonical, but a language version they name still names them, and not that canonical. The hreflang and the canonical disagree.	Bu sayfaların canonical'ı başka bir URL, ama gösterdikleri bir dil sürümü o canonical'ı değil hâlâ bu sayfaları gösteriyor. hreflang ile canonical çelişiyor.
+Name the canonical address of each page in the hreflang of its other versions.	Her sayfanın canonical adresini, diğer sürümlerinin hreflang'ına yazın.
 A language version these pages name is set to noindex, so it can't be shown to people of that language.	Bu sayfaların gösterdiği bir dil sürümü noindex; o dili konuşanlara gösterilemez.
 Remove the noindex, or take that version out of the hreflang set.	noindex'i kaldırın ya da o sürümü hreflang kümesinden çıkarın.
 These pages use an hreflang code that isn't valid. Common mistakes are en-UK for en-GB, or a region without a language.	Bu sayfalar geçerli olmayan bir hreflang kodu kullanıyor. Sık yapılan hatalar: en-GB yerine en-UK ya da dilsiz bölge.
@@ -2470,7 +2470,7 @@ The only hreflang on these pages names the page itself, which tells search engin
 Add the other language versions, or remove the tag if there are none.	Diğer dil sürümlerini ekleyin, yoksa etiketi kaldırın.
 The language in the html tag of these pages isn't the one hreflang gives them. Browsers and screen readers go by the html tag.	Bu sayfaların html etiketindeki dil, hreflang'daki dille aynı değil. Tarayıcılar ve ekran okuyucular html etiketine bakar.
 Set both to the language the page is written in.	İkisini de sayfanın yazıldığı dile ayarlayın.
-The canonical URL of these pages isn't among their hreflang URLs, so the two give different answers.	Bu sayfaların canonical adresi hreflang adresleri arasında yok; ikisi farklı şey söylüyor.
+These pages have another URL as their canonical, but name their own address in their hreflang, so the two give different answers.	Bu sayfaların canonical'ı başka bir URL, ama hreflang'larında kendi adreslerini yazıyorlar; ikisi farklı şey söylüyor.
 Use the canonical address in hreflang.	hreflang'da canonical adresi kullanın.
 These pages have no x-default, the version shown to people whose language you don't offer. It is optional.	Bu sayfalarda, dilini sunmadığınız kişilere gösterilecek x-default sürümü yok. İsteğe bağlıdır.
 Add x-default with your general version or your language choice page.	Genel sürümünüz ya da dil seçim sayfanızla x-default ekleyin.

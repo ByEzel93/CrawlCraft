@@ -166,49 +166,62 @@ struct Inlinks {
 
 /// What is wrong with one hreflang annotation of a page (its target as crawled).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct HreflangCheck {
-    /// The target answered other than 200.
+pub struct HreflangCheck<'a> {
+    /// The target answered other than 2xx.
     pub non_200: bool,
     /// No hyperlink in the crawl points to the target.
     pub unlinked: bool,
-    /// The target (a 200 HTML page) doesn't annotate the page back.
+    /// The target doesn't annotate the page back.
     pub missing_return: bool,
-    /// The target annotates the page back with another language code than the page gives itself.
-    pub inconsistent_return: bool,
-    /// The target's canonical is another URL.
+    /// The language code the target gives the page, when it isn't the page's own.
+    pub inconsistent_return: Option<&'a str>,
+    /// The target annotates the page's address back, though the page has another one as its canonical.
     pub non_canonical_return: bool,
     /// The target is noindex.
     pub noindex_return: bool,
 }
 
-/// Every hreflang annotation of `r` to another URL, with what is wrong with it. `by_addr` maps
-/// crawled addresses to records; `hyperlinked` holds every hyperlink target.
+/// Every hreflang annotation of `r`, with what is wrong with it. `by_addr` maps crawled addresses to
+/// records; `hyperlinked` holds every hyperlink target.
 pub fn hreflang_checks<'a>(
     r: &'a PageRecord,
-    by_addr: &HashMap<&str, &PageRecord>,
+    by_addr: &HashMap<&str, &'a PageRecord>,
     hyperlinked: &HashSet<&str>,
-) -> Vec<(&'a crate::page::Hreflang, HreflangCheck)> {
-    let me = r.address.as_str();
-    let own_code = r.hreflang.iter().find(|h| h.url == me).map(|h| h.code.to_ascii_lowercase());
-    let mut out = Vec::new();
-    for h in r.hreflang.iter().filter(|h| h.url != me) {
+) -> Vec<(&'a crate::page::Hreflang, HreflangCheck<'a>)> {
+    let (me, expected) = (r.address.as_str(), r.canonical_address());
+    let own_code = r.own_hreflang().map(|h| h.code.as_str());
+    let check = |h: &crate::page::Hreflang| {
         let target = by_addr.get(h.url.as_str()).copied();
         let mut c = HreflangCheck {
-            non_200: target.is_some_and(|t| t.status_code != 200),
-            unlinked: !hyperlinked.contains(h.url.as_str()),
+            non_200: target.is_some_and(|t| t.status_code / 100 != 2),
+            unlinked: h.url != me && !hyperlinked.contains(h.url.as_str()),
             ..HreflangCheck::default()
         };
-        if let Some(target) = target.filter(|t| t.is_html() && t.status_code == 200) {
-            match target.hreflang.iter().find(|b| b.url == me) {
-                None => c.missing_return = true,
-                Some(back) => c.inconsistent_return = own_code.as_ref().is_some_and(|o| *o != back.code.to_ascii_lowercase()),
-            }
-            c.non_canonical_return = target.canonicals.first().is_some_and(|x| x != &target.address);
-            c.noindex_return = target.has_directive("noindex") || target.has_directive("none");
+        // A page that names itself instead of its canonical is in Not Using Canonical.
+        let Some(target) = target.filter(|_| h.url != me || expected == me) else { return c };
+        c.noindex_return = target.has_directive("noindex") || target.has_directive("none");
+        if c.non_200 {
+            return c;
         }
-        out.push((h, c));
-    }
-    out
+        let back = |url: &'a str| target.hreflang.iter().filter(move |b| b.url == url).map(|b| b.code.as_str());
+        let own = |code: &str| own_code.is_none_or(|o| o.eq_ignore_ascii_case(code));
+        // An AMP page needn't annotate anything.
+        let amp = target.audit.amp.html_amp;
+        if back(expected).any(own) {
+            return c;
+        }
+        if back(me).any(own) && !amp {
+            c.non_canonical_return = true;
+        } else if let Some(code) = back(expected).next() {
+            c.inconsistent_return = Some(code);
+        } else if !amp {
+            c.inconsistent_return = back(me).next();
+            c.non_canonical_return = c.inconsistent_return.is_some();
+            c.missing_return = !c.non_canonical_return;
+        }
+        c
+    };
+    r.hreflang.iter().map(|h| (h, check(h))).collect()
 }
 
 /// Works out every page's [`PageFlags`].
@@ -285,7 +298,7 @@ pub fn compute<'a>(
             f.hreflang_non_200 |= c.non_200;
             f.hreflang_unlinked |= c.unlinked;
             f.hreflang_missing_return |= c.missing_return;
-            f.hreflang_inconsistent_return |= c.inconsistent_return;
+            f.hreflang_inconsistent_return |= c.inconsistent_return.is_some();
             f.hreflang_non_canonical_return |= c.non_canonical_return;
             f.hreflang_noindex_return |= c.noindex_return;
         }
@@ -401,6 +414,28 @@ mod tests {
         en.hreflang = vec![Hreflang { code: "de".into(), url: de.address.clone() }];
         let f = compute(&[en, de], &[], &[], &SitemapInfo::default(), &default_non_descriptive_anchors());
         assert!(f["https://a.test/en"].hreflang_missing_return);
+    }
+
+    #[test]
+    fn a_return_link_has_to_name_the_canonical_in_the_pages_own_language() {
+        let entry = |code: &str, path: &str| Hreflang { code: code.into(), url: format!("https://a.test/{path}") };
+        // The page is a copy of /en, which it names under its own code.
+        let mut copy = page("https://a.test/copy");
+        copy.canonicals = vec!["https://a.test/en".into()];
+        copy.hreflang = vec![entry("en", "en"), entry("de", "de")];
+        let check = |back: Vec<Hreflang>, amp: bool, status: u16| {
+            let mut de = page("https://a.test/de");
+            (de.hreflang, de.status_code, de.audit.amp.html_amp) = (back, status, amp);
+            let c = hreflang_checks(&copy, &HashMap::from([("https://a.test/de", &de)]), &HashSet::new())[1].1;
+            (c.missing_return, c.inconsistent_return.map(String::from), c.non_canonical_return)
+        };
+        assert_eq!(check(vec![entry("EN", "en")], false, 200), (false, None, false));
+        assert_eq!(check(vec![], false, 200), (true, None, false));
+        assert_eq!(check(vec![entry("en", "copy")], false, 200), (false, None, true));
+        assert_eq!(check(vec![entry("en-gb", "en")], false, 200), (false, Some("en-gb".into()), false));
+        assert_eq!(check(vec![entry("en-gb", "copy")], false, 200), (false, Some("en-gb".into()), true));
+        assert_eq!(check(vec![], true, 200), (false, None, false), "an AMP page needn't link back");
+        assert_eq!(check(vec![], false, 404), (false, None, false), "it's a non-200 URL, not a missing link");
     }
 
     #[test]

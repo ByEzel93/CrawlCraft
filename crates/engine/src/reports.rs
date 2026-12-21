@@ -8,6 +8,7 @@ use std::path::Path;
 use crawlcraft_core::a11y::{self, Outcome};
 use crawlcraft_core::columns::{Many, Part};
 use crawlcraft_core::crosspage::{HreflangCheck, hreflang_checks};
+use crawlcraft_core::page::Hreflang;
 use crawlcraft_core::pagespeed::{Audit, PageSpeed, Row, Saved};
 use crawlcraft_core::structured::{Finding, Problem, Severity};
 use crawlcraft_core::tabs::{Column, near_pairs};
@@ -491,13 +492,33 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, config: &CrawlConfig, 
         R::NonIndexableCanonicals => non_indexable_canonicals(d),
         R::Non200Pagination => pagination(d, false),
         R::UnlinkedPagination => pagination(d, true),
-        R::AllHreflang => hreflang(d, |_| true),
-        R::Non200Hreflang => hreflang(d, |c| c.non_200),
-        R::UnlinkedHreflang => hreflang(d, |c| c.unlinked),
-        R::MissingReturnLinks => hreflang(d, |c| c.missing_return),
-        R::InconsistentReturnLinks => hreflang(d, |c| c.inconsistent_return),
-        R::NonCanonicalReturnLinks => hreflang(d, |c| c.non_canonical_return),
-        R::NoindexReturnLinks => hreflang(d, |c| c.noindex_return),
+        R::AllHreflang => hreflang(d, &["Source", "hreflang Alternate", "hreflang"], |r, h, _| Some(vec![r.address.clone(), h.url.clone(), h.code.clone()])),
+        R::Non200Hreflang => hreflang_targets(d, |c| c.non_200),
+        R::UnlinkedHreflang => hreflang_targets(d, |c| c.unlinked),
+        R::MissingReturnLinks => {
+            let headers = ["URL Missing Return Link", "URL Not Returning Link", "Expected Link", "Response Code", "hreflang"];
+            hreflang(d, &headers, |r, h, c| {
+                c.missing_return.then(|| vec![r.address.clone(), h.url.clone(), r.canonical_address().into(), r.status_code.to_string(), own_code(r)])
+            })
+        }
+        R::InconsistentReturnLinks => {
+            let headers = [
+                "URL with Inconsistent Language Return Link",
+                "URL Target",
+                "URL Returning with Inconsistent Language",
+                "Expected Language",
+                "Actual Language",
+            ];
+            hreflang(d, &headers, |r, h, c| {
+                c.inconsistent_return.map(|actual| vec![r.address.clone(), r.canonical_address().into(), h.url.clone(), own_code(r), actual.into()])
+            })
+        }
+        R::NonCanonicalReturnLinks => hreflang(d, &["URL", "Non Canonical Return Link URL", "Canonical"], |r, h, c| {
+            c.non_canonical_return.then(|| vec![r.address.clone(), h.url.clone(), r.canonical_address().into()])
+        }),
+        R::NoindexReturnLinks => {
+            hreflang(d, &["URL", "Noindex URL", "Language"], |r, h, c| c.noindex_return.then(|| vec![r.address.clone(), h.url.clone(), h.code.clone()]))
+        }
         R::StructuredErrorsSummary => structured_summary(d),
         R::StructuredErrors => structured_errors(d),
         R::StructuredItems => structured_items(d, |_| true),
@@ -711,20 +732,28 @@ fn pagination(d: &CrawlData, unlinked: bool) -> Table {
     t
 }
 
-/// Each hreflang annotation to another URL that `keep` picks, with the target's response.
-fn hreflang(d: &CrawlData, keep: impl Fn(&HreflangCheck) -> bool) -> Table {
+/// The rows `row` makes of the hreflang annotations of the pages in the Hreflang tab.
+fn hreflang(d: &CrawlData, headers: &[&str], row: impl Fn(&PageRecord, &Hreflang, &HreflangCheck) -> Option<Vec<String>>) -> Table {
     let by_addr: HashMap<&str, &PageRecord> = d.records.iter().map(|r| (r.address.as_str(), r)).collect();
     let linked: HashSet<&str> = d.links.iter().filter(|l| l.kind == LinkKind::Hyperlink).map(|l| l.to.as_str()).collect();
-    let mut t = Table::new(&["Source", "Language Code", "Hreflang URL", "Status Code", "Status"]);
-    for r in d.records.iter().filter(|r| !r.hreflang.is_empty()) {
-        for (h, c) in hreflang_checks(r, &by_addr, &linked) {
-            if keep(&c) {
-                let (code, status) = status_text(d.get(&h.url));
-                t.rows.push(vec![r.address.clone(), h.code.clone(), h.url.clone(), code, status]);
-            }
-        }
+    let mut t = Table::new(headers);
+    for r in d.records.iter().filter(|r| !r.hreflang.is_empty() && TabId::Hreflang.includes(r)) {
+        t.rows.extend(hreflang_checks(r, &by_addr, &linked).into_iter().filter_map(|(h, c)| row(r, h, &c)));
     }
     t
+}
+
+/// The hreflang URLs that `keep` picks, with their response.
+fn hreflang_targets(d: &CrawlData, keep: impl Fn(&HreflangCheck) -> bool) -> Table {
+    hreflang(d, &["Source", "Language Code", "Hreflang URL", "Status Code", "Status"], |r, h, c| {
+        let (code, status) = status_text(d.get(&h.url));
+        keep(c).then(|| vec![r.address.clone(), h.code.clone(), h.url.clone(), code, status])
+    })
+}
+
+/// The language code a page gives itself; empty when it doesn't name itself.
+fn own_code(r: &PageRecord) -> String {
+    r.own_hreflang().map(|h| h.code.clone()).unwrap_or_default()
 }
 
 /// Structured data that couldn't be read, with the reason.
@@ -1197,6 +1226,19 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert!(bytes.starts_with(BOM), "{bytes:?}");
         assert_eq!(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').lines().collect::<Vec<_>>(), ["Title", "Şehir rehberi"]);
+    }
+
+    #[test]
+    fn a_return_link_report_names_the_expected_address_and_both_languages() {
+        let entry = |code: &str, url: &str| Hreflang { code: code.into(), url: url.into() };
+        let mut copy = page("/copy", 200, None, Some("/en"));
+        copy.hreflang = vec![entry("en", "/en"), entry("de", "/de"), entry("fr", "/fr")];
+        let mut de = page("/de", 200, None, None);
+        de.hreflang = vec![entry("de", "/de"), entry("en-gb", "/en")];
+        let d = data(vec![copy, de, page("/fr", 200, None, None)]);
+        // /en wasn't crawled, so nothing is known about its side.
+        assert_eq!(table(Report::MissingReturnLinks, &d).rows, [["/copy", "/fr", "/en", "200", "en"]]);
+        assert_eq!(table(Report::InconsistentReturnLinks, &d).rows, [["/copy", "/en", "/de", "en", "en-gb"]]);
     }
 
     #[test]

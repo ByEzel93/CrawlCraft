@@ -826,6 +826,21 @@ impl PageRecord {
         self.header_lines("refresh").find(|v| crate::tabs::refresh_target(v).is_some())
     }
 
+    /// The address other pages should use: the page's canonical, or its own when it has none.
+    pub fn canonical_address(&self) -> &str {
+        self.canonicals.first().unwrap_or(&self.address)
+    }
+
+    /// The hreflang annotations that name the page itself, by its canonical or its own address.
+    pub fn self_hreflang(&self) -> impl Iterator<Item = &Hreflang> {
+        self.hreflang.iter().filter(|h| h.url == self.address || h.url == self.canonical_address())
+    }
+
+    /// The annotation that says which language the page is in.
+    pub fn own_hreflang(&self) -> Option<&Hreflang> {
+        self.hreflang.iter().find(|h| h.url == self.canonical_address()).or_else(|| self.self_hreflang().next())
+    }
+
     /// The meta robots and X-Robots-Tag directives, lower-cased and split.
     pub fn directives(&self) -> Vec<String> {
         let mut d: Vec<String> = Vec::new();

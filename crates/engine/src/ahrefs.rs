@@ -10,7 +10,7 @@ use crawlcraft_core::{CrawlConfig, PageRecord, TabId};
 use serde_json::{Value, json};
 
 use crate::fetch::{self, Fetched};
-use crate::requests::{self, Answers, Api, Progress, Queue, Verdict};
+use crate::requests::{self, Answers, Api, Batch, Progress, Queue, Verdict};
 use crate::session::{Session, Shared, lock};
 
 /// The environment variable that holds the API key when none was entered.
@@ -80,6 +80,9 @@ struct Asker {
 
 type Failing = Verdict<(), String>;
 
+/// A target as Ahrefs takes it (address, mode and protocol), and the level it stands for.
+type Target<'a> = (Level, (String, &'a str, &'a str));
+
 impl Asker {
     fn new(config: &CrawlConfig) -> Asker {
         // Only how to reach the network is taken from the crawl's settings.
@@ -109,11 +112,16 @@ impl Asker {
         verdict(&f)
     }
 
-    fn about(&self, page: &str) -> Result<Vec<(Level, Found)>, Failing> {
-        let targets: Vec<(Level, (String, &str, &str))> = self.settings.levels().into_iter().filter_map(|l| Some((l, l.target(page)?))).collect();
-        let (known, claim) = self.shared.claim(targets.iter().filter(|(l, _)| l.shared()).map(|(l, (t, ..))| (*l, t.clone())));
-        let open: Vec<&(Level, (String, &str, &str))> = targets.iter().filter(|(l, (t, ..))| !known.contains_key(&(*l, t.clone()))).collect();
-        let mut found: Vec<(Level, Found)> = Vec::new();
+    /// What Ahrefs says of each of `pages` at every level: one request for all of them, the
+    /// targets already known left out and those the pages share asked once.
+    fn about(&self, pages: &[String]) -> Result<Vec<Vec<(Level, Found)>>, Failing> {
+        let levels = self.settings.levels();
+        let per_page: Vec<Vec<Target>> = pages.iter().map(|page| levels.iter().filter_map(|l| Some((*l, l.target(page)?))).collect()).collect();
+        let (known, claim) = self.shared.claim(per_page.iter().flatten().filter(|(l, _)| l.shared()).map(|(l, (t, ..))| (*l, t.clone())));
+        let keys: Vec<Vec<((Level, String), bool)>> = per_page.iter().map(|ts| ts.iter().map(|(l, (t, ..))| ((*l, t.clone()), l.shared())).collect()).collect();
+        let batch = Batch::plan(&keys, &known);
+        let open: Vec<&Target> = batch.open.iter().filter_map(|&(p, at)| per_page.get(p)?.get(at)).collect();
+        let mut answers: Vec<Found> = Vec::new();
         if !open.is_empty() {
             let mut body = json!({
                 "select": self.settings.fields().into_iter().chain(["index"]).collect::<Vec<_>>(),
@@ -132,14 +140,23 @@ impl Asker {
                 if level.shared() {
                     claim.keep((*level, target.clone()), f.clone());
                 }
-                found.push((*level, f));
+                answers.push(f);
             }
         }
-        found.extend(known.into_iter().map(|((l, _), f)| (l, f)));
-        found.sort_by_key(|(l, _)| *l);
-        Ok(found)
+        Ok(per_page
+            .iter()
+            .zip(batch.answers(&answers))
+            .map(|(targets, answers)| {
+                let mut found: Vec<(Level, Found)> = targets.iter().map(|t| t.0).zip(answers).collect();
+                found.sort_by_key(|(l, _)| *l);
+                found
+            })
+            .collect())
     }
 }
+
+/// Most targets Ahrefs is sent in one request (as the original sends them).
+const TARGETS: usize = 100;
 
 /// What to make of Ahrefs' answer.
 fn verdict(f: &Fetched) -> Result<Value, Failing> {
@@ -171,14 +188,19 @@ impl Api for Asker {
         &mut s.ahrefs
     }
 
-    fn ask(&self, _: &Mutex<Shared>, page: &String) -> Verdict<Box<Ahrefs>, String> {
-        match self.about(page) {
-            Ok(levels) => Verdict::Done(Box::new(Ahrefs { failure: None, levels })),
-            Err(Verdict::Halt(why)) => Verdict::Halt(why),
-            Err(Verdict::Later(why, wait)) => Verdict::Later(why, wait),
-            Err(Verdict::Failed(why)) => Verdict::Failed(why),
-            Err(Verdict::Done(())) => Verdict::Failed(String::new()),
+    fn ask(&self, shared: &Mutex<Shared>, page: &String) -> Verdict<Box<Ahrefs>, String> {
+        self.ask_many(shared, std::slice::from_ref(page)).pop().unwrap_or(Verdict::Failed(String::new()))
+    }
+
+    fn ask_many(&self, _: &Mutex<Shared>, pages: &[String]) -> Vec<Verdict<Box<Ahrefs>, String>> {
+        match self.about(pages) {
+            Ok(all) => all.into_iter().map(|levels| Verdict::Done(Box::new(Ahrefs { failure: None, levels }))).collect(),
+            Err(failing) => pages.iter().map(|_| requests::each(&failing)).collect(),
         }
+    }
+
+    fn batch(&self) -> usize {
+        (TARGETS / self.settings.levels().len().max(1)).max(1)
     }
 
     fn keep(&self, s: &mut Shared, page: &String, answer: Result<Box<Ahrefs>, String>) {

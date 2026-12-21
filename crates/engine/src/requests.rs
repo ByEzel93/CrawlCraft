@@ -64,6 +64,8 @@ pub(crate) struct Queue<J> {
     waiting: VecDeque<J>,
     running: usize,
     tries: HashMap<J, u8>,
+    /// Asked again without others, because the request they shared failed.
+    alone: HashSet<J>,
     /// The earliest the next request may start.
     next: Option<Instant>,
     done: usize,
@@ -84,6 +86,7 @@ impl<J> Default for Queue<J> {
             waiting: VecDeque::new(),
             running: 0,
             tries: HashMap::new(),
+            alone: HashSet::new(),
             next: None,
             done: 0,
             failed: 0,
@@ -185,6 +188,24 @@ pub(crate) trait Api: Send + Sync + 'static {
     fn words(why: &Self::Failure) -> String;
     /// The time between the starts of two requests.
     fn gap(&self) -> Duration;
+    /// Most jobs one request asks about; 1 when the API takes one at a time.
+    fn batch(&self) -> usize {
+        1
+    }
+    /// Asks about several jobs in one request: a verdict for each, in their order.
+    fn ask_many(&self, shared: &Mutex<Shared>, jobs: &[Self::Job]) -> Vec<Verdict<Self::Answer, Self::Failure>> {
+        jobs.iter().map(|j| self.ask(shared, j)).collect()
+    }
+}
+
+/// What a failed request means for each page it asked about.
+pub(crate) fn each<T>(failing: &Verdict<(), String>) -> Verdict<T, String> {
+    match failing {
+        Verdict::Halt(why) => Verdict::Halt(why.clone()),
+        Verdict::Later(why, wait) => Verdict::Later(why.clone(), *wait),
+        Verdict::Failed(why) => Verdict::Failed(why.clone()),
+        Verdict::Done(()) => Verdict::Failed(String::new()),
+    }
 }
 
 /// The time between two requests when so many are allowed a minute.
@@ -193,7 +214,7 @@ pub(crate) fn gap(per_minute: u32) -> Duration {
 }
 
 enum Next<J> {
-    Ask(J),
+    Ask(Vec<J>),
     Wait,
     Leave,
 }
@@ -208,10 +229,15 @@ fn next<A: Api>(s: &mut Shared, api: &A, crew: u64) -> Next<A::Job> {
     if state == SpiderState::Paused || q.next.is_some_and(|t| t > now) {
         return Next::Wait;
     }
-    let Some(job) = q.waiting.pop_front() else { return Next::Wait };
-    q.running += 1;
+    let together = q.waiting.iter().take(api.batch()).take_while(|j| !q.alone.contains(j)).count();
+    let n = together.max(1).min(q.waiting.len());
+    if n == 0 {
+        return Next::Wait;
+    }
+    let jobs: Vec<A::Job> = q.waiting.drain(..n).collect();
+    q.running += jobs.len();
     q.next = Some(now + api.gap());
-    Next::Ask(job)
+    Next::Ask(jobs)
 }
 
 fn answered<A: Api>(s: &mut Shared, api: &A, job: A::Job, verdict: Verdict<A::Answer, A::Failure>) {
@@ -239,6 +265,7 @@ fn answered<A: Api>(s: &mut Shared, api: &A, job: A::Job, verdict: Verdict<A::An
         }
     };
     q.tries.remove(&job);
+    q.alone.remove(&job);
     if let Err(why) = &result {
         q.failed += 1;
         q.last_error = Some(A::words(why));
@@ -248,24 +275,49 @@ fn answered<A: Api>(s: &mut Shared, api: &A, job: A::Job, verdict: Verdict<A::An
     api.keep(s, &job, result);
 }
 
+/// Takes the verdicts on jobs asked about in one request. When the request failed, one of them may be
+/// to blame, so each is asked again alone.
+fn answered_together<A: Api>(s: &mut Shared, api: &A, jobs: Vec<A::Job>, verdicts: Vec<Verdict<A::Answer, A::Failure>>) {
+    let several = jobs.len() > 1;
+    let mut verdicts = verdicts.into_iter();
+    for job in jobs {
+        let q = api.queue(s);
+        match verdicts.next() {
+            Some(Verdict::Failed(_)) | None if several && q.halted.is_none() => {
+                q.running = q.running.saturating_sub(1);
+                q.alone.insert(job.clone());
+                q.waiting.push_back(job);
+            }
+            Some(verdict) => answered(s, api, job, verdict),
+            None => {
+                q.running = q.running.saturating_sub(1);
+                q.skipped += 1;
+            }
+        }
+    }
+}
+
 fn work<A: Api>(shared: &Mutex<Shared>, cancel: &AtomicBool, api: &A, crew: u64) {
     loop {
         let step = next(&mut lock(shared), api, crew);
-        let job = match step {
-            Next::Ask(job) => job,
+        let jobs = match step {
+            Next::Ask(jobs) => jobs,
             Next::Wait => {
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
             Next::Leave => return,
         };
-        let verdict = api.ask(shared, &job);
+        let verdicts = match jobs.as_slice() {
+            [one] => vec![api.ask(shared, one)],
+            many => api.ask_many(shared, many),
+        };
         let mut s = lock(shared);
         // Looked at under the lock `cancel` is set under, so a stopped crawl stays as it was.
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        answered(&mut s, api, job, verdict);
+        answered_together(&mut s, api, jobs, verdicts);
         s.finish_if_done();
     }
 }
@@ -324,6 +376,53 @@ impl<K: Eq + Hash, V> Drop for Claim<'_, K, V> {
             held.asking.remove(k);
         }
         self.answers.changed.notify_all();
+    }
+}
+
+/// What one request for several pages sends: each thing once, and where each page's answers come
+/// from.
+pub(crate) struct Batch<V> {
+    /// The pages' things to send, each named by its page and its place among the page's things.
+    pub(crate) open: Vec<(usize, usize)>,
+    /// For each page and thing: the place of its answer among those sent, or what was known.
+    slots: Vec<Vec<Result<usize, V>>>,
+}
+
+impl<V: Clone + Default> Batch<V> {
+    /// Plans one request for the things of each page: a key each, and whether pages share it. A
+    /// shared thing is sent once, and not at all when it is `known`.
+    pub(crate) fn plan<K: Eq + Hash>(pages: &[Vec<(K, bool)>], known: &HashMap<K, V>) -> Batch<V> {
+        let mut open = Vec::new();
+        let mut sent: HashMap<&K, usize> = HashMap::new();
+        let slots = pages
+            .iter()
+            .enumerate()
+            .map(|(page, things)| {
+                things
+                    .iter()
+                    .enumerate()
+                    .map(|(at, (key, shared))| match known.get(key).filter(|_| *shared) {
+                        Some(v) => Err(v.clone()),
+                        None => {
+                            let mut add = || {
+                                open.push((page, at));
+                                open.len() - 1
+                            };
+                            Ok(if *shared { *sent.entry(key).or_insert_with(add) } else { add() })
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        Batch { open, slots }
+    }
+
+    /// Each page's answers, in the order of its things, from `answers` to the things sent.
+    pub(crate) fn answers(self, answers: &[V]) -> Vec<Vec<V>> {
+        self.slots
+            .into_iter()
+            .map(|row| row.into_iter().map(|slot| slot.map_or_else(|known| known, |i| answers.get(i).cloned().unwrap_or_default())).collect())
+            .collect()
     }
 }
 
@@ -420,6 +519,80 @@ mod tests {
         fn gap(&self) -> Duration {
             Duration::ZERO
         }
+    }
+
+    struct Batches(usize);
+
+    impl Api for Batches {
+        type Job = String;
+        type Answer = ();
+        type Failure = String;
+
+        fn ready(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn queue<'a>(&self, s: &'a mut Shared) -> &'a mut Queue<String> {
+            &mut s.pagespeed
+        }
+        fn ask(&self, _: &Mutex<Shared>, _: &String) -> Verdict<(), String> {
+            Verdict::Done(())
+        }
+        fn keep(&self, _: &mut Shared, _: &String, _: Result<(), String>) {}
+        fn words(why: &String) -> String {
+            why.clone()
+        }
+        fn gap(&self) -> Duration {
+            Duration::ZERO
+        }
+        fn batch(&self) -> usize {
+            self.0
+        }
+    }
+
+    #[test]
+    fn waiting_jobs_are_taken_in_batches_no_bigger_than_the_api_takes() {
+        let mut s = Shared::new(crawlcraft_core::CrawlConfig::default());
+        s.reopen();
+        (s.pagespeed.manned, s.pagespeed.crew) = (true, 1);
+        s.pagespeed.round((0..7).map(|i| i.to_string()).collect());
+        let Next::Ask(first) = next(&mut s, &Batches(3), 1) else { panic!("nothing to ask") };
+        assert!(first.len() > 1 && first.len() <= 3);
+        assert_eq!(s.pagespeed.progress().running, first.len());
+        let Next::Ask(alone) = next(&mut s, &Batches(1), 1) else { panic!("nothing to ask") };
+        assert_eq!(alone.len(), 1);
+        let Next::Ask(rest) = next(&mut s, &Batches(10), 1) else { panic!("nothing to ask") };
+        assert_eq!(first.len() + alone.len() + rest.len(), 7, "every job is asked once");
+    }
+
+    #[test]
+    fn a_failed_batch_is_asked_again_one_by_one() {
+        let mut s = Shared::new(crawlcraft_core::CrawlConfig::default());
+        s.reopen();
+        (s.pagespeed.manned, s.pagespeed.crew) = (true, 1);
+        s.pagespeed.round((0..3).map(|i| i.to_string()).collect());
+        let api = Batches(3);
+        let Next::Ask(all) = next(&mut s, &api, 1) else { panic!("nothing to ask") };
+        let verdicts = all.iter().map(|_| Verdict::Failed("bad address".to_string())).collect();
+        answered_together(&mut s, &api, all, verdicts);
+        assert_eq!(s.pagespeed.progress().failed, 0, "nobody is blamed yet");
+        for verdict in [Verdict::Failed("bad address".into()), Verdict::Done(()), Verdict::Done(())] {
+            let Next::Ask(one) = next(&mut s, &api, 1) else { panic!("nothing to ask") };
+            assert_eq!(one.len(), 1);
+            answered_together(&mut s, &api, one, vec![verdict]);
+        }
+        let p = s.pagespeed.progress();
+        assert_eq!((p.done, p.failed, p.waiting, p.running), (2, 1, 0, 0));
+    }
+
+    #[test]
+    fn a_batch_sends_what_pages_share_once_and_gives_each_page_its_own_answers() {
+        let pages = vec![vec![("a/1", false), ("a", true)], vec![("a/2", false), ("a", true)], vec![("b/1", false), ("b", true)]];
+        let known = HashMap::from([("b", 9)]);
+        let batch = Batch::plan(&pages, &known);
+        let sent: Vec<&str> = batch.open.iter().map(|&(p, at)| pages[p][at].0).collect();
+        assert_eq!(sent, ["a/1", "a", "a/2", "b/1"], "the shared host once, the known one not at all");
+        let answers: Vec<usize> = sent.iter().map(|k| k.len()).collect();
+        assert_eq!(batch.answers(&answers), [vec![3, 1], vec![3, 1], vec![3, 9]]);
     }
 
     #[test]

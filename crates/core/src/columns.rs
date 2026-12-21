@@ -192,6 +192,28 @@ pub struct LinkCounts {
     pub external_js: u32,
 }
 
+/// What the Social tab shows of an image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImageFact {
+    Bytes,
+    Dimensions,
+    Ratio,
+}
+
+impl ImageFact {
+    fn of(self, image: crate::crosspage::SocialImage) -> String {
+        match self {
+            ImageFact::Bytes => image.bytes.map(|b| b.to_string()).unwrap_or_default(),
+            ImageFact::Dimensions => pixels(image.size),
+            ImageFact::Ratio => image.size.map(|(w, h)| format!("{:.2}:1", crate::crosspage::ratio(w, h))).unwrap_or_default(),
+        }
+    }
+}
+
+fn pixels(size: Option<(u32, u32)>) -> String {
+    size.map(|(w, h)| format!("{w}x{h}")).unwrap_or_default()
+}
+
 /// A table column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Column {
@@ -263,6 +285,11 @@ pub enum Column {
     Segments,
     /// The first value of an Open Graph or card tag, by its name (`og:title`).
     SocialTag(&'static str),
+    /// Facts about the first image a page names for sharing.
+    OgImage(ImageFact),
+    XImage(ImageFact),
+    /// An image's own pixels.
+    ImageDimensions,
     ClosestSimilarity,
     NearDuplicateCount,
     ClosestSimilar,
@@ -406,9 +433,12 @@ impl TabId {
             TabId::H1 => join(&[ADDRESS, &count(Element::H1), &H1, &INDEXABILITY]),
             TabId::H2 => join(&[ADDRESS, &count(Element::H2), &H2, &INDEXABILITY]),
             TabId::Content => content(filter),
-            TabId::Images => {
-                join(&[ADDRESS, &[C::ContentType, C::Size, C::Transferred, C::ImageInlinks], &INDEXABILITY, &[C::StatusCode, C::Status, C::AltText]])
-            }
+            TabId::Images => join(&[
+                ADDRESS,
+                &[C::ContentType, C::Size, C::Transferred, C::ImageInlinks],
+                &INDEXABILITY,
+                &[C::ImageDimensions, C::StatusCode, C::Status, C::AltText],
+            ]),
             TabId::Canonicals => join(&[ADDRESS, &count(Element::Canonical), &INDEXABILITY, &CANONICALS, &ROBOTS, &PAGINATION]),
             TabId::Pagination => join(&[ADDRESS, &count(Element::Pagination), &INDEXABILITY, &PAGINATION, &CANONICALS, &ROBOTS]),
             TabId::Directives => join(&[ADDRESS, &count(Element::Robots), &ROBOTS, &[nth(Many::MetaRefresh)], &CANONICALS, &INDEXABILITY]),
@@ -436,18 +466,23 @@ impl TabId {
                 &[C::ParseErrors, C::JsonLd, C::Microdata, C::Rdfa],
             ]),
             TabId::Social => {
-                const TAGS: [Column; 11] = [
+                const TAGS: [Column; 16] = [
                     C::SocialTag("og:url"),
                     C::SocialTag("og:title"),
                     C::SocialTag("og:description"),
                     C::SocialTag("og:image"),
-                    C::SocialTag("og:type"),
+                    C::OgImage(ImageFact::Bytes),
+                    C::OgImage(ImageFact::Dimensions),
+                    C::OgImage(ImageFact::Ratio),
                     C::SocialTag("twitter:card"),
                     C::SocialTag("twitter:site"),
                     C::SocialTag("twitter:creator"),
                     C::SocialTag("twitter:title"),
                     C::SocialTag("twitter:description"),
                     C::SocialTag("twitter:image"),
+                    C::XImage(ImageFact::Bytes),
+                    C::XImage(ImageFact::Dimensions),
+                    C::XImage(ImageFact::Ratio),
                 ];
                 join(&[ADDRESS, &TAGS, &CANONICALS, &INDEXABILITY])
             }
@@ -770,6 +805,13 @@ impl Column {
             C::InSitemaps => "Sitemaps",
             C::SitemapEntries => "Sitemap Entries",
             C::SocialTag(name) => name,
+            C::OgImage(ImageFact::Bytes) => "OG Image Size (bytes)",
+            C::OgImage(ImageFact::Dimensions) => "OG Image Dimensions",
+            C::OgImage(ImageFact::Ratio) => "OG Image Ratio",
+            C::XImage(ImageFact::Bytes) => "X Card Image Size (bytes)",
+            C::XImage(ImageFact::Dimensions) => "X Card Image Dimensions",
+            C::XImage(ImageFact::Ratio) => "X Card Image Ratio",
+            C::ImageDimensions => "Dimensions",
             C::ReadingEase => "Flesch Reading Ease Score",
             C::Readability => "Readability",
             C::AllLanguageErrors => "Total Language Errors",
@@ -886,7 +928,9 @@ impl Column {
             C::AltText | C::SocialTag(_) => 220.0,
             C::Ai(_) => 320.0,
             C::LastModified | C::Hash => 250.0,
-            C::ContentType | C::PageSpeedStatus | C::PageSpeed(_) | C::AiStatus | C::WordsPerSentence | C::A11yAll | C::A11yLevel(_) => 200.0,
+            C::ContentType | C::PageSpeedStatus | C::PageSpeed(_) | C::AiStatus | C::WordsPerSentence | C::A11yAll | C::A11yLevel(_) | C::ImageDimensions => {
+                200.0
+            }
             C::IndexabilityStatus | C::Segments => 156.0,
             C::SentenceCount | C::Readability => 160.0,
             C::UniqueExternalOutlinks | C::UniqueExternalJsOutlinks => 180.0,
@@ -905,6 +949,8 @@ impl Column {
             C::JsWordCount | C::JsCanonical => 166.0,
             C::WordCountChange | C::JsWordPercent => 136.0,
             C::HtmlWordCount | C::HtmlTitle | C::HtmlH1 | C::HtmlCanonical | C::JsTitle | C::JsH1 => 128.0,
+            C::OgImage(ImageFact::Dimensions) | C::XImage(ImageFact::Dimensions) => 150.0,
+            C::OgImage(_) | C::XImage(_) => 120.0,
             C::RedirectType | C::ReadingEase | C::UniqueOutlinks | C::UniqueJsOutlinks | C::RichErrors | C::RichWarnings | C::RichFeatures => 120.0,
             _ => 100.0,
         }
@@ -974,6 +1020,8 @@ impl Column {
                 | C::JsConsole(_)
                 | C::InSitemaps
                 | C::SitemapEntries
+                | C::OgImage(ImageFact::Bytes | ImageFact::Ratio)
+                | C::XImage(ImageFact::Bytes | ImageFact::Ratio)
         ) || matches!(self, C::PageSpeed(m) if m.numeric())
             || matches!(self, C::Analytics(m) if m.numeric())
             || matches!(self, C::Majestic(c) if c.numeric())
@@ -1067,6 +1115,9 @@ impl Column {
                 let tags = if name.starts_with("og:") { &r.audit.og } else { &r.audit.x_cards };
                 crate::page::PageAudit::tag(tags, name).unwrap_or_default().to_string()
             }
+            C::OgImage(fact) => fact.of(a.flags_of(&r.address).og_image),
+            C::XImage(fact) => fact.of(a.flags_of(&r.address).x_image),
+            C::ImageDimensions => pixels(r.image_size),
             C::ReadingEase => r.audit.reading_ease.map(|s| format!("{s:.3}")).unwrap_or_default(),
             C::Transferred => r.transferred_bytes.map(|b| b.to_string()).unwrap_or_default(),
             C::TotalTransferred => r.page_weight.or(r.transferred_bytes).map(|b| b.to_string()).unwrap_or_default(),

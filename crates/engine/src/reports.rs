@@ -504,8 +504,8 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, config: &CrawlConfig, 
         R::StructuredParseErrors => parse_errors(d),
         R::RichResultsSummary => rich_summary(d),
         R::RichResults => rich_results(d),
-        R::Non200OgImages => social_images(d, |r| r.audit.og_image_url.as_deref()),
-        R::Non200XImages => social_images(d, |r| r.audit.x_image_url.as_deref()),
+        R::Non200OgImages => social_images(d, |r| &r.audit.og_images),
+        R::Non200XImages => social_images(d, |r| &r.audit.x_images),
         R::InsecureContent => insecure(d),
         R::SerpSummary => serp(d, a),
         R::OrphanPages => orphans(d, a, th),
@@ -885,12 +885,12 @@ pub(crate) fn structured_items(d: &CrawlData, keep: impl Fn(&PageRecord) -> bool
 }
 
 /// Pages whose social image (from `image`) was crawled and answered other than 200.
-fn social_images(d: &CrawlData, image: impl Fn(&PageRecord) -> Option<&str>) -> Table {
+fn social_images(d: &CrawlData, images: impl Fn(&PageRecord) -> &[String]) -> Table {
     let mut t = Table::new(&["Address", "Image URL", "Status Code", "Status"]);
     for r in d.records.iter() {
-        let Some(url) = image(r) else { continue };
-        if let Some(target) = d.get(url).filter(|x| x.status_code != 200) {
-            t.rows.push(vec![r.address.clone(), url.to_string(), target.status_code.to_string(), target.status.clone()]);
+        let known = images(r).iter().filter_map(|url| d.get(url));
+        for target in known.filter(|x| x.status_code != 200) {
+            t.rows.push(vec![r.address.clone(), target.address.clone(), target.status_code.to_string(), target.status.clone()]);
         }
     }
     t

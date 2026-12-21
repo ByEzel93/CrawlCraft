@@ -30,6 +30,46 @@ pub struct SitemapInfo {
     pub files: HashMap<String, SitemapFile>,
 }
 
+/// What the crawl found of the images a page names for sharing, by `og:image` or `twitter:image`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SocialImage {
+    /// The bytes and pixels of the first image the page names.
+    pub bytes: Option<u64>,
+    pub size: Option<(u32, u32)>,
+    pub non_200: bool,
+    /// Not a JPG, PNG or WebP file.
+    pub invalid: bool,
+    pub over_5mb: bool,
+    /// Under 1200 by 630 pixels, or another shape.
+    pub wrong_size: bool,
+}
+
+impl SocialImage {
+    fn of(urls: &[String], by_addr: &HashMap<&str, &PageRecord>) -> SocialImage {
+        let mut found = SocialImage::default();
+        if let Some(first) = urls.first().and_then(|u| by_addr.get(u.as_str())) {
+            (found.bytes, found.size) = (Some(first.size_bytes), first.image_size);
+        }
+        // Only images the crawl knows can be judged.
+        for image in urls.iter().filter_map(|u| by_addr.get(u.as_str())) {
+            if image.status_code != 200 {
+                found.non_200 = true;
+                continue;
+            }
+            let kind = image.content_type.to_ascii_lowercase();
+            found.invalid |= !["image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp"].iter().any(|k| kind.contains(k));
+            found.over_5mb |= image.size_bytes > 5 * 1024 * 1024;
+            found.wrong_size |= image.image_size.is_some_and(|(w, h)| w < 1200 || h < 630 || (ratio(w, h) - 1.91).abs() / 1.91 > 0.05);
+        }
+        found
+    }
+}
+
+/// How many times wider than high an image is.
+pub(crate) fn ratio(width: u32, height: u32) -> f64 {
+    f64::from(width) / f64::from(height.max(1))
+}
+
 /// Cross-page facts about one URL.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PageFlags {
@@ -65,10 +105,8 @@ pub struct PageFlags {
     pub canonical_unlinked: bool,
     /// A same-site link points at a bookmark its target page doesn't have.
     pub broken_bookmark: bool,
-    pub og_image_non_200: bool,
-    pub og_image_over_5mb: bool,
-    pub x_image_non_200: bool,
-    pub x_image_over_5mb: bool,
+    pub og_image: SocialImage,
+    pub x_image: SocialImage,
     /// Another page names this one as its AMP version.
     pub amp_target: bool,
     /// An AMP page whose canonical page doesn't name it back with `rel="amphtml"`.
@@ -306,17 +344,10 @@ fn bookmarks_and_social_images(records: &[PageRecord], by_addr: &HashMap<&str, &
             flags.entry(r.address.clone()).or_default().broken_bookmark = true;
         }
     }
-    const FIVE_MB: u64 = 5 * 1024 * 1024;
-    for r in records.iter().filter(|r| r.audit.og_image_url.is_some() || r.audit.x_image_url.is_some()) {
-        let check =
-            |u: &Option<String>| u.as_deref().and_then(|u| by_addr.get(u)).map(|t| (t.status_code != 200, t.size_bytes > FIVE_MB)).unwrap_or((false, false));
-        let (og_bad, og_big) = check(&r.audit.og_image_url);
-        let (x_bad, x_big) = check(&r.audit.x_image_url);
+    for r in records.iter().filter(|r| !r.audit.og_images.is_empty() || !r.audit.x_images.is_empty()) {
         let f = flags.entry(r.address.clone()).or_default();
-        f.og_image_non_200 = og_bad;
-        f.og_image_over_5mb = og_big;
-        f.x_image_non_200 = x_bad;
-        f.x_image_over_5mb = x_big;
+        f.og_image = SocialImage::of(&r.audit.og_images, by_addr);
+        f.x_image = SocialImage::of(&r.audit.x_images, by_addr);
     }
 }
 
@@ -349,6 +380,18 @@ mod tests {
         r.status_code = 200;
         r.kind = ContentKind::Html;
         r
+    }
+
+    #[test]
+    fn a_social_image_fits_from_1200_by_630_and_near_its_shape() {
+        let wrong = |w: u32, h: u32| {
+            let mut r = PageRecord::new("https://a.test/i.png".into(), true, 1);
+            (r.status_code, r.content_type, r.image_size) = (200, "image/png".into(), Some((w, h)));
+            SocialImage::of(&[r.address.clone()], &HashMap::from([("https://a.test/i.png", &r)])).wrong_size
+        };
+        assert!(!wrong(1200, 630) && !wrong(2400, 1260));
+        assert!(wrong(1199, 630) && wrong(1200, 629), "too small");
+        assert!(!wrong(1300, 650) && wrong(1320, 650) && wrong(1200, 700), "5% either way");
     }
 
     #[test]

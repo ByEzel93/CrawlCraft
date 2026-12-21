@@ -178,8 +178,10 @@ social:DuplicateOgDescription	https://ogp.me/	These pages share their og:descrip
 social:MultipleOg	https://ogp.me/	An Open Graph tag that should be there once appears more than once on these pages. Networks may take either.	Keep one of each. Check whether a theme and a plugin both add them.
 social:NonCanonicalOgUrl	https://ogp.me/	The og:url of these pages isn't their canonical address, so likes and shares are counted for another URL.	Use the canonical address in og:url.
 social:NonOkOgImage	https://ogp.me/	The og:image of these pages doesn't answer 200, so shared links have no picture.	Correct the image address, or put the file back.
+social:InvalidOgImage	https://ogp.me/	The og:image of these pages answers, but isn't a JPG, PNG or WebP picture, so networks may not show it.	Save the picture as JPG, PNG or WebP, and send it with the right content type.
 social:RelativeOgImage	https://ogp.me/	The og:image of these pages is a relative address. Many networks can't load it.	Write the full address with https://.
 social:OgImageOver5Mb	https://ogp.me/	The og:image of these pages is larger than 5 MB. Networks may leave such a picture out.	Compress the picture. 1200 by 630 pixels is enough for most networks.
+social:OgImageWrongSize	https://ogp.me/	The og:image of these pages is under 1200 by 630 pixels, or its shape is far from 1.91 to 1. Networks may cut it or show it small.	Use a picture of at least 1200 by 630 pixels in that shape.
 social:OgOutsideHead	https://ogp.me/	The Open Graph tags of these pages aren't inside the head, so networks may not read them.	Move them into the head. An element before them may have closed the head early.
 social:MissingX		These pages have no X card tags. X then uses the Open Graph tags, if there are any.	Add twitter:card to choose the kind of preview. Title, text and picture can come from Open Graph.
 social:IncompleteX		These pages have some X card tags but not all that the card needs.	Add twitter:card and all four Open Graph tags, or fill in all six card tags: card, site, creator, title, description and image.
@@ -188,8 +190,10 @@ social:DuplicateXDescription		These pages share their X card description with an
 social:MultipleX		An X card tag appears more than once on these pages, so it isn't clear which one counts.	Keep one of each.
 social:XUsingProperty		The X card tags of these pages are written with property= and not name=. X reads them today, but its format asks for name.	Write them as meta name="twitter:…".
 social:NonOkXImage		The X card image of these pages doesn't answer 200, so the card has no picture.	Correct the image address, or put the file back.
+social:InvalidXImage		The X card image of these pages answers, but isn't a JPG, PNG or WebP picture, so X may not show it.	Save the picture as JPG, PNG or WebP, and send it with the right content type.
 social:RelativeXImage		The X card image of these pages is a relative address, which X can't load.	Write the full address with https://.
 social:XImageOver5Mb		The X card image of these pages is larger than 5 MB, the most X accepts.	Compress the picture or save it smaller.
+social:XImageWrongSize		The X card image of these pages is under 1200 by 630 pixels, or its shape is far from 1.91 to 1. X may cut it or show it small.	Use a picture of at least 1200 by 630 pixels in that shape.
 social:XOutsideHead		The X card tags of these pages aren't inside the head, so X may not read them.	Move them into the head. An element before them may have closed the head early.
 amp:AmpNonOk	https://developers.google.com/search/docs/crawling-indexing/amp	These AMP URLs don't answer 200, so the AMP version can't be shown.	Repair the AMP page, or remove the amphtml link from the normal page.
 amp:AmpMissingReturn	https://amp.dev/documentation/guides-and-tutorials/optimize-and-measure/discovery	The normal page that these AMP pages name as canonical has no amphtml link back, so search engines don't see them as a pair.	Add link rel="amphtml" with the AMP address to the normal page.

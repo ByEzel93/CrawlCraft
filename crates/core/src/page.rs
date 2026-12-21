@@ -391,6 +391,19 @@ fn read_sent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Arc<Headers>, D::
     serde::Deserialize::deserialize(d).map(sent)
 }
 
+fn one_or_more<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Kept {
+        All(Vec<String>),
+        First(Option<String>),
+    }
+    Ok(match serde::Deserialize::deserialize(d)? {
+        Kept::All(all) => all,
+        Kept::First(first) => first.into_iter().collect(),
+    })
+}
+
 /// Everything known about one URL.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -422,6 +435,8 @@ pub struct PageRecord {
     pub size_bytes: u64,
     /// The body's bytes as they came over the network; none in crawls saved before it was counted.
     pub transferred_bytes: Option<u64>,
+    /// An image's pixels across and down (see [`crate::image_size`]).
+    pub image_size: Option<(u32, u32)>,
     /// The bytes of the rendered page with everything it loaded (JavaScript rendering only).
     pub page_weight: Option<u64>,
     /// The crawl took the site as hosted on green energy.
@@ -632,9 +647,11 @@ pub struct PageAudit {
     pub ids: Vec<String>,
     /// Same-site links with a fragment: (target address, fragment).
     pub bookmarks: Vec<(String, String)>,
-    /// og:image and twitter:image, resolved.
-    pub og_image_url: Option<String>,
-    pub x_image_url: Option<String>,
+    /// Every og:image and twitter:image, resolved. Older versions kept only the first, by another name.
+    #[serde(alias = "og_image_url", deserialize_with = "one_or_more")]
+    pub og_images: Vec<String>,
+    #[serde(alias = "x_image_url", deserialize_with = "one_or_more")]
+    pub x_images: Vec<String>,
     /// `<link rel="amphtml">`, resolved.
     pub amphtml: Option<String>,
     pub amp: crate::html::AmpMarkup,
@@ -713,6 +730,7 @@ impl PageRecord {
             redirect_url: None,
             size_bytes: 0,
             transferred_bytes: None,
+            image_size: None,
             page_weight: None,
             green_host: false,
             word_count: 0,
@@ -848,6 +866,14 @@ mod tests {
                 at.pop();
             }
         }
+    }
+
+    #[test]
+    fn the_social_image_of_an_older_crawl_is_still_read() {
+        let kept = |json: &str| serde_json::from_str::<PageAudit>(json).map(|a| (a.og_images, a.x_images)).ok();
+        let one = vec!["https://a.test/i.png".to_string()];
+        assert_eq!(kept(r#"{"og_image_url":"https://a.test/i.png","x_image_url":null}"#), Some((one.clone(), vec![])));
+        assert_eq!(kept(r#"{"x_images":["https://a.test/i.png"]}"#), Some((vec![], one)));
     }
 
     #[test]

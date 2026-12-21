@@ -26,7 +26,7 @@ use crawlcraft_core::html::{self, Scanned};
 use crawlcraft_core::tabs::indexability_of;
 use crawlcraft_core::{
     Analysis, AnalysisOptions, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkList, LinkRecord, PageAudit, PageRecord, PathType, SitemapInfo, a11y, custom,
-    sitemap, structured, urls,
+    extraction::Item, image_size, sitemap, structured, urls,
 };
 use url::Url;
 
@@ -1585,6 +1585,9 @@ fn fill(
 ) -> Outcome {
     basics(&mut r, &mut f, config);
     r.too_large = f.too_large && r.is_html();
+    if r.kind == ContentKind::Image && (200..300).contains(&r.status_code) && config.extracts(Item::SocialTags) {
+        r.image_size = image_size::read(&f.body);
+    }
     if config.assume_html && r.content_type.trim().is_empty() {
         r.kind = ContentKind::Html;
     }
@@ -1655,6 +1658,7 @@ fn fill(
         r.hreflang = s.hreflang.iter().filter_map(|(code, h)| urls::resolve(&base, h).map(|u| Hreflang { code: code.clone(), url: urls::key(&u) })).collect();
         r.canonicals = s.canonicals.iter().filter_map(|c| urls::resolve(&base, c)).map(|u| u.to_string()).collect();
         r.audit = audit(&s, &r, &base, &config.soft_404_phrases);
+        social_tags(&mut r.audit, &s, &base);
         if r.internal {
             tree_checks(&mut r, &text, &base, config);
             save_markdown(shared, config, rules.content_area(), url, &text, &base, &r);
@@ -1727,9 +1731,28 @@ fn scan_page(html: &str, rules: &UrlRules) -> Scanned {
     )
 }
 
+/// Keeps the Open Graph and X Card tags of `s`, and the images they name.
+fn social_tags(a: &mut PageAudit, s: &Scanned, base: &Url) {
+    let images = |tags: &[(String, String)], name: &str| {
+        let mut found: Vec<String> = Vec::new();
+        for (_, v) in tags.iter().filter(|(n, _)| n == name) {
+            if let Some(u) = urls::resolve(base, v).map(|u| urls::key(&u)).filter(|u| !found.contains(u)) {
+                found.push(u);
+            }
+        }
+        found
+    };
+    a.og_images = images(&s.og, "og:image");
+    a.x_images = images(&s.x_cards, "twitter:image");
+    (a.og, a.x_cards) = (s.og.clone(), s.x_cards.clone());
+    (a.og_outside_head, a.x_cards_outside_head, a.x_cards_by_property) = (s.og_outside_head, s.x_cards_outside_head, s.x_cards_by_property);
+}
+
 /// Compares the original HTML with the rendered one and keeps what the browser reported.
 fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &mut Scanned, base: &Url, rules: &UrlRules) {
     let o = scan_page(raw, rules);
+    // Social networks don't run scripts, so the tags count as the server sent them.
+    social_tags(&mut r.audit, &o, base);
     let resolve = |v: &[String]| v.iter().filter_map(|h| urls::resolve(base, h)).map(|u| u.to_string()).collect::<Vec<_>>();
     let links = |s: &Scanned| {
         s.links
@@ -1863,11 +1886,6 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
         canonical_invalid_attr: s.canonical_invalid_attr,
         canonical_relative: s.canonicals.iter().any(|c| Url::parse(c.trim()).is_err()),
         canonical_fragment: s.canonicals.iter().any(|c| c.contains('#')),
-        og: s.og.clone(),
-        og_outside_head: s.og_outside_head,
-        x_cards: s.x_cards.clone(),
-        x_cards_by_property: s.x_cards_by_property,
-        x_cards_outside_head: s.x_cards_outside_head,
         h1_alt_text: s.h1_alt_text,
         // An H1 that isn't the page's first heading; an H2 that isn't the next level after the H1
         // (an H2 before any H1, or an H1 followed first by an H3 or lower).
@@ -1895,8 +1913,6 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
         soft_404: path || r.titles.iter().chain(&r.h1).chain(&r.h2).chain(&s.minor_headings).chain(&s.short_text).any(not_found),
         ids: s.ids.clone(),
         bookmarks: bookmarks(s, &r.address, base),
-        og_image_url: PageAudit::tag(&s.og, "og:image").and_then(|v| urls::resolve(base, v)).map(|u| urls::key(&u)),
-        x_image_url: PageAudit::tag(&s.x_cards, "twitter:image").and_then(|v| urls::resolve(base, v)).map(|u| urls::key(&u)),
         amphtml: s.amphtml.as_deref().and_then(|v| urls::resolve(base, v)).map(|u| urls::key(&u)),
         amp: s.amp.clone(),
         minhash: s.minhash.clone(),
@@ -1997,7 +2013,7 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
         }
         // Social images are fetched like images (to check their answer and size), but don't
         // count as links of the page.
-        for img in [&record.audit.og_image_url, &record.audit.x_image_url].into_iter().flatten() {
+        for img in record.audit.og_images.iter().chain(&record.audit.x_images) {
             if let Ok(u) = Url::parse(img) {
                 out.targets.push((u, LinkKind::Image, true));
             }

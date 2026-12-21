@@ -739,8 +739,9 @@ fn serve_with(page: fn(&str) -> String) -> String {
                 let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
                 let body = if path == "/robots.txt" { String::new() } else { page(&path) };
                 let status = if body.is_empty() { "404 Not Found" } else { "200 OK" };
+                let kind = if path.ends_with(".png") { "image/png" } else { "text/html" };
                 let mut s = &stream;
-                let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             });
         }
     });
@@ -1171,6 +1172,34 @@ fn each_kind_of_link_is_crawled_and_kept_as_its_switches_say() {
     assert!(has(&crawled, "/v.mp4") && has(&crawled, "/m"));
     assert!(!has(&crawled, "/amp") && has(&kept, "/amp"));
     assert!(!has(&crawled, "/span") && has(&kept, "/span") && uncrawlable == 1);
+}
+
+#[test]
+fn social_images_are_measured_and_judged() {
+    use crawlcraft_core::columns::ImageFact;
+    use crawlcraft_core::{Column, FilterId, TabId, tabs};
+    // A GIF of 1144 by 624 pixels, whatever its address says.
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><meta property="og:image" content="/small.png"><meta property="og:image" content="/missing.png">
+            <meta name="twitter:image" content="/page"></head><body></body></html>"#
+            .into(),
+        "/small.png" => "GIF89a\x78\x04\x70\x02".into(),
+        "/missing.png" => String::new(),
+        _ => "<html><body>not an image</body></html>".into(),
+    });
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let a = s.analysis();
+    s.with_data(|d| {
+        let home = d.get(&format!("{base}/")).expect("crawled");
+        let shows = |f: FilterId| tabs::matches(TabId::Social, f, home, &a, &Default::default());
+        // Every image counts: the first is small, the second is gone.
+        assert!(shows(FilterId::OgImageWrongSize) && shows(FilterId::NonOkOgImage) && !shows(FilterId::InvalidOgImage));
+        assert!(shows(FilterId::InvalidXImage) && !shows(FilterId::XImageWrongSize));
+        let cell = |fact| Column::OgImage(fact).value(home, &a);
+        assert_eq!((cell(ImageFact::Dimensions), cell(ImageFact::Ratio)), ("1144x624".into(), "1.83:1".into()));
+    });
 }
 
 #[test]

@@ -233,6 +233,12 @@ and writes one CSV per supported tab, then prints the issues.
   - Non-Canonical OG URL: `og:url`, resolved, isn't the page's first canonical. A page without a
     canonical isn't listed.
   - Relative: any `og:image` (or `twitter:image`) that isn't an absolute URL.
+  - The tags are those the server sent, also when the page is rendered, as social networks don't run scripts.
+  - Every `og:image` (or `twitter:image`) the crawl reached is judged. Non-200: any other answer; then nothing
+    else is. Invalid: its content type isn't JPG, PNG or WebP. Over 5MB: more than 5,242,880 bytes. Incorrect
+    Size or Ratio: narrower than 1200 or lower than 630 pixels, or its ratio more than 5% away from 1.91.
+  - Size, Dimensions and Ratio columns show the first image. The pixels are read from the start of a PNG, GIF,
+    JPEG or WebP file with a 2xx answer, while Social Meta Tags is on; the Images tab shows them as Dimensions.
 
 ## Dashboard, AMP, bookmarks, social images, near duplicates
 

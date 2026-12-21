@@ -116,22 +116,6 @@ fn read_file(path: &std::path::Path) -> Result<String, String> {
 fn from_file(shell: &mut Shell) {
     let picked = rfd::FileDialog::new().set_title(tr("Upload URL List")).add_filter(tr("URL lists"), &LIST_FILE_EXTENSIONS).pick_file();
     let Some(path) = picked else { return };
-    let is_xml = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml"));
-    if is_xml {
-        // A sitemap file on disk: its <loc> entries are the list.
-        match read_file(&path) {
-            Ok(t) => {
-                let sm = crawlcraft_core::sitemap::parse(&t);
-                if sm.locs.is_empty() {
-                    shell.message = Some((tr("No valid URLs found"), true));
-                } else {
-                    crawl_text(shell, sm.locs.join("\n"));
-                }
-            }
-            Err(e) => shell.message = Some((e, true)),
-        }
-        return;
-    }
     match read_file(&path) {
         Ok(t) => crawl_text(shell, t),
         Err(e) => shell.message = Some((e, true)),

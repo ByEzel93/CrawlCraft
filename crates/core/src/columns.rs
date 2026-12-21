@@ -44,6 +44,8 @@ pub enum Many {
     HttpNext,
     HttpPrev,
     HttpHreflang,
+    /// The language versions XML sitemaps name.
+    SitemapHreflang,
     /// The robots tags of the HTML as sent, and of the rendered page.
     HtmlRobots,
     JsRobots,
@@ -62,7 +64,7 @@ pub enum Part {
 }
 
 impl Many {
-    pub(crate) const ALL: [Many; 20] = [
+    pub(crate) const ALL: [Many; 21] = [
         Many::Title,
         Many::Meta,
         Many::Keywords,
@@ -79,6 +81,7 @@ impl Many {
         Many::HttpNext,
         Many::HttpPrev,
         Many::HttpHreflang,
+        Many::SitemapHreflang,
         Many::HtmlRobots,
         Many::JsRobots,
         Many::SchemaType,
@@ -93,7 +96,7 @@ impl Many {
             Many::Title | Many::H1 | Many::H2 | Many::Canonical | Many::Next | Many::Prev | Many::HttpNext | Many::HttpPrev | Many::MetaRefresh => 2,
             Many::Meta | Many::Keywords | Many::MetaRobots | Many::XRobots | Many::HtmlRobots | Many::JsRobots => 20,
             Many::SchemaType | Many::RichFeature => 30,
-            Many::Hreflang | Many::HttpHreflang => 500,
+            Many::Hreflang | Many::HttpHreflang | Many::SitemapHreflang => 500,
         }
     }
 
@@ -117,19 +120,23 @@ impl Many {
             Many::HtmlRobots => js.map_or(&r.meta_robots, |j| &j.raw_meta_robots),
             Many::JsRobots => js.map_or(&[], |_| &r.meta_robots),
             Many::SchemaType => &r.structured.types,
-            Many::Hreflang | Many::HttpHreflang | Many::RichFeature => &[],
+            Many::Hreflang | Many::HttpHreflang | Many::SitemapHreflang | Many::RichFeature => &[],
         }
     }
 
     fn hreflang(self, r: &PageRecord) -> &[Hreflang] {
-        let (html, http) = by_origin(&r.hreflang, r.from_header.hreflang);
-        if self == Many::HttpHreflang { http } else { html }
+        let [(html, _), (http, _), (sitemap, _)] = r.hreflang_by_origin();
+        match self {
+            Many::HttpHreflang => http,
+            Many::SitemapHreflang => sitemap,
+            _ => html,
+        }
     }
 
     /// How many of them `r` has.
     pub(crate) fn count(self, r: &PageRecord) -> usize {
         match self {
-            Many::Hreflang | Many::HttpHreflang => self.hreflang(r).len(),
+            Many::Hreflang | Many::HttpHreflang | Many::SitemapHreflang => self.hreflang(r).len(),
             Many::RichFeature => r.structured.features.len(),
             _ => self.list(r).len(),
         }
@@ -137,7 +144,7 @@ impl Many {
 
     fn value(self, part: Part, i: usize, r: &PageRecord) -> String {
         let text = match self {
-            Many::Hreflang | Many::HttpHreflang => self.hreflang(r).get(i).map(|h| if part == Part::Url { &h.url } else { &h.code }),
+            Many::Hreflang | Many::HttpHreflang | Many::SitemapHreflang => self.hreflang(r).get(i).map(|h| if part == Part::Url { &h.url } else { &h.code }),
             Many::RichFeature => r.structured.features.get(i).map(|f| &f.feature),
             _ => self.list(r).get(i),
         };
@@ -169,6 +176,7 @@ impl Many {
             Many::HttpNext => format!("HTTP rel=\"next\" {n}"),
             Many::HttpPrev => format!("HTTP rel=\"prev\" {n}"),
             Many::HttpHreflang => format!("HTTP hreflang {n}"),
+            Many::SitemapHreflang => format!("Sitemap hreflang {n}"),
             Many::HtmlRobots => format!("HTML Meta Robots {n}"),
             Many::JsRobots => format!("Rendered HTML Meta Robots {n}"),
             Many::SchemaType => format!("Type-{n}"),
@@ -446,6 +454,7 @@ impl TabId {
                 ADDRESS,
                 &[nth(Many::Title), C::Occurrences(Element::Hreflang), C::Language, nth(Many::Hreflang), C::Nth(Many::Hreflang, Part::Url, 0)],
                 &[nth(Many::HttpHreflang), C::Nth(Many::HttpHreflang, Part::Url, 0)],
+                &[nth(Many::SitemapHreflang), C::Nth(Many::SitemapHreflang, Part::Url, 0)],
                 &INDEXABILITY,
             ]),
             TabId::JavaScript => javascript(filter),

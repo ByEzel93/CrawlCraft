@@ -30,10 +30,26 @@ pub struct UrlList {
 /// every `http(s)://` cell counts. The text is an export when a line has cells but no URL (its
 /// headings) or opens with a quote; a file named as one goes through [`list_file_text`] first. A line that
 /// is a single bare host ("example.com") is read as `https://`. Blank lines and `#` comments are
-/// skipped; repeats are counted and dropped.
+/// skipped; repeats are counted and dropped. Of an XML sitemap, what it lists is read.
 pub fn read_url_list(text: &str) -> UrlList {
     let mut out = UrlList::default();
     let mut seen = std::collections::HashSet::new();
+    let mut keep = |u: Url, out: &mut UrlList| {
+        if seen.insert(key(&u)) {
+            out.urls.push(u);
+        } else {
+            out.duplicates += 1;
+        }
+    };
+    if let Some(sitemap) = crate::sitemap::in_text(text) {
+        for entry in sitemap.entries {
+            match parse_start(&entry.loc) {
+                Some(u) => keep(u, &mut out),
+                None => out.invalid.push(entry.loc),
+            }
+        }
+        return out;
+    }
     let is_export = list_lines(text).any(|t| t.starts_with('"') || (t.contains([',', '\t', ';']) && url_cells(t).is_empty()));
     for t in list_lines(text) {
         let cells = url_cells(t);
@@ -49,11 +65,7 @@ pub fn read_url_list(text: &str) -> UrlList {
             out.invalid.push(t.to_string());
         }
         for u in found {
-            if seen.insert(key(&u)) {
-                out.urls.push(u);
-            } else {
-                out.duplicates += 1;
-            }
+            keep(u, &mut out);
         }
     }
     out
@@ -347,6 +359,17 @@ mod tests {
         assert!(got[1].starts_with("https://a.example"));
         assert_eq!(l.duplicates, 1);
         assert_eq!(l.invalid.len(), 1);
+    }
+
+    #[test]
+    fn the_text_of_a_sitemap_is_the_list_of_what_it_lists() {
+        let entry = |loc: &str| format!("<url><loc>{loc}</loc></url>");
+        let l = read_url_list(&format!("\u{feff}\n<urlset>{}{}{}</urlset>", entry("https://a.test/x,y"), entry("https://a.test/x,y"), entry("ftp://a.test/z")));
+        assert_eq!(
+            (l.urls.iter().map(key).collect::<Vec<_>>(), l.duplicates, l.invalid),
+            (vec!["https://a.test/x,y".into()], 1, vec!["ftp://a.test/z".into()])
+        );
+        assert!(crate::sitemap::in_text("https://a.test/<loc>").is_none());
     }
 
     #[test]

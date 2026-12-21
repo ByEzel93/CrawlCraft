@@ -28,6 +28,9 @@ pub struct SitemapInfo {
     #[serde(default)]
     pub found_in: HashMap<String, Vec<std::sync::Arc<str>>>,
     pub files: HashMap<String, SitemapFile>,
+    /// URL → the language versions its entries in sitemaps name, for when the page is crawled.
+    #[serde(default)]
+    pub hreflang: HashMap<String, Vec<crate::page::Hreflang>>,
 }
 
 /// What the crawl found of the images a page names for sharing, by `og:image` or `twitter:image`.

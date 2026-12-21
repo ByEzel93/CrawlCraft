@@ -182,7 +182,7 @@ configuration; `seo.spider.config.SpiderCrawlConfig`). Redirect and canonical ta
 "Always Follow Redirects" / "Always Follow Canonicals". The list keeps its first-seen order; repeated URLs are
 dropped and counted, and lines without a web address are counted. Upload offers a file (text, CSV/TSV, or a
 sitemap .xml on disk; workbooks are refused with a message), typed URLs, the clipboard, and downloading an XML
-sitemap (an index is followed). Export next to Upload writes the Internal columns in upload order, with an empty
+sitemap (an index is followed); the text of a sitemap is read as one wherever it comes from. Export next to Upload writes the Internal columns in upload order, with an empty
 row for a URL not crawled. Switching mode clears the crawl. A text list holds one URL a line,
 commas and semicolons included, and a CSV is read by its cells (jar: one reader per file type). CrawlCraft reads every
 `http(s)://` cell of a CSV line, takes pasted text with a headings line for a CSV too, and reads a single bare host
@@ -742,7 +742,10 @@ and writes one CSV per supported tab, then prints the issues.
   links with a `hreflang` have columns and link types of their own ("HTTP Canonical") and count in the filters after those
   of the HTML. Only the first canonical counts; with `hreflang`, `lang`, `media` or `type` it is an invalid one instead.
   The Canonicals tab holds PDFs too.
-- **Not yet:** hreflang of XML sitemaps, PDF details,
+- The `xhtml:link rel="alternate" hreflang` elements of a sitemap entry count for the page the entry lists, whichever of
+  the two is read first (jar): they have columns and a link type of their own ("Sitemap Hreflang"), stand after those of
+  the HTML and the header, and count in every Hreflang filter. They are crawled with Hreflang › Crawl on.
+- **Not yet:** PDF details,
   response header columns, image dimensions, choosing columns with the "+".
 
 ## App identity on macOS

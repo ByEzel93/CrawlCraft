@@ -2080,6 +2080,53 @@ fn the_link_header_names_canonicals_pagination_and_hreflang() {
 }
 
 #[test]
+fn the_language_versions_of_a_sitemap_belong_to_the_pages_it_lists() {
+    static BASE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let base = BASE.get_or_init(|| {
+        serve_with(|path| match path {
+            "/sitemap.xml" => {
+                // The start page has been read by then; the other one is only known from here.
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                let base = BASE.get().expect("started");
+                let entry = |page: &str| format!("<url><loc>{base}{page}</loc><xhtml:link rel=\"alternate\" hreflang=\"de\" href=\"{base}/de\"/></url>");
+                format!("<urlset xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">{}{}</urlset>", entry("/"), entry("/listed"))
+            }
+            "/" => "<head><link rel=\"alternate\" hreflang=\"en\" href=\"/\"></head><body>home</body>".into(),
+            _ => "<body>page</body>".into(),
+        })
+    });
+    let crawl = |store: bool, crawl: bool| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        (c.crawl_sitemaps, c.crawl_these_sitemaps, c.sitemap_urls) = (true, true, vec![format!("{base}/sitemap.xml")]);
+        (c.store_hreflang, c.crawl_hreflang) = (store, crawl);
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s.with_data(|d| {
+            let versions = |path: &str| {
+                let r = d.get(&format!("{base}{path}")).expect("the page was crawled");
+                r.hreflang_by_origin().map(|(list, _)| list.iter().map(|h| h.code.clone()).collect::<Vec<_>>().join(" "))
+            };
+            let links = d.links.iter().filter(|l| l.type_label() == "Sitemap Hreflang" && l.to == format!("{base}/de")).count();
+            (versions("/"), versions("/listed"), links, d.get(&format!("{base}/de")).is_some())
+        })
+    };
+    let of = |list: [&str; 3]| list.map(String::from);
+    let mut list = Session::default();
+    let file = format!(
+        "<?xml version=\"1.0\"?><urlset><url><loc>{base}/listed</loc><xhtml:link rel=\"alternate\" hreflang=\"fr\" href=\"{base}/fr\"/></url></urlset>"
+    );
+    list.dispatch(Command::StartList(file)).expect("a sitemap's text is a list");
+    list.wait(|_| {});
+    let read = list.with_data(|d| d.records.iter().map(|r| (r.address.clone(), r.hreflang.len(), r.sitemap_hreflang)).collect::<Vec<_>>());
+    assert_eq!(read, [(format!("{base}/listed"), 1, 1)], "only what is listed is crawled");
+    assert_eq!(crawl(true, true), (of(["en", "", "de"]), of(["", "", "de"]), 2, true));
+    assert_eq!(crawl(true, false), (of(["en", "", "de"]), of(["", "", "de"]), 2, false), "named, not crawled");
+    assert_eq!(crawl(false, false), (of(["", "", ""]), of(["", "", ""]), 0, false));
+}
+
+#[test]
 fn repeated_x_robots_tag_and_refresh_lines_are_all_read() {
     let base = serve_headers("<html><body><a href=\"/refresh\">page</a></body></html>", |path| match path {
         // The origin sends one line of each, and a CDN adds a second.

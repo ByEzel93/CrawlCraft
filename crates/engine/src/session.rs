@@ -855,6 +855,12 @@ impl Session {
                 queue_listed(&mut s, u);
                 summary.queued += 1;
             }
+            let config = s.config.clone();
+            for entry in sitemap::in_text(text).into_iter().flat_map(|sm| sm.entries) {
+                if let Ok(page) = Url::parse(&entry.loc) {
+                    note_versions(&mut s, urls::key(&page), &entry.hreflang, &config, &first);
+                }
+            }
         }
         self.spawn_workers()?;
         Ok(summary)
@@ -1567,7 +1573,7 @@ fn sitemap_outcome(mut r: PageRecord, mut f: Fetched, url: &Url, config: &CrawlC
     }
     r.kind = ContentKind::Xml;
     let parsed = (r.status_code == 200).then(|| sitemap::parse(&charset::decode(&r.content_type, &inflated(&f.body, config.max_body_bytes))));
-    r.sitemap_entries = parsed.as_ref().map(|p| p.locs.len());
+    r.sitemap_entries = parsed.as_ref().map(|p| p.entries.len());
     r.leave_out(&config.not_extracted);
     let (i, s) = indexability_of(&r, config);
     r.indexability = i;
@@ -2064,9 +2070,8 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
     }
     // Any response can name these in its headers, also one that isn't a page.
     let here = record.from_header;
-    let hreflang = |h: &Hreflang, origin| (h.url.clone(), h.code.clone(), LinkKind::Hreflang, origin);
-    let (html, http) = by_origin(&record.hreflang, here.hreflang);
-    let alternates: Vec<_> = html.iter().map(|h| hreflang(h, LinkOrigin::Html)).chain(http.iter().map(|h| hreflang(h, LinkOrigin::Http))).collect();
+    let alternates = record.hreflang_by_origin();
+    let alternates = alternates.iter().flat_map(|(list, origin)| list.iter().map(|h| (h.url.clone(), h.code.clone(), LinkKind::Hreflang, *origin)));
     let named = [
         (&record.canonicals, here.canonicals, LinkKind::Canonical),
         (&record.rel_next, here.next, LinkKind::RelNext),
@@ -2097,6 +2102,9 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     let Outcome { mut record, scanned, sitemap } = outcome;
     let rules = s.rules.clone();
     let from = record.address.clone();
+    if let Some(versions) = s.data.sitemaps.hreflang.get(&from) {
+        record.add_sitemap_hreflang(versions);
+    }
     let mut redirect_target = record.redirect_url.as_deref().and_then(|u| Url::parse(u).ok()).filter(|_| job.hops < config.max_redirects);
     let Gathered { mut links, refreshes, targets, invalid } = gather(&mut record, scanned.as_ref(), config, &rules, start);
     for l in &mut links {
@@ -2348,17 +2356,48 @@ fn note_listed(sitemaps: &mut SitemapInfo, url: String, file: &Arc<str>) {
     *sitemaps.listed.entry(url).or_default() += 1;
 }
 
+/// Notes the language versions a sitemap names for `page`, which get them now if it was crawled before, and queues them.
+fn note_versions(s: &mut Shared, page: String, named: &[Hreflang], config: &CrawlConfig, start: &Url) {
+    if named.is_empty() || !config.store_hreflang {
+        return;
+    }
+    let rules = s.rules.clone();
+    // An address that can't be read is shown as written.
+    let read = |h: &Hreflang| Url::parse(&h.url).map(|u| rules.rewrite(&u));
+    let versions: Vec<Hreflang> =
+        named.iter().map(|h| Hreflang { code: h.code.clone(), url: read(h).map_or_else(|_| h.url.clone(), |u| urls::key(&u)) }).collect();
+    if let Some(&at) = s.data.index.get(&page)
+        && let Some(record) = Arc::make_mut(&mut s.data.records).get_mut(at)
+    {
+        record.add_sitemap_hreflang(&versions);
+        for h in &versions {
+            let Ok(to) = Url::parse(&h.url) else { continue };
+            let internal = rules.is_internal(start, &to);
+            if config.stores(LinkKind::Hreflang, internal) {
+                let mut link = LinkRecord { anchor: h.code.clone(), origin: LinkOrigin::Sitemap, ..LinkRecord::declared(&page, &h.url, LinkKind::Hreflang) };
+                link.internal = Some(internal);
+                s.texts.share(&mut link);
+                s.data.links.extend([link]);
+            }
+        }
+    }
+    for u in named.iter().filter_map(|h| Url::parse(&h.url).ok()) {
+        enqueue(s, Found { url: &u, kind: LinkKind::Hreflang, follow: true, depth: 1, hops: 0 }, config, start);
+    }
+    Arc::make_mut(&mut s.data.sitemaps).hreflang.entry(page).or_default().extend(versions);
+}
+
 /// Notes what a sitemap lists and queues it: child sitemaps of an index, or the internal URLs of a
 /// `<urlset>` (at depth 1, as if the start page linked to them).
 fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, config: &CrawlConfig, start: &Url) {
     let file: Arc<str> = record.address.as_str().into();
     let sitemaps = Arc::make_mut(&mut s.data.sitemaps);
     sitemaps.read = true;
-    sitemaps.files.insert(record.address.clone(), SitemapFile { entries: sm.locs.len(), bytes: record.size_bytes });
+    sitemaps.files.insert(record.address.clone(), SitemapFile { entries: sm.entries.len(), bytes: record.size_bytes });
     if s.mode == CrawlMode::List {
         // Downloaded sitemaps in list mode: what they list becomes the list, whatever its host.
-        for loc in &sm.locs {
-            let Ok(u) = Url::parse(loc) else { continue };
+        for entry in &sm.entries {
+            let Ok(u) = Url::parse(&entry.loc) else { continue };
             if sm.index {
                 let key = urls::key(&u);
                 if s.seen.insert(key.clone()) {
@@ -2367,13 +2406,14 @@ fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, confi
             } else if config.max_urls == 0 || s.seen.len() < config.max_urls {
                 note_listed(Arc::make_mut(&mut s.data.sitemaps), urls::key(&u), &file);
                 queue_listed(s, &u);
+                note_versions(s, urls::key(&u), &entry.hreflang, config, start);
             }
         }
         return;
     }
     let rules = s.rules.clone();
-    for loc in &sm.locs {
-        let Ok(u) = Url::parse(loc) else { continue };
+    for entry in &sm.entries {
+        let Ok(u) = Url::parse(&entry.loc) else { continue };
         if !rules.is_internal(start, &u) {
             continue;
         }
@@ -2384,8 +2424,10 @@ fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, confi
             }
         } else {
             // Listed under the URL as it is crawled, after URL Rewriting.
-            note_listed(Arc::make_mut(&mut s.data.sitemaps), urls::key(&rules.rewrite(&u)), &file);
+            let page = urls::key(&rules.rewrite(&u));
+            note_listed(Arc::make_mut(&mut s.data.sitemaps), page.clone(), &file);
             enqueue(s, Found { url: &u, kind: LinkKind::Sitemap, follow: true, depth: 1, hops: 0 }, config, start);
+            note_versions(s, page, &entry.hreflang, config, start);
         }
     }
 }

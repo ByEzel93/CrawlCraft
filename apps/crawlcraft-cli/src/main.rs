@@ -238,6 +238,11 @@ struct CrawlArgs {
     /// (File › Import...) or through `crawlcraft-cli mcp`.
     #[arg(long, value_name = "FILE")]
     save: Option<PathBuf>,
+    /// When the crawl is done, e-mail a summary of it to these addresses (with commas between
+    /// them), from the account set up in the window's Settings › Notifications. The password comes
+    /// from the environment variable CRAWLCRAFT_SMTP_PASSWORD.
+    #[arg(long = "email-on-complete", value_name = "ADDRESSES")]
+    email_on_complete: Option<String>,
 }
 
 /// The exit code of a crawl that finished but stopped early or had its PageSpeed requests halted,
@@ -309,7 +314,12 @@ fn main() -> ExitCode {
                 bulk,
                 multi,
                 save,
+                email_on_complete,
             } = *args;
+            if let Some(Err(e)) = email_on_complete.as_deref().map(crawlcraft_engine::mail::addresses) {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
             let reports = match report_list(&reports) {
                 Ok(Some(r)) => r,
                 Ok(None) => return ExitCode::SUCCESS,
@@ -408,6 +418,7 @@ fn main() -> ExitCode {
                 bulk,
                 multi,
                 save,
+                email_on_complete,
             };
             match crawl(source, &output, o) {
                 Ok(true) => ExitCode::SUCCESS,
@@ -547,6 +558,7 @@ struct Options {
     bulk: Vec<Bulk>,
     multi: Option<MultiExport>,
     save: Option<PathBuf>,
+    email_on_complete: Option<String>,
 }
 
 fn table_format(name: &str) -> Result<Format, String> {
@@ -732,6 +744,7 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
     let o_bulk = o.bulk.clone();
     let o_multi = o.multi.clone();
     let o_save = o.save.clone();
+    let o_email = o.email_on_complete.clone();
     let mut c = o.base;
     if let Some(n) = o.max_urls {
         c.max_urls = n;
@@ -843,6 +856,13 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
     let counts = s.filter_counts();
     for i in issues::list(&counts, &s.config()) {
         println!("{:<12} {:<7} {:>6}  {}", i.kind.label(), i.priority.label(), i.urls, i.name);
+    }
+    if let Some(to) = o_email {
+        let mail = crawlcraft_engine::mail::Summary::of(&mut s).mail(str::to_string);
+        match crawlcraft_engine::mail::Settings::load().and_then(|m| m.send("", &to, &mail)) {
+            Ok(()) => eprintln!("E-mailed {to}"),
+            Err(e) => return Err(format!("The crawl is done, but the e-mail wasn't sent: {e}")),
+        }
     }
     Ok(complete)
 }

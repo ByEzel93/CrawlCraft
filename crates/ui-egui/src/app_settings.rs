@@ -71,6 +71,12 @@ pub struct AppSettings {
     pub trusted_certificates: Vec<String>,
     /// Show a desktop notification when a crawl ends while another window is in front.
     pub notify_on_finish: bool,
+    /// The e-mail settings, kept in a file of their own that the command line reads too.
+    #[serde(skip)]
+    pub email: crawlcraft_engine::mail::Settings,
+    /// The SMTP server's password. Kept in memory only.
+    #[serde(skip)]
+    pub smtp_password: String,
     /// The folder an AI agent may read files from through `crawlcraft-cli mcp`; empty: Downloads.
     pub mcp_read_root: String,
     /// The folder an AI agent may write files to; empty: Downloads.
@@ -161,6 +167,8 @@ impl Default for AppSettings {
             no_browser: false,
             trusted_certificates: Vec::new(),
             notify_on_finish: true,
+            email: crawlcraft_engine::mail::Settings::default(),
+            smtp_password: String::new(),
             mcp_read_root: String::new(),
             mcp_write_root: String::new(),
             mcp_max_response: 100_000,
@@ -209,8 +217,12 @@ impl AppSettings {
     pub fn load() -> (AppSettings, Option<String>) {
         match Self::path() {
             Some(p) => {
-                let (settings, problem) = crate::saved_file::load_json::<AppSettings>(&p);
+                let (mut settings, mut problem) = crate::saved_file::load_json::<AppSettings>(&p);
                 remember(serde_json::to_value(&settings).ok());
+                match crawlcraft_engine::mail::Settings::load() {
+                    Ok(email) => settings.email = email,
+                    Err(e) => problem = problem.or(Some(e)),
+                }
                 (settings, problem)
             }
             None => (AppSettings::default(), None),
@@ -226,6 +238,9 @@ impl AppSettings {
         let text = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())?;
         crawlcraft_engine::session::write_whole(&path, text.as_bytes())?;
         remember(Some(mine));
+        if crawlcraft_engine::mail::Settings::load().ok().as_ref() != Some(&self.email) {
+            self.email.save()?;
+        }
         Ok(())
     }
 
@@ -299,6 +314,20 @@ impl AppSettings {
         }
         if self.mcp_port == 0 {
             e.push("The MCP server's port must be between 1 and 65535.");
+        }
+        let m = &self.email;
+        if m.method == crawlcraft_engine::mail::Method::Smtp {
+            if m.account.username.trim().parse::<crawlcraft_engine::mail::Mailbox>().is_err() {
+                e.push("Enter a valid e-mail address as the e-mail user name.");
+            }
+            if m.account.host.trim().is_empty() {
+                e.push("Enter the e-mail server's host.");
+            }
+        }
+        match crawlcraft_engine::mail::addresses(&m.to) {
+            Err(_) => e.push("An e-mail address to send to isn't valid."),
+            Ok(to) if to.is_empty() && m.on_finish => e.push("Enter the e-mail addresses to send to."),
+            Ok(_) => {}
         }
         e
     }

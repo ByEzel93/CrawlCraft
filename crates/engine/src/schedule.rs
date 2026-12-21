@@ -150,6 +150,8 @@ pub struct Task {
     pub exports: MultiExport,
     /// The crawl library the crawls are saved in.
     pub library: String,
+    /// Who is sent an e-mail when a headless run is done, with commas between them; nobody when empty.
+    pub emails: String,
 }
 
 impl Default for Task {
@@ -170,6 +172,7 @@ impl Default for Task {
             apis: Vec::new(),
             exports: MultiExport::default(),
             library: String::new(),
+            emails: String::new(),
         }
     }
 }
@@ -199,6 +202,9 @@ impl Task {
         }
         if self.exports_wanted() {
             all.extend(self.exports.errors().into_iter().map(|e| format!("Exports: {e}")));
+        }
+        if let Err(e) = crate::mail::addresses(&self.emails) {
+            all.push(format!("Notifications: {e}"));
         }
         all
     }
@@ -422,6 +428,12 @@ fn crawl(task: &Task) -> Result<Vec<String>, String> {
         && let Err(why) = s.multi_export(&task.exports)
     {
         left.push(why);
+    }
+    if !task.emails.trim().is_empty() {
+        let mail = crate::mail::Summary::of(&mut s).mail(str::to_string);
+        if let Err(why) = crate::mail::Settings::load().and_then(|m| m.send("", &task.emails, &mail)) {
+            left.push(format!("E-mail: {why}"));
+        }
     }
     Ok(left)
 }

@@ -931,7 +931,11 @@ impl Session {
         crate::ahrefs::join_crawl(&self.shared, &config);
         crate::moz::join_crawl(&self.shared, &config);
         crate::ai::join_crawl(&self.shared, &config);
-        self.over = Arc::default();
+        // Without a stop in between, a worker of the last run may still be there and take one of the new jobs, so it
+        // must hear the next stop too.
+        if self.over.load(Ordering::Relaxed) {
+            self.over = Arc::default();
+        }
         let threads = config.max_threads.clamp(1, 32);
         for _ in 0..threads {
             let shared = self.shared.clone();

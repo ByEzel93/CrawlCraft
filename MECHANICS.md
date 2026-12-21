@@ -762,6 +762,8 @@ and writes one CSV per supported tab, then prints the issues.
   - `scripts/macos-bundle.sh` wraps the binary in `CrawlCraft.app`, so the Dock and the app
     switcher say "CrawlCraft" (a bare binary shows its lowercase file name). Run the app from
     `target/debug/CrawlCraft.app/Contents/MacOS/crawlcraft`.
+  - The bundle declares `.crawlcraft` files as its own, so the Finder opens a saved crawl with it, in the window that is
+    there. As with Import, a crawl under way or paused has to be stopped first; the status bar says so.
 
 ## Updates
 

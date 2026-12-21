@@ -83,7 +83,7 @@ cargo clippy -p <crate> --all-targets -- -D warnings
 
 Conventions and paths:
 
-- `unsafe` is forbidden everywhere (`unsafe_code = "forbid"`). Every new crate sets `[lints] workspace = true`.
+- `unsafe` is denied everywhere (`unsafe_code = "deny"`) but in `apps/crawlcraft/src/opened_files.rs`, which receives the files macOS hands the app. Every new crate sets `[lints] workspace = true`.
 - Rule 23 here allows studying the program this was modelled on, its installed files included, whatever the shared copy of these rules says (the owner's decision). Copying its code, assets or wording stays forbidden.
 - Behaviour taken from the program this was modelled on is written down in `MECHANICS.md` and `mechanics.json` (values and where each came from, or "estimated").
 - `apps/crawlcraft --screenshot <file.png>` draws about 120 frames without taking focus, saves the window as a PNG and exits.

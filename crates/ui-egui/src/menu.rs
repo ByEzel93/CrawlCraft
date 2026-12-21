@@ -636,6 +636,15 @@ pub fn downloads() -> std::path::PathBuf {
     std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_else(std::env::temp_dir)
 }
 
+/// Opens a saved crawl the system hands the app, under the same rule as Import.
+pub fn open_file(shell: &mut Shell, file: std::path::PathBuf) {
+    if enabled(shell, MenuAction::Import) {
+        shell.run(Command::OpenCrawl(file));
+    } else {
+        shell.message = Some((crate::i18n::tr_args("Stop the crawl to open {0}", &[&file.display().to_string()]), true));
+    }
+}
+
 /// Runs a menu action.
 pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
     use MenuAction as A;

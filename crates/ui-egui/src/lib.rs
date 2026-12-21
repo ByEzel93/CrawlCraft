@@ -316,6 +316,8 @@ pub struct Shell {
     pub sitemap: Option<sitemap_window::SitemapWindow>,
     /// The Multi-Export window, when open.
     pub multi: Option<multi_window::MultiWindow>,
+    /// File › Scheduling and the windows it opens.
+    pub scheduling: scheduling::Scheduling,
     pub updates: updates::Updates,
     pub dashboard: dashboard::Board,
     pub show_about: bool,
@@ -419,6 +421,7 @@ impl Default for Shell {
             settings: settings_window::SettingsState::default(),
             sitemap: None,
             multi: None,
+            scheduling: scheduling::Scheduling::default(),
             updates: updates::Updates::default(),
             dashboard: dashboard::Board::load(),
             show_about: false,
@@ -791,6 +794,7 @@ impl Shell {
         settings_window::show(self, ui.ctx());
         sitemap_window::show(self, ui.ctx());
         multi_window::show(self, ui.ctx());
+        scheduling::show(self, ui.ctx());
         cluster_window::show(self, ui.ctx());
         column_chooser::show(self, ui.ctx());
         table_search::show(self, ui.ctx());

@@ -1977,3 +1977,15 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   `crawlcraft --task <file>`, so the command line stays short. The exports are a Multi-Export. `crawlcraft-cli
   task <file>` runs a task at once. API keys are never saved, so a scheduled run can use an API only when its
   key is in its environment variable. A run that opens a window isn't written in the history.
+- The window (File › Scheduling, Command+T or Ctrl+T): a search over the tasks; a table of Task, Interval, Next
+  Run (N/A when it won't run again), Valid and Enabled; under it Add, Duplicate, Edit, Enable or Disable, Run Now
+  and Delete at the left, Import, Export and History at the right. The context menu adds Copy Command. Run Now
+  starts a headless task in the background and any other in a new window. Export writes the picked task to a
+  `.task` file; Import adds a file's tasks as new ones.
+- Configure Task has the pages General (name, project, description, Auto Compare Crawls, date and time with the
+  interval, Enabled), Spider (headless mode, crawler mode, list source, crawl seed, crawl config, auth config),
+  APIs (a switch each), Exports with Tabs, Bulk Export and Reports under it, and Notifications. Exports and
+  Notifications are for headless tasks only. Not in ours yet: Auto Compare Crawls, auth configs and e-mail.
+- Scheduling History lists each run's status, task, project, start, end, duration and message ("No reason
+  given" for an error without one), newest first, with the counts of crawls, successes, errors and running ones
+  and when it was last read. Refresh reads it again; Clear All empties it after asking.

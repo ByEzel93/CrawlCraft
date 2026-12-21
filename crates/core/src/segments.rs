@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::query::{Query, Rule};
+use crate::query::{Field, Query, Rule};
 use crate::tabs::Analysis;
 use crate::{CrawlConfig, PageRecord, Thresholds};
 
@@ -108,6 +108,18 @@ pub fn count(records: &[PageRecord], s: &Segment, a: &Analysis, t: &Thresholds) 
     }
     let internal = || records.iter().filter(|r| r.internal);
     Ok((internal().filter(|r| q.holds(r, a, t)).count(), internal().count()))
+}
+
+/// The rules of `s` that a page alone can't answer: those about its links from elsewhere, about pages like it, or
+/// about what a service or a script says of it.
+pub fn beyond_a_page<'a>(s: &'a Segment, a: &Analysis) -> Vec<&'a str> {
+    let mut out: Vec<&str> = Vec::new();
+    for r in s.groups.iter().flatten().filter(|r| Field::find(&r.field, a).is_some_and(Field::beyond_a_page)) {
+        if !out.contains(&r.field.as_str()) {
+            out.push(&r.field);
+        }
+    }
+    out
 }
 
 /// Whether `s` holds a page, told from the page alone; `None` when that takes Crawl Analysis.

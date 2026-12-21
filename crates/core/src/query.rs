@@ -102,6 +102,66 @@ impl Field {
         Field::all(a).into_iter().find(|f| f.id(a).eq_ignore_ascii_case(id.trim()))
     }
 
+    /// Whether it takes more than the page itself: the rest of the crawl, a service or a script.
+    pub fn beyond_a_page(self) -> bool {
+        use Column as C;
+        use FilterId as F;
+        match self {
+            Field::Column(c) => matches!(
+                c,
+                C::CrawlDepth
+                    | C::LinkScore
+                    | C::Inlinks
+                    | C::UniqueInlinks
+                    | C::UniqueJsInlinks
+                    | C::ImageInlinks
+                    | C::ShareOfPages
+                    | C::ClosestSimilarity
+                    | C::NearDuplicateCount
+                    | C::ClosestSimilar
+                    | C::SimilarScore
+                    | C::SimilarCount
+                    | C::Relevance
+                    | C::InSitemaps
+                    | C::SitemapEntries
+                    | C::OgImage(_)
+                    | C::XImage(_)
+                    | C::PageSpeedStatus
+                    | C::PageSpeed(_)
+                    | C::Analytics(_)
+                    | C::Search(_)
+                    | C::Inspection(_)
+                    | C::Majestic(_)
+                    | C::Ahrefs(_)
+                    | C::Moz(_)
+                    | C::AiStatus
+                    | C::Ai(_)
+                    | C::Snippet(..)
+            ),
+            Field::Filter(TabId::PageSpeed | TabId::Analytics | TabId::SearchConsole | TabId::LinkMetrics | TabId::Ai | TabId::CustomJavaScript, _) => true,
+            Field::Filter(TabId::Images | TabId::Sitemaps, _) => true,
+            Field::Filter(t, f) => {
+                Step::of(t, f).is_some()
+                    || matches!(
+                        f,
+                        F::Duplicate
+                            | F::ExactDuplicates
+                            | F::BrokenBookmark
+                            | F::NonIndexableCanonical
+                            | F::NonOkPagination
+                            | F::SequenceError
+                            | F::NonOkHreflang
+                            | F::MissingReturnLinks
+                            | F::InconsistentReturnLinks
+                            | F::NonCanonicalReturnLinks
+                            | F::NoindexReturnLinks
+                            | F::AmpMissingCanonicalToNonAmp
+                            | F::AmpNonIndexableCanonical
+                    )
+            }
+        }
+    }
+
     /// The Crawl Analysis step this field needs, when it hasn't run.
     fn waits_for(self, a: &Analysis) -> Option<Step> {
         match self {

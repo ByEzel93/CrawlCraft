@@ -1342,8 +1342,10 @@ Named, coloured groups of a site's internal URLs. Source: jar (`SegmentInfo`,
 - The original keeps a segment's rules as one line of query text. Ours keeps them as a list in the
   configuration: `field` (a column's English heading, or `tab:Filter`), `op`, `not`, `value`,
   `case_sensitive`.
-- Test on This Crawl counts the loaded crawl's URLs in the segment (ours; the original fetches one
-  URL and tries the segment on it).
+- Test gets one URL, with the crawl's settings, and says whether it's in the segment (jar). Nothing the page loads
+  or links to is fetched, and no API is asked. Rules about links from other pages, duplicates, crawl depth,
+  sitemaps, images, API data or a script can't be tested so; the page names them (which ones: ours).
+- Test on This Crawl counts the loaded crawl's URLs in the segment (ours).
 
 **Where they show**
 - A Segments column at the end of every tab's table, once there are segments.

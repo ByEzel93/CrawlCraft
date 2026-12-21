@@ -286,6 +286,13 @@ impl Tools for Crawler {
                 none(),
                 Effect::ReadOnly,
             ),
+            tool(
+                "segment_test",
+                "Test a segment on a URL",
+                "Whether a configured segment holds one URL. Gets that page only, with the crawl's settings; the loaded crawl stays as it is. Rules about links from other pages, duplicates, crawl depth or API data need a crawl.",
+                object(json!({"segment": string("The segment's name."), "url": string("The page to get.")}), &["segment", "url"]),
+                Effect::Edits,
+            ),
             tool("config_get", "Read the configuration", "Every crawl setting, as JSON (passwords are never included).", none(), Effect::ReadOnly),
             tool(
                 "config_set",
@@ -840,6 +847,15 @@ impl Crawler {
                     return Err(format!("There is no segment `{want}`; there are: {}", choices.iter().map(|c| c.1.as_str()).collect::<Vec<_>>().join(", ")));
                 };
                 command(&mut self.session, Command::ShowSegment(*pick))
+            }
+            "segment_test" => {
+                let want = str_arg(args, "segment").unwrap_or_default();
+                let url = str_arg(args, "url").unwrap_or_default();
+                let config = s.config();
+                let Some(segment) = config.segments.iter().find(|x| x.name.trim().eq_ignore_ascii_case(want.trim())) else {
+                    return Err(format!("There is no segment `{want}`"));
+                };
+                crawlcraft_engine::segments::try_on(&config, segment, url).map(|held| json!({"url": url, "in_segment": held}))
             }
             "segment_fields" => {
                 let a = segments::basis(&s.config());

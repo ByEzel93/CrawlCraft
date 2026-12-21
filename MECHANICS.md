@@ -150,7 +150,7 @@ order estimated). CrawlCraft uses these pairs for every filter it has:
 | Issue | Low | URL: Multiple Slashes, Contains Space, Broken Bookmark; Images: Missing Alt Text, Missing Alt Attribute; Social: images that fail, are relative or too large, tags outside the head |
 | Warning | High | Response Codes, Internal: Blocked by robots.txt, Blocked Resource; Directives: Noindex, Nofollow, None; Canonicals: Canonicalised; Content: Lorem Ipsum, Soft 404; Validation: elements before or not meant for the head |
 | Warning | Medium | Response Codes: Internal Redirect Chain, External Blocked Resource; H1: Multiple; Canonicals: Missing, Unlinked; Content: Near Duplicates, Semantically Similar; Directives: Unavailable After |
-| Warning | Low | Images: Background Images; Response Codes: Internal Redirection (3xx, Meta Refresh, HTTP Refresh), External No Response, Client Error, Server Error; Directives: Nosnippet, NoImageIndex, NoODP, NoYDIR, NoTranslate; Canonicals: Multiple, relative; Content: Low Relevance Content; H2: Missing, Multiple; Security: missing HSTS, CSP, X-Content-Type-Options, X-Frame-Options, secure Referrer-Policy; URL: Non ASCII, Uppercase, Parameters, Repetitive Path |
+| Warning | Low | Images: Background Images; Response Codes: Internal Redirection (3xx, JavaScript, Meta Refresh, HTTP Refresh), External No Response, Client Error, Server Error; Directives: Nosnippet, NoImageIndex, NoODP, NoYDIR, NoTranslate; Canonicals: Multiple, relative; Content: Low Relevance Content; H2: Missing, Multiple; Security: missing HSTS, CSP, X-Content-Type-Options, X-Frame-Options, secure Referrer-Policy; URL: Non ASCII, Uppercase, Parameters, Repetitive Path |
 | Opportunity | Medium | Page Titles: Duplicate, Over/Below characters, Over/Below pixels; Content: Low Content Pages; Images: Over 100 KB |
 | Opportunity | Low | Page Titles: Same as H1; Meta Description: Missing, Duplicate, Over/Below characters, Over/Below pixels; H1, H2: Duplicate, Over characters; Images: Alt Text Over characters, Missing Size Attributes, Incorrectly Sized Images; URL: Underscores, Over characters; Structured Data: Rich Result warnings |
 
@@ -206,8 +206,13 @@ and writes one CSV per supported tab, then prints the issues.
 - Response Codes: the original's list, repeated for Internal and External; "Blocked Resource"
   is a non-HTML URL blocked by robots.txt; Meta Refresh / HTTP Refresh redirects need `url=` in
   the tag or `Refresh` header; Redirect Chain is a redirect whose target redirects again,
-  Redirect Loop one that comes back to a URL already passed. The JavaScript-redirect filters
-  need a rendering crawl and are left out.
+  Redirect Loop one that comes back to a URL already passed.
+- Redirection (JavaScript), from the class files: while a page is rendered, its window asks with GET for
+  a document at another address than the page's own. The request is stopped and its address is the redirect.
+  It doesn't count when the page as served has a meta refresh, nor (ours) when its answer has a `Refresh`
+  header. The page keeps its status code, so it is in Success (2xx) too, and is Non-Indexable, Redirected.
+  Its title and other content are those the server sent; the redirect is its only link. Redirect Chain,
+  Redirect Loop and the redirect reports follow 3xx redirects only (ours).
 - URL: Repetitive Path (a path segment repeated), Contains Space (space, `%20`, `+` in the path),
   Internal Search (`s`, `q`, `search`, `query`... parameters or a `/search` path), GA Tracking
   Parameters (`utm_*`, `_ga`, `_gl`). Broken Bookmark is not done yet.
@@ -1280,8 +1285,8 @@ crawling. Source: jar (`seo.spider.config.CrawlAnalysisConfig`, the filter list
    `0.15 / N + 0.85 × the sum of (score ÷ outlinks) over the pages that pass to it`.
 6. The lowest score becomes 1, the highest 100, the rest lie evenly between, cut to a whole number. If
    all are equal, all are 100.
-- Redirects are HTTP and HSTS ones. The original also counts meta refresh and JavaScript redirects,
-  which ours doesn't keep as links yet.
+- Redirects are HTTP and HSTS ones. The original also counts meta refresh and JavaScript redirects;
+  ours doesn't yet.
 
 ## Segments
 

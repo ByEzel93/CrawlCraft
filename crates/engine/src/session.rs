@@ -1615,9 +1615,15 @@ fn fill(
     }
     if r.is_html() && r.status_code < 300 && !f.body.is_empty() {
         let raw = charset::decode(&r.content_type, &f.body);
+        let mut script_redirect = None;
         // In JavaScript mode the rendered HTML is the page; the original is kept to compare.
         let rendered = renderer.map(|(rn, gate)| rn.render(&r.address, &r.content_type, config, gate));
         let (text, original) = match rendered {
+            // It never got to show itself, so what the server sent counts.
+            Some(Ok(rd)) if rd.sent_to.is_some() => {
+                script_redirect = rd.sent_to.and_then(|u| Url::parse(&u).ok()).map(|u| urls::key(&u));
+                (raw, None)
+            }
             Some(Ok(mut rd)) => {
                 r.page_weight = Some(rd.weight);
                 snippets = crate::snippets::keep(std::mem::take(&mut rd.snippets), config);
@@ -1671,6 +1677,8 @@ fn fill(
             r.rendered_source = Some(if text.len() > CAP { text.chars().take(CAP).collect() } else { text.clone() });
             r.source = Some(if raw.len() > CAP { raw.chars().take(CAP).collect() } else { raw });
         }
+        // A refresh the page or its answer names isn't a script's doing.
+        r.script_redirect = script_redirect.filter(|_| r.meta_refresh.is_none() && r.http_refresh().is_none());
         r.insecure_form = s.form_actions.iter().filter_map(|a| urls::resolve(&base, a)).any(|u| u.scheme() == "http");
         r.mixed_content =
             r.https() && s.links.iter().any(|l| l.kind.kind().is_resource() && urls::resolve(&base, &l.href).is_some_and(|u| u.scheme() == "http"));
@@ -1946,6 +1954,12 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
     let is_internal = |u: &Url| rules.is_internal(start, u);
     if let Some(redirect) = &record.redirect_url {
         out.links.push(LinkRecord::declared(&from, redirect, LinkKind::Redirect));
+    }
+    // Such a page shows nothing of its own, so its other links don't count.
+    if let Some(u) = record.script_redirect.as_deref().and_then(|u| Url::parse(u).ok()).map(|u| rules.rewrite(&u)) {
+        out.links.push(LinkRecord::declared(&from, &urls::key(&u), LinkKind::ScriptRedirect));
+        out.refreshes.push((u, LinkKind::ScriptRedirect));
+        return out;
     }
     // A refresh sends on like a redirect does.
     let header = record.http_refresh().map(str::to_string);
@@ -2362,7 +2376,7 @@ fn enqueue(s: &mut Shared, found: Found<'_>, config: &CrawlConfig, start: &Url) 
     if s.mode == CrawlMode::List {
         // Depth is limited to 0 in list mode: only the chains the person asked for are followed.
         let follow = match kind {
-            LinkKind::Redirect | LinkKind::MetaRefresh | LinkKind::HttpRefresh => config.always_follow_redirects,
+            k if k.redirects() => config.always_follow_redirects,
             LinkKind::Canonical => config.always_follow_canonicals,
             _ => false,
         };
@@ -2381,7 +2395,7 @@ fn enqueue(s: &mut Shared, found: Found<'_>, config: &CrawlConfig, start: &Url) 
     }
     // A page at the deepest level still crawled hands on none of its links, external ones included.
     let too_deep = match kind {
-        LinkKind::Redirect | LinkKind::MetaRefresh | LinkKind::HttpRefresh => !config.always_follow_redirects && config.depth_limit.exceeded(depth + 1),
+        k if k.redirects() => !config.always_follow_redirects && config.depth_limit.exceeded(depth + 1),
         LinkKind::Canonical => !config.always_follow_canonicals && config.depth_limit.exceeded(depth),
         _ => config.depth_limit.exceeded(depth),
     };

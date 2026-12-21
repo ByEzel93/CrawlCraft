@@ -203,6 +203,7 @@ impl Browser {
                 blocked: Vec::new(),
                 gate: None,
                 refused: HashSet::new(),
+                stay: None,
                 credentials: Vec::new(),
                 proxy_login: None,
                 answered: HashSet::new(),
@@ -262,6 +263,39 @@ pub enum Pass {
 
 pub type Gate<'g> = &'g dyn Fn(&str) -> Pass;
 
+/// Keeps a tab at the page it was opened for.
+#[derive(Debug, Default)]
+pub struct Stay {
+    /// The frame and address of the page itself.
+    own: Option<(Value, String)>,
+    /// Where the page wanted to go first.
+    pub sent_to: Option<String>,
+}
+
+impl Stay {
+    /// Whether this request would replace the page with another one. A server's own redirect, and a
+    /// page that loads itself again, may go on.
+    fn refuses(&mut self, request: &Value) -> bool {
+        let asked = request.field("request");
+        let Some(url) = asked.field("url").as_str().filter(|u| u.starts_with("http")) else { return false };
+        if request.field("resourceType") != "Document" || asked.field("method") != "GET" {
+            return false;
+        }
+        let frame = request.field("frameId");
+        match &mut self.own {
+            None => self.own = Some((frame.clone(), url.to_string())),
+            Some((own, _)) if own != frame => {}
+            Some((_, own)) if request.field("redirectedRequestId").is_string() => *own = url.to_string(),
+            Some((_, own)) if own != url => {
+                self.sent_to.get_or_insert_with(|| url.to_string());
+                return true;
+            }
+            Some(_) => {}
+        }
+        false
+    }
+}
+
 /// One tab, closed when dropped.
 pub struct Page<'g> {
     ws: WebSocket<TcpStream>,
@@ -276,6 +310,8 @@ pub struct Page<'g> {
     gate: Option<Gate<'g>>,
     /// The addresses robots.txt didn't let it load.
     pub refused: HashSet<String>,
+    /// Set while the page may not lead the tab to another one.
+    pub stay: Option<Stay>,
     /// What sites that ask for a password get, and the requests that got it already.
     credentials: Vec<Credential>,
     /// The user name and password of the proxy.
@@ -314,7 +350,7 @@ impl<'g> Page<'g> {
             return Ok(true);
         }
         let deadline = Instant::now() + limit;
-        while !self.cancelled() && Instant::now() < deadline {
+        while !self.over() && Instant::now() < deadline {
             let Some(msg) = self.read(deadline.min(Instant::now() + WAIT_SLICE))? else { continue };
             let found = is(&msg);
             keep_event(&mut self.events, &mut self.received, msg);
@@ -338,7 +374,8 @@ impl<'g> Page<'g> {
             vec![json!({ "urlPattern": "*" })]
         } else {
             let kinds = blocked.iter().map(|t| json!({ "urlPattern": "*", "resourceType": t }));
-            kinds.chain([json!({ "urlPattern": format!("*{FAVICON}") })]).collect()
+            let pages = self.stay.is_some().then(|| json!({ "urlPattern": "*", "resourceType": "Document" }));
+            kinds.chain([json!({ "urlPattern": format!("*{FAVICON}") })]).chain(pages).collect()
         };
         self.call("Fetch.enable", json!({ "patterns": patterns, "handleAuthRequests": asked })).map(|_| ())
     }
@@ -348,6 +385,9 @@ impl<'g> Page<'g> {
         let p = &event["params"];
         let id = &p["requestId"];
         match event["method"].as_str()? {
+            "Fetch.requestPaused" if self.stay.as_mut().is_some_and(|s| s.refuses(p)) => {
+                Some(("Fetch.failRequest", json!({ "requestId": id, "errorReason": "Aborted" })))
+            }
             "Fetch.requestPaused"
                 if self.blocked.iter().any(|b| p.field("resourceType") == b.as_str())
                     || p.field("request").field("url").as_str().is_some_and(|u| u.ends_with(FAVICON)) =>
@@ -388,7 +428,7 @@ impl<'g> Page<'g> {
     /// Waits for `time` while the page goes on; what it asks meanwhile is answered. Ends early once the crawl is stopped.
     pub fn idle(&mut self, time: Duration) {
         let deadline = Instant::now() + time;
-        while !self.cancelled() && Instant::now() < deadline {
+        while !self.over() && Instant::now() < deadline {
             let until = deadline.min(Instant::now() + WAIT_SLICE);
             match self.read(until) {
                 Ok(Some(msg)) => keep_event(&mut self.events, &mut self.received, msg),
@@ -405,6 +445,16 @@ impl<'g> Page<'g> {
     /// Whether the crawl was stopped, which ends the waits.
     pub fn cancelled(&self) -> bool {
         self.cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed))
+    }
+
+    /// Whether there is nothing more to wait for.
+    fn over(&self) -> bool {
+        self.cancelled() || self.sent_on()
+    }
+
+    /// Whether the page tried to lead the tab to another one.
+    pub fn sent_on(&self) -> bool {
+        self.stay.as_ref().is_some_and(|s| s.sent_to.is_some())
     }
 
     /// Forgets the events of kind `method` read so far.
@@ -469,5 +519,26 @@ impl Drop for Page<'_> {
         if let Some((http, url)) = self.close.take() {
             let _ = http.get(&url).call();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_pages_own_frame_is_kept_from_leaving() {
+        let asks = |frame: &str, url: &str, method: &str, redirected: Option<&str>| json!({ "frameId": frame, "resourceType": "Document", "redirectedRequestId": redirected, "request": { "url": url, "method": method } });
+        let mut stay = Stay::default();
+        // The page, the server's redirect to its own address with a slash, and a reload.
+        assert!(!stay.refuses(&asks("page", "https://a.test/x", "GET", None)));
+        assert!(!stay.refuses(&asks("page", "https://a.test/x/", "GET", Some("1"))));
+        assert!(!stay.refuses(&asks("page", "https://a.test/x/", "GET", None)));
+        assert!(!stay.refuses(&asks("frame", "https://b.test/", "GET", None)), "an iframe may go where it likes");
+        assert!(!stay.refuses(&asks("page", "https://a.test/form", "POST", None)));
+        assert_eq!(stay.sent_to, None);
+        assert!(stay.refuses(&asks("page", "https://a.test/new", "GET", None)));
+        assert!(stay.refuses(&asks("page", "https://a.test/newer", "GET", None)));
+        assert_eq!(stay.sent_to.as_deref(), Some("https://a.test/new"));
     }
 }

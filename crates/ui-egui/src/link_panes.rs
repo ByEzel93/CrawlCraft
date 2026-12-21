@@ -114,7 +114,7 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui, table: LinkTable) {
 }
 
 /// The kinds of link that can lead to a page, with those most asked for first.
-const INLINK_KINDS: [LinkKind; 19] = [
+const INLINK_KINDS: [LinkKind; 20] = [
     LinkKind::Hyperlink,
     LinkKind::Uncrawlable,
     LinkKind::Image,
@@ -133,6 +133,7 @@ const INLINK_KINDS: [LinkKind; 19] = [
     LinkKind::Redirect,
     LinkKind::MetaRefresh,
     LinkKind::HttpRefresh,
+    LinkKind::ScriptRedirect,
     LinkKind::Amp,
 ];
 

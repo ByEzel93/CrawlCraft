@@ -60,6 +60,7 @@ impl LinkTable {
                 LinkKind::Redirect,
                 LinkKind::MetaRefresh,
                 LinkKind::HttpRefresh,
+                LinkKind::ScriptRedirect,
                 LinkKind::RelNext,
                 LinkKind::RelPrev,
                 LinkKind::Hreflang,

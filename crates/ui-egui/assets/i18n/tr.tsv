@@ -3930,3 +3930,9 @@ A stylesheet or a script shows these images; no img tag names them. Search engin
 Keep this for decoration. Put an image that tells something in an img tag with an alt text.	Bunu yalnızca süsleme için kullanın. Bir şey anlatan görseli alt metni olan bir img etiketine koyun.
 These images have many more or fewer pixels than the room they get in the page: at the size shown, the file would differ by over 4 KB. Large ones slow the page down, small ones look blurred.	Bu görsellerin pikseli, sayfada kapladıkları yere göre çok fazla ya da çok az: gösterildiği boyutta dosya 4 KB'tan fazla değişirdi. Büyükler sayfayı yavaşlatır, küçükler bulanık görünür.
 Save each image at the size it is shown, and offer several sizes with srcset for small and large screens.	Her görseli gösterildiği boyutta kaydedin; küçük ve büyük ekranlar için srcset ile birkaç boyut sunun.
+Redirection (JavaScript)	Yönlendirme (JavaScript)
+Internal Redirection (JavaScript)	Dahili Yönlendirme (JavaScript)
+External Redirection (JavaScript)	Harici Yönlendirme (JavaScript)
+JavaScript Redirect	JavaScript Yönlendirmesi
+A script on these pages sends the browser to another URL while they load. This is found only with JavaScript rendering. A crawler that runs no scripts stays on the page and never learns of the new URL.	Bu sayfalardaki bir betik, sayfa yüklenirken tarayıcıyı başka bir URL'ye gönderiyor. Bu yalnızca JavaScript oluşturma açıkken bulunur. Betik çalıştırmayan bir tarayıcı bot sayfada kalır ve yeni URL'yi hiç öğrenmez.
+Redirect on the server with a 301 or 308 where you can, and link straight to the new URL.	Mümkünse sunucuda 301 ya da 308 ile yönlendirin ve doğrudan yeni URL'ye bağlantı verin.

@@ -28,6 +28,8 @@ pub struct Rendered {
     /// Of `resources`, those a redirect led to.
     pub redirected: HashSet<String>,
     pub images: Vec<MeasuredImage>,
+    /// Where the page sent the browser on to. It wasn't followed, and nothing else was read then.
+    pub sent_to: Option<String>,
     pub console: Vec<ConsoleEntry>,
     pub probe: Probe,
     pub screenshot: Option<Vec<u8>>,
@@ -144,6 +146,7 @@ impl Renderer {
             .filter_map(|(on, kind)| (!on).then_some(*kind))
             .collect();
             let passwords = if config.auth.allow { config.auth.credentials.as_slice() } else { &[] };
+            tab.stay = read.then(Default::default);
             tab.intercept(&blocked, gate, passwords, config.system.proxy.as_ref())?;
             let (width, height) = r.window();
             metrics(&mut tab, r, width, height)?;
@@ -164,10 +167,14 @@ impl Renderer {
             if let Some(e) = nav.field("errorText").as_str().filter(|e| !e.is_empty()) {
                 return Err(e.to_string());
             }
-            if !tab.wait_for("Page.loadEventFired", timeout)? {
+            if !tab.wait_for("Page.loadEventFired", timeout)? && !tab.sent_on() {
                 return Err("the page didn't finish loading in time".into());
             }
             wait(&mut tab, r.wait, r.ajax_timeout_secs);
+            // Let go of from here on, as an action may click a link.
+            if let Some(sent_to) = tab.stay.take().and_then(|s| s.sent_to) {
+                return Ok(Rendered { sent_to: Some(sent_to), ..Rendered::default() });
+            }
             let failed_actions = crate::snippets::act(&mut tab, content_type, config);
             if !read {
                 let snippets = crate::snippets::extract(&mut tab, content_type, config);
@@ -205,7 +212,19 @@ impl Renderer {
                 resources(tab.events(), tab.received(), &tab.refused, &mut self.sizes.lock().unwrap_or_else(PoisonError::into_inner));
             // Last, so that a snippet can't change what was read.
             let snippets = crate::snippets::extract(&mut tab, content_type, config);
-            Ok::<_, String>(Rendered { html, weight, resources, redirected, images, console: Vec::new(), probe, screenshot, snippets, failed_actions })
+            Ok::<_, String>(Rendered {
+                html,
+                weight,
+                resources,
+                redirected,
+                images,
+                sent_to: None,
+                console: Vec::new(),
+                probe,
+                screenshot,
+                snippets,
+                failed_actions,
+            })
         })()
         .map_err(fail)?;
         if r.console_log {
@@ -332,7 +351,7 @@ fn wait(tab: &mut Page, how: RenderWait, timeout_secs: f32) {
             // Idle: no new resource requests for half a second.
             let start = Instant::now();
             let mut last = (usize::MAX, Instant::now());
-            while start.elapsed() < limit && !tab.cancelled() {
+            while start.elapsed() < limit && !tab.cancelled() && !tab.sent_on() {
                 let n = tab.evaluate("performance.getEntriesByType('resource').length").ok().and_then(|v| v.as_u64()).unwrap_or(0) as usize;
                 if n != last.0 {
                     last = (n, Instant::now());

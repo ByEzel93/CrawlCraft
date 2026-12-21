@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use crawlcraft_core::columns::redirect;
 use crawlcraft_core::{LinkKind, LinkRecord, PageRecord};
 
-use crate::reports::{Table, indexability};
+use crate::reports::{Table, indexability, yes_no};
 use crate::session::CrawlData;
 
 /// Steps every table has columns for; a longer chain adds its own.
@@ -182,8 +182,4 @@ pub(crate) fn table(d: &CrawlData, follow: Follow, pick: Pick) -> Table {
         }
     }
     t
-}
-
-fn yes_no(b: bool) -> String {
-    if b { "True" } else { "False" }.into()
 }

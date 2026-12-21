@@ -794,6 +794,10 @@ and writes one CSV per supported tab, then prints the issues.
   - In list mode there is a row for each uploaded URL, in upload order, whether it redirects or not, and no source.
   - Ours: a loop of three or more URLs that nothing leads into is listed from its lowest address, and a chain is cut
     after 64 steps. A redirect without a target isn't listed.
+- The accessibility, structured data, PageSpeed, coverage, console and cookie reports have the original's columns
+  (jar). The accessibility ones have the priority the person gave a rule and leave out those switched off. Ours: the
+  Occurrences of a structured data problem, the SameSite of a cookie, and Rich Results Features, which has a row for
+  each feature of a page with its counts where the original has a column that says "detected".
 - Our choice: summaries (console, accessibility, headers, cookies) count a URL once per message,
   rule or header; a cookie is told apart by its name, domain (the page's host when it sets none)
   and path, and counts every Set-Cookie of it. The header summary doesn't show the values of cookies and keys.
@@ -1100,7 +1104,8 @@ when a Retry-After is over two minutes (on).
   - Page Source, Text, Markdown and Screenshots are laid out by host and path, under `original` and `rendered`,
     in a new folder; one that holds files is refused.
   - An `<a>` tag with an empty address has no destination, so Pages With Empty Anchor Tags counts them.
-  - Accessibility exports say how many elements break a rule, not where they are.
+  - Accessibility exports have a row for each element that breaks a rule, with its place and how to correct it (jar).
+    Places are kept for some elements only; Elements Not Listed says how many more there are (ours).
   - Every row of a tab can be exported too (Bulk Export › Tabs).
 - Not yet: the archived website, PDFs, request headers, semantically similar pages, URL Inspection and AI.
 

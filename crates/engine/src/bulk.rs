@@ -390,7 +390,7 @@ impl Bulk {
                 Table { rows: d.records.iter().flat_map(failed).collect(), ..Table::new(&["Source", "Destination"]) }
             }
             Bulk::JavaScriptIssues => reports::console_of(d.records.iter(), true),
-            Bulk::Violations(filter) => violations(c, filter),
+            Bulk::Violations(filter) => reports::violations(d, filter, c.config),
             _ => Table::default(),
         }
     }
@@ -626,24 +626,6 @@ fn near_duplicates(c: &Crawl<'_>) -> Table {
         let mut others = near.remove(r.address.as_str()).unwrap_or_default();
         others.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1)));
         t.rows.extend(others.into_iter().map(|(alike, o)| vec![r.address.clone(), o.to_string(), format!("{:.2}", alike * 100.0)]));
-    }
-    t
-}
-
-fn violations(c: &Crawl<'_>, filter: FilterId) -> Table {
-    let wanted = |i: u16, level: Level| match filter {
-        FilterId::A11yLevel(l) => l == level,
-        FilterId::A11yRule(rule) => rule == i,
-        _ => true,
-    };
-    let mut t = Table::new(&["Issue", "Address", "Guidelines", "Elements"]);
-    for (i, rule) in a11y::RULES.iter().enumerate().filter(|(i, rule)| wanted(*i as u16, rule.level)) {
-        for r in c.data.records.iter() {
-            let elements: u32 = r.audit.a11y.iter().filter(|(at, _)| usize::from(*at) == i).map(|(_, n)| n).sum();
-            if elements > 0 {
-                t.rows.push(vec![rule.label.into(), r.address.clone(), rule.level.label().into(), elements.to_string()]);
-            }
-        }
     }
     t
 }

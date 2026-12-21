@@ -990,6 +990,20 @@ mod tests {
     }
 
     #[test]
+    fn a_file_in_a_crawl_is_kept_as_base64_and_an_older_list_of_numbers_is_still_read() {
+        let audit = JsAudit { screenshot: Some(Arc::new(vec![0, 200, 255])), ..JsAudit::default() };
+        let mut saved = serde_json::to_value(&audit).expect("saved");
+        assert_eq!(saved.get("screenshot"), Some(&Value::from("AMj/")));
+        let file = |v: &Value| serde_json::from_value::<JsAudit>(v.clone()).expect("read").screenshot.map(|f| f.to_vec());
+        assert_eq!(file(&saved), Some(vec![0, 200, 255]));
+        let fields = saved.as_object_mut().expect("an object");
+        fields.insert("screenshot".into(), serde_json::json!([0, 200, 255]));
+        assert_eq!(file(&Value::Object(fields.clone())), Some(vec![0, 200, 255]));
+        fields.remove("screenshot");
+        assert_eq!(file(&Value::Object(fields.clone())), None);
+    }
+
+    #[test]
     fn the_social_image_of_an_older_crawl_is_still_read() {
         let kept = |json: &str| serde_json::from_str::<PageAudit>(json).map(|a| (a.og_images, a.x_images)).ok();
         let one = vec!["https://a.test/i.png".to_string()];

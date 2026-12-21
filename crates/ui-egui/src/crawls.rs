@@ -2,7 +2,7 @@
 //! Recent, Close, Rename and Delete, and the retention period. File › Crawls is in
 //! `crawls_window.rs`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -33,6 +33,8 @@ pub struct Library {
     /// The retention period and folder last applied, so a change applies at once.
     applied: Option<(Option<u32>, Option<PathBuf>)>,
     last_state: Option<SpiderState>,
+    /// Tells other windows' retention purge that the crawl shown is in use: the id and folder it was taken for.
+    open_hold: Option<(String, PathBuf, library::OpenHold)>,
 }
 
 /// A question about the library.
@@ -170,6 +172,16 @@ pub fn after_command(shell: &mut Shell, cmd_id: &str, library_id: Option<String>
     }
 }
 
+/// Keeps a claim on the library crawl shown, so another window's retention purge doesn't delete it.
+fn hold_shown(shell: &mut Shell, dir: Option<&Path>) {
+    let want = shell.library.id.as_deref().zip(dir);
+    let held = shell.library.open_hold.as_ref().map(|(id, d, _)| (id.as_str(), d.as_path()));
+    if held == want {
+        return;
+    }
+    shell.library.open_hold = want.and_then(|(id, d)| Some((id.to_string(), d.to_path_buf(), library::hold_open(d, id)?)));
+}
+
 /// Each frame: keeps the folder current, applies the retention period, saves a crawl that just
 /// stopped or paused, saves before the window closes, and draws the library dialogs.
 pub fn tick(shell: &mut Shell, ctx: &Context) {
@@ -180,6 +192,7 @@ pub fn tick(shell: &mut Shell, ctx: &Context) {
         *g = dir.clone();
         GENERATION.fetch_add(1, Ordering::Relaxed);
     }
+    hold_shown(shell, dir.as_deref());
     let applied = (shell.app.retention_days(), dir.clone());
     if shell.library.applied.as_ref() != Some(&applied) {
         shell.library.applied = Some(applied.clone());

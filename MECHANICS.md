@@ -1026,8 +1026,15 @@ when a Retry-After is over two minutes (on).
 
 ## Archive Website
 
-- Spider › Rendering › Archive Website: Do Not Archive (default) or Archive, with an Archive Folder
-  (nothing is saved until one is chosen; the page warns). Each 2xx response with a body, sitemaps
+- Spider › Rendering › Archive Website: Do Not Archive (default), WARC or Hierarchical URL Archive (jar:
+  `WebSiteArchiveMode`), with an Archive Folder (nothing is saved until one is chosen; the page warns).
+- WARC: one uncompressed file with a request and a response record for each URL (jar: `ap.id`), the bodies as
+  served also in JavaScript mode. Our choices: each crawl gets a file of its own,
+  `archive-<UTC date>-<time>.warc`, starting with a `warcinfo` record; every answer is written with its real
+  status, redirects and errors too (the original writes 200 for all); request headers with a password, a key
+  or a cookie are left out; a gzip body is written unpacked, without its `Content-Encoding`. What the browser
+  loads on its own isn't in it yet, and Open Archived Page in Browser works for the URL archive only.
+- Hierarchical URL Archive: each 2xx response with a body, sitemaps
   included, is saved under `<folder>/<host>[_port]/<path>`, byte for byte as served; in JavaScript
   mode a page is saved as rendered.
 - Names: `index.html` for a path ending in `/`, `.html` added to a page name without an extension,

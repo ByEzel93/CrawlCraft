@@ -696,6 +696,34 @@ fn archiving_saves_each_page_under_its_host_and_path() {
 }
 
 #[test]
+fn a_crawl_is_archived_to_one_warc_file_errors_included() {
+    let base = serve_with(|path| match path {
+        "/" => r#"<title>Home</title><a href="/about">a</a> <a href="/gone">b</a>"#.into(),
+        "/about" => "<title>About</title>".into(),
+        _ => String::new(),
+    });
+    let dir = std::env::temp_dir().join(format!("crawlcraft-warc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.render.archive = true;
+    c.render.archive_format = crawlcraft_core::ArchiveFormat::Warc;
+    c.render.archive_folder = dir.display().to_string();
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    let text = files.first().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(files.len() == 1 && s.save_problem().is_none(), "one file: {files:?}");
+    for (path, status, body) in [("/", 200, "<title>Home</title>"), ("/about", 200, "<title>About</title>"), ("/gone", 404, "")] {
+        let answer = text.split("WARC/1.0\r\n").find(|r| r.starts_with("WARC-Type: response") && r.contains(&format!("WARC-Target-URI: {base}{path}\r\n")));
+        assert!(answer.is_some_and(|r| r.contains(&format!("\r\n\r\nHTTP/1.1 {status} ")) && r.contains(body)), "{path}: {text}");
+    }
+    assert_eq!(text.matches("WARC-Type: request\r\n").count(), 3, "each answer has its request");
+}
+
+#[test]
 fn two_addresses_that_come_to_one_name_are_archived_to_two_files() {
     let base = serve_with(|path| match path {
         "/" => r#"<a href="/about">a</a> <a href="/about.html">b</a>"#.into(),

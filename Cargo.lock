@@ -1284,6 +1284,7 @@ name = "crawlcraft-ui-egui"
 version = "0.1.10"
 dependencies = [
  "arboard",
+ "aws-lc-rs",
  "base64",
  "chrono",
  "crawlcraft-core",

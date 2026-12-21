@@ -776,7 +776,8 @@ and writes one CSV per supported tab, then prints the issues.
   - The preferences are kept in `updates.json` in the settings folder.
 - **The install:**
   - The file must be the release's own download.
-  - Its SHA-256 must match the release's `SHA256SUMS.txt`.
+  - `SHA256SUMS.txt` must be signed with the owner's key (`SHA256SUMS.txt.sig`, Ed25519), and the file's SHA-256
+    must match it. The file names hold the version, so an older release's signed sums don't fit a newer one.
   - On macOS, the app copied from the disk image must carry our bundle id and the release's
     version before it replaces the running `CrawlCraft.app`.
   - On Windows, old files are renamed to `.old` and removed at the next start.

@@ -35,7 +35,9 @@ cargo deny-check   # after `cargo install cargo-deny`
 - `crawlcraft --screenshot shot.png` draws the app without taking focus and saves the window as a
   picture; it works with `--url`, `--crawl`, `--tab` and `--config-page`.
 - Maintainers: pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`, which builds
-  every file and puts them in a draft release to read and publish.
+  every file and puts them in a draft release to read. Publish it with
+  `scripts/publish-release.sh v0.1.0`, which signs it first: the app installs no update without that
+  signature. `scripts/release-key.sh` makes the signing key, once; it stays with the owner.
 
 ## Licence
 

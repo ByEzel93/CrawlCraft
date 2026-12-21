@@ -25,6 +25,8 @@ base64 = { workspace = true }
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 sha2 = { workspace = true }
 ureq = { workspace = true }
+# Checks the signature on updates; the library rustls uses already.
+aws-lc-rs = { workspace = true }
 url = { workspace = true }
 notify-rust = "4.19.0"
 # Grapheme-cluster boundaries, so elided titles and URLs don't split a flag or a combined character.

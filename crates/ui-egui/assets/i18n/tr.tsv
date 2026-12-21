@@ -4240,3 +4240,8 @@ Enter the e-mail addresses to send to.	Alıcı e-posta adreslerini girin.
 Enter a valid e-mail address as the user name	Kullanıcı adı olarak geçerli bir e-posta adresi girin
 Enter the SMTP host	SMTP sunucusunu girin
 Enter the addresses to write to	Alıcı adreslerini girin
+These tasks started a CrawlCraft that is no longer there. They start this one now: {0}	Bu görevler artık yerinde olmayan bir CrawlCraft'ı başlatıyordu. Şimdi bunu başlatıyorlar: {0}
+These scheduled tasks can't be read. Delete them? They are taken out of the system's scheduler too.	Bu zamanlanmış görevler okunamıyor. Silinsinler mi? Sistemin zamanlayıcısından da çıkarılırlar.
+Delete Invalid Tasks	Geçersiz Görevleri Sil
+{0} is running. It can be changed once it is done.	{0} çalışıyor. Bitince değiştirilebilir.
+The task ended unexpectedly	Görev beklenmedik şekilde sonlandı

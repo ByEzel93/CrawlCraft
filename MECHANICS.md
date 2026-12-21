@@ -2082,9 +2082,12 @@ metrics. Configuration › API Access › Majestic, off at first:
 - Data Source: Fresh (at first) or Historic. Metrics are chosen at four levels: the URL as it is, the URL without its
   scheme (HTTP and HTTPS together, which has no topics or anchors), its subdomain and its domain (an address by number
   is its own domain). At first: External Backlinks, Referring Domains, Trust Flow and Citation Flow of the exact URL.
-- Each page is asked about as it's crawled. One GetIndexItemInfo carries the page's levels; Trust Flow Topics come
-  with it (five). Anchor Text asks GetAnchorText (ten, each with its referring domains), Topics GetTopics (five, six
-  columns each). A subdomain or domain is asked about once a crawl and shared by its pages.
+- Each page is asked about as it's crawled. One GetIndexItemInfo carries the levels of up to 20 pages waiting their
+  turn (jar), each shared item once; Trust Flow Topics come with it (five). Anchor Text asks GetAnchorText (ten,
+  each with its referring domains), Topics GetTopics (five, six columns each). A subdomain or domain is asked about
+  once a crawl and shared by its pages.
+- Ours: with anchors or topics of the URL itself chosen, pages are asked about one at a time, since each needs its own
+  requests anyway. A batch Majestic or Ahrefs refuses is asked again page by page, so one bad address fails alone.
 - An item Majestic doesn't know (Status other than Found or MayExist) leaves its cells empty. A refused key or
   used-up units stop the requests; a server error is tried again.
 - Headings: "Majestic <metric> - <level>"; the status column says Success or why it failed.
@@ -2100,13 +2103,13 @@ Configuration › API Access › Ahrefs, off at first:
   last two. At first: URL Rating, Backlinks, Referring Domains, Organic Traffic, Organic Cost and Organic Keywords of
   the URL over HTTP and HTTPS. Options: Country Filter (none at first) and Volume Mode (Monthly or Average), which
   change the traffic, keyword and cost numbers.
-- Each page is asked about as it's crawled, with one batch-analysis request for its levels; a host is asked about
-  once a crawl and shared by its pages. Top Organic Traffic By Country shows as "country -> traffic" pairs.
+- Each page is asked about as it's crawled. One batch-analysis request carries up to 100 targets (jar): the levels
+  of the pages waiting their turn, as many whole pages as fit. A host is asked about once a crawl and shared by its
+  pages. Top Organic Traffic By Country shows as "country -> traffic" pairs.
 - A refused key or used-up units stop the requests; too many requests wait a minute; a server error is tried again.
 - Headings: "Ahrefs <metric> - <level>"; the status column says Success or why it failed. `crawl --ahrefs` uses the
   saved metrics.
-- Ours: one request a page rather than batches of up to 100 targets, so a page's answer comes as soon as it is
-  crawled; the cost lines count targets a URL, best when every URL shares its host, worst when none does.
+- Ours: the cost lines count targets a URL, best when every URL shares its host, worst when none does.
 
 Configuration › API Access › Moz, off at first:
 

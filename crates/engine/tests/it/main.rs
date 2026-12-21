@@ -3256,10 +3256,10 @@ fn majestic_metrics_fill_the_link_metrics_tab() {
         "/" => r#"<html><head><title>Home</title></head><body><a href="/a">a</a><a href="/gone">g</a></body></html>"#.into(),
         _ => "<html><head><title>Other</title></head><body>x</body></html>".into(),
     });
-    let asked = std::sync::Arc::default();
+    let log = std::sync::Arc::default();
     let mut s = Session::default();
     let mut c = s.config();
-    c.apis.majestic_endpoint = Some(serve_majestic(std::sync::Arc::clone(&asked)));
+    c.apis.majestic_endpoint = Some(serve_majestic(std::sync::Arc::clone(&log)));
     c.apis.majestic_key = Secret("k".into());
     let units = majestic::check(&c).expect("the key is taken");
     assert_eq!((units.index_items, units.analyses, units.retrievals), (900, 50, 7));
@@ -3292,10 +3292,28 @@ fn majestic_metrics_fill_the_link_metrics_tab() {
         headings.contains(&"Majestic Trust Flow - Domain".to_string()) && headings.contains(&"Majestic Anchor Text 10 - Domain".to_string()),
         "{headings:?}"
     );
-    let asked: Vec<String> = asked.lock().expect("lock").clone();
+    let asked: Vec<String> = log.lock().expect("lock").clone();
     let host = base.replace("http://", "").split(':').next().unwrap_or_default().to_string();
     assert_eq!(asked.iter().filter(|a| a.contains("GetAnchorText")).count(), 1, "the domain is asked about once: {asked:?}");
-    assert_eq!(asked.iter().filter(|a| a.starts_with("GetIndexItemInfo") && a.ends_with(&format!(" {host}"))).count(), 1, "{asked:?}");
+    let index_items = |asked: &[String]| -> Vec<String> {
+        asked.iter().filter_map(|a| a.strip_prefix("GetIndexItemInfo ")).flat_map(|items| items.split(' ').map(str::to_string)).collect()
+    };
+    assert_eq!(index_items(&asked).iter().filter(|i| **i == host).count(), 1, "{asked:?}");
+
+    // Pages asked for together go in one request, and each gets its own answer.
+    let pages: Vec<String> = ["/", "/a", "/gone"].iter().map(|p| format!("{base}{p}")).collect();
+    let before = asked.len();
+    s.dispatch(Command::RequestMajestic(pages.clone())).expect("request");
+    s.wait(|_| {});
+    assert_eq!(s.majestic_progress().failed, 0);
+    let asked: Vec<String> = log.lock().expect("lock").clone();
+    let new: Vec<String> = asked[before..].iter().filter(|a| a.starts_with("GetIndexItemInfo")).cloned().collect();
+    assert!(new.len() < pages.len(), "fewer requests than pages: {new:?}");
+    assert!(pages.iter().all(|p| index_items(&new).contains(p)), "{new:?}");
+    assert_eq!(index_items(&new).iter().filter(|i| **i == host).count(), 1, "the domain is still sent once: {new:?}");
+    assert_eq!(cell(&s, "/a", Cell::Number(Level::Exact, Metric::ExternalBacklinks)), exact.len().to_string());
+    assert_eq!(cell(&s, "/", Cell::Number(Level::Exact, Metric::ExternalBacklinks)), format!("{base}/").len().to_string());
+    assert_eq!(cell(&s, "/gone", Cell::Number(Level::Exact, Metric::ExternalBacklinks)), "");
 
     // A key Majestic refuses stops the requests.
     c.apis.majestic_key = Secret("wrong".into());
@@ -3364,10 +3382,10 @@ fn ahrefs_metrics_fill_the_link_metrics_tab() {
         "/" => r#"<html><head><title>Home</title></head><body><a href="/a/b">a</a></body></html>"#.into(),
         _ => "<html><head><title>Other</title></head><body>x</body></html>".into(),
     });
-    let asked = std::sync::Arc::default();
+    let log = std::sync::Arc::default();
     let mut s = Session::default();
     let mut c = s.config();
-    c.apis.ahrefs_endpoint = Some(serve_ahrefs(std::sync::Arc::clone(&asked)));
+    c.apis.ahrefs_endpoint = Some(serve_ahrefs(std::sync::Arc::clone(&log)));
     c.apis.ahrefs_key = Secret("k".into());
     let units = ahrefs::check(&c).expect("the key is taken");
     assert_eq!((units.subscription.as_str(), units.key_limit - units.key_used), ("Standard", 750));
@@ -3395,11 +3413,25 @@ fn ahrefs_metrics_fill_the_link_metrics_tab() {
     assert_eq!(cell(&s, "/", Cell::Status), "Success");
     let headings: Vec<String> = crawlcraft_core::TabId::LinkMetrics.columns_in(crawlcraft_core::FilterId::All, &a).iter().map(|c| c.header()).collect();
     assert!(headings.contains(&"Ahrefs Domain Rating - Domain".to_string()) && headings.contains(&"Ahrefs Request Status".to_string()), "{headings:?}");
-    let asked: Vec<String> = asked.lock().expect("lock").clone();
+    let asked: Vec<String> = log.lock().expect("lock").clone();
     let batches: Vec<&String> = asked.iter().filter(|a| a.starts_with("/v3/batch-analysis")).collect();
     assert_eq!(batches.iter().filter(|a| a.contains("domain:both:")).count(), 1, "the domain is asked about once: {asked:?}");
     assert!(batches.iter().all(|a| a.contains(" tr ")), "{asked:?}");
     assert!(batches.iter().any(|a| a.contains(&format!("prefix:both:{}/a/", bare.split('/').next().unwrap_or_default()))), "{asked:?}");
+
+    // Pages asked for together go in one request, and each gets its own answer.
+    let before = asked.len();
+    let pages: Vec<String> = ["/", "/a/b"].iter().map(|p| format!("{base}{p}")).collect();
+    s.dispatch(Command::RequestAhrefs(pages.clone())).expect("request");
+    s.wait(|_| {});
+    assert_eq!(s.ahrefs_progress().failed, 0);
+    let asked: Vec<String> = log.lock().expect("lock").clone();
+    let new: Vec<&String> = asked[before..].iter().filter(|a| a.starts_with("/v3/batch-analysis")).collect();
+    assert!(new.len() < pages.len(), "fewer requests than pages: {new:?}");
+    assert_eq!(new.iter().map(|a| a.matches("domain:both:").count()).sum::<usize>(), 1, "the domain is still sent once: {new:?}");
+    assert_eq!(cell(&s, "/a/b", Cell::Value(Level::Both, Metric::UrlRating)), (bare.len() as f64 / 2.0).to_string());
+    let home = format!("{base}/").replace("http://", "");
+    assert_eq!(cell(&s, "/", Cell::Value(Level::Both, Metric::UrlRating)).parse::<f64>().ok(), Some(home.len() as f64 / 2.0), "the home page's own answer");
 
     // A key Ahrefs refuses stops the requests.
     c.apis.ahrefs_key = Secret("wrong".into());

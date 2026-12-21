@@ -1,7 +1,6 @@
 //! Asking Majestic's API about crawled pages, for the Link Metrics tab. What it says of a
 //! subdomain or a domain is asked once and shared by its pages.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,7 +9,7 @@ use crawlcraft_core::{CrawlConfig, PageRecord, TabId};
 use serde_json::Value;
 
 use crate::fetch;
-use crate::requests::{self, Answers, Api, Progress, Queue, Verdict};
+use crate::requests::{self, Answers, Api, Batch, Progress, Queue, Verdict};
 use crate::session::{Session, Shared, lock};
 
 /// The environment variable that holds the API key when none was entered.
@@ -89,7 +88,7 @@ impl Asker {
     }
 
     /// One command with its parameters; Majestic's answer when it did as asked.
-    fn call(&self, command: &str, params: &[(&str, String)]) -> Result<Value, Failing> {
+    fn call(&self, command: &str, params: &[(String, String)]) -> Result<Value, Failing> {
         let agent = self.agent.as_ref().map_err(|why| Verdict::Halt(why.clone()))?;
         let mut url = url::Url::parse(&self.endpoint).map_err(|_| Verdict::Halt("Invalid API address".into()))?;
         url.query_pairs_mut().append_pair("app_api_key", self.key.as_deref().unwrap_or_default()).append_pair("cmd", command);
@@ -109,27 +108,32 @@ impl Asker {
         }
     }
 
-    fn source(&self) -> (&'static str, String) {
-        ("datasource", self.settings.source.id().to_string())
+    fn source(&self) -> (String, String) {
+        ("datasource".into(), self.settings.source.id().to_string())
     }
 
-    /// What Majestic says of each of `items` at `level`, those already known left out.
-    fn about(&self, levels: &[(Level, Wanted, String)]) -> Result<Vec<(Level, Found)>, Failing> {
-        let (known, claim) = self.shared.claim(levels.iter().filter(|(l, ..)| l.shared()).map(|(l, _, item)| (*l, item.clone())));
-        let mut found: Vec<(Level, Found)> = Vec::new();
-        let open: Vec<&(Level, Wanted, String)> = levels.iter().filter(|(l, _, item)| !known.contains_key(&(*l, item.clone()))).collect();
-        let index: Vec<&&(Level, Wanted, String)> = open.iter().filter(|(_, w, _)| w.index).collect();
-        let mut from_index = Vec::new();
+    /// What Majestic says of each page at its levels: one index request for all of them, the items
+    /// already known left out and those the pages share asked once.
+    fn about(&self, pages: &[Vec<(Level, Wanted, String)>]) -> Result<Vec<Vec<(Level, Found)>>, Failing> {
+        let (known, claim) = self.shared.claim(pages.iter().flatten().filter(|(l, ..)| l.shared()).map(|(l, _, item)| (*l, item.clone())));
+        let keys: Vec<Vec<((Level, String), bool)>> = pages.iter().map(|ls| ls.iter().map(|(l, _, item)| ((*l, item.clone()), l.shared())).collect()).collect();
+        let batch = Batch::plan(&keys, &known);
+        let open: Vec<&(Level, Wanted, String)> = batch.open.iter().filter_map(|&(p, at)| pages.get(p)?.get(at)).collect();
+        let index: Vec<&str> = open.iter().filter(|(_, w, _)| w.index).map(|(.., item)| item.as_str()).collect();
+        let mut from_index = Vec::new().into_iter();
         if !index.is_empty() {
-            let mut params = vec![("items", index.len().to_string()), self.source(), ("DesiredTopics", crawlcraft_core::majestic::TRUST_TOPICS.to_string())];
-            params.extend(ITEMS.iter().zip(&index).map(|(name, (_, _, item))| (*name, item.clone())));
-            from_index = Found::index(&self.call("GetIndexItemInfo", &params)?);
+            let mut params = vec![
+                ("items".to_string(), index.len().to_string()),
+                self.source(),
+                ("DesiredTopics".into(), crawlcraft_core::majestic::TRUST_TOPICS.to_string()),
+            ];
+            params.extend(index.iter().enumerate().map(|(i, item)| (format!("item{i}"), item.to_string())));
+            from_index = Found::index(&self.call("GetIndexItemInfo", &params)?).into_iter();
         }
-        let mut answers =
-            index.iter().zip(from_index.into_iter().chain(std::iter::repeat(None))).map(|(x, f)| (x.0, f.unwrap_or_default())).collect::<HashMap<_, _>>();
+        let mut answers = Vec::new();
         for (level, w, item) in &open {
-            let mut f = answers.remove(level).unwrap_or_default();
-            let ask = |command: &str, count: u8| self.call(command, &[("item", item.clone()), ("Count", count.to_string()), self.source()]);
+            let mut f = if w.index { from_index.next().flatten().unwrap_or_default() } else { Found::default() };
+            let ask = |command: &str, count: u8| self.call(command, &[("item".into(), item.clone()), ("Count".into(), count.to_string()), self.source()]);
             if w.anchors {
                 f.anchors = Found::anchors(&ask("GetAnchorText", crawlcraft_core::majestic::ANCHORS)?);
             }
@@ -139,16 +143,22 @@ impl Asker {
             if level.shared() {
                 claim.keep((*level, item.clone()), f.clone());
             }
-            found.push((*level, f));
+            answers.push(f);
         }
-        found.extend(known.into_iter().map(|((l, _), f)| (l, f)));
-        found.sort_by_key(|(l, _)| *l);
-        Ok(found)
+        Ok(pages
+            .iter()
+            .zip(batch.answers(&answers))
+            .map(|(levels, answers)| {
+                let mut found: Vec<(Level, Found)> = levels.iter().map(|(l, ..)| *l).zip(answers).collect();
+                found.sort_by_key(|(l, _)| *l);
+                found
+            })
+            .collect())
     }
 }
 
-/// The names Majestic gives the items of one request; more than four are never asked at once.
-const ITEMS: [&str; 4] = ["item0", "item1", "item2", "item3"];
+/// Most pages asked about in one request (as the original asks), up to four items each.
+const PAGES: usize = 20;
 
 /// Majestic's codes for a key it doesn't take or units that are used up.
 fn lasting(code: &str) -> bool {
@@ -172,15 +182,25 @@ impl Api for Asker {
         &mut s.majestic
     }
 
-    fn ask(&self, _: &Mutex<Shared>, page: &String) -> Verdict<Box<Majestic>, String> {
-        let levels: Vec<(Level, Wanted, String)> = self.settings.levels().into_iter().filter_map(|(l, w)| Some((l, w, l.item(page)?))).collect();
-        match self.about(&levels) {
-            Ok(levels) => Verdict::Done(Box::new(Majestic { failure: None, levels })),
-            Err(Verdict::Halt(why)) => Verdict::Halt(why),
-            Err(Verdict::Later(why, wait)) => Verdict::Later(why, wait),
-            Err(Verdict::Failed(why)) => Verdict::Failed(why),
-            Err(Verdict::Done(())) => Verdict::Failed(String::new()),
+    fn ask(&self, shared: &Mutex<Shared>, page: &String) -> Verdict<Box<Majestic>, String> {
+        self.ask_many(shared, std::slice::from_ref(page)).pop().unwrap_or(Verdict::Failed(String::new()))
+    }
+
+    fn ask_many(&self, _: &Mutex<Shared>, pages: &[String]) -> Vec<Verdict<Box<Majestic>, String>> {
+        let levels = self.settings.levels();
+        let asks: Vec<Vec<(Level, Wanted, String)>> =
+            pages.iter().map(|page| levels.iter().filter_map(|(l, w)| Some((*l, *w, l.item(page)?))).collect()).collect();
+        match self.about(&asks) {
+            Ok(all) => all.into_iter().map(|levels| Verdict::Done(Box::new(Majestic { failure: None, levels }))).collect(),
+            Err(failing) => pages.iter().map(|_| requests::each(&failing)).collect(),
         }
+    }
+
+    fn batch(&self) -> usize {
+        // Anchors and topics take a request for each page anyway, and a batch that fails halfway
+        // would pay for them again.
+        let page_by_page = self.settings.levels().iter().any(|(l, w)| !l.shared() && (w.anchors || w.topics));
+        if page_by_page { 1 } else { PAGES }
     }
 
     fn keep(&self, s: &mut Shared, page: &String, answer: Result<Box<Majestic>, String>) {

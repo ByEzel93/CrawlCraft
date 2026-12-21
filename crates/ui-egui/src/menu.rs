@@ -254,11 +254,6 @@ fn sub(label: &str, entries: Vec<Entry>) -> Entry {
     Entry::Sub(tr(label), entries)
 }
 
-/// A submenu whose items this version doesn't have yet.
-fn sub_off(label: &str, items: &[&str]) -> Entry {
-    sub(label, items.iter().map(|i| off(i)).collect())
-}
-
 /// A submenu of a recently used list, each entry shown as it is (a path or URL); disabled when
 /// the list is empty.
 fn recent_sub(label: &str, list: List) -> Entry {
@@ -464,7 +459,7 @@ fn export_menu(shell: &Shell) -> Vec<Entry> {
     let tabs = TabId::ALL.into_iter().filter(|t| t.supported()).map(|t| act(t.title(), MenuAction::ExportTab(t))).collect();
     let mut menu = vec![sub("Tabs", tabs)];
     menu.extend(bulk::menu(names[0].len(), names[1].len()).into_iter().map(|node| export_entry(node, &names)));
-    menu.extend([sub_off("AI", &["Images", "Text to Speech Audio"]), Entry::Separator, act("Multi-Export", MenuAction::MultiExport)]);
+    menu.extend([Entry::Separator, act("Multi-Export", MenuAction::MultiExport)]);
     menu
 }
 

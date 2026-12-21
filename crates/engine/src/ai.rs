@@ -27,6 +27,8 @@ const PAUSE: Duration = Duration::from_secs(20);
 const LONGEST_PAUSE: Duration = Duration::from_secs(300);
 /// No provider is asked more often than this a minute, whatever it allows.
 const FASTEST: u32 = 4000;
+const NO_PICTURE: &str = "The answer holds no image";
+const NO_SOUND: &str = "The answer holds no sound";
 const CUT_OFF: &str = "The answer was cut off at the most tokens allowed";
 
 /// A page and the name of the prompt to run on it.
@@ -193,7 +195,8 @@ impl Asker {
         }
     }
 
-    /// Where a prompt goes, and the request's body.
+    /// Where a prompt goes, and the request's body. The prompt's extra parameters go in at the place the third value
+    /// points to.
     fn request(&self, p: &Prompt, message: &str, picture: Option<&Picture>) -> (String, Value) {
         let model = p.model.trim();
         let system = Some(self.settings.system_prompt.trim()).filter(|s| !s.is_empty());
@@ -216,6 +219,15 @@ impl Asker {
                 let messages: Vec<Value> = system.map(|s| said("system", s.into())).into_iter().chain([said("user", openai())]).collect();
                 (self.url("v1/chat/completions", &paths.text), json!({"model": model, "messages": messages}), "")
             }
+            (Provider::OpenAi, Kind::Image) => {
+                let mut body = json!({"model": model, "prompt": message, "n": 1});
+                // The older models would answer with an address.
+                if model.starts_with("dall-e") {
+                    set(&mut body, "response_format", "b64_json".into());
+                }
+                (self.url("v1/images/generations", &paths.image), body, "")
+            }
+            (Provider::OpenAi, Kind::Speech) => (self.url("v1/audio/speech", &paths.speech), json!({"model": model, "input": message, "voice": "alloy"}), ""),
             (Provider::Gemini, kind) => {
                 let named = if model.contains('/') { model.to_string() } else { format!("models/{model}") };
                 let words = json!({"text": message});
@@ -226,12 +238,27 @@ impl Asker {
                 let content = json!({"parts": parts});
                 if kind == Kind::Embeddings {
                     (self.url(&format!("{named}:embedContent"), ""), json!({"model": named, "content": content}), "")
+                } else if kind == Kind::Image && named.starts_with("models/imagen") {
+                    let body = json!({"instances": [{"prompt": message}], "parameters": {"sampleCount": 1}});
+                    (self.url(&format!("{named}:predict"), ""), body, "/parameters")
                 } else {
-                    let mut body = json!({"contents": [content]});
-                    if let Some(s) = system {
-                        set(&mut body, "system_instruction", json!({"parts": [{"text": s}]}));
+                    let url = self.url(&format!("{named}:generateContent"), "");
+                    let asks = |config: Value| json!({"contents": [content], "generationConfig": config});
+                    match kind {
+                        Kind::Image => (url, asks(json!({"responseModalities": ["TEXT", "IMAGE"]})), "/generationConfig"),
+                        Kind::Speech => {
+                            let voice = json!({"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Kore"}}});
+                            let body = asks(json!({"responseModalities": ["AUDIO"], "speechConfig": voice}));
+                            (url, body, "/generationConfig/speechConfig/voiceConfig/prebuiltVoiceConfig")
+                        }
+                        _ => {
+                            let mut body = asks(json!({}));
+                            if let Some(s) = system {
+                                set(&mut body, "system_instruction", json!({"parts": [{"text": s}]}));
+                            }
+                            (url, body, "/generationConfig")
+                        }
                     }
-                    (self.url(&format!("{named}:generateContent"), ""), body, "generationConfig")
                 }
             }
             (Provider::Anthropic, _) => {
@@ -248,23 +275,29 @@ impl Asker {
                 }
                 (self.url("v1/messages", ""), body, "")
             }
-            (Provider::Ollama, Kind::Embeddings) => (self.url("api/embeddings", &paths.embeddings), json!({"model": model, "prompt": message}), "options"),
+            (Provider::Ollama, Kind::Embeddings) => {
+                (self.url("api/embeddings", &paths.embeddings), json!({"model": model, "prompt": message, "options": {}}), "/options")
+            }
+            (Provider::Ollama, Kind::Image) => {
+                let body = json!({"model": model, "prompt": message, "stream": false, "width": 1024, "height": 768, "options": {}});
+                (self.url("api/generate", &paths.text), body, "/options")
+            }
             (Provider::Ollama, _) => {
-                let mut body = json!({"model": model, "prompt": message, "stream": false});
+                let mut body = json!({"model": model, "prompt": message, "stream": false, "options": {}});
                 if let Some(x) = picture {
                     set(&mut body, "images", json!([x.base64]));
                 }
                 if let Some(s) = system {
                     set(&mut body, "system", s.into());
                 }
-                (self.url("api/generate", &paths.text), body, "options")
+                (self.url("api/generate", &paths.text), body, "/options")
             }
         };
         for (name, value) in p.extra.iter().filter_map(|e| Some((e.name.trim(), e.json()?))) {
-            if extras.is_empty() {
-                set(&mut body, name, value);
-            } else if let Some(section) = body.as_object_mut().map(|map| map.entry(extras).or_insert_with(|| json!({}))).and_then(Value::as_object_mut) {
-                section.insert(name.to_string(), value);
+            // Ollama takes a picture's size beside the options.
+            let beside = p.kind == Kind::Image && matches!(name, "width" | "height") && body.get(name).is_some();
+            if let Some(place) = body.pointer_mut(if beside { "" } else { extras }) {
+                set(place, name, value);
             }
         }
         (url, body)
@@ -378,6 +411,10 @@ fn verdict(f: &Fetched, provider: Provider, kind: Kind) -> Verdict {
     if let Some(e) = &f.body_error {
         return Verdict::Failed(e.clone());
     }
+    // Speech comes as the file itself.
+    if f.status == 200 && (provider, kind) == (Provider::OpenAi, Kind::Speech) {
+        return if f.body.is_empty() { Verdict::Failed(NO_SOUND.into()) } else { Verdict::Done(Answer::File(Arc::new(f.body.clone()))) };
+    }
     let v: Value = serde_json::from_slice(&f.body).unwrap_or_default();
     if f.status == 200 {
         return match read(&v, provider, kind) {
@@ -426,7 +463,63 @@ fn read(v: &Value, provider: Provider, kind: Kind) -> Result<Answer, String> {
             Ok(Answer::Text(if named.is_empty() { "Not flagged".into() } else { named.join(", ") }))
         }
         Kind::Text => text(v, provider),
+        Kind::Image => {
+            let parts = v.field("candidates").field(0).field("content").field("parts");
+            let made = [
+                v.field("data").field(0).field("b64_json"),
+                v.field("predictions").field(0).field("bytesBase64Encoded"),
+                v.field("image"),
+                inline(parts).field("data"),
+            ];
+            match made.into_iter().find_map(Value::as_str) {
+                Some(data) => STANDARD.decode(data).map(|f| Answer::File(Arc::new(f))).map_err(|_| NO_PICTURE.to_string()),
+                None => Err(instead(v, provider, NO_PICTURE)),
+            }
+        }
+        Kind::Speech => {
+            let sound = inline(v.field("candidates").field(0).field("content").field("parts"));
+            let Some(data) = sound.field("data").as_str().and_then(|d| STANDARD.decode(d).ok()) else { return Err(instead(v, provider, NO_SOUND)) };
+            // Bare samples: `audio/L16;codec=pcm;rate=24000`.
+            let kind = sound.field("mimeType").as_str().unwrap_or_default().to_ascii_lowercase();
+            let rate = kind.split(';').find_map(|p| p.trim().strip_prefix("rate=")?.parse().ok()).unwrap_or(24_000);
+            let bare = kind.contains("l16") || kind.contains("pcm");
+            Ok(Answer::File(Arc::new(if bare { wav(&data, rate) } else { data })))
+        }
     }
+}
+
+/// The part of Gemini's answer that is a file.
+fn inline(parts: &Value) -> &Value {
+    let found = parts.as_array().into_iter().flatten().map(|p| p.field("inlineData")).find(|d| !d.is_null());
+    found.unwrap_or(&Value::Null)
+}
+
+/// Why an answer has no file: what the model said instead, or why it stopped.
+fn instead(v: &Value, provider: Provider, nothing: &str) -> String {
+    match text(v, provider) {
+        Ok(Answer::Text(said)) => format!("{nothing}: {said}"),
+        Err(why) if why.contains(": ") => why,
+        _ => nothing.into(),
+    }
+}
+
+/// Samples of 16 bits on one channel as a WAV file.
+fn wav(samples: &[u8], rate: u32) -> Vec<u8> {
+    let len = u32::try_from(samples.len()).unwrap_or(u32::MAX - 36);
+    let mut out = Vec::with_capacity(samples.len() + 44);
+    out.extend(b"RIFF");
+    out.extend((len + 36).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16_u32.to_le_bytes());
+    // Plain samples, one channel.
+    out.extend([1, 0, 1, 0]);
+    out.extend(rate.to_le_bytes());
+    out.extend(rate.saturating_mul(2).to_le_bytes());
+    out.extend([2, 0, 16, 0]);
+    out.extend(b"data");
+    out.extend(len.to_le_bytes());
+    out.extend(samples);
+    out
 }
 
 /// The words of an answer, or why there are none.
@@ -542,7 +635,7 @@ pub(crate) fn embed_term(config: &CrawlConfig, prompt: &str, term: &str) -> Resu
     match asker.run(&prompt, &text, None) {
         Verdict::Done(Answer::Embedding(numbers)) => Ok(numbers),
         Verdict::Done(Answer::Failed(why)) | Verdict::Failed(why) | Verdict::Later(why, _) | Verdict::Halt(why) => Err(why),
-        Verdict::Done(Answer::Text(_)) => Err("The answer holds no embedding".into()),
+        Verdict::Done(Answer::Text(_) | Answer::File(_)) => Err("The answer holds no embedding".into()),
     }
 }
 
@@ -567,7 +660,7 @@ impl Session {
             let mut jobs: Vec<(Provider, Vec<Job>)> = used.iter().map(|p| (*p, Vec::new())).collect();
             for r in s.data.records.iter().filter(|r| chosen.is_empty() || chosen.contains(&r.address)) {
                 for p in config.ai.prompts.iter().filter(|p| suits(p, r, &config)) {
-                    let answered = matches!(r.ai.get(&p.name), Some(Answer::Text(_) | Answer::Embedding(_)));
+                    let answered = r.ai.get(&p.name).is_some_and(|a| !matches!(a, Answer::Failed(_)));
                     let job = (r.address.clone(), p.name.clone());
                     if (answered && chosen.is_empty()) || queued.contains(&job) {
                         continue;
@@ -663,6 +756,55 @@ mod tests {
         assert_eq!(v["messages"][0]["content"][0]["source"], json!({"type": "base64", "media_type": "image/png", "data": "QUJD"}));
         let v = body(Provider::Ollama, Kind::Text, "Hi");
         assert_eq!((&v["images"], &v["prompt"]), (&json!(["QUJD"]), &json!("Hi")));
+    }
+
+    #[test]
+    fn pictures_and_speech_are_asked_for_where_they_are_made() {
+        let c = CrawlConfig::default();
+        let body = |p: Provider, kind: Kind, model: &str, extra: &[(&str, &str)]| {
+            let mut prompt = Prompt::default();
+            prompt.set(p, kind);
+            if !model.is_empty() {
+                prompt.model = model.into();
+            }
+            prompt.extra =
+                extra.iter().map(|(n, v)| crawlcraft_core::ai::Extra { name: (*n).into(), value: (*v).into(), text: v.parse::<f64>().is_err() }).collect();
+            Asker::new(&c, p).request(&prompt, "Hi", None)
+        };
+        let (url, v) = body(Provider::OpenAi, Kind::Image, "", &[]);
+        assert!(url.ends_with("/v1/images/generations") && v["prompt"] == "Hi" && v.get("response_format").is_none());
+        assert_eq!(body(Provider::OpenAi, Kind::Image, "dall-e-3", &[]).1["response_format"], "b64_json");
+        let (url, v) = body(Provider::OpenAi, Kind::Speech, "", &[("voice", "nova")]);
+        assert!(url.ends_with("/v1/audio/speech"));
+        assert_eq!((&v["input"], &v["voice"]), (&json!("Hi"), &json!("nova")), "a parameter takes the place of the usual voice");
+        let (url, v) = body(Provider::Gemini, Kind::Speech, "", &[("voiceName", "Puck")]);
+        assert!(url.ends_with(":generateContent"));
+        assert_eq!(v["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Puck");
+        let (url, v) = body(Provider::Gemini, Kind::Image, "imagen-4.0-generate-001", &[]);
+        assert!(url.ends_with(":predict") && v["instances"][0]["prompt"] == "Hi");
+        let (_, v) = body(Provider::Ollama, Kind::Image, "", &[("width", "512"), ("steps", "8")]);
+        assert_eq!((&v["width"], &v["options"]), (&json!(512), &json!({"steps": 8})));
+    }
+
+    #[test]
+    fn made_files_are_read_from_each_answer() {
+        use Provider as P;
+        let file = |v: Verdict| if let Verdict::Done(Answer::File(f)) = v { f.to_vec() } else { panic!("{v:?}") };
+        for (p, body) in [
+            (P::OpenAi, r#"{"data": [{"b64_json": "QUJD"}]}"#),
+            (P::Gemini, r#"{"candidates": [{"content": {"parts": [{"text": "Here"}, {"inlineData": {"mimeType": "image/png", "data": "QUJD"}}]}}]}"#),
+            (P::Gemini, r#"{"predictions": [{"bytesBase64Encoded": "QUJD"}]}"#),
+            (P::Ollama, r#"{"image": "QUJD", "done": true}"#),
+        ] {
+            assert_eq!(file(answer(p, Kind::Image, 200, &[], body)), b"ABC");
+        }
+        assert_eq!(file(answer(P::OpenAi, Kind::Speech, 200, &[], "ID3x")), b"ID3x", "the file itself");
+        let sound = r#"{"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "audio/L16;codec=pcm;rate=16000", "data": "QUJD"}}]}}]}"#;
+        let sound = file(answer(P::Gemini, Kind::Speech, 200, &[], sound));
+        assert_eq!((crawlcraft_core::ai::ending(&sound), &sound[24..28], &sound[44..]), ("wav", &16_000_u32.to_le_bytes()[..], &b"ABC"[..]));
+        let words = r#"{"candidates": [{"content": {"parts": [{"text": "I won't"}]}, "finishReason": "STOP"}]}"#;
+        assert_eq!(answer(P::Gemini, Kind::Image, 200, &[], words), Verdict::Failed("The answer holds no image: I won't".into()));
+        assert!(matches!(answer(P::OpenAi, Kind::Speech, 401, &[], r#"{"error": {"message": "bad key"}}"#), Verdict::Halt(_)));
     }
 
     #[test]

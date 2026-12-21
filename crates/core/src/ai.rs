@@ -2,6 +2,7 @@
 //! page they send, and the answers.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -61,8 +62,9 @@ impl Provider {
 
     pub fn kinds(self) -> &'static [Kind] {
         match self {
-            Provider::OpenAi => &[Kind::Text, Kind::Embeddings, Kind::Moderation],
-            Provider::Gemini | Provider::Ollama => &[Kind::Text, Kind::Embeddings],
+            Provider::OpenAi => &[Kind::Text, Kind::Embeddings, Kind::Moderation, Kind::Image, Kind::Speech],
+            Provider::Gemini => &[Kind::Text, Kind::Embeddings, Kind::Image, Kind::Speech],
+            Provider::Ollama => &[Kind::Text, Kind::Embeddings, Kind::Image],
             Provider::Anthropic => &[Kind::Text],
         }
     }
@@ -73,6 +75,11 @@ impl Provider {
             (Provider::OpenAi, Kind::Text) => "gpt-5-mini",
             (Provider::OpenAi, Kind::Embeddings) => "text-embedding-3-small",
             (Provider::OpenAi, Kind::Moderation) => "omni-moderation-latest",
+            (Provider::OpenAi, Kind::Image) => "gpt-image-1-mini",
+            (Provider::OpenAi, Kind::Speech) => "gpt-4o-mini-tts",
+            (Provider::Gemini, Kind::Image) => "gemini-3.1-flash-image",
+            (Provider::Gemini, Kind::Speech) => "gemini-3.1-flash-tts-preview",
+            (Provider::Ollama, Kind::Image) => "x/z-image-turbo:latest",
             (Provider::Gemini, Kind::Embeddings) => "gemini-embedding-2",
             (Provider::Gemini, _) => "gemini-3.8-flash",
             (Provider::Anthropic, _) => "claude-opus-5-5",
@@ -91,14 +98,25 @@ pub enum Kind {
     Embeddings,
     /// Whether the content is harmful, and how.
     Moderation,
+    /// A picture made as the text says.
+    Image,
+    /// The content read aloud.
+    Speech,
 }
 
 impl Kind {
+    /// Whether the prompt's text says what to do. For the others the content is all there is.
+    pub fn instructed(self) -> bool {
+        matches!(self, Kind::Text | Kind::Image)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Kind::Text => "Text",
             Kind::Embeddings => "Embeddings",
             Kind::Moderation => "Moderation",
+            Kind::Image => "Image Generation",
+            Kind::Speech => "Text to Speech",
         }
     }
 }
@@ -429,9 +447,9 @@ impl Prompt {
         }
     }
 
-    /// Whether the URLs it runs on can have `t`, and its model can take it. Embeddings are made of words only.
+    /// Whether the URLs it runs on can have `t`, and its model can take it. Most kinds of model take words only.
     pub fn can_send(&self, t: Target) -> bool {
-        t.content().is_none_or(|c| c == self.content) && (t != Target::Image || self.kind != Kind::Embeddings)
+        t.content().is_none_or(|c| c == self.content) && (t != Target::Image || matches!(self.kind, Kind::Text | Kind::Moderation))
     }
 
     /// Whether it sends `t`, chosen or named in the text.
@@ -447,9 +465,9 @@ impl Prompt {
         self.can_send(Target::Image) && self.sends(Target::Image)
     }
 
-    /// Whether the text itself names what is sent of the page. Only words can do that.
+    /// Whether the text itself names what is sent of the page. Only instructions can do that.
     fn names_targets(&self) -> bool {
-        self.advanced && self.kind == Kind::Text
+        self.advanced && self.kind.instructed()
     }
 
     /// The words sent about `r`, or why nothing is.
@@ -477,10 +495,10 @@ impl Prompt {
                 _ => words.iter().map(|t| format!("{}: {}", t.label(), of(*t))).collect::<Vec<_>>().join("\n\n"),
             };
             match self.kind {
-                Kind::Text if words.is_empty() => self.text.trim().to_string(),
-                Kind::Text => format!("{}\n\n{content}", self.text.trim()),
+                Kind::Text | Kind::Image if words.is_empty() => self.text.trim().to_string(),
+                Kind::Text | Kind::Image => format!("{}\n\n{content}", self.text.trim()),
                 Kind::Embeddings => format!("{}{content}", self.text),
-                Kind::Moderation => content,
+                Kind::Moderation | Kind::Speech => content,
             }
         };
         if !missing.is_empty() && !settings.allow_missing {
@@ -619,6 +637,8 @@ pub struct Paths {
     pub text: String,
     pub embeddings: String,
     pub moderation: String,
+    pub image: String,
+    pub speech: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -685,7 +705,7 @@ pub fn problem(c: &crate::CrawlConfig) -> Option<(usize, String)> {
             "The provider has no such models".into()
         } else if p.model.trim().is_empty() || p.model.contains(|c: char| c.is_whitespace() || matches!(c, '?' | '#' | '%')) {
             "Enter a model's name".into()
-        } else if p.kind == Kind::Text && p.text.trim().is_empty() {
+        } else if p.kind.instructed() && p.text.trim().is_empty() {
             "Enter a prompt".into()
         } else if p.names_targets() && named.is_empty() {
             "Name at least one part of the page in the prompt, such as {page_text}".into()
@@ -713,6 +733,8 @@ pub fn problem(c: &crate::CrawlConfig) -> Option<(usize, String)> {
 pub enum Answer {
     Text(String),
     Embedding(Vec<f32>),
+    /// A picture or a sound the model made, as a file.
+    File(#[serde(with = "crate::page::file_bytes::whole")] Arc<Vec<u8>>),
     Failed(String),
 }
 
@@ -722,9 +744,36 @@ impl Answer {
         match self {
             Answer::Text(t) => t.clone(),
             Answer::Embedding(v) => v.iter().map(f32::to_string).collect::<Vec<_>>().join(", "),
+            Answer::File(f) => format!("{}, {} KB", ending(f).to_uppercase(), f.len().div_ceil(1024)),
             Answer::Failed(_) => String::new(),
         }
     }
+}
+
+/// The ending a made file's name gets, from what is in it: `bin` when that isn't known.
+pub fn ending(file: &[u8]) -> &'static str {
+    match crate::image_size::media_type(file) {
+        Some("image/png") => return "png",
+        Some("image/gif") => return "gif",
+        Some("image/jpeg") => return "jpg",
+        Some(_) => return "webp",
+        None => {}
+    }
+    match file {
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'A', b'V', b'E', ..] => "wav",
+        [b'I', b'D', b'3', ..] => "mp3",
+        [b'O', b'g', b'g', b'S', ..] => "ogg",
+        [b'f', b'L', b'a', b'C', ..] => "flac",
+        // Both start a frame alike; only MP3 names a layer.
+        [0xff, b, ..] if b & 0xf6 == 0xf0 => "aac",
+        [0xff, b, ..] if b & 0xe0 == 0xe0 => "mp3",
+        _ => "bin",
+    }
+}
+
+/// Whether a made file is a picture, not a sound.
+pub fn is_picture(file: &[u8]) -> bool {
+    crate::image_size::media_type(file).is_some()
 }
 
 /// A page's answers, by the prompts' names.
@@ -869,6 +918,24 @@ mod tests {
         ] {
             assert_eq!(why(change), Some((1, says.into())));
         }
+    }
+
+    #[test]
+    fn a_made_file_is_known_by_what_is_in_it_and_kept_in_a_saved_crawl() {
+        for (start, is) in [
+            (&b"\x89PNG\r\n"[..], "png"),
+            (b"RIFF\0\0\0\0WAVEfmt ", "wav"),
+            (b"RIFF\0\0\0\0WEBPVP8 ", "webp"),
+            (&[0xff, 0xfb, 0x90], "mp3"),
+            (&[0xff, 0xf1, 0x50], "aac"),
+            (&[0xff, 0xd8, 0xff], "jpg"),
+            (b"hello", "bin"),
+        ] {
+            assert_eq!(ending(start), is);
+        }
+        let made = Answer::File(Arc::new(vec![0xff, 0xfb, 0, 200]));
+        let saved = serde_json::to_string(&made).expect("saved");
+        assert_eq!(serde_json::from_str::<Answer>(&saved).expect("read"), made);
     }
 
     #[test]

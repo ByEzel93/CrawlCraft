@@ -2,9 +2,10 @@
 //! services a URL can be looked up at, and the questions some of it asks first.
 
 use std::net::{SocketAddr, ToSocketAddrs};
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
-use crawlcraft_core::ai::Provider;
+use crawlcraft_core::ai::{Answer, Provider};
 use crawlcraft_core::url_tree;
 use crawlcraft_core::{Column, FilterId, TabId};
 use crawlcraft_engine::{Command, SpiderState, ai, analytics, pagespeed, reports, search_console};
@@ -60,6 +61,35 @@ const VALIDATORS: [Service; 4] = [
     ("AMP (Google)", "https://search.google.com/test/amp?url="),
 ];
 
+/// Opens the pictures and sounds AI prompts made of a URL, with the programs the computer has for them.
+fn made_files(shell: &mut Shell, ui: &mut Ui, url: &str) {
+    let made: Vec<(String, Arc<Vec<u8>>)> = shell.session.with_data(|d| {
+        let answers = d.get(url).into_iter().flat_map(|r| &r.ai);
+        answers.filter_map(|(name, a)| if let Answer::File(f) = a { Some((name.clone(), f.clone())) } else { None }).collect()
+    });
+    let known: Vec<&(String, Arc<Vec<u8>>)> = made.iter().filter(|(_, f)| crawlcraft_core::ai::ending(f) != "bin").collect();
+    if known.is_empty() {
+        return;
+    }
+    ui.menu_button(tr("Open AI File"), |ui| {
+        for (name, file) in known {
+            if ui.button(name).clicked()
+                && let Err(why) = open_made(file)
+            {
+                shell.message = Some((why, true));
+            }
+        }
+    });
+}
+
+/// Opens a picture or a sound a model made.
+pub(crate) fn open_made(file: &[u8]) -> Result<(), String> {
+    let folder = crawlcraft_engine::private_temp::folder("ai").map_err(|e| e.to_string())?;
+    let path = folder.join(format!("ai.{}", crawlcraft_core::ai::ending(file)));
+    std::fs::write(&path, file).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+    crate::updates::open_path(path)
+}
+
 /// Draws the menu; Copy takes the cell that was right-clicked.
 pub fn show(shell: &mut Shell, ui: &mut Ui, cell: &str) {
     let urls = shell.selected_urls();
@@ -112,6 +142,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, cell: &str) {
     {
         ui.ctx().open_url(egui::OpenUrl::new_tab(file));
     }
+    made_files(shell, ui, url);
     crawl_again(shell, ui, &urls);
     request_api(shell, ui, &urls);
     remove(shell, ui, &urls);

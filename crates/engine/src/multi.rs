@@ -227,7 +227,10 @@ impl Step {
 
     /// Whether it is made of tables, and not of pages, sitemaps or the crawl.
     fn is_tables(&self) -> bool {
-        !matches!(self, Step::Sitemap(_) | Step::Crawl | Step::Bulk(Bulk::Pages(_) | Bulk::ArchivedSite))
+        match self {
+            Step::Bulk(b) => !b.is_files(),
+            _ => !matches!(self, Step::Sitemap(_) | Step::Crawl),
+        }
     }
 
     /// The segment it is about.

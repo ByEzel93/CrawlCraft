@@ -99,6 +99,13 @@ fn marked(plain: &Path, n: usize) -> PathBuf {
     plain.with_file_name(name)
 }
 
+/// Where a file that the prompt called `prompt` made of `u` goes: a folder for each prompt, laid out as the archive.
+pub fn made_path_for(prompt: &str, u: &Url, html: bool, ending: &str) -> PathBuf {
+    let folder = clean(prompt.trim());
+    let folder = Some(folder.trim_matches('.')).filter(|f| !f.is_empty()).unwrap_or("prompt");
+    PathBuf::from(folder).join(format!("{}.{ending}", path_for(u, html).display()))
+}
+
 pub(crate) fn clean(part: &str) -> String {
     let s: String = part.chars().map(|c| if c.is_ascii_alphanumeric() || ".-_".contains(c) { c } else { '_' }).take(120).collect();
     // Windows reads these names as devices, with any extension (`NUL.txt` is `NUL`).
@@ -135,6 +142,15 @@ mod tests {
         assert_ne!(p("https://a.test/list?page=2", true), p("https://a.test/list?page=3", true), "each query gets its own file");
         let odd = p("https://a.test/%2e%2e/%2E%2E/a%20b/..%2fetc", true);
         assert!(!odd.split('/').any(|s| s == ".." || s == "."), "nothing climbs out: {odd}");
+    }
+
+    #[test]
+    fn a_made_file_stays_in_the_folder_of_its_prompt() {
+        let u = Url::parse("https://a.test/about").expect("url");
+        let at = |prompt: &str| made_path_for(prompt, &u, true, "png").to_string_lossy().replace('\\', "/");
+        assert_eq!(at("Social card"), "Social_card/a.test/about.html.png");
+        assert_eq!(at(".."), "prompt/a.test/about.html.png", "a name can't lead out of the folder");
+        assert!(!at("../../x").contains("../"));
     }
 
     #[test]

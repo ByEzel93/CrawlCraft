@@ -125,6 +125,9 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build
         run: cargo build --release --locked -p crawlcraft -p crawlcraft-cli
+      - name: The program has its icon and version
+        shell: pwsh
+        run: scripts/check-windows-exe.ps1 target/release/crawlcraft.exe
       - name: Make the zip
         shell: pwsh
         run: |

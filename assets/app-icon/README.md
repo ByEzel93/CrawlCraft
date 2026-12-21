@@ -35,6 +35,7 @@ traced to vector paths in the three palette colours. Placed in Figma (file "Unti
   icon grid (824/1024, centred), so the Dock shows it at the same size as other apps; the 512 one
   is the macOS window/Dock icon.
 - `crawlcraft.icns`: macOS icon (16–1024), from the padded render.
+- `crawlcraft.ico`: the icon of the Windows program (`apps/crawlcraft/build.rs`), the 16–256 renders in one file.
 - `hicolor/<size>/apps/crawlcraft.png` (16–512): Linux sizes; the 256 px one is the window icon on
   Windows and Linux (`apps/crawlcraft/src/main.rs`).
 - `source/`: the generated original, the tracing script and the PNG reader it uses.

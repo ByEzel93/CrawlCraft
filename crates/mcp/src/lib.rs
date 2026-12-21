@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use craft_mcp::roots::{Access, Roots};
-use craft_mcp_server::{Effect, Info, Options, Server, Tools, object, string, text_result, tool};
+pub use craft_mcp_server::Server;
+use craft_mcp_server::{Effect, Info, Options, Tools, object, string, text_result, tool};
 use crawlcraft_core::query::{Field, Op};
 use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
 use crawlcraft_core::spelling::{ErrorKind, LanguageError, rule_of};
@@ -29,16 +30,29 @@ const MAX_WAIT: u64 = 600;
 
 /// Serves MCP on stdin and stdout until the client closes stdin.
 pub fn serve(read: &[PathBuf], write: &[PathBuf], max_response: usize) -> Result<(), String> {
-    let roots = Roots::required(read, write).map_err(|e| format!("crawlcraft-cli mcp: {e}"))?;
+    let mut server = server(read, write, max_response).map_err(|e| format!("crawlcraft-cli mcp: {e}"))?;
+    let stdin = std::io::stdin().lock();
+    let stdout = std::io::stdout().lock();
+    server.serve(stdin, stdout).map_err(|e| e.to_string())
+}
+
+/// The server, with a session of its own; refused without a read root and a write root.
+pub fn server(read: &[PathBuf], write: &[PathBuf], max_response: usize) -> Result<Server<Crawler>, String> {
+    let roots = Roots::required(read, write).map_err(|e| e.to_string())?;
     let info = Info { name: "crawlcraft", title: "CrawlCraft", version: env!("CARGO_PKG_VERSION"), max_line: MAX_LINE };
     let options = Options { website_url: Some("https://github.com/ByEzel93/CrawlCraft".into()), tool_errors_as_results: true, ..Options::default() };
     let tools = Crawler { session: Session::default(), roots, max_response };
-    let stdin = std::io::stdin().lock();
-    let stdout = std::io::stdout().lock();
-    Server::new(info, tools).with_options(options).serve(stdin, stdout).map_err(|e| e.to_string())
+    Ok(Server::new(info, tools).with_options(options))
 }
 
-struct Crawler {
+/// The longest message the server reads, in bytes.
+pub const MAX_MESSAGE: usize = MAX_LINE;
+
+/// The longest a `crawl_wait` call waits, in seconds.
+pub const LONGEST_WAIT: u64 = MAX_WAIT;
+
+/// The tools, over the session they act on.
+pub struct Crawler {
     session: Session,
     roots: Roots,
     /// Longest tool reply, in bytes; a longer one is refused with a hint to ask for less.
@@ -550,6 +564,32 @@ const CRAWLING: &[&str] = &["crawl_start", "crawl_list", "crawl_sitemap_list", "
 const LOADS_SETTINGS: &[&str] = &["config_load", "crawl_open", "crawl_library"];
 
 /// The Archive Website, Markdown and Custom JavaScript switches, each with whether it is on and its folder.
+/// A tool call that puts another crawl in the session's place: the engine command it runs, and for
+/// a crawl of a library, that library's folder and the crawl's id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replaces {
+    pub command: &'static str,
+    pub library: Option<(PathBuf, String)>,
+}
+
+/// What a call of tool `name` replaces the crawl with, if it does: a window sharing the session
+/// saves the crawl it shows first.
+pub fn replaces(name: &str, args: &Value) -> Option<Replaces> {
+    let plain = |command| Some(Replaces { command, library: None });
+    match name {
+        "crawl_start" => plain("crawl.start"),
+        "crawl_list" => plain("crawl.list"),
+        "crawl_sitemap_list" => plain("crawl.sitemap_list"),
+        "crawl_clear" => plain("crawl.clear"),
+        "crawl_open" => plain("crawl.open"),
+        "crawl_library" if str_arg(args, "action") == Some("open") => {
+            let library = str_arg(args, "folder").zip(str_arg(args, "id")).map(|(f, id)| (f.into(), id.to_string()));
+            Some(Replaces { command: "library.open", library })
+        }
+        _ => None,
+    }
+}
+
 fn saving_switches(c: &CrawlConfig) -> [(&'static str, bool, &String); 3] {
     [
         ("Archive Website", c.render.archive, &c.render.archive_folder),
@@ -577,6 +617,11 @@ fn with_note(reply: Value, note: Option<String>) -> Value {
 }
 
 impl Crawler {
+    /// The session the tools act on: the window swaps its own in while it answers a call.
+    pub fn session(&mut self) -> &mut Session {
+        &mut self.session
+    }
+
     /// Refuses settings that would save pages outside the write folders.
     fn saving_allowed(&self, c: &CrawlConfig) -> Result<(), String> {
         for (what, on, folder) in saving_switches(c) {
@@ -1078,4 +1123,16 @@ fn progress(s: &mut Session) -> Value {
         "urls_per_second": (p.average_rate * 10.0).round() / 10.0, "elapsed_seconds": p.elapsed_secs,
         "start": s.start_url(), "analysed": s.analysed(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_server_needs_a_read_folder_and_a_write_folder() {
+        let dir = [std::env::temp_dir()];
+        assert!(server(&dir, &dir, 100).is_ok());
+        assert!(server(&[], &dir, 100).is_err() && server(&dir, &[], 100).is_err());
+    }
 }

@@ -307,6 +307,10 @@ fn main() -> eframe::Result<()> {
             if check_updates {
                 shell.updates.check(true, &cc.egui_ctx);
             }
+            if shell.app.mcp_auto_start && !quiet {
+                let settings = shell.app.clone();
+                crawlcraft_ui_egui::mcp_server::start(&mut shell, &settings, &cc.egui_ctx);
+            }
             if let Some(p) = settings_page {
                 crawlcraft_ui_egui::settings_window::open(&mut shell, Some(p));
             }

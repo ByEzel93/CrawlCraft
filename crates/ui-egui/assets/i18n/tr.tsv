@@ -1318,7 +1318,6 @@ Send a Test Notification	Deneme Bildirimi Gönder
 The test notification was sent. If it didn't show, allow notifications for CrawlCraft in your system settings.	Deneme bildirimi gönderildi. Görünmediyse sistem ayarlarından CrawlCraft'ın bildirimlerine izin verin.
 The notification couldn't be shown:	Bildirim gösterilemedi:
 Send an e-mail when a crawl finishes	Tarama bitince e-posta gönder
-An AI assistant that speaks MCP (Model Context Protocol) can crawl sites and read the results through CrawlCraft's command-line tool. The assistant starts the tool itself, so its crawls don't show in this window.	MCP (Model Context Protocol) destekleyen bir yapay zekâ asistanı, CrawlCraft'ın komut satırı aracıyla siteleri tarayıp sonuçları okuyabilir. Aracı asistan kendisi başlatır; bu yüzden onun taramaları bu pencerede görünmez.
 Files	Dosyalar
 Read folder	Okuma klasörü
 Write folder	Yazma klasörü
@@ -1327,8 +1326,6 @@ The only folder the assistant may save files to (exports and profiles).	Asistan�
 Longest reply	En uzun yanıt
 Bigger replies are refused, and the assistant is told to ask for fewer rows.	Daha büyük yanıtlar reddedilir ve asistana daha az satır istemesi söylenir.
 bytes	bayt
-Connect an assistant	Bir asistan bağlayın
-Add this to your assistant's MCP settings:	Bunu asistanınızın MCP ayarlarına ekleyin:
 crawlcraft-cli wasn't found next to CrawlCraft. Download it from the Releases page, put it in a folder on your PATH or next to CrawlCraft, and set the command above to where it is.	crawlcraft-cli, CrawlCraft'ın yanında bulunamadı. Releases sayfasından indirip PATH'teki bir klasöre ya da CrawlCraft'ın yanına koyun ve yukarıdaki komutu onun yeriyle değiştirin.
 Open the Releases page	Releases sayfasını aç
 An agent folder doesn't exist.	Asistan klasörlerinden biri yok.
@@ -3889,3 +3886,18 @@ Duplicate Task	Görevi Çoğalt
 Hour	Saat
 Minute	Dakika
 Last Refreshed	Son Yenileme
+# --- MCP server in the window ---
+An AI assistant that speaks MCP (Model Context Protocol) can crawl sites and read the results, in this window or with CrawlCraft's command-line tool. Any program on this computer can use the server while it runs, and what the assistant reads goes to its provider.	MCP (Model Context Protocol) konuşan bir yapay zekâ asistanı, bu pencerede ya da CrawlCraft'ın komut satırı aracıyla site tarayıp sonuçları okuyabilir. Sunucu çalışırken bu bilgisayardaki her program onu kullanabilir ve asistanın okudukları sağlayıcısına gider.
+Server in this window	Bu penceredeki sunucu
+The assistant works on the crawl this window shows.	Asistan bu pencerede görünen tarama üzerinde çalışır.
+Give it to the assistant as an HTTP server.	Asistana HTTP sunucusu olarak verin.
+A running server keeps its port and folders until it is started again.	Çalışan bir sunucu, yeniden başlatılana kadar portunu ve klasörlerini korur.
+Start with CrawlCraft	CrawlCraft ile başlat
+The server starts when the window opens.	Pencere açıldığında sunucu da başlar.
+Without the window	Pencere olmadan
+The assistant starts the command-line tool itself, and its crawls don't show here. Add this to its MCP settings:	Asistan komut satırı aracını kendisi başlatır ve taramaları burada görünmez. Bunu asistanın MCP ayarlarına ekleyin:
+MCP Server Active	MCP Sunucusu Etkin
+The MCP server is running at {0}	MCP sunucusu {0} adresinde çalışıyor
+The MCP server couldn't start: {0}	MCP sunucusu başlatılamadı: {0}
+The MCP server has stopped	MCP sunucusu durdu
+The MCP server's port must be between 1 and 65535.	MCP sunucusunun portu 1 ile 65535 arasında olmalı.

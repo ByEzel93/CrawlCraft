@@ -1197,6 +1197,7 @@ dependencies = [
  "chrono",
  "crawlcraft-core",
  "crawlcraft-engine",
+ "crawlcraft-mcp",
  "egui",
  "image",
  "notify-rust",

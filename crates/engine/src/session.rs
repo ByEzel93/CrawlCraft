@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher as _, RandomState};
 use std::io::Read as _;
 use std::io::Write as _;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -490,6 +491,8 @@ pub struct Session {
     /// The browser of the crawl while it runs; stopping the crawl ends its pages' waits. Weak, so that the
     /// browser closes once the workers are gone, as before.
     renderer: Weak<Renderer>,
+    /// Ends the requests of the workers at a stop.
+    over: Arc<AtomicBool>,
     analysis: (u64, Arc<Analysis>),
     /// When the analysis was last worked out, to space the recounts out during a crawl.
     analysed_at: Option<Instant>,
@@ -537,6 +540,7 @@ impl Session {
         Session {
             shared: Arc::new(Mutex::new(Shared::new(config))),
             workers: Vec::new(),
+            over: Arc::default(),
             renderer: Weak::new(),
             analysis: (u64::MAX, Arc::new(Analysis::default())),
             analysed_at: None,
@@ -927,11 +931,16 @@ impl Session {
         crate::ahrefs::join_crawl(&self.shared, &config);
         crate::moz::join_crawl(&self.shared, &config);
         crate::ai::join_crawl(&self.shared, &config);
+        // Without a stop in between, a worker of the last run may still be there and take one of the new jobs, so it
+        // must hear the next stop too.
+        if self.over.load(Ordering::Relaxed) {
+            self.over = Arc::default();
+        }
         let threads = config.max_threads.clamp(1, 32);
         for _ in 0..threads {
             let shared = self.shared.clone();
-            let renderer = renderer.clone();
-            self.workers.push(std::thread::spawn(move || worker(shared, renderer)));
+            let (renderer, over) = (renderer.clone(), self.over.clone());
+            self.workers.push(std::thread::spawn(move || worker(shared, renderer, over)));
         }
         Ok(())
     }
@@ -1012,6 +1021,8 @@ impl Session {
         if let Some(r) = self.renderer.upgrade() {
             r.cancel();
         }
+        // The workers don't wait for the answers under way, so they end soon.
+        self.over.store(true, Ordering::Relaxed);
         for w in self.workers.drain(..) {
             let _ = w.join();
         }
@@ -1274,7 +1285,7 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
     if s.finish_if_done() { Next::Done } else { Next::Wait }
 }
 
-fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
+fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>, over: Arc<AtomicBool>) {
     let mut agent: Option<(String, fetch::Client)> = None;
     loop {
         match next_job(&shared) {
@@ -1284,7 +1295,7 @@ fn worker(shared: Arc<Mutex<Shared>>, renderer: Option<Arc<Renderer>>) {
                 let (mut job, config, start) = *boxed;
                 if agent.as_ref().is_none_or(|(ua, _)| ua != &config.user_agent) {
                     // Built from the same settings as when the crawl started, so this can't fail then.
-                    let Ok(client) = fetch::agent(&config) else { return };
+                    let Ok(client) = fetch::agent_until(&config, over.clone()) else { return };
                     agent = Some((config.user_agent.clone(), client));
                 }
                 let Some((_, a)) = agent.as_ref() else { return };
@@ -1366,6 +1377,7 @@ fn robots_for(shared: &Mutex<Shared>, agent: &fetch::Client, url: &Url, config: 
         Some(c) => c.text.clone(),
         None => match crate::robots::download(agent, &origin, config) {
             Ok(body) => body,
+            Err(_) if lock(shared).stop => return Arc::new(Robots::default()),
             // Not kept, so the next URL on this origin asks again. Until an answer comes, this one is allowed.
             Err(e) if e.passing && lock(shared).robots_failed(&origin) < ROBOTS_TRIES => return Arc::new(Robots::default()),
             // There is none, as far as we can tell.
@@ -1390,6 +1402,10 @@ fn again(shared: &Mutex<Shared>, job: &Job, fetched: &Result<Fetched, Failure>, 
     // Any spread will do for the jitter; the hasher's seed is random already.
     let jitter = (RandomState::new().hash_one(host) % 2001) as f64 / 1000.0 - 1.0;
     let mut s = lock(shared);
+    if s.stop {
+        // The request was cut off by the stop, which says nothing about the site.
+        return true;
+    }
     s.throttle.note(host, answer, config, jitter, Instant::now());
     s.throttle.retries(host, answer, status, job.tries, config)
 }

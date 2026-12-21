@@ -331,12 +331,22 @@ enum TaskPage {
     Tabs,
     Bulk,
     Reports,
+    Overview,
     Notifications,
 }
 
 impl TaskPage {
-    const ALL: [TaskPage; 8] =
-        [TaskPage::General, TaskPage::Spider, TaskPage::Apis, TaskPage::Exports, TaskPage::Tabs, TaskPage::Bulk, TaskPage::Reports, TaskPage::Notifications];
+    const ALL: [TaskPage; 9] = [
+        TaskPage::General,
+        TaskPage::Spider,
+        TaskPage::Apis,
+        TaskPage::Exports,
+        TaskPage::Tabs,
+        TaskPage::Bulk,
+        TaskPage::Reports,
+        TaskPage::Overview,
+        TaskPage::Notifications,
+    ];
 
     fn label(self) -> &'static str {
         match self {
@@ -347,6 +357,7 @@ impl TaskPage {
             TaskPage::Tabs => "Tabs",
             TaskPage::Bulk => "Bulk Export",
             TaskPage::Reports => "Reports",
+            TaskPage::Overview => "Custom Crawl Overview",
             TaskPage::Notifications => "Notifications",
         }
     }
@@ -357,15 +368,16 @@ impl TaskPage {
             TaskPage::Spider => "How the crawl starts: with or without a window, what it crawls and with which configuration.",
             TaskPage::Apis => "The APIs connected before the crawl starts.",
             TaskPage::Exports => "What a headless crawl writes when it is done, and where. Only headless crawls export.",
-            TaskPage::Tabs => "The rows of a tab's filter, with its columns.",
+            TaskPage::Tabs => multi_window::TABS_INTRO,
             TaskPage::Bulk => "The links behind a filter, and what the crawl keeps of every page.",
             TaskPage::Reports => "The exports of the Reports menu.",
+            TaskPage::Overview => multi_window::OVERVIEW_INTRO,
             TaskPage::Notifications => "Who is sent an e-mail when a headless crawl is done.",
         }
     }
 
     fn depth(self) -> usize {
-        usize::from(matches!(self, TaskPage::Tabs | TaskPage::Bulk | TaskPage::Reports))
+        usize::from(matches!(self, TaskPage::Tabs | TaskPage::Bulk | TaskPage::Reports | TaskPage::Overview))
     }
 }
 
@@ -500,7 +512,7 @@ fn page(shell: &mut Shell, ui: &mut Ui, e: &mut Editor) {
         TaskPage::General => general(ui, e),
         TaskPage::Spider => spider(ui, &mut e.task),
         TaskPage::Apis => apis(ui, &mut e.task),
-        TaskPage::Exports | TaskPage::Tabs | TaskPage::Bulk | TaskPage::Reports | TaskPage::Notifications if !headless => {
+        TaskPage::Exports | TaskPage::Tabs | TaskPage::Bulk | TaskPage::Reports | TaskPage::Overview | TaskPage::Notifications if !headless => {
             note(ui, Note::Info, &tr("These options are only for headless crawls."), |ui| {
                 if ui.link(tr("Turn on headless mode")).clicked() {
                     e.page = TaskPage::Spider;
@@ -517,6 +529,7 @@ fn page(shell: &mut Shell, ui: &mut Ui, e: &mut Editor) {
         TaskPage::Tabs => multi_window::picker(ui, &multi_window::tab_picks(shell), &mut e.task.exports.tabs, &mut e.search),
         TaskPage::Bulk => multi_window::picker(ui, &crate::menu::bulk_picks(shell), &mut e.task.exports.bulk, &mut e.search),
         TaskPage::Reports => multi_window::picker(ui, &crate::menu::report_picks(), &mut e.task.exports.reports, &mut e.search),
+        TaskPage::Overview => multi_window::picker(ui, &multi_window::overview_picks(shell), &mut e.task.exports.overview_columns, &mut e.search),
         TaskPage::Notifications => {
             note(ui, Note::Warning, &tr("CrawlCraft can't send e-mail yet, so a scheduled crawl sends no notifications."), |_| {});
             card(ui, "", None, |ui| {

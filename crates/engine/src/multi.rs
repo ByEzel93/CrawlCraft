@@ -6,10 +6,12 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 
 use crawlcraft_core::a11y::RULES;
+use crawlcraft_core::segments::Pick;
 use crawlcraft_core::{Analysis, FilterId, TabId, Thresholds};
 use serde::{Deserialize, Serialize};
 
 use crate::bulk::Bulk;
+use crate::crawl_overview::Column;
 use crate::export_name::{self, CrawlNames, NameParts};
 use crate::reports::Report;
 use crate::session::Session;
@@ -25,6 +27,8 @@ pub struct MultiExport {
     pub bulk: Vec<String>,
     /// Reports, by [`Report::id`], and the two overviews.
     pub reports: Vec<String>,
+    /// The Custom Crawl Overview's columns, by [`Column::id`] and in their order; without any it isn't written.
+    pub overview_columns: Vec<String>,
     pub sitemap: bool,
     pub images_sitemap: bool,
     pub save_crawl: bool,
@@ -47,6 +51,7 @@ impl Default for MultiExport {
             tabs: Vec::new(),
             bulk: Vec::new(),
             reports: Vec::new(),
+            overview_columns: Vec::new(),
             sitemap: false,
             images_sitemap: false,
             save_crawl: false,
@@ -63,6 +68,8 @@ impl Default for MultiExport {
 /// The Reports menu's overviews, which aren't a [`Report`].
 pub const CRAWL_OVERVIEW: &str = "crawl_overview";
 pub const ISSUES_OVERVIEW: &str = "issues_overview";
+/// The file name of the overview with chosen columns.
+const CUSTOM_OVERVIEW: &str = "custom_crawl_overview";
 
 /// What the one workbook is called, in place of a report's name.
 pub const WORKBOOK: &str = "crawlcraft_exports";
@@ -105,7 +112,8 @@ pub fn tab_of(id: &str, a: &Analysis, th: &Thresholds) -> Option<(TabId, FilterI
 impl MultiExport {
     /// Whether nothing is chosen.
     pub fn is_empty(&self) -> bool {
-        self.tabs.is_empty() && self.bulk.is_empty() && self.reports.is_empty() && !self.sitemap && !self.images_sitemap && !self.save_crawl
+        let lists = [&self.tabs, &self.bulk, &self.reports, &self.overview_columns];
+        lists.iter().all(|l| l.is_empty()) && !self.sitemap && !self.images_sitemap && !self.save_crawl
     }
 
     /// Why it can't run (in English, for `tr`).
@@ -133,8 +141,15 @@ impl MultiExport {
             Some(s) => steps.push_back(s),
             None => unknown.push(id.to_string()),
         };
-        for id in &self.tabs {
-            add(id, tab_of(id, a, th).map(|(tab, filter)| Step::Tab(tab, filter, tab_file(tab, filter, th, a))));
+        // Every tab once for the whole crawl, then once for each segment.
+        for (pick, segment) in segment_files(a) {
+            for id in &self.tabs {
+                match tab_of(id, a, th) {
+                    Some((tab, filter)) => add(id, Some(Step::Tab(tab, filter, pick, format!("{}{segment}", tab_file(tab, filter, th, a))))),
+                    None if pick == Pick::All => add(id, None),
+                    None => {}
+                }
+            }
         }
         // The export of all issues holds those of each kind.
         let every_issue = self.bulk.iter().any(|id| Bulk::from_id(id) == Some(Bulk::Issues(None)));
@@ -145,9 +160,35 @@ impl MultiExport {
         for id in &self.reports {
             add(id, report_step(id));
         }
+        let mut columns = Vec::new();
+        for id in &self.overview_columns {
+            match Column::from_id(id, a, th) {
+                Some(c) => columns.push(c),
+                None => add(id, None),
+            }
+        }
+        steps.extend((!columns.is_empty()).then_some(Step::CustomOverview(columns)));
         steps.extend(self.save_crawl.then_some(Step::Crawl));
         (steps, unknown)
     }
+}
+
+/// What tab exports are written for, with what each adds to a file's name: the whole crawl, and when there are
+/// segments the URLs in none and those of each.
+fn segment_files(a: &Analysis) -> Vec<(Pick, String)> {
+    let mut out = vec![(Pick::All, String::new())];
+    if a.segments.is_empty() {
+        return out;
+    }
+    for (pick, name) in Pick::choices(&a.segments).into_iter().filter(|(pick, _)| *pick != Pick::All) {
+        let words: Vec<String> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+        let name = format!("_{}", words.join("_"));
+        // "A/B" and "a b" would share a file.
+        let taken = |name: &str| out.iter().any(|(_, n)| n == name);
+        let free = if taken(&name) || words.is_empty() { (2..).map(|n| format!("{name}_{n}")).find(|n| !taken(n)) } else { None };
+        out.push((pick, free.unwrap_or(name)));
+    }
+    out
 }
 
 /// A tab export's file, by the filter's label.
@@ -158,11 +199,13 @@ fn tab_file(tab: TabId, filter: FilterId, th: &Thresholds, a: &Analysis) -> Stri
 enum Step {
     /// The pages sitemap, or the images one.
     Sitemap(bool),
-    Tab(TabId, FilterId, String),
+    /// A tab's filter in a segment, and its file.
+    Tab(TabId, FilterId, Pick, String),
     Bulk(Bulk),
     Report(Report),
     CrawlOverview,
     IssuesOverview,
+    CustomOverview(Vec<Column>),
     Crawl,
 }
 
@@ -172,11 +215,12 @@ impl Step {
         let table = tables.extension();
         match self {
             Step::Sitemap(images) => (if *images { "images_sitemap" } else { "sitemap" }.into(), "xml"),
-            Step::Tab(_, _, name) => (name.clone(), table),
+            Step::Tab(.., name) => (name.clone(), table),
             Step::Bulk(b) => (b.id().replace('.', "_"), if b.is_folder() { "" } else { table }),
             Step::Report(r) => (r.id().into(), table),
             Step::CrawlOverview => (CRAWL_OVERVIEW.into(), table),
             Step::IssuesOverview => (ISSUES_OVERVIEW.into(), table),
+            Step::CustomOverview(_) => (CUSTOM_OVERVIEW.into(), table),
             Step::Crawl => ("crawl".into(), crate::saved::EXTENSION),
         }
     }
@@ -186,15 +230,21 @@ impl Step {
         !matches!(self, Step::Sitemap(_) | Step::Crawl | Step::Bulk(Bulk::Pages(_)))
     }
 
+    /// The segment it is about.
+    fn pick(&self) -> Pick {
+        if let Step::Tab(_, _, pick, _) = self { *pick } else { Pick::All }
+    }
+
     /// Writes it; returns how many rows, files or URLs.
     fn write(&self, s: &mut Session, to: Dest<'_>, overwrite: bool) -> Result<usize, String> {
         match self {
             Step::Sitemap(images) => s.write_sitemap(*images, to.path).map(|w| w.pages),
-            Step::Tab(tab, filter, _) => s.write_tab(*tab, *filter, to),
+            Step::Tab(tab, filter, ..) => s.write_tab(*tab, *filter, to),
             Step::Bulk(b) => s.write_bulk(*b, to, overwrite),
             Step::Report(r) => s.write_report(*r, to),
             Step::CrawlOverview => s.write_crawl_overview(to),
             Step::IssuesOverview => s.write_issues_overview(to),
+            Step::CustomOverview(columns) => s.write_custom_overview(columns, to),
             Step::Crawl => s.save_crawl(to.path),
         }
     }
@@ -264,7 +314,8 @@ impl Run {
         let sheet = PathBuf::from(format!("{report}.{ext}"));
         let book = self.book.as_ref().filter(|_| step.is_tables());
         let to = Dest { path: if book.is_some() { &sheet } else { &path }, format: self.format, book };
-        match step.write(s, to, self.overwrite) {
+        // Whichever segment is shown.
+        match s.in_segment(step.pick(), |s| step.write(s, to, self.overwrite)) {
             Ok(0) if self.skip_empty && to.book.is_some() => self.empty += 1,
             Ok(0) if self.skip_empty => {
                 self.empty += 1;

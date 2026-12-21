@@ -525,7 +525,7 @@ fn export_entry(node: bulk::Node, names: &[Vec<String>; 2]) -> Entry {
             let mut entries: Vec<Entry> = nodes.into_iter().map(|n| export_entry(n, names)).collect();
             // The exports of a group that this version can't make yet, each at its place.
             let missing: &[(usize, &str)] = match label {
-                "Web" => &[(1, "Archived Website"), (5, "All PDF Documents"), (6, "All PDF Content"), (7, "All HTTP Request Headers")],
+                "Web" => &[(1, "Archived Website")],
                 _ => &[],
             };
             for (at, name) in missing {

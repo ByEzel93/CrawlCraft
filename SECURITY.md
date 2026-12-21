@@ -27,6 +27,9 @@ within a week, agree a date for the fix and its disclosure with you, and credit 
 
 ## What it doesn't
 
+- **A release that isn't ours:** the checksums an update is checked against come from the same GitHub release as the
+  update. They show that the download is whole, not who made it: somebody who can change this repository's releases could
+  change both. The releases aren't signed yet ([#190](https://github.com/ByEzel93/CrawlCraft/issues/190)).
 - **Your own network:** a crawled page can link to an address only your computer reaches, such as
   `localhost` or a router, and the crawler asks it like any other link, so that internal sites can be
   crawled. To crawl a site you don't trust, switch off checking external links.

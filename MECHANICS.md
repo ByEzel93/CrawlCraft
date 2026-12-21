@@ -166,8 +166,10 @@ order estimated). CrawlCraft uses these pairs for every filter it has:
 | Opportunity | Medium | Page Titles: Duplicate, Over/Below characters, Over/Below pixels; Content: Low Content Pages; Images: Over 100 KB |
 | Opportunity | Low | Page Titles: Same as H1; Meta Description: Missing, Duplicate, Over/Below characters, Over/Below pixels; H1, H2: Duplicate, Over characters; Images: Alt Text Over characters, Missing Size Attributes, Incorrectly Sized Images; URL: Underscores, Over characters; Structured Data: Rich Result warnings |
 
-The other tabs use the same table, read row by row from the jar on 2026-12-20. Accessibility has one issue for each WCAG
-level; the original has one for each rule (#445).
+The other tabs use the same table, read row by row from the jar on 2026-12-20. Accessibility has one
+Issue for each rule. Its priority follows the rule's impact: High for critical and serious, Medium for moderate, Low for
+minor; only "Meta Viewport Zoom & Scaling Disabled" is moderate and High. A change saved for a WCAG level (0.1.9 and
+before) goes to each of its rules.
 
 Internal and external response codes are issues apart, so a broken link to another site is only a Warning. A change a
 person saved when they were one (0.1.7 and before) goes to both.
@@ -331,7 +333,7 @@ and writes one CSV per supported tab, then prints the issues.
 - Custom Extraction: XPath, CSSPath (optional attribute) or Regex (first group, else the
   whole match); HTML element, inner HTML, text or function value. Up to 10 values per page,
   one column each ("Name 1", "Name 2"…). The visual extractor is not built.
-- Issue kinds and priorities for the Validation, Mobile and accessibility-level filters are
+- Issue kinds and priorities for the Validation and Mobile filters are
   estimated.
 
 ## JavaScript rendering, the JavaScript tab and the Spider configuration pages

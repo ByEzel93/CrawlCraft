@@ -2691,19 +2691,154 @@ robots.txt blocks files these pages load while they are rendered. Search engines
 Allow the scripts, styles and data the page needs to show its content.	Sayfanın içeriğini göstermek için gereken betik, stil ve verilere izin verin.
 Scripts on these pages reported errors while the page was rendered. Parts of the page may not work or may be missing.	Bu sayfalardaki betikler sayfa işlenirken hata bildirdi. Sayfanın bir kısmı çalışmayabilir ya da eksik olabilir.
 Read the errors in the Chrome Console Log tab below, and open the page in a browser to see what they break.	Hataları aşağıdaki Chrome Konsol Günlüğü sekmesinde okuyun ve neyi bozduklarını görmek için sayfayı tarayıcıda açın.
-These pages break a rule of WCAG 2.0 level A, the least a page needs to be usable by people with disabilities.	Bu sayfalar, engelli kişilerin bir sayfayı kullanabilmesi için gereken en temel düzey olan WCAG 2.0 A'nın bir kuralını bozuyor.
-Start here: these problems shut people out. The details below show each rule and the elements that break it.	Buradan başlayın: bu sorunlar insanları dışarıda bırakır. Aşağıdaki ayrıntılar her kuralı ve onu bozan öğeleri gösterir.
-These pages break a rule of WCAG 2.0 level AA, the level most laws ask for.	Bu sayfalar, çoğu yasanın istediği düzey olan WCAG 2.0 AA'nın bir kuralını bozuyor.
-Correct them after level A. The details below show each rule and the elements that break it.	A düzeyinden sonra bunları düzeltin. Aşağıdaki ayrıntılar her kuralı ve onu bozan öğeleri gösterir.
-These pages break a rule of WCAG 2.0 level AAA, the strictest level. Not every page can meet it.	Bu sayfalar, en sıkı düzey olan WCAG 2.0 AAA'nın bir kuralını bozuyor. Her sayfa bu düzeye ulaşamaz.
-Correct what you can once levels A and AA are met.	A ve AA düzeyleri tamamlanınca yapabildiklerinizi düzeltin.
-These pages break a level A rule that WCAG 2.1 added, mostly about phones and low vision.	Bu sayfalar WCAG 2.1'in eklediği, çoğu telefon ve az görme ile ilgili A düzeyi bir kuralı bozuyor.
-The details below show each rule and the elements that break it. Correct these among the first.	Aşağıdaki ayrıntılar her kuralı ve onu bozan öğeleri gösterir. Bunları ilk düzeltilecekler arasına alın.
-These pages break a level AA rule that WCAG 2.1 added, mostly about phones and low vision.	Bu sayfalar WCAG 2.1'in eklediği, çoğu telefon ve az görme ile ilgili AA düzeyi bir kuralı bozuyor.
-The details below show each rule and the elements that break it.	Aşağıdaki ayrıntılar her kuralı ve onu bozan öğeleri gösterir.
-These pages break a level AA rule that WCAG 2.2 added.	Bu sayfalar WCAG 2.2'nin eklediği AA düzeyi bir kuralı bozuyor.
-These pages don't follow a good practice that makes a page easier to use. WCAG doesn't require it.	Bu sayfalar, kullanımı kolaylaştıran bir iyi uygulamaya uymuyor. WCAG bunu zorunlu tutmaz.
-The details below show each rule. Headings and page regions in order are the usual ones.	Aşağıdaki ayrıntılar her kuralı gösterir. En sık görülenler düzgün sıralanmış başlıklar ve sayfa bölgeleridir.
+These pages have an image map with a clickable area that has no text. A screen reader can't say where it leads.	Bu sayfalarda, tıklanabilir bir alanının metni olmayan bir görsel haritası var. Ekran okuyucu bu alanın nereye gittiğini söyleyemez.
+Give each clickable area an alt text that names its destination.	Tıklanabilir her alana, nereye gittiğini söyleyen bir alt metni verin.
+These pages have elements with an ARIA attribute that their role doesn't support. Screen readers may ignore it or say something wrong.	Bu sayfalarda, rolünün desteklemediği bir ARIA özniteliği taşıyan öğeler var. Ekran okuyucular bunu yok sayabilir ya da yanlış okuyabilir.
+Remove the attribute, or give the element the role it belongs to.	Özniteliği kaldırın ya da öğeye ait olduğu rolü verin.
+These pages have elements made into buttons, links or menu items with ARIA, but without a name. A screen reader only says what they are, not what they do.	Bu sayfalarda ARIA ile düğme, bağlantı ya da menü öğesi yapılmış ama adı olmayan öğeler var. Ekran okuyucu ne olduklarını söyler, ne yaptıklarını söyleyemez.
+Put text in the element, or name it with aria-label or aria-labelledby.	Öğenin içine metin yazın ya da aria-label veya aria-labelledby ile ad verin.
+These pages use an ARIA role that has been withdrawn. Newer browsers and screen readers may not know it.	Bu sayfalarda kullanımdan kaldırılmış bir ARIA rolü var. Yeni tarayıcılar ve ekran okuyucular bunu tanımayabilir.
+Use the role that replaced it, or a plain HTML element.	Yerine gelen rolü ya da sade bir HTML öğesini kullanın.
+The whole body of these pages is hidden from screen readers with aria-hidden.	Bu sayfaların gövdesinin tamamı aria-hidden ile ekran okuyuculardan gizlenmiş.
+Remove aria-hidden from the body tag. To hide what is behind a dialog, set it on that part only.	aria-hidden'ı body etiketinden kaldırın. Bir pencerenin arkasını gizlemek için yalnızca o bölüme yazın.
+These pages have parts hidden from screen readers that the keyboard can still reach. The focus lands on something that isn't announced.	Bu sayfalarda, ekran okuyuculardan gizlenmiş ama klavyeyle hâlâ ulaşılabilen bölümler var. Odak, okunmayan bir şeyin üzerine geliyor.
+Take what is inside out of the tab order, with tabindex="-1" or disabled, or don't hide that part.	İçindekileri tabindex="-1" ya da disabled ile sekme sırasından çıkarın veya o bölümü gizlemeyin.
+These pages have input fields made with ARIA that have no name. People using a screen reader can't tell what to enter.	Bu sayfalarda ARIA ile yapılmış, adı olmayan giriş alanları var. Ekran okuyucu kullananlar buraya ne yazacağını bilemez.
+Name each field with aria-labelledby, pointing at its visible label, or with aria-label.	Her alana, görünen etiketini gösteren aria-labelledby ya da aria-label ile ad verin.
+These pages have a meter without a name, so a screen reader reads a value without saying what it measures.	Bu sayfalarda adı olmayan bir ölçer var; ekran okuyucu neyi ölçtüğünü söylemeden bir değer okuyor.
+Name the meter with aria-label or aria-labelledby.	Ölçere aria-label ya da aria-labelledby ile ad verin.
+These pages have a progress bar without a name, so a screen reader can't say what is in progress.	Bu sayfalarda adı olmayan bir ilerleme çubuğu var; ekran okuyucu neyin ilerlediğini söyleyemez.
+Name the progress bar with aria-label or aria-labelledby.	İlerleme çubuğuna aria-label ya da aria-labelledby ile ad verin.
+These pages have elements whose ARIA role needs an attribute that isn't there, such as aria-checked on a checkbox. Their state can't be read out.	Bu sayfalarda, ARIA rolünün gerektirdiği özniteliği taşımayan öğeler var; örneğin aria-checked'i olmayan bir onay kutusu. Durumları okunamaz.
+Add the attributes the role needs and keep them up to date, or use the plain HTML control.	Rolün gerektirdiği öznitelikleri ekleyip güncel tutun ya da sade HTML denetimini kullanın.
+These pages have a role attribute with a value that isn't an ARIA role, so it has no effect.	Bu sayfalarda role özniteliğinin değeri bir ARIA rolü değil; bu yüzden hiçbir etkisi yok.
+Correct the spelling of the role, or remove it.	Rolün yazımını düzeltin ya da rolü kaldırın.
+These pages have checkboxes, switches or options made with ARIA that have no name. A screen reader can't say what they turn on.	Bu sayfalarda ARIA ile yapılmış, adı olmayan onay kutuları, anahtarlar ya da seçenekler var. Ekran okuyucu neyi açtıklarını söyleyemez.
+Put text in the element, or point aria-labelledby at its visible label.	Öğenin içine metin yazın ya da aria-labelledby ile görünen etiketini gösterin.
+These pages have a tooltip without any text a screen reader could read.	Bu sayfalarda, ekran okuyucunun okuyabileceği hiçbir metni olmayan bir ipucu balonu var.
+Put the text in the tooltip element itself, or name it with aria-label.	Metni ipucu öğesinin içine yazın ya da aria-label ile ad verin.
+These pages have attributes that start with aria- but don't exist, often because of a typing error. They do nothing.	Bu sayfalarda aria- ile başlayan ama var olmayan öznitelikler var; çoğu zaman yazım hatasıdır. Hiçbir işe yaramazlar.
+Correct the name of the attribute, or remove it.	Özniteliğin adını düzeltin ya da kaldırın.
+These pages use the old blink tag. Blinking text is hard to read and distracts.	Bu sayfalarda eski blink etiketi var. Yanıp sönen metin zor okunur ve dikkat dağıtır.
+Remove the tag, and make the text stand out in another way.	Etiketi kaldırın, metni başka bir yolla öne çıkarın.
+These pages have buttons without text, often with only an icon. A screen reader just says "button".	Bu sayfalarda metni olmayan, çoğu zaman yalnızca simgesi olan düğmeler var. Ekran okuyucu yalnızca "düğme" der.
+Put text in the button, or name it with aria-label.	Düğmenin içine metin yazın ya da aria-label ile ad verin.
+These pages seem to have no way to jump past the menu. People using a keyboard have to go through it on every page.	Bu sayfalarda menüyü atlayıp geçmenin bir yolu yok gibi görünüyor. Klavye kullananlar her sayfada menünün tamamından geçmek zorunda kalır.
+Add a skip link at the top, or mark the content with a main element and headings.	En üste bir atlama bağlantısı ekleyin ya da içeriği main öğesi ve başlıklarla belirtin.
+These pages have a dl list with something other than terms and descriptions in it, so its structure can't be read out.	Bu sayfalarda, içinde terim ve açıklamadan başka şeyler olan bir dl listesi var; bu yüzden yapısı okunamaz.
+Keep only dt and dd groups in a dl, each term before its description.	dl içinde yalnızca dt ve dd grupları bırakın; her terim açıklamasından önce gelsin.
+These pages have dt or dd elements outside a dl list, where they mean nothing.	Bu sayfalarda dl listesinin dışında kalmış dt ya da dd öğeleri var; orada bir anlam taşımazlar.
+Put them in a dl element.	Bunları bir dl öğesinin içine alın.
+These pages have no title. It's the first thing a screen reader says, and what a browser tab shows.	Bu sayfaların başlığı yok. Ekran okuyucunun ilk söylediği ve tarayıcı sekmesinde görünen şey odur.
+Give each page a short title of its own that says what it's about.	Her sayfaya, konusunu söyleyen kısa ve kendine özgü bir başlık verin.
+These pages use the same id more than once, and a label or ARIA attribute refers to it. The wrong element may be read out.	Bu sayfalarda aynı id birden çok kez kullanılmış ve bir etiket ya da ARIA özniteliği ona bağlanıyor. Yanlış öğe okunabilir.
+Make each id unique, and point the labels at the right one.	Her id'yi benzersiz yapın ve etiketleri doğru olana bağlayın.
+These pages have a form field with several labels. Some screen readers only read one of them.	Bu sayfalarda birden çok etiketi olan bir form alanı var. Bazı ekran okuyucular bunlardan yalnızca birini okur.
+Leave one label for each field, and put further help in aria-describedby.	Her alana tek etiket bırakın, ek açıklamayı aria-describedby ile verin.
+These pages have a frame without a title, so a screen reader can't say what is in it.	Bu sayfalarda başlığı olmayan bir çerçeve var; ekran okuyucu içinde ne olduğunu söyleyemez.
+Give each iframe a title that says what it holds.	Her iframe'e, içinde ne olduğunu söyleyen bir title verin.
+The html tag of these pages doesn't say which language they are in. A screen reader may read them with the wrong pronunciation.	Bu sayfaların html etiketi hangi dilde olduklarını söylemiyor. Ekran okuyucu yanlış telaffuzla okuyabilir.
+Add the language to the html tag, such as lang="en".	html etiketine dili ekleyin; örneğin lang="tr".
+The language in the html tag of these pages isn't a valid code, so it's ignored.	Bu sayfaların html etiketindeki dil geçerli bir kod değil; bu yüzden yok sayılır.
+Use a code such as en or en-GB.	en ya da en-GB gibi bir kod kullanın.
+The lang and xml:lang attributes of these pages name different languages.	Bu sayfaların lang ve xml:lang öznitelikleri farklı diller gösteriyor.
+Give both the same language, or remove xml:lang.	İkisine de aynı dili yazın ya da xml:lang'ı kaldırın.
+These pages have images without an alternative text. A screen reader can't say what they show, and may read out the file name.	Bu sayfalarda alternatif metni olmayan görseller var. Ekran okuyucu ne gösterdiklerini söyleyemez, dosya adını okuyabilir.
+Describe each image in its alt attribute, and use alt="" for images that are only decoration.	Her görseli alt özniteliğinde anlatın; yalnızca süs olanlara alt="" yazın.
+These pages have input buttons without text, so nobody can hear what they do.	Bu sayfalarda metni olmayan input düğmeleri var; ne yaptıkları duyulamaz.
+Give the button a value, such as value="Search".	Düğmeye bir value verin; örneğin value="Ara".
+These pages have an image used as a button without an alternative text.	Bu sayfalarda, düğme olarak kullanılan ve alternatif metni olmayan bir görsel var.
+Say in its alt attribute what the button does, not what the image shows.	alt özniteliğinde görselin neye benzediğini değil, düğmenin ne yaptığını yazın.
+These pages have form fields without a label. People using a screen reader can't tell what to fill in.	Bu sayfalarda etiketi olmayan form alanları var. Ekran okuyucu kullananlar ne dolduracağını bilemez.
+Give each field a label element whose for attribute names the field's id. A placeholder isn't enough.	Her alana, for özniteliği alanın id'sini gösteren bir label öğesi verin. placeholder yeterli değildir.
+These pages have links without text, often around an icon or an image without an alternative text. A screen reader can't say where they lead.	Bu sayfalarda metni olmayan bağlantılar var; çoğu zaman bir simgeyi ya da alternatif metni olmayan bir görseli sarar. Ekran okuyucu nereye gittiklerini söyleyemez.
+Put text in the link, describe the image in it, or use aria-label.	Bağlantının içine metin yazın, içindeki görseli anlatın ya da aria-label kullanın.
+These pages have a ul or ol list with something other than list items directly in it. The number of items is then read out wrongly.	Bu sayfalarda, doğrudan içinde liste öğesinden başka şeyler olan bir ul ya da ol listesi var. Öğe sayısı yanlış okunur.
+Put everything in the list in li elements.	Listedeki her şeyi li öğelerinin içine alın.
+These pages have li elements outside a list, so they aren't read out as one.	Bu sayfalarda listenin dışında kalmış li öğeleri var; liste olarak okunmazlar.
+Put them in a ul or ol element.	Bunları bir ul ya da ol öğesinin içine alın.
+These pages use the old marquee tag. Moving text is hard to read and hard to click.	Bu sayfalarda eski marquee etiketi var. Kayan metni okumak da tıklamak da zordur.
+Remove the tag, and show the text without movement.	Etiketi kaldırın, metni hareketsiz gösterin.
+These pages reload or move on by themselves after a while. A person may not have finished reading.	Bu sayfalar bir süre sonra kendiliğinden yenileniyor ya da başka sayfaya geçiyor. Okuyan kişi henüz bitirmemiş olabilir.
+Remove the meta refresh. To send visitors elsewhere, redirect on the server.	meta refresh'i kaldırın. Ziyaretçiyi başka yere göndermek için sunucuda yönlendirme yapın.
+These pages have a control inside another one, such as a button in a link. Screen readers and keyboards may not reach the inner one.	Bu sayfalarda bir denetimin içinde başka bir denetim var; örneğin bağlantının içinde düğme. Ekran okuyucular ve klavye içtekine ulaşamayabilir.
+Put the controls next to each other instead.	Denetimleri iç içe değil, yan yana koyun.
+These pages have a sound or video that starts by itself. It drowns out a screen reader.	Bu sayfalarda kendiliğinden başlayan bir ses ya da video var. Ekran okuyucunun sesini bastırır.
+Let the person start it, or keep it muted or under three seconds.	Oynatmayı kişiye bırakın ya da sessiz veya üç saniyeden kısa tutun.
+These pages embed an object without a text that says what it is.	Bu sayfalarda, ne olduğunu söyleyen bir metni olmayan gömülü bir nesne var.
+Name the object with title or aria-label.	Nesneye title ya da aria-label ile ad verin.
+These pages have elements marked as an image with role="img", but without a text that says what they show.	Bu sayfalarda role="img" ile görsel olarak işaretlenmiş ama ne gösterdiğini söyleyen metni olmayan öğeler var.
+Describe them with aria-label or aria-labelledby, or hide them with aria-hidden if they are only decoration.	aria-label ya da aria-labelledby ile anlatın; yalnızca süsse aria-hidden ile gizleyin.
+These pages have a drop-down list without a name, so a screen reader reads its value but not what it's for.	Bu sayfalarda adı olmayan bir açılır liste var; ekran okuyucu değerini okur ama ne için olduğunu söylemez.
+Give the list a label element, or name it with aria-label.	Listeye bir label öğesi verin ya da aria-label ile ad verin.
+These pages have an image map that the server works out from where the mouse was clicked. It can't be used with a keyboard.	Bu sayfalarda, farenin nereye tıkladığına göre sunucunun çözdüğü bir görsel haritası var. Klavyeyle kullanılamaz.
+Use links, or a map element with area tags.	Bağlantı ya da area etiketli bir map öğesi kullanın.
+These pages have a section that opens and closes, but its summary has no text. Nobody can hear what it opens.	Bu sayfalarda açılıp kapanan bir bölüm var ama summary öğesinde metin yok. Neyi açtığı duyulamaz.
+Put text in the summary element.	summary öğesinin içine metin yazın.
+These pages have SVG images without a text that says what they show.	Bu sayfalarda ne gösterdiğini söyleyen metni olmayan SVG görselleri var.
+Put a title element in the SVG, or name it with aria-label.	SVG'nin içine bir title öğesi koyun ya da aria-label ile ad verin.
+These pages have table cells whose headers attribute names something that isn't a cell of the same table.	Bu sayfalarda, headers özniteliği aynı tablonun hücresi olmayan bir şeyi gösteren tablo hücreleri var.
+Point it at the id of the header cells in the same table, or use th with scope.	Aynı tablodaki başlık hücrelerinin id'sini yazın ya da scope'lu th kullanın.
+These pages have a video for which no captions were found. People who can't hear it miss what is said.	Bu sayfalarda altyazısı bulunamayan bir video var. Duyamayanlar söylenenleri kaçırır.
+Add a track element with kind="captions", or check that the video shows captions of its own.	kind="captions" olan bir track öğesi ekleyin ya da videonun kendi altyazısı olduğunu denetleyin.
+These pages stop visitors from zooming in, which people with low vision depend on.	Bu sayfalar ziyaretçinin yakınlaştırmasını engelliyor; az gören kişilerin buna ihtiyacı var.
+Remove user-scalable=no from the viewport tag, and allow a maximum-scale of at least 2.	viewport etiketinden user-scalable=no'yu kaldırın ve maximum-scale'i en az 2 yapın.
+These pages have a part marked with a language code that isn't valid, so it's read with the page's own pronunciation.	Bu sayfalarda geçersiz bir dil koduyla işaretlenmiş bir bölüm var; bu yüzden sayfanın kendi telaffuzuyla okunur.
+Correct the code in the lang attribute of that part.	O bölümün lang özniteliğindeki kodu düzeltin.
+These pages reload or move on by themselves, even if only after a long time. The strictest level doesn't allow any delay.	Bu sayfalar, uzun bir süre sonra bile olsa kendiliğinden yenileniyor ya da başka sayfaya geçiyor. En katı düzey hiçbir gecikmeye izin vermez.
+Remove the meta refresh, and let the person reload the page.	meta refresh'i kaldırın, sayfayı yenilemeyi kişiye bırakın.
+These pages have form fields whose autocomplete value isn't one browsers know, so they can't fill it in.	Bu sayfalarda, autocomplete değerini tarayıcıların tanımadığı form alanları var; bu yüzden otomatik doldurulamazlar.
+Use a value from the HTML standard, such as email or given-name.	HTML standardındaki bir değeri kullanın; örneğin email ya da given-name.
+These pages set the spacing of text in a style attribute with !important. People who need wider spacing can't change it.	Bu sayfalarda metin aralıkları style özniteliğinde !important ile verilmiş. Daha geniş aralığa ihtiyacı olanlar bunu değiştiremez.
+Remove !important, or move the spacing to the stylesheet.	!important'ı kaldırın ya da aralığı stil dosyasına taşıyın.
+These pages have text whose colour is too close to its background. It's hard to read with low vision or in bright light.	Bu sayfalarda rengi arka planına çok yakın olan metinler var. Az görenler için ve parlak ışıkta okunması zordur.
+Make the text darker or the background lighter: 4.5:1 for normal text and 3:1 for large text.	Metni koyulaştırın ya da arka planı açın: normal metinde 4,5:1, büyük metinde 3:1.
+These pages have buttons or links that are small and close together, so it's easy to hit the wrong one.	Bu sayfalarda küçük ve birbirine yakın düğmeler ya da bağlantılar var; yanlış olana basmak kolaydır.
+Make each at least 24 by 24 pixels, or leave more space around it.	Her birini en az 24'e 24 piksel yapın ya da çevresinde daha çok boşluk bırakın.
+These pages give the same keyboard shortcut to several elements, so it doesn't reach all of them.	Bu sayfalarda aynı klavye kısayolu birden çok öğeye verilmiş; bu yüzden hepsine ulaşmaz.
+Use each accesskey value once, or do without accesskey.	Her accesskey değerini bir kez kullanın ya da accesskey kullanmayın.
+These pages have a dialog without a name, so a screen reader can't say what has opened.	Bu sayfalarda adı olmayan bir iletişim penceresi var; ekran okuyucu neyin açıldığını söyleyemez.
+Point aria-labelledby at the dialog's heading, or use aria-label.	aria-labelledby ile pencerenin başlığını gösterin ya da aria-label kullanın.
+These pages have an item in a tree without a name.	Bu sayfalarda bir ağaç listesinde adı olmayan bir öğe var.
+Put text in the item, or name it with aria-label.	Öğenin içine metin yazın ya da aria-label ile ad verin.
+These pages have a heading without text. People who move from heading to heading land on nothing.	Bu sayfalarda metni olmayan bir başlık var. Başlıktan başlığa gezenler boş bir yere gelir.
+Put text in the heading, or remove it.	Başlığa metin yazın ya da başlığı kaldırın.
+These pages have a table header cell without text, so its column or row can't be named.	Bu sayfalarda metni olmayan bir tablo başlık hücresi var; sütununun ya da satırının adı söylenemez.
+Put text in the header, or use a td if the cell isn't a header.	Başlığa metin yazın; hücre başlık değilse td kullanın.
+These pages have several frames with the same title, so they can't be told apart.	Bu sayfalarda aynı başlığı taşıyan birden çok çerçeve var; birbirinden ayırt edilemezler.
+Give each frame a title of its own that says what it holds.	Her çerçeveye, içinde ne olduğunu söyleyen kendine özgü bir title verin.
+These pages skip a heading level, such as an h4 right after an h2. The structure of the page is then hard to follow.	Bu sayfalarda bir başlık düzeyi atlanmış; örneğin h2'den hemen sonra h4 gelmiş. Sayfanın yapısını izlemek zorlaşır.
+Go down one level at a time, and set the size of a heading with CSS.	Düzeyleri birer birer inin, başlığın boyutunu CSS ile verin.
+These pages have an image whose alternative text repeats the text next to it, so it's read out twice.	Bu sayfalarda alternatif metni yanındaki metni tekrarlayan bir görsel var; aynı şey iki kez okunur.
+Use alt="" when the text beside the image already says it.	Yanındaki metin zaten aynı şeyi söylüyorsa alt="" kullanın.
+These pages have their site header inside another landmark, where people don't expect it.	Bu sayfalarda site üst bölümü başka bir bölgenin içinde; insanlar onu orada aramaz.
+Move the header out of the main, navigation or other landmark.	Üst bölümü main, navigation ya da başka bir bölgenin dışına alın.
+These pages have an aside inside another landmark, so people who jump between landmarks may miss it.	Bu sayfalarda başka bir bölgenin içinde bir aside var; bölgeler arasında gezenler onu kaçırabilir.
+Move the aside out of the other landmark.	aside öğesini diğer bölgenin dışına alın.
+These pages have their site footer inside another landmark, where people don't expect it.	Bu sayfalarda site alt bölümü başka bir bölgenin içinde; insanlar onu orada aramaz.
+Move the footer out of the main, navigation or other landmark.	Alt bölümü main, navigation ya da başka bir bölgenin dışına alın.
+These pages have their main content marked inside another landmark, so it's harder to jump to.	Bu sayfalarda ana içerik başka bir bölgenin içinde işaretlenmiş; oraya atlamak zorlaşır.
+Move the main element out of the other landmark.	main öğesini diğer bölgenin dışına alın.
+These pages have more than one site header, so it isn't clear which one belongs to the page.	Bu sayfalarda birden çok site üst bölümü var; hangisinin sayfaya ait olduğu belli değil.
+Keep one. Put other header elements in an article or section.	Birini bırakın. Diğer header öğelerini bir article ya da section içine alın.
+These pages have more than one site footer, so it isn't clear which one belongs to the page.	Bu sayfalarda birden çok site alt bölümü var; hangisinin sayfaya ait olduğu belli değil.
+Keep one. Put other footer elements in an article or section.	Birini bırakın. Diğer footer öğelerini bir article ya da section içine alın.
+These pages mark more than one part as the main content.	Bu sayfalarda birden çok bölüm ana içerik olarak işaretlenmiş.
+Keep one main element on each page.	Her sayfada tek bir main öğesi bırakın.
+These pages don't mark their main content, so nobody can jump straight to it.	Bu sayfalarda ana içerik işaretlenmemiş; doğrudan oraya atlanamaz.
+Put the main content in one main element.	Ana içeriği tek bir main öğesinin içine alın.
+These pages limit how far visitors can zoom in. Some people need up to five times the size.	Bu sayfalar ne kadar yakınlaştırılabileceğini sınırlıyor. Bazı kişilerin beş kata kadar büyütmeye ihtiyacı vardır.
+Remove maximum-scale from the viewport tag, or set it to 5 or more.	viewport etiketinden maximum-scale'i kaldırın ya da 5 veya üzeri yapın.
+These pages have no h1 heading. People who use a screen reader often look for it to find where the content starts.	Bu sayfalarda h1 başlığı yok. Ekran okuyucu kullananlar içeriğin nerede başladığını bulmak için çoğu zaman onu arar.
+Give the main content one h1 that says what the page is about.	Ana içeriğe, sayfanın konusunu söyleyen bir h1 verin.
+These pages use the scope attribute in a table where it isn't allowed, or with an unknown value. Headers may be read with the wrong cells.	Bu sayfalarda scope özniteliği tabloda izin verilmeyen bir yerde ya da bilinmeyen bir değerle kullanılmış. Başlıklar yanlış hücrelerle okunabilir.
+Use scope only on th cells, with col, row, colgroup or rowgroup.	scope'u yalnızca th hücrelerinde, col, row, colgroup ya da rowgroup değeriyle kullanın.
+These pages have a skip link that leads to nothing, or to something that can't take the focus.	Bu sayfalarda hiçbir yere gitmeyen ya da odak alamayan bir şeye giden bir atlama bağlantısı var.
+Point it at the id of the main content on the same page.	Bağlantıyı aynı sayfadaki ana içeriğin id'sine yönlendirin.
+These pages set a tabindex above 0. The keyboard then jumps around the page in an order nobody expects.	Bu sayfalarda 0'dan büyük bir tabindex var. Klavye sayfada kimsenin beklemediği bir sırayla dolaşır.
+Use tabindex="0" or none, and put the elements in the right order in the HTML.	tabindex="0" kullanın ya da hiç kullanmayın, öğeleri HTML'de doğru sıraya koyun.
+These pages have a table whose summary says the same as its caption, so it's read out twice.	Bu sayfalarda summary'si caption'ıyla aynı şeyi söyleyen bir tablo var; iki kez okunur.
+Name the table in the caption, and use the summary only for how it's built, or remove it.	Tablonun adını caption'a yazın; summary'yi yalnızca yapısını anlatmak için kullanın ya da kaldırın.
 # --- SERP Snippet tab ---
 Title and description changed	Başlık ve açıklama değiştirildi
 Site Name	Site Adı

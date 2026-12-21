@@ -1,9 +1,9 @@
 //! The Issues list: filters that point at something to fix, with a kind and a priority.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
-use crawlcraft_core::a11y::Level;
+use crawlcraft_core::a11y::{self, Impact};
 use crawlcraft_core::pagespeed::Audit;
 use crawlcraft_core::spelling::ErrorKind;
 use crawlcraft_core::tabs::{Resp, Side};
@@ -37,7 +37,24 @@ impl Issue {
     }
 }
 
-const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
+/// Every check that counts as an issue, with its usual kind and priority.
+static RULES: LazyLock<Vec<(TabId, FilterId, IssueKind, Priority)>> = LazyLock::new(|| {
+    let accessibility = a11y::RULES.iter().zip(0..).map(|(r, i)| (TabId::Accessibility, FilterId::A11yRule(i), IssueKind::Issue, rule_priority(r)));
+    FIXED.iter().copied().chain(accessibility).collect()
+});
+
+/// How urgent a broken accessibility rule is.
+fn rule_priority(rule: &a11y::Rule) -> Priority {
+    match rule.impact {
+        // A page nobody can zoom in on comes before the others of its impact.
+        _ if rule.id == "meta-viewport" => Priority::High,
+        Impact::Serious | Impact::Critical => Priority::High,
+        Impact::Moderate => Priority::Medium,
+        Impact::Minor => Priority::Low,
+    }
+}
+
+const FIXED: &[(TabId, FilterId, IssueKind, Priority)] = {
     use FilterId as F;
     use IssueKind as K;
     use Priority as P;
@@ -300,13 +317,6 @@ const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
         (T::JavaScript, F::ContainsJsContent, K::Warning, P::Medium),
         (T::JavaScript, F::BlockedResources, K::Warning, P::High),
         (T::JavaScript, F::JsErrors, K::Warning, P::Low),
-        (T::Accessibility, F::A11yLevel(Level::Wcag2A), K::Issue, P::High),
-        (T::Accessibility, F::A11yLevel(Level::Wcag2AA), K::Issue, P::Medium),
-        (T::Accessibility, F::A11yLevel(Level::Wcag2AAA), K::Warning, P::Low),
-        (T::Accessibility, F::A11yLevel(Level::Wcag21A), K::Issue, P::High),
-        (T::Accessibility, F::A11yLevel(Level::Wcag21AA), K::Issue, P::Medium),
-        (T::Accessibility, F::A11yLevel(Level::Wcag22AA), K::Issue, P::Medium),
-        (T::Accessibility, F::A11yLevel(Level::BestPractice), K::Warning, P::Low),
     ]
 };
 
@@ -429,7 +439,7 @@ mod tests {
 
     #[test]
     fn every_issue_says_what_it_means_and_how_to_fix_it() {
-        for r in RULES {
+        for r in RULES.iter() {
             let key = tab_id(r.0, r.1);
             let h = help(&key).unwrap_or_else(|| panic!("{key} has no help"));
             assert!(h.about.ends_with('.') && h.fix.ends_with('.'), "{key}");

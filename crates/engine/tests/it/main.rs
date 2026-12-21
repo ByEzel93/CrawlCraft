@@ -3593,3 +3593,36 @@ fn a_segment_is_tried_on_one_url_without_fetching_anything_else() {
     assert!(try_on(&config, &of(rule("Title 1", "x")), "http://127.0.0.1:1/").is_err(), "no answer isn't a no");
     assert!(try_on(&config, &of(rule("Title 1", "x")), &format!("{url}\n{base}/b")).is_err(), "one URL, not a list");
 }
+
+/// A mail server that offers no encryption: the password must never reach it.
+#[test]
+fn e_mail_is_not_sent_to_a_server_that_offers_no_encryption() {
+    use crawlcraft_engine::mail::{Account, Encryption, Mail, send};
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let log = heard.clone();
+    std::thread::spawn(move || {
+        let Some(Ok(stream)) = listener.incoming().next() else { return };
+        let mut out = stream.try_clone().expect("clone");
+        let mut reader = BufReader::new(stream);
+        let _ = out.write_all(b"220 test ESMTP\r\n");
+        let mut line = String::new();
+        while reader.read_line(&mut line).is_ok_and(|n| n > 0) {
+            log.lock().expect("log").push(line.clone());
+            let reply: &[u8] = match line.get(..4).map(str::to_ascii_uppercase).as_deref() {
+                Some("EHLO") => b"250-test\r\n250 AUTH PLAIN LOGIN\r\n",
+                Some("QUIT") => b"221 bye\r\n",
+                _ => b"250 ok\r\n",
+            };
+            let _ = out.write_all(reply);
+            line.clear();
+        }
+    });
+    let account = Account { username: "me@example.com".into(), host: "127.0.0.1".into(), port, encryption: Encryption::Tls };
+    let mail = Mail { subject: "s".into(), text: "t".into(), html: "<p>t</p>".into() };
+    assert!(send(&account, "secret", "you@example.com", &mail).is_err());
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let heard = heard.lock().expect("log").concat();
+    assert!(!heard.to_ascii_uppercase().contains("AUTH") && !heard.contains("secret"), "{heard}");
+}

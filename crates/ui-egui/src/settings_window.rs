@@ -10,7 +10,7 @@ use crate::i18n::{Lang, choose_language, choose_system_language, follows_system,
 use crate::pages_dialog::{self, Note, card, choice, divider, note, setting};
 use crate::theme::Theme;
 use crawlcraft_engine::certs::{CertInfo, Shown};
-use egui::{Color32, Rect, Sense, Ui, pos2, vec2};
+use egui::{Color32, Rect, RichText, Sense, Ui, pos2, vec2};
 
 /// A page of the Settings dialog, in the modelled program's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -115,6 +115,9 @@ pub struct SettingsState {
     discovery: Discovery,
     /// The test notification's result, filled in when it has been shown.
     pub test_notification: std::sync::Arc<std::sync::Mutex<Option<Result<(), String>>>>,
+    /// The test e-mail being sent, then how that went.
+    test_email: Option<Receiver<Result<(), String>>>,
+    tested_email: Option<Result<(), String>>,
 }
 
 /// Looking up the certificates a site shows (Trusted Certificates).
@@ -197,6 +200,7 @@ fn page_errors(draft: &AppSettings, p: SettingsPage) -> bool {
         SettingsPage::ExportFilename => on("export file name"),
         SettingsPage::EmbeddedBrowser => on("browser"),
         SettingsPage::McpServer => on("agent folder") || on("MCP server"),
+        SettingsPage::Notifications => on("e-mail"),
         _ => false,
     }
 }
@@ -742,12 +746,100 @@ fn notifications(shell: &mut Shell, ui: &mut Ui) {
             }
         });
     });
+    email(ui, s);
+}
+
+/// Settings › Notifications › E-mail: the account, the addresses and a test e-mail.
+fn email(ui: &mut Ui, s: &mut SettingsState) {
+    use crawlcraft_engine::mail::{Encryption, Method, PASSWORD_VARIABLE, Settings, test_mail};
+    if let Some(rx) = &s.test_email {
+        match rx.try_recv() {
+            Ok(r) => (s.test_email, s.tested_email) = (None, Some(r)),
+            Err(TryRecvError::Empty) => ui.ctx().request_repaint_after(std::time::Duration::from_millis(200)),
+            Err(TryRecvError::Disconnected) => s.test_email = None,
+        }
+    }
+    let d = &mut s.draft;
     card(ui, "E-mail", None, |ui| {
-        setting(ui, &tr("Send an e-mail when a crawl finishes"), &tr(crate::widgets::NOT_YET), |ui| {
-            let mut off = false;
-            ui.add_enabled_ui(false, |ui| crate::widgets::toggle(ui, &mut off, &tr("Send an e-mail when a crawl finishes")));
+        ui.label(RichText::new(tr("Sent from:")).color(Theme::c().text));
+        if choice(ui, d.email.method == Method::Off, &tr("No account: send no e-mail"), "").clicked() {
+            d.email.method = Method::Off;
+        }
+        let help = tr("Google and Microsoft accounts can't be used directly yet: use their SMTP servers.");
+        if choice(ui, d.email.method == Method::Smtp, &tr("Use my own SMTP server"), &help).clicked() {
+            d.email.method = Method::Smtp;
+        }
+        ui.add_enabled_ui(d.email.method == Method::Smtp, |ui| {
+            let a = &mut d.email.account;
+            divider(ui);
+            pages_dialog::field(ui, &tr("Username"), &tr("The e-mail address that signs in; e-mails come from it."), |ui| {
+                text_field(ui, &mut a.username, "Username", "me@example.com", false);
+            });
+            pages_dialog::field(
+                ui,
+                &tr("Password"),
+                &tr_args("Kept until CrawlCraft quits. Set {0} to use it in scheduled crawls and the command line.", &[PASSWORD_VARIABLE]),
+                |ui| {
+                    text_field(ui, &mut d.smtp_password, "Password", "", true);
+                },
+            );
+            pages_dialog::field(ui, &tr("Host"), "", |ui| text_field(ui, &mut a.host, "Host", "smtp.example.com", false));
+            pages_dialog::field(ui, &tr("Encryption"), &tr("TLS starts plain and switches to encryption (STARTTLS); SSL is encrypted from the start."), |ui| {
+                crate::custom_window::combo(ui, "smtp_encryption", &mut a.encryption, &Encryption::ALL, Encryption::label, 120.0);
+            });
+            let usual = a.encryption.port();
+            pages_dialog::field(ui, &tr("Port"), &tr_args("0 uses the usual port, {0}.", &[&usual.to_string()]), |ui| {
+                pages_dialog::spin(ui, &mut a.port, 0..=65535);
+            });
         });
+        divider(ui);
+        setting(ui, &tr("Send To"), &tr("The addresses e-mails go to, with commas between them."), |ui| {
+            text_field(ui, &mut d.email.to, "Send To", &tr("e.g. me@example.com, colleague@example.com"), false);
+        });
+        divider(ui);
+        let ready = d.email.method == Method::Smtp;
+        setting(
+            ui,
+            &tr("Send an e-mail when a crawl finishes"),
+            &tr("A summary of the crawl: what was crawled, how long it took and the issues found."),
+            |ui| {
+                ui.add_enabled_ui(ready, |ui| crate::widgets::toggle(ui, &mut d.email.on_finish, &tr("Send an e-mail when a crawl finishes")));
+            },
+        );
+        divider(ui);
+        let sending = s.test_email.is_some();
+        setting(ui, &tr("Try it"), "", |ui| {
+            let can = ready && !sending && !d.email.to.trim().is_empty();
+            if ui.add_enabled(can, egui::Button::new(tr("Send a Test E-mail"))).clicked() {
+                let (settings, password, to): (Settings, String, String) = (d.email.clone(), d.smtp_password.clone(), d.email.to.clone());
+                let mail = test_mail(tr);
+                let ctx = ui.ctx().clone();
+                let (tx, rx) = channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(settings.send(&password, &to, &mail));
+                    ctx.request_repaint();
+                });
+                (s.test_email, s.tested_email) = (Some(rx), None);
+            }
+            if sending {
+                ui.spinner();
+            }
+        });
+        let said = match &s.tested_email {
+            Some(Ok(())) => Some((Note::Success, tr("The test e-mail was sent."))),
+            Some(Err(e)) => Some((Note::Error, format!("{} {}", tr("The test e-mail wasn't sent:"), tr(e)))),
+            None => None,
+        };
+        if let Some((kind, text)) = said {
+            note(ui, kind, &text, |_| {});
+        }
     });
+}
+
+/// A one-line text field, named for screen readers.
+fn text_field(ui: &mut Ui, value: &mut String, name: &str, hint: &str, password: bool) {
+    let edit = ui.add(egui::TextEdit::singleline(value).hint_text(hint).password(password).desired_width(300.0));
+    edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(name)));
 }
 
 fn mcp_server(shell: &mut Shell, ui: &mut Ui) {

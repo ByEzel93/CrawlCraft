@@ -4012,7 +4012,6 @@ Configure Task	Görevi Yapılandır
 Connected before the crawl starts.	Tarama başlamadan önce bağlanır.
 Copy Command	Komutu Kopyala
 Crawl Seed	Tarama Başlangıcı
-CrawlCraft can't send e-mail yet, so a scheduled crawl sends no notifications.	CrawlCraft henüz e-posta gönderemiyor, bu yüzden zamanlanmış bir tarama bildirim göndermez.
 Crawler Mode	Tarayıcı Modu
 Crawls without a window. Needed for exports and notifications.	Pencere açmadan tarar. Dışa aktarmalar ve bildirimler için gerekir.
 Date/Time	Tarih/Saat
@@ -4199,3 +4198,45 @@ Tuned for finding pages that say the same	Aynı şeyi söyleyen sayfaları bulma
 Embeddings of Page for Clusters	Kümeler için Sayfanın Gömmeleri
 Tuned for grouping pages, as the Content Cluster Diagram does	İçerik Küme Diyagramı'ndaki gibi sayfaları gruplamaya göre ayarlı
 Duplicate Preset	Ön Ayarı Çoğalt
+Username	Kullanıcı Adı
+Host	Sunucu
+Encryption	Şifreleme
+Crawl Mode	Tarama Modu
+Internal HTML	Dahili HTML
+Crawl Duration	Tarama Süresi
+Internal Indexable	Dahili İndekslenebilir
+Internal Non-Indexable	Dahili İndekslenemez
+Sent from:	Gönderen:
+No account: send no e-mail	Hesap yok: e-posta gönderme
+Google and Microsoft accounts can't be used directly yet: use their SMTP servers.	Google ve Microsoft hesapları henüz doğrudan kullanılamıyor: onların SMTP sunucularını kullanın.
+Use my own SMTP server	Kendi SMTP sunucumu kullan
+The e-mail address that signs in; e-mails come from it.	Oturum açan e-posta adresi; e-postalar ondan gönderilir.
+Kept until CrawlCraft quits. Set {0} to use it in scheduled crawls and the command line.	CrawlCraft kapanana kadar tutulur. Zamanlanmış taramalarda ve komut satırında kullanmak için {0} değişkenini ayarlayın.
+TLS starts plain and switches to encryption (STARTTLS); SSL is encrypted from the start.	TLS açık başlar ve şifrelemeye geçer (STARTTLS); SSL baştan şifrelidir.
+0 uses the usual port, {0}.	0 olağan bağlantı noktasını, {0} değerini kullanır.
+Send To	Alıcılar
+The addresses e-mails go to, with commas between them.	E-postaların gideceği adresler, aralarında virgülle.
+e.g. me@example.com, colleague@example.com	ör. ben@example.com, arkadas@example.com
+Send an e-mail when a crawl finishes	Tarama bitince e-posta gönder
+A summary of the crawl: what was crawled, how long it took and the issues found.	Taramanın özeti: neyin tarandığı, ne kadar sürdüğü ve bulunan sorunlar.
+Send a Test E-mail	Deneme E-postası Gönder
+The test e-mail was sent.	Deneme e-postası gönderildi.
+The test e-mail wasn't sent:	Deneme e-postası gönderilemedi:
+The e-mail about the crawl wasn't sent:	Tarama hakkındaki e-posta gönderilemedi:
+Set up an account to send from in Settings › Notifications first.	Önce Ayarlar › Bildirimler'de gönderen bir hesap kurun.
+Who is sent a summary when the crawl is done, with commas between them.	Tarama bitince özet gönderilecek kişiler, aralarında virgülle.
+A scheduled crawl reads the account's password from the environment variable {0}.	Zamanlanmış tarama hesabın şifresini {0} ortam değişkeninden okur.
+Crawl Completed: {0}	Tarama Tamamlandı: {0}
+Crawl Stopped: {0}	Tarama Durduruldu: {0}
+Your crawl has finished.	Taramanız bitti.
+Your crawl was stopped before it finished. What follows is about the part that was crawled.	Taramanız bitmeden durduruldu. Aşağıdakiler taranan kısımla ilgilidir.
+Sent by CrawlCraft	CrawlCraft tarafından gönderildi
+CrawlCraft Test E-mail	CrawlCraft Deneme E-postası
+If you are reading this, CrawlCraft can send e-mail with this account.	Bunu okuyorsanız CrawlCraft bu hesapla e-posta gönderebiliyor.
+Enter a valid e-mail address as the e-mail user name.	E-posta kullanıcı adı olarak geçerli bir e-posta adresi girin.
+Enter the e-mail server's host.	E-posta sunucusunun adresini girin.
+An e-mail address to send to isn't valid.	Alıcı e-posta adreslerinden biri geçerli değil.
+Enter the e-mail addresses to send to.	Alıcı e-posta adreslerini girin.
+Enter a valid e-mail address as the user name	Kullanıcı adı olarak geçerli bir e-posta adresi girin
+Enter the SMTP host	SMTP sunucusunu girin
+Enter the addresses to write to	Alıcı adreslerini girin

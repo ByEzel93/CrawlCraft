@@ -150,6 +150,8 @@ pub struct Task {
     pub exports: MultiExport,
     /// The crawl library the crawls are saved in.
     pub library: String,
+    /// Who is sent an e-mail when a headless run is done, with commas between them; nobody when empty.
+    pub emails: String,
 }
 
 impl Default for Task {
@@ -170,6 +172,7 @@ impl Default for Task {
             apis: Vec::new(),
             exports: MultiExport::default(),
             library: String::new(),
+            emails: String::new(),
         }
     }
 }
@@ -200,12 +203,24 @@ impl Task {
         if self.exports_wanted() {
             all.extend(self.exports.errors().into_iter().map(|e| format!("Exports: {e}")));
         }
+        if self.emails_wanted() {
+            match crate::mail::addresses(&self.emails) {
+                Err(e) => all.push(format!("Notifications: {e}")),
+                Ok(to) if to.is_empty() => all.push(format!("Notifications: {}", self.emails.trim())),
+                Ok(_) => {}
+            }
+        }
         all
     }
 
     /// Whether a run writes exports.
     pub fn exports_wanted(&self) -> bool {
         self.headless && !self.exports.folder.trim().is_empty()
+    }
+
+    /// Whether a run sends an e-mail.
+    pub fn emails_wanted(&self) -> bool {
+        self.headless && !self.emails.trim().is_empty()
     }
 
     /// When it runs next after `now`; none when it won't again.
@@ -423,6 +438,12 @@ fn crawl(task: &Task) -> Result<Vec<String>, String> {
     {
         left.push(why);
     }
+    if task.emails_wanted() {
+        let mail = crate::mail::Summary::of(&mut s).mail(str::to_string);
+        if let Err(why) = crate::mail::Settings::load().and_then(|m| m.send("", &task.emails, &mail)) {
+            left.push(format!("E-mail: {why}"));
+        }
+    }
     Ok(left)
 }
 
@@ -475,6 +496,10 @@ mod tests {
         remove(&dir, &t.id).unwrap();
         clear_history(&dir).unwrap();
         assert!(list(&dir).is_empty() && history(&dir).is_empty());
+        t.emails = ", ,".into();
+        assert_eq!(t.problems().len(), 1, "a list of nobody");
+        t.headless = false;
+        assert!(t.problems().is_empty(), "only headless runs send e-mail");
         t.seed = "not a url".into();
         assert_eq!(t.problems(), ["Crawl seed: not a url"]);
     }

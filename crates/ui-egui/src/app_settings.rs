@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use crawlcraft_core::{ProxySettings, SystemSettings};
 use crawlcraft_engine::export_name;
+use crawlcraft_engine::mail::Settings as Email;
 use crawlcraft_engine::sheet::Format;
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +72,12 @@ pub struct AppSettings {
     pub trusted_certificates: Vec<String>,
     /// Show a desktop notification when a crawl ends while another window is in front.
     pub notify_on_finish: bool,
+    /// The e-mail settings, kept in a file of their own that the command line reads too.
+    #[serde(skip)]
+    pub email: Email,
+    /// The SMTP server's password. Kept in memory only.
+    #[serde(skip)]
+    pub smtp_password: String,
     /// The folder an AI agent may read files from through `crawlcraft-cli mcp`; empty: Downloads.
     pub mcp_read_root: String,
     /// The folder an AI agent may write files to; empty: Downloads.
@@ -161,6 +168,8 @@ impl Default for AppSettings {
             no_browser: false,
             trusted_certificates: Vec::new(),
             notify_on_finish: true,
+            email: Email::default(),
+            smtp_password: String::new(),
             mcp_read_root: String::new(),
             mcp_write_root: String::new(),
             mcp_max_response: 100_000,
@@ -179,6 +188,24 @@ static KNOWN: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::ne
 
 fn remember(v: Option<serde_json::Value>) {
     *KNOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = v;
+}
+
+/// The e-mail settings as this process last read or wrote them.
+static KNOWN_EMAIL: std::sync::Mutex<Option<Email>> = std::sync::Mutex::new(None);
+
+fn remember_email(email: &Email) {
+    *KNOWN_EMAIL.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(email.clone());
+}
+
+/// What to write to the e-mail settings' file: nothing unless this window changed something, so
+/// neither another window's changes nor a file that couldn't be read is lost to an unrelated save.
+fn email_to_save(known: Option<&Email>, on_disk: Option<Email>, mine: &Email) -> Result<Option<Email>, String> {
+    if known == Some(mine) {
+        return Ok(None);
+    }
+    let value = |e: &Email| serde_json::to_value(e).map_err(|e| e.to_string());
+    let merged = merge(known.map(value).transpose()?.as_ref(), on_disk.as_ref().map(value).transpose()?, &value(mine)?);
+    serde_json::from_value(merged).map(Some).map_err(|e| e.to_string())
 }
 
 /// The settings in a file's bytes. None when they don't read as settings: merging into those would keep them broken.
@@ -209,8 +236,13 @@ impl AppSettings {
     pub fn load() -> (AppSettings, Option<String>) {
         match Self::path() {
             Some(p) => {
-                let (settings, problem) = crate::saved_file::load_json::<AppSettings>(&p);
+                let (mut settings, mut problem) = crate::saved_file::load_json::<AppSettings>(&p);
                 remember(serde_json::to_value(&settings).ok());
+                match Email::load() {
+                    Ok(email) => settings.email = email,
+                    Err(e) => problem = problem.or(Some(e)),
+                }
+                remember_email(&settings.email);
                 (settings, problem)
             }
             None => (AppSettings::default(), None),
@@ -226,6 +258,11 @@ impl AppSettings {
         let text = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())?;
         crawlcraft_engine::session::write_whole(&path, text.as_bytes())?;
         remember(Some(mine));
+        let known = KNOWN_EMAIL.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        if let Some(email) = email_to_save(known.as_ref(), Email::load().ok(), &self.email)? {
+            email.save()?;
+            remember_email(&self.email);
+        }
         Ok(())
     }
 
@@ -299,6 +336,20 @@ impl AppSettings {
         }
         if self.mcp_port == 0 {
             e.push("The MCP server's port must be between 1 and 65535.");
+        }
+        let m = &self.email;
+        if m.method == crawlcraft_engine::mail::Method::Smtp {
+            if m.account.username.trim().parse::<crawlcraft_engine::mail::Mailbox>().is_err() {
+                e.push("Enter a valid e-mail address as the e-mail user name.");
+            }
+            if m.account.host.trim().is_empty() {
+                e.push("Enter the e-mail server's host.");
+            }
+        }
+        match crawlcraft_engine::mail::addresses(&m.to) {
+            Err(_) => e.push("An e-mail address to send to isn't valid."),
+            Ok(to) if to.is_empty() && m.on_finish => e.push("Enter the e-mail addresses to send to."),
+            Ok(_) => {}
         }
         e
     }
@@ -396,6 +447,16 @@ mod tests {
         let mine = json!({"a": 1});
         assert_eq!(merge(None, Some(json!({"a": 2})), &mine), mine);
         assert_eq!(merge(Some(&json!({"a": 0})), None, &mine), mine);
+    }
+
+    #[test]
+    fn e_mail_settings_are_written_only_when_changed_here() {
+        let to = |to: &str, on_finish| Email { to: to.into(), on_finish, ..Email::default() };
+        let known = to("a@example.com", false);
+        assert_eq!(email_to_save(Some(&known), Some(to("b@example.com", false)), &known), Ok(None), "another window's change stays");
+        assert_eq!(email_to_save(Some(&known), None, &known), Ok(None), "a file that can't be read stays");
+        let merged = email_to_save(Some(&known), Some(to("b@example.com", false)), &to("a@example.com", true));
+        assert_eq!(merged, Ok(Some(to("b@example.com", true))));
     }
 
     #[test]

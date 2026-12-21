@@ -531,12 +531,19 @@ fn page(shell: &mut Shell, ui: &mut Ui, e: &mut Editor) {
         TaskPage::Reports => multi_window::picker(ui, &crate::menu::report_picks(), &mut e.task.exports.reports, &mut e.search),
         TaskPage::Overview => multi_window::picker(ui, &multi_window::overview_picks(shell), &mut e.task.exports.overview_columns, &mut e.search),
         TaskPage::Notifications => {
-            note(ui, Note::Warning, &tr("CrawlCraft can't send e-mail yet, so a scheduled crawl sends no notifications."), |_| {});
+            let account = shell.app.email.method == crawlcraft_engine::mail::Method::Smtp;
+            if !account {
+                note(ui, Note::Warning, &tr("Set up an account to send from in Settings › Notifications first."), |_| {});
+            }
             card(ui, "", None, |ui| {
-                setting(ui, &tr("Email Addresses"), &tr("Who is sent the e-mail, with commas between them."), |ui| {
-                    not_yet(ui, egui::TextEdit::singleline(&mut String::new()).desired_width(300.0));
+                setting(ui, &tr("Email Addresses"), &tr("Who is sent a summary when the crawl is done, with commas between them."), |ui| {
+                    let edit =
+                        ui.add(egui::TextEdit::singleline(&mut e.task.emails).hint_text(tr("e.g. me@example.com, colleague@example.com")).desired_width(300.0));
+                    edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Email Addresses")));
                 });
             });
+            let variable = crawlcraft_engine::mail::PASSWORD_VARIABLE;
+            note(ui, Note::Info, &tr_args("A scheduled crawl reads the account's password from the environment variable {0}.", &[variable]), |_| {});
         }
     }
     ui.add_space(8.0);

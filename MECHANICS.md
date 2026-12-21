@@ -615,7 +615,7 @@ and writes one CSV per supported tab, then prints the issues.
       root list, so intranet sites signed by a private authority crawl over HTTPS; JavaScript
       rendering keeps the browser's own trust; Discover, see Certificate checks) and Notifications (a desktop
       notification when a crawl finishes or is stopped while CrawlCraft isn't the window in
-      front, on by default, with a test button; e-mail is disabled) and MCP Server (the read and
+      front, on by default, with a test button; e-mail, see E-mail about a crawl) and MCP Server (the read and
       write folders an AI assistant may use, Downloads unless chosen, the longest reply, and the
       client configuration that starts `crawlcraft-cli mcp` with them, to copy; it warns when the
       CLI isn't next to the app). MCP › Configure opens it; Start and Stop run the window's own
@@ -1714,6 +1714,29 @@ rendering, on internal URLs.
 - Test opens one URL and runs one snippet, saving nothing. Not there yet: a library of the person's own
   snippets, and a visible browser for tests.
 
+## E-mail about a crawl
+
+Settings › Notifications › E-mail, `crawlcraft-cli crawl --email-on-complete` and a scheduled task's
+Notifications page send a summary of a crawl by e-mail (jar for the parts and the names; ours for the
+files and the wording).
+
+- Sent from: no account (default) or the person's own SMTP server: user name (an e-mail address, which
+  is also the sender), password, host, port and encryption, TLS (STARTTLS, default) or SSL (TLS from the
+  start). Port 0 takes the usual one, 587 or 465 (ours; the original leaves it empty). Encryption is
+  always required: a server that offers neither isn't sent the password or the e-mail (ours). The
+  original also signs in to Google or Microsoft accounts; that needs a registered app, not there yet.
+- The addresses go in one field, separated by commas (semicolons and spaces work too); a bad one is named.
+- Email on Crawl Complete (off by default) sends one when a crawl in the window ends, finished or
+  stopped; a test e-mail checks the account.
+- The e-mail says whether the crawl finished or was stopped and lists the crawl's name (the start URL's
+  host), mode, start URL, internal HTML, internal indexable and non-indexable, URLs crawled, the duration
+  and the counts of issues, warnings and opportunities (jar), as plain text and HTML.
+- The settings are kept in `email.json` in the settings folder, which the command line and scheduled
+  crawls read too. The password is never saved: the window keeps it until it quits, and the command
+  line and scheduled crawls read `CRAWLCRAFT_SMTP_PASSWORD` (ours; the original keeps it, encrypted).
+- `--email-on-complete` fails the run when the e-mail can't be sent; a scheduled run records it as a
+  warning in its history.
+
 ## Spelling & Grammar
 
 From the original's settings classes, its texts and its checker's bytecode; the rest is marked.
@@ -2152,7 +2175,8 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
 - Configure Task has the pages General (name, project, description, Auto Compare Crawls, date and time with the
   interval, Enabled), Spider (headless mode, crawler mode, list source, crawl seed, crawl config, auth config),
   APIs (a switch each), Exports with Tabs, Bulk Export and Reports under it, and Notifications. Exports and
-  Notifications are for headless tasks only. Not in ours yet: Auto Compare Crawls, auth configs and e-mail.
+  Notifications are for headless tasks only; their addresses get the e-mail about the crawl. Not in ours yet:
+  Auto Compare Crawls, auth configs, and the exports attached to the e-mail.
 - Scheduling History lists each run's status, task, project, start, end, duration and message ("No reason
   given" for an error without one), newest first, with the counts of crawls, successes, errors and running ones
   and when it was last read. Refresh reads it again; Clear All empties it after asking.

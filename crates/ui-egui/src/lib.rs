@@ -326,6 +326,8 @@ pub struct Shell {
     pub scheduling: scheduling::Scheduling,
     /// The MCP server, while it runs.
     pub mcp: Option<mcp_server::McpServer>,
+    /// The e-mail about the crawl that just ended, while it is being sent.
+    mailing: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     pub updates: updates::Updates,
     pub dashboard: dashboard::Board,
     pub show_about: bool,
@@ -431,6 +433,7 @@ impl Default for Shell {
             multi: None,
             scheduling: scheduling::Scheduling::default(),
             mcp: None,
+            mailing: None,
             updates: updates::Updates::default(),
             dashboard: dashboard::Board::load(),
             show_about: false,
@@ -769,6 +772,29 @@ impl Shell {
             let site = url::Url::parse(&start).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or(start);
             let (title, body) = notify::crawl_ended_text(&site, p.completed, p.remaining() == 0);
             notify::send(title, body, |_| {});
+        }
+        if ended && self.app.email.on_finish && self.app.email.method == crawlcraft_engine::mail::Method::Smtp {
+            let mail = crawlcraft_engine::mail::Summary::of(&mut self.session).mail(i18n::tr);
+            let (settings, password) = (self.app.email.clone(), self.app.smtp_password.clone());
+            let (tx, rx) = std::sync::mpsc::channel();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(settings.send(&password, &settings.to, &mail));
+                ctx.request_repaint();
+            });
+            self.mailing = Some(rx);
+        }
+        if let Some(rx) = &self.mailing {
+            match rx.try_recv() {
+                Ok(sent) => {
+                    if let Err(e) = sent {
+                        self.message = Some((format!("{} {}", i18n::tr("The e-mail about the crawl wasn't sent:"), i18n::tr(&e)), true));
+                    }
+                    self.mailing = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint_after(std::time::Duration::from_millis(500)),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.mailing = None,
+            }
         }
         if ended {
             usage::crawl_ended(self);

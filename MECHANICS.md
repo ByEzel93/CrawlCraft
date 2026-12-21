@@ -332,7 +332,16 @@ and writes one CSV per supported tab, then prints the issues.
   An AI prompt that reads an extractor or a JavaScript extraction follows it when the list changes.
 - Custom Extraction: XPath, CSSPath (optional attribute) or Regex (first group, else the
   whole match); HTML element, inner HTML, text or function value. Up to 10 values per page,
-  one column each ("Name 1", "Name 2"…). The visual extractor is not built.
+  one column each ("Name 1", "Name 2"…). The globe button of an XPath or CSSPath
+  extractor opens the visual extractor.
+- Visual Custom Extraction: a page is opened in a browser without a window, with the user-agent, headers, logins and
+  rendering settings of the crawl, and its picture is shown. A click suggests paths to the element, likeliest first
+  (its id, its class, its other attributes, then its place), and fills the extractor in; Ctrl+click (⌘ on a Mac) opens a
+  link. The page hears of the click, so a notice in the way can be closed, but nothing leads the page away. Rendered HTML
+  and Source HTML show the page as a tree to search and pick from. What the extractor finds is marked, and listed for
+  both. An attribute that was chosen stays while the next element has it. Previous and Next skip Regex and Function
+  Value, which have no element. OK keeps the changes. Unlike the original, nothing is written into the page, and places
+  among siblings are `:nth-of-type`, which finds the element that was clicked where its `:nth-child` finds another.
 - Issue kinds and priorities for the Validation and Mobile filters are
   estimated.
 

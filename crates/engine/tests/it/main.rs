@@ -990,6 +990,55 @@ fn shadow_roots_and_own_iframes_are_read_only_with_their_switches_on() {
     assert_eq!(crawl(false, false).0, ["/light"]);
 }
 
+/// Run with `cargo test -p crawlcraft-engine -- --ignored` where Chrome or Chromium is installed.
+#[test]
+#[ignore = "needs Chrome or Chromium"]
+fn an_element_is_picked_on_a_live_page() {
+    use crawlcraft_core::custom::Extractor;
+    use crawlcraft_engine::visual::{News, Size, Viewer};
+    let base = serve_with(|path| match path {
+        "/" => "<script>location.href='/shop'</script>".into(),
+        "/shop" => r#"<body style="margin:0"><div class="top" style="height:100px"><a href="/next" style="display:block;height:50px">Next</a></div>
+            <script>document.body.append(Object.assign(document.createElement('h1'), {textContent: 'Late'}))</script></body>"#
+            .into(),
+        "/next" => r#"<body onclick="this.append('clicked')"><p>There</p></body>"#.into(),
+        _ => String::new(),
+    });
+    let mut v = Viewer::new(crawlcraft_core::CrawlConfig::default(), Size { width: 600, height: 400, scale: 1.0 }, || {});
+    let until = |v: &Viewer, what: &str, want: &dyn Fn(&News) -> bool| {
+        let end = std::time::Instant::now() + CRAWL_LIMIT;
+        while std::time::Instant::now() < end {
+            match v.news() {
+                Some(n) if want(&n) => return n,
+                Some(News::Failed(e)) => panic!("{what}: {e}"),
+                Some(_) => {}
+                None => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        }
+        panic!("no {what}")
+    };
+    v.open(&format!("{base}/"));
+    let shop = until(&v, "page", &|n| matches!(n, News::Rendered { .. }));
+    assert!(matches!(&shop, News::Rendered { url, html } if url.ends_with("/shop") && html.contains("<h1>Late</h1>")), "where the page leads: {shop:?}");
+    let source = until(&v, "source", &|n| matches!(n, News::Source(_)));
+    assert!(matches!(&source, News::Source(Ok(html)) if html.contains("class=\"top\"") && !html.contains("<h1>")), "{source:?}");
+    v.mark(&Extractor { expr: "//a/@href".into(), ..Extractor::default() });
+    until(&v, "mark", &|n| matches!(n, News::Picture { jpeg, marks } if !jpeg.is_empty() && marks == &[[0.0, 0.0, 600.0, 50.0]]));
+    v.click(20.0, 20.0, false);
+    let picked = until(&v, "pick", &|n| matches!(n, News::Picked(_)));
+    let News::Picked(picked) = picked else { panic!("picked") };
+    assert_eq!(picked.suggestions().xpath[0], "//div[@class='top']//a");
+    v.click(20.0, 20.0, true);
+    let next = until(&v, "link", &|n| matches!(n, News::Rendered { .. }));
+    assert!(matches!(&next, News::Rendered { url, .. } if url.ends_with("/next")), "a plain click stayed, this one followed: {next:?}");
+    v.open("http://127.0.0.1:1/");
+    let end = std::time::Instant::now() + CRAWL_LIMIT;
+    while !matches!(v.news(), Some(News::Failed(_))) {
+        assert!(std::time::Instant::now() < end, "a page that isn't there fails");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn pages_are_saved_as_markdown_of_their_content_area() {
     let base = serve_with(|path| {

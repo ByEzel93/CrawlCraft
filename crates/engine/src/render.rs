@@ -65,7 +65,7 @@ pub struct MeasuredImage {
 /// A browser shared by the crawl's workers; each page gets its own tab.
 #[derive(Debug)]
 pub struct Renderer {
-    browser: Browser,
+    pub(crate) browser: Browser,
     /// The bytes each URL took when it was loaded. Pages share the browser's cache, and a file that
     /// comes from there still belongs to the page's weight.
     sizes: Mutex<HashMap<String, u64>>,
@@ -127,13 +127,6 @@ impl Renderer {
         tab.stop_on(self.cancel.clone());
         let fail = |e: String| format!("JavaScript rendering failed: {e}");
         let mut out = (|| {
-            tab.call("Network.enable", json!({}))?;
-            tab.call("Network.setUserAgentOverride", json!({ "userAgent": config.user_agent }))?;
-            let headers: serde_json::Map<String, Value> =
-                config.http_headers.iter().filter(|(k, _)| !k.trim().is_empty()).map(|(k, v)| (k.trim().to_string(), Value::from(v.as_str()))).collect();
-            if !headers.is_empty() {
-                tab.call("Network.setExtraHTTPHeaders", json!({ "headers": headers }))?;
-            }
             // What the crawl doesn't check isn't loaded either.
             let blocked: Vec<&str> = [
                 (config.check_images, "Image"),
@@ -145,9 +138,8 @@ impl Renderer {
             .iter()
             .filter_map(|(on, kind)| (!on).then_some(*kind))
             .collect();
-            let passwords = if config.auth.allow { config.auth.credentials.as_slice() } else { &[] };
             tab.stay = read.then(Default::default);
-            tab.intercept(&blocked, gate, passwords, config.system.proxy.as_ref())?;
+            introduce(&mut tab, config, &blocked, gate)?;
             let (width, height) = r.window();
             metrics(&mut tab, r, width, height)?;
             if r.touch {
@@ -158,19 +150,7 @@ impl Renderer {
                 tab.call("Log.enable", json!({}))?;
                 let _ = tab.call("Audits.enable", json!({}));
             }
-            tab.call("Page.enable", json!({}))?;
-            for script in config.auth.logins.iter().filter_map(crate::login::storage_script) {
-                tab.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": script }))?;
-            }
-            tab.forget("Page.loadEventFired");
-            let nav = tab.call("Page.navigate", json!({ "url": url }))?;
-            if let Some(e) = nav.field("errorText").as_str().filter(|e| !e.is_empty()) {
-                return Err(e.to_string());
-            }
-            if !tab.wait_for("Page.loadEventFired", timeout)? && !tab.sent_on() {
-                return Err("the page didn't finish loading in time".into());
-            }
-            wait(&mut tab, r.wait, r.ajax_timeout_secs);
+            visit(&mut tab, url, config)?;
             // Let go of from here on, as an action may click a link.
             if let Some(sent_to) = tab.stay.take().and_then(|s| s.sent_to) {
                 return Ok(Rendered { sent_to: Some(sent_to), ..Rendered::default() });
@@ -180,13 +160,7 @@ impl Renderer {
                 let snippets = crate::snippets::extract(&mut tab, content_type, config);
                 return Ok(Rendered { snippets, failed_actions, ..Rendered::default() });
             }
-            let mut html = string(&mut tab, "document.documentElement ? document.documentElement.outerHTML : ''")?;
-            if (r.flatten_shadow_dom || r.flatten_iframes)
-                && let Ok(snapshot) = tab.call("DOMSnapshot.captureSnapshot", json!({ "computedStyles": [] }))
-                && let Some(flat) = crawlcraft_core::flatten::flatten(&snapshot, r.flatten_shadow_dom, r.flatten_iframes)
-            {
-                html = flat;
-            }
+            let html = page_html(&mut tab, r)?;
             let probe = string(&mut tab, PROBE).map(|j| parse_probe(&j)).unwrap_or_default();
             let images = string(&mut tab, IMAGES).ok().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
             if r.screenshots && r.resize_to_content {
@@ -330,14 +304,58 @@ fn metrics(tab: &mut Page, r: &crawlcraft_core::RenderConfig, width: u32, height
     .map(|_| ())
 }
 
-fn string(tab: &mut Page, js: &str) -> Result<String, String> {
+/// Has the tab ask for pages as the crawl does: its user-agent, headers and passwords. Files of the `blocked` kinds, and
+/// those `gate` refuses, aren't loaded.
+pub(crate) fn introduce<'g>(tab: &mut Page<'g>, config: &CrawlConfig, blocked: &[&str], gate: Option<Gate<'g>>) -> Result<(), String> {
+    tab.call("Network.enable", json!({}))?;
+    tab.call("Network.setUserAgentOverride", json!({ "userAgent": config.user_agent }))?;
+    let headers: serde_json::Map<String, Value> =
+        config.http_headers.iter().filter(|(k, _)| !k.trim().is_empty()).map(|(k, v)| (k.trim().to_string(), Value::from(v.as_str()))).collect();
+    if !headers.is_empty() {
+        tab.call("Network.setExtraHTTPHeaders", json!({ "headers": headers }))?;
+    }
+    let passwords = if config.auth.allow { config.auth.credentials.as_slice() } else { &[] };
+    tab.intercept(blocked, gate, passwords, config.system.proxy.as_ref())
+}
+
+/// Goes to `url`, logged in where the person is, and waits as configured.
+pub(crate) fn visit(tab: &mut Page, url: &str, config: &CrawlConfig) -> Result<(), String> {
+    tab.call("Page.enable", json!({}))?;
+    for script in config.auth.logins.iter().filter_map(crate::login::storage_script) {
+        tab.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": script }))?;
+    }
+    tab.forget("Page.loadEventFired");
+    let nav = tab.call("Page.navigate", json!({ "url": url }))?;
+    if let Some(e) = nav.field("errorText").as_str().filter(|e| !e.is_empty()) {
+        return Err(e.to_string());
+    }
+    if !tab.wait_for("Page.loadEventFired", render_timeout(config))? && !tab.sent_on() {
+        return Err("the page didn't finish loading in time".into());
+    }
+    wait(tab, config.render.wait, config.render.ajax_timeout_secs);
+    Ok(())
+}
+
+/// The page as it stands now, with what its shadow roots and iframes hold where the settings want that.
+pub(crate) fn page_html(tab: &mut Page, r: &crawlcraft_core::RenderConfig) -> Result<String, String> {
+    let html = string(tab, "document.documentElement ? document.documentElement.outerHTML : ''")?;
+    if (r.flatten_shadow_dom || r.flatten_iframes)
+        && let Ok(snapshot) = tab.call("DOMSnapshot.captureSnapshot", json!({ "computedStyles": [] }))
+        && let Some(flat) = crawlcraft_core::flatten::flatten(&snapshot, r.flatten_shadow_dom, r.flatten_iframes)
+    {
+        return Ok(flat);
+    }
+    Ok(html)
+}
+
+pub(crate) fn string(tab: &mut Page, js: &str) -> Result<String, String> {
     Ok(tab.evaluate(js)?.as_str().map(str::to_string).unwrap_or_default())
 }
 
 /// How long a page may take: the response timeout, plus the AJAX wait. The wait is held to the
 /// five minutes the UI allows (and [`wait`] keeps to), and the sum saturates, so a profile's huge
 /// value can't wrap or panic.
-fn render_timeout(config: &CrawlConfig) -> Duration {
+pub(crate) fn render_timeout(config: &CrawlConfig) -> Duration {
     let ajax = config.render.ajax_timeout_secs.clamp(0.0, 300.0).ceil() as u64;
     Duration::from_secs(config.response_timeout_secs.max(5).saturating_add(ajax))
 }

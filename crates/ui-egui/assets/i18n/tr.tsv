@@ -4079,3 +4079,22 @@ WARC	WARC
 Hierarchical URL Archive	Klasörlü URL Arşivi
 Keep a copy of every page and file the crawl fetches.	Taramanın getirdiği her sayfanın ve dosyanın bir kopyasını sakla.
 One file with every request and answer as the server sent it, in the format that web archives and their tools share.	Her istek ve sunucunun gönderdiği haliyle her yanıt tek bir dosyada, web arşivlerinin ve araçlarının ortak biçiminde.
+Web Page	Web Sayfası
+Source HTML	Kaynak HTML
+Enter a URL and press Enter	Bir URL yazıp Enter'a bas
+The page can't be shown	Sayfa gösterilemiyor
+Rendered HTML Preview	Oluşturulmuş HTML Önizlemesi
+Source HTML Preview	Kaynak HTML Önizlemesi
+Expression	İfade
+Data	Veri
+The element's attributes	Öğenin öznitelikleri
++ Add Extractor	+ Çıkarıcı Ekle
+Visual Custom Extraction	Görsel Özel Çıkarma
+Enter the address of a page above to begin.	Başlamak için yukarıya bir sayfa adresi yaz.
+Click anything on the page to extract it.	Çıkarmak istediğin şeye sayfada tıkla.
+To open a link of the page, hold Ctrl (⌘ on a Mac) and click it.	Sayfadaki bir bağlantıyı açmak için Ctrl (Mac'te ⌘) basılıyken tıkla.
+The extractor can also be written by hand at the right.	Çıkarıcıyı sağ tarafta elle de yazabilirsin.
+Copy Element	Öğeyi Kopyala
+Choose it on a page	Bir sayfa üzerinde seç
+The page leads on to others without end	Sayfa durmadan başka sayfalara yönlendiriyor
+This isn't an HTML page	Bu bir HTML sayfası değil

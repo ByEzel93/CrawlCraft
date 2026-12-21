@@ -5,6 +5,9 @@ use egui::{RichText, Stroke, TextEdit, Ui, vec2};
 use crate::i18n::{tr, tr_args};
 use crate::pages_dialog::NamedList;
 use crate::theme::Theme;
+use crate::visual_window::{self, VisualExtractor};
+use crate::widgets::{Glyph, icon_button};
+use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, MAX_CUSTOM, SearchIn, SearchMode, extractors_problem, searches_problem};
 
 /// The width of a name field.
@@ -93,7 +96,7 @@ fn kind(ui: &mut Ui, id: usize, s: &mut CustomSearch) {
 }
 
 const SEARCHES: NamedList<CustomSearch> = NamedList { max: MAX_CUSTOM, bad: None, name: |s| &mut s.name, indent: 0.0, delete_all: true };
-const EXTRACTORS: NamedList<Extractor> = NamedList { max: MAX_CUSTOM, bad: None, name: |e| &mut e.name, indent: 0.0, delete_all: true };
+pub(crate) const EXTRACTORS: NamedList<Extractor> = NamedList { max: MAX_CUSTOM, bad: None, name: |e| &mut e.name, indent: 0.0, delete_all: true };
 
 /// Configuration › Custom › Custom Search.
 pub fn searches(ui: &mut Ui, list: &mut Vec<CustomSearch>, row: &mut Option<usize>, bulk: &mut Option<Bulk>, kept: &mut Kept<CustomSearch, Problem>) {
@@ -187,15 +190,18 @@ fn bulk_add(ctx: &egui::Context, list: &mut Vec<CustomSearch>, bulk: &mut Option
 }
 
 /// Configuration › Custom › Custom Extraction.
-pub fn extractors(ui: &mut Ui, list: &mut Vec<Extractor>, row: &mut Option<usize>, kept: &mut Kept<Extractor, Problem>) {
+pub fn extractors(ui: &mut Ui, c: &mut CrawlConfig, row: &mut Option<usize>, kept: &mut Kept<Extractor, Problem>, visual: &mut Option<Box<VisualExtractor>>) {
+    let list = &mut c.extractors;
     if list.is_empty() {
         ui.weak(tr("No Custom Extractors Configured"));
         ui.add_space(6.0);
     }
     let problem = kept.get(list.as_slice(), extractors_problem);
+    let mut pointed = None;
     for (i, e) in list.iter_mut().enumerate() {
         card(ui, i, row, problem, |ui| {
             ui.horizontal(|ui| {
+                ui.set_min_height(Theme::CONTROL_HEIGHT);
                 text(ui, &mut e.name, "Enter name", NAME).on_hover_text(tr("The heading of its column, and the name of its filter."));
                 combo(ui, ("by", i), &mut e.by, &ExtractBy::ALL, ExtractBy::label, 90.0);
                 let (hint, example) = match e.by {
@@ -203,7 +209,11 @@ pub fn extractors(ui: &mut Ui, list: &mut Vec<Extractor>, row: &mut Option<usize
                     ExtractBy::Css => ("Enter CSS Path", "div.price > span"),
                     ExtractBy::Regex => ("Enter Regular Expression", "\"price\":\"(.*?)\""),
                 };
-                text(ui, &mut e.expr, hint, f32::INFINITY).on_hover_text(example);
+                text(ui, &mut e.expr, hint, ui.available_width() - 40.0).on_hover_text(example);
+                let button = ui.add_enabled_ui(visual_window::can_edit(e), |ui| icon_button(ui, Glyph::Globe, &tr("Choose it on a page"))).inner;
+                if button.clicked() {
+                    pointed = Some(i);
+                }
             });
             if e.by != ExtractBy::Regex {
                 ui.horizontal(|ui| {
@@ -217,8 +227,20 @@ pub fn extractors(ui: &mut Ui, list: &mut Vec<Extractor>, row: &mut Option<usize
     }
     EXTRACTORS.buttons(ui, list, row, |ui, list| {
         let new = ui.add_enabled(list.len() < MAX_CUSTOM, egui::Button::new(tr("+ Add"))).clicked();
-        new.then(|| Extractor { name: format!("{} {}", tr("Extractor"), list.len() + 1), ..Extractor::default() })
+        new.then(|| new_extractor(list.len()))
     });
+    if let Some(at) = pointed {
+        *visual = Some(Box::new(VisualExtractor::new(list, at)));
+    }
+    if visual.is_some() {
+        let config = c.clone();
+        visual_window::show(ui.ctx(), &config, visual, &mut c.extractors, row);
+    }
+}
+
+/// An empty extractor to add after `count` others.
+pub(crate) fn new_extractor(count: usize) -> Extractor {
+    Extractor { name: format!("{} {}", tr("Extractor"), count + 1), ..Extractor::default() }
 }
 
 #[cfg(test)]

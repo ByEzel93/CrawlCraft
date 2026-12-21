@@ -44,7 +44,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         Page::UserAgent => user_agent(ui, c),
         Page::HttpHeader => headers(ui, c, &mut st.row),
         Page::CustomSearch => crate::custom_window::searches(ui, &mut c.custom_searches, &mut st.row, &mut st.bulk_search, &mut st.search_problem),
-        Page::CustomExtraction => crate::custom_window::extractors(ui, &mut c.extractors, &mut st.row, &mut st.extractor_problem),
+        Page::CustomExtraction => crate::custom_window::extractors(ui, c, &mut st.row, &mut st.extractor_problem, &mut st.visual),
         Page::AnalyticsApi => crate::google_analytics::page(ui, c, &mut st.analytics),
         Page::SearchConsoleApi => crate::google_search_console::page(ui, c, &mut st.search_console),
         Page::PageSpeedApi => crate::pagespeed::page(ui, c, &mut st.pagespeed),

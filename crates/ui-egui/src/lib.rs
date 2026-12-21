@@ -28,6 +28,7 @@ pub mod google_account;
 pub mod google_analytics;
 pub mod google_search_console;
 pub mod headers_pane;
+mod html_tree;
 pub mod i18n;
 pub mod issue_details;
 pub mod issues_pane;
@@ -78,6 +79,7 @@ pub mod update_window;
 pub mod updates;
 pub mod url_menu;
 pub mod usage;
+mod visual_window;
 pub mod widgets;
 mod word_cloud;
 

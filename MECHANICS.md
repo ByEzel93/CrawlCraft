@@ -1674,6 +1674,23 @@ Making images and speech (requests and default models: jar):
   a folder for each prompt.
 - Gemini has one pace for all its kinds (ours; the original has one for each).
 
+The prompt library (Add from Library; jar for its parts, ours for the file and the limits):
+
+- Each provider comes with presets, listed under System: the sentiment, language and search intent of a
+  page and alt text for images, embeddings where the provider makes them, and for OpenAI smaller
+  embeddings (256 dimensions) and harmful content; for Gemini, embeddings tuned for similarity and for
+  clusters (task prefixes, as Gemini documents them). Their names follow the original's; their prompt
+  texts are ours.
+- A prompt row's save button keeps the prompt, with a name and comments, under User. Those are kept for
+  every provider in `ai_presets.json` in the settings folder (the original keeps a file for each preset);
+  at most 500 (estimated).
+- The window lists Name, Comments and Runs On, with a search over names and comments. Insert (or a double
+  click) adds the picked preset as a new prompt, with a number after its name when that is taken.
+  Duplicate copies a preset into User; Edit changes the name and comments of one there; Delete asks
+  first. Import reads a file of one preset or a list and says how many of how many it took; Export writes
+  the picked preset, or all of the provider's when none is picked. The original also edits a preset's
+  prompt in the library; here a preset is changed by inserting it, changing the prompt and saving it again.
+
 ## Custom JavaScript
 
 Configuration › Custom › Custom JavaScript and the Custom JavaScript tab. Runs only with JavaScript

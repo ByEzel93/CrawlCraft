@@ -32,6 +32,7 @@ mod html_tree;
 pub mod i18n;
 pub mod issue_details;
 pub mod issues_pane;
+mod library;
 mod link_panes;
 pub mod list_mode;
 pub mod login_panes;

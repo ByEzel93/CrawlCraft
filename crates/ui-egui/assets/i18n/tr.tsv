@@ -4155,3 +4155,47 @@ PDF Created	PDF Oluşturulma Tarihi
 PDF Modified	PDF Değiştirilme Tarihi
 PDF Page Count	PDF Sayfa Sayısı
 A PDF has no HTML. Choose Visible Content.	PDF'nin HTML'i yoktur. Görünen İçerik'i seçin.
+Insert	Ekle
+No presets	Ön ayar yok
+No presets match the search.	Aramaya uyan ön ayar yok.
+Comments	Açıklamalar
+Confirm Delete	Silmeyi Onayla
+Delete the preset named '{0}'?	'{0}' adlı ön ayar silinsin mi?
+Create Preset	Ön Ayar Oluştur
+Enter Comments	Açıklama girin
+New prompt	Yeni istem
+JSON Presets	JSON Ön Ayarları
+Import Presets	Ön Ayarları İçe Aktar
+Imported {0} of {1} presets.	{1} ön ayarın {0} tanesi içe aktarıldı.
+Import Presets Failed: {0}	Ön ayarlar içe aktarılamadı: {0}
+Export Presets Failed: {0}	Ön ayarlar dışa aktarılamadı: {0}
+Not a preset JSON format	Ön ayar JSON biçiminde değil
+At most {0} presets	En fazla {0} ön ayar
+At most {0} prompts	En fazla {0} istem
+Copy the selected preset into your own	Seçili ön ayarı kendi ön ayarlarınıza kopyalayın
+Change the name and comments of the selected preset	Seçili ön ayarın adını ve açıklamalarını değiştirin
+Export the selected preset, or all of yours when none is selected	Seçili ön ayarı, seçili yoksa kendi ön ayarlarınızın hepsini dışa aktarın
+Add from Library	Kitaplıktan Ekle
+Add a prompt the program comes with, or one you saved	Programla gelen ya da kaydettiğiniz bir istemi ekleyin
+Save this prompt as a preset	Bu istemi ön ayar olarak kaydedin
+Saved the preset {0}. Add from Library lists it under User.	{0} ön ayarı kaydedildi. Kitaplıktan Ekle onu Kullanıcı altında listeler.
+Save Preset Failed: {0}	Ön ayar kaydedilemedi: {0}
+Sentiment of Page	Sayfanın Duygusu
+The tone of the page's text, in one word	Sayfa metninin tonu, tek kelimeyle
+Language of Page	Sayfanın Dili
+The main language of the page's text, in one word	Sayfa metninin ana dili, tek kelimeyle
+Search Intent of Page	Sayfanın Arama Amacı
+Informational, navigational, commercial or transactional	Bilgi, yönlendirme, ticari ya da işlem amaçlı
+Alt Text for Images	Görseller için Alt Metin
+A short description of each crawled image, to use as its alt text	Taranan her görselin, alt metni olarak kullanılacak kısa bir açıklaması
+Embeddings of Page	Sayfanın Gömmeleri
+The page's text as numbers, for semantic similarity and search	Anlamsal benzerlik ve arama için sayfa metninin sayılarla hali
+Smaller Embeddings of Page	Sayfanın Küçük Gömmeleri
+Fewer numbers for each page: less memory, a little less precise	Her sayfa için daha az sayı: daha az bellek, biraz daha az kesin
+Harmful Content	Zararlı İçerik
+Whether the page's text is harmful or unsafe, and in which way	Sayfa metninin zararlı ya da güvensiz olup olmadığı ve nasıl
+Embeddings of Page for Similarity	Benzerlik için Sayfanın Gömmeleri
+Tuned for finding pages that say the same	Aynı şeyi söyleyen sayfaları bulmaya göre ayarlı
+Embeddings of Page for Clusters	Kümeler için Sayfanın Gömmeleri
+Tuned for grouping pages, as the Content Cluster Diagram does	İçerik Küme Diyagramı'ndaki gibi sayfaları gruplamaya göre ayarlı
+Duplicate Preset	Ön Ayarı Çoğalt

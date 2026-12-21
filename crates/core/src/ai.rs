@@ -682,6 +682,81 @@ impl AiConfig {
     }
 }
 
+/// The presets a provider comes with: (name, comments, prompt). Their prompts are our own words.
+pub fn system_presets(p: Provider) -> Vec<(&'static str, &'static str, Prompt)> {
+    let text = |name: &str, content: Content, ask: &str| {
+        let mut x = Prompt::new(name.into(), p);
+        x.run_on(content);
+        x.text = ask.into();
+        x
+    };
+    let kind = |name: &str, k: Kind, prefix: &str, query: &str| {
+        let mut x = Prompt::new(name.into(), p);
+        x.set(p, k);
+        (x.text, x.query.prefix) = (prefix.into(), query.into());
+        x
+    };
+    let mut list = vec![
+        (
+            "Sentiment of Page",
+            "The tone of the page's text, in one word",
+            text("Sentiment of Page", Content::Html, "In one word, is the tone of this text positive, negative or neutral?"),
+        ),
+        (
+            "Language of Page",
+            "The main language of the page's text, in one word",
+            text("Language of Page", Content::Html, "Which language is most of this text written in? Answer with its English name only."),
+        ),
+        (
+            "Search Intent of Page",
+            "Informational, navigational, commercial or transactional",
+            text(
+                "Search Intent of Page",
+                Content::Html,
+                "What does someone who lands on this page most likely want? Answer with one word: informational, navigational, commercial or transactional.",
+            ),
+        ),
+        (
+            "Alt Text for Images",
+            "A short description of each crawled image, to use as its alt text",
+            text(
+                "Alt Text for Images",
+                Content::Image,
+                "Describe this image in one plain sentence of at most 20 words, as its alt text would. Answer with the sentence only.",
+            ),
+        ),
+    ];
+    if p.kinds().contains(&Kind::Embeddings) {
+        let query = if p == Provider::Ollama { "Represent this sentence for searching relevant passages: " } else { "" };
+        list.push((
+            "Embeddings of Page",
+            "The page's text as numbers, for semantic similarity and search",
+            kind("Embeddings of Page", Kind::Embeddings, "", query),
+        ));
+    }
+    if p == Provider::OpenAi {
+        let mut small = kind("Smaller Embeddings of Page", Kind::Embeddings, "", "");
+        small.extra.push(Extra { name: "dimensions".into(), value: "256".into(), text: false });
+        list.push(("Smaller Embeddings of Page", "Fewer numbers for each page: less memory, a little less precise", small));
+        list.push(("Harmful Content", "Whether the page's text is harmful or unsafe, and in which way", kind("Harmful Content", Kind::Moderation, "", "")));
+    }
+    if p == Provider::Gemini {
+        let task = |t: &str| format!("task: {t} | query: ");
+        let search = task("search result");
+        list.push((
+            "Embeddings of Page for Similarity",
+            "Tuned for finding pages that say the same",
+            kind("Embeddings of Page for Similarity", Kind::Embeddings, &task("sentence similarity"), &search),
+        ));
+        list.push((
+            "Embeddings of Page for Clusters",
+            "Tuned for grouping pages, as the Content Cluster Diagram does",
+            kind("Embeddings of Page for Clusters", Kind::Embeddings, &task("clustering"), &search),
+        ));
+    }
+    list
+}
+
 /// Most prompts in all: each is a column.
 pub const MAX_PROMPTS: usize = 100;
 
@@ -792,6 +867,19 @@ pub fn status(answers: &Answers, names: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_system_preset_can_be_used_as_it_is() {
+        for p in Provider::ALL {
+            let presets = system_presets(p);
+            assert!(!presets.is_empty());
+            for (name, _, x) in presets {
+                let c = crate::CrawlConfig { ai: AiConfig { prompts: vec![x.clone()], ..AiConfig::default() }, ..crate::CrawlConfig::default() };
+                assert_eq!(problem(&c), None, "{p:?} {name}");
+                assert_eq!(x.provider, p);
+            }
+        }
+    }
+
     use super::*;
 
     fn page() -> PageRecord {

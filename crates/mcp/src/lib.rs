@@ -234,15 +234,16 @@ impl Tools for Crawler {
             tool(
                 "crawl_library",
                 "Use a crawl library folder",
-                "A crawl library is a folder of saved crawls with an index (the CrawlCraft window keeps one; Settings › Storage Mode shows where). `list` shows its crawls; `save` saves the current crawl under `id` (a new id when left out); `open` replaces the results with crawl `id` (fails while a crawl is running: stop it first); `rename`, `keep`, `unkeep` and `delete` change crawl `id`, `duplicate` copies it and `export` writes it to the file `path`; `purge` deletes the crawls last saved more than `days` days ago, except those kept. Crawls can be in projects: `projects` lists them, `new_project` makes `project` (with crawl `id` in it, when given), `move` puts crawl `id` in `project` (in none when left out), `rename_project` calls `project` `name`, `keep_project` and `unkeep_project` do for its crawls what `keep` does for one, and `delete_project` deletes it with its crawls. The folder must be inside the allowed folders.",
+                "A crawl library is a folder of saved crawls with an index (the CrawlCraft window keeps one; Settings › Storage Mode shows where). `list` shows its crawls; `pause` asks a crawl that runs without a window (status Running) to save itself and pause; it is done once `list` says Paused, and `open` with `crawl_resume` goes on with it; `save` saves the current crawl under `id` (a new id when left out); `open` replaces the results with crawl `id` (fails while a crawl is running: stop it first); `rename`, `keep`, `unkeep` and `delete` change crawl `id`, `duplicate` copies it and `export` writes it to the file `path`; `purge` deletes the crawls last saved more than `days` days ago, except those kept. Crawls can be in projects: `projects` lists them, `new_project` makes `project` (with crawl `id` in it, when given), `move` puts crawl `id` in `project` (in none when left out), `rename_project` calls `project` `name`, `keep_project` and `unkeep_project` do for its crawls what `keep` does for one, and `delete_project` deletes it with its crawls. The folder must be inside the allowed folders.",
                 object(
                     json!({
-                        "action": {"type": "string", "enum": ["list", "save", "open", "rename", "keep", "unkeep", "delete", "duplicate", "export", "purge", "projects", "new_project", "move", "rename_project", "keep_project", "unkeep_project", "delete_project"], "description": "What to do."},
+                        "action": {"type": "string", "enum": ["list", "save", "open", "pause", "rename", "keep", "unkeep", "delete", "duplicate", "export", "purge", "projects", "new_project", "move", "rename_project", "keep_project", "unkeep_project", "delete_project"], "description": "What to do."},
                         "folder": string("The library folder."),
                         "id": string("The crawl's id, as `list` shows it."),
                         "name": string("The new name, for `rename` and `rename_project`."),
                         "project": string("The project's name."),
                         "path": string("The file to write, for `export`."),
+                        "actions": {"type": "boolean", "description": "For `pause`: also write the exports and send the e-mail of its task. Its export folder must be inside the allowed folders."},
                         "days": {"type": "integer", "minimum": 1, "description": "The age in days, for `purge`."}
                     }),
                     &["action", "folder"],
@@ -728,6 +729,14 @@ impl Crawler {
                         Ok(json!({"id": id, "result": msg}))
                     }
                     "open" => command(&mut self.session, Command::LibraryOpen { dir, id: id()? }),
+                    "pause" => {
+                        let (id, actions) = (id()?, args.get("actions").and_then(Value::as_bool).unwrap_or(false));
+                        // The run writes them, but because an agent asked.
+                        if let Some(to) = crawlcraft_engine::headless::exports_to(&dir, &id).filter(|_| actions) {
+                            self.roots.check(&to, Access::Write).map_err(|e| format!("Its exports can't be written now: {e}"))?;
+                        }
+                        command(&mut self.session, Command::LibraryPause { dir, id, actions })
+                    }
                     "rename" => command(&mut self.session, Command::LibraryRename { dir, id: id()?, name: name()? }),
                     "duplicate" => command(&mut self.session, Command::LibraryDuplicate { dir, id: id()? }),
                     "export" => {

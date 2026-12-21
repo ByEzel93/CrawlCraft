@@ -248,6 +248,8 @@ enum Action {
     OpenNew(String),
     Duplicate(String),
     Export(String, String),
+    Pause(String),
+    Resume(String),
     Lock(Vec<Key>, bool),
     Move(Vec<String>, Option<String>),
     Ask(Ask),
@@ -257,10 +259,24 @@ enum Action {
 struct Picked<'a> {
     rows: Vec<&'a Row>,
     projects: &'a BTreeMap<String, Project>,
-    /// The crawl shown while it runs: it can't be deleted.
-    running: Option<&'a str>,
+    now: Now<'a>,
+}
+
+/// What the window and the headless crawls are doing.
+#[derive(Clone, Copy, Default)]
+struct Now<'a> {
     /// A crawl can be opened in place of the one shown.
     idle: bool,
+    /// The library crawl shown, and whether it is being crawled: then it can't be deleted.
+    shown: Option<&'a str>,
+    crawling: bool,
+    /// A headless crawl is being paused or resumed.
+    waiting: bool,
+}
+
+/// Whether a row is a crawl that runs without a window: until it pauses there is little to do with it.
+fn is_running(row: &Row) -> bool {
+    row.crawl.as_ref().is_some_and(|e| e.status == Status::Running)
 }
 
 impl Picked<'_> {
@@ -282,18 +298,32 @@ impl Picked<'_> {
 
     fn deletable(&self) -> bool {
         let holds_running = |r: &Row| match &r.key {
-            Key::Crawl(id) => Some(id.as_str()) == self.running,
+            Key::Crawl(id) => Some(id.as_str()) == self.now.shown.filter(|_| self.now.crawling) || is_running(r),
             Key::Project(_) => false,
         };
         !self.rows.is_empty() && !self.rows.iter().any(|r| holds_running(r))
     }
 
     fn open(&self) -> Option<Action> {
-        self.crawl().filter(|_| self.idle).map(|(id, _)| Action::Open(id.into()))
+        self.crawl().filter(|(_, e)| self.now.idle && e.status != Status::Running).map(|(id, _)| Action::Open(id.into()))
+    }
+
+    /// Pausing the headless crawl selected while it runs, or going on with it once it is paused.
+    /// One shown here is resumed here.
+    fn pause_or_resume(&self) -> Option<(&'static str, Action)> {
+        let (id, e) = self.crawl().filter(|(id, e)| e.headless && self.now.shown != Some(id))?;
+        match e.status {
+            Status::Running => Some(("Pause Headless Crawl", Action::Pause(id.into()))),
+            Status::Paused => Some(("Resume Headless Crawl", Action::Resume(id.into()))),
+            _ => None,
+        }
     }
 
     fn rename(&self) -> Option<Action> {
         let [row] = self.rows.as_slice() else { return None };
+        if is_running(row) {
+            return None;
+        }
         Some(Action::Ask(Ask::Rename(row.key.clone(), row.name.clone())))
     }
 
@@ -307,6 +337,7 @@ pub fn show(shell: &mut Shell, ctx: &Context) {
         return;
     }
     let mut open = true;
+    crate::crawls::look_again(shell, ctx);
     let list = listed();
     let mut window = std::mem::take(&mut shell.library.window);
     window.forget(|k| match k {
@@ -323,12 +354,16 @@ pub fn show(shell: &mut Shell, ctx: &Context) {
         ui.add_space(3.0);
         let under = 2.0 * Theme::CONTROL_HEIGHT + 24.0;
         let height = (ui.available_height() - under).max(120.0);
-        let idle = crate::crawls::may_open(shell);
-        let running = shell.library.id.as_deref().filter(|_| shell.state() == SpiderState::Active);
-        let shown = ui.allocate_ui(vec2(ui.available_width(), height), |ui| table(ui, &mut window, &list, (idle, running))).inner;
+        let now = Now {
+            idle: crate::crawls::may_open(shell),
+            shown: shell.library.id.as_deref(),
+            crawling: shell.state() == SpiderState::Active,
+            waiting: crate::crawls::is_waiting(shell),
+        };
+        let shown = ui.allocate_ui(vec2(ui.available_width(), height), |ui| table(ui, &mut window, &list, now)).inner;
         action = shown.1;
         totals(ui, &shown.0, &list);
-        let picked = picked(&window, &shown.0, &list, (idle, running));
+        let picked = picked(&window, &shown.0, &list, now);
         action = action.take().or(buttons(ui, &picked));
     });
     window.open = open;
@@ -339,8 +374,8 @@ pub fn show(shell: &mut Shell, ctx: &Context) {
 }
 
 /// The rows selected, of those shown.
-fn picked<'a>(window: &CrawlsWindow, rows: &'a [Row], list: &'a Listing, (idle, running): (bool, Option<&'a str>)) -> Picked<'a> {
-    Picked { rows: rows.iter().filter(|r| window.selection.contains(&r.key)).collect(), projects: &list.projects, running, idle }
+fn picked<'a>(window: &CrawlsWindow, rows: &'a [Row], list: &'a Listing, now: Now<'a>) -> Picked<'a> {
+    Picked { rows: rows.iter().filter(|r| window.selection.contains(&r.key)).collect(), projects: &list.projects, now }
 }
 
 /// The two bars over the table: folding, reading again and the search, then the filters.
@@ -393,7 +428,7 @@ fn choice<T: Copy + PartialEq>(ui: &mut Ui, label: &str, options: &[(&str, Optio
 }
 
 /// The tree, its keys and its row menu. Returns the rows shown and what was asked for.
-fn table(ui: &mut Ui, window: &mut CrawlsWindow, list: &Listing, state: (bool, Option<&str>)) -> (Vec<Row>, Option<Action>) {
+fn table(ui: &mut Ui, window: &mut CrawlsWindow, list: &Listing, state: Now<'_>) -> (Vec<Row>, Option<Action>) {
     window.table.ensure(&COLUMNS.map(|c| c.1));
     window.table.open_sorted(Some((MODIFIED, false)));
     window.table.drags = true;
@@ -491,7 +526,7 @@ fn keys(ui: &Ui, picked: &Picked<'_>) -> Option<Action> {
 /// A click on a row's lock box.
 fn lock_click(rows: &[Row], ev: &crate::widgets::TableEvents) -> Option<Action> {
     let row = ev.clicked_row.filter(|_| ev.clicked_col == Some(LOCKED)).and_then(|r| rows.get(r))?;
-    (!row.by_project).then(|| Action::Lock(vec![row.key.clone()], !row.locked))
+    (!row.by_project && !is_running(row)).then(|| Action::Lock(vec![row.key.clone()], !row.locked))
 }
 
 /// Crawls dropped on a row go in its project: the project itself, or the one the crawl there is in.
@@ -506,6 +541,9 @@ fn dropped(rows: &[Row], picked: &Picked<'_>, drop: Option<(usize, usize)>) -> O
     // A row dragged from outside the selection goes alone.
     let ids = picked.crawls();
     let ids = if ids.contains(id) { ids } else { vec![id.clone()] };
+    if rows.iter().any(|r| matches!(&r.key, Key::Crawl(i) if ids.contains(i)) && is_running(r)) {
+        return None;
+    }
     let moves = rows.iter().any(|r| matches!(&r.key, Key::Crawl(i) if ids.contains(i)) && r.crawl.as_ref().is_some_and(|e| e.project != project));
     moves.then_some(Action::Move(ids, project))
 }
@@ -525,15 +563,21 @@ fn menu(ui: &mut Ui, picked: &Picked<'_>, text: &dyn Fn() -> String) -> Option<A
     let crawls = picked.crawls();
     let only_crawls = crawls.len() == picked.rows.len();
     let one = picked.crawl();
+    let still = !picked.rows.iter().any(|r| is_running(r));
     if let Some((id, e)) = one {
         item(ui, out, "Open", picked.open());
-        item(ui, out, "Open in New Window...", Some(Action::OpenNew(id.into())));
+        let saved = |action: Action| still.then_some(action);
+        item(ui, out, "Open in New Window...", saved(Action::OpenNew(id.into())));
         item(ui, out, "Rename", picked.rename());
-        item(ui, out, "Duplicate Crawl", Some(Action::Duplicate(id.into())));
-        item(ui, out, "Export", Some(Action::Export(id.into(), e.name.clone())));
+        item(ui, out, "Duplicate Crawl", saved(Action::Duplicate(id.into())));
+        item(ui, out, "Export", saved(Action::Export(id.into(), e.name.clone())));
         if ui.button(tr("Copy Crawl Id")).clicked() {
             ui.ctx().copy_text(id.into());
             ui.close();
+        }
+        if let Some((label, action)) = picked.pause_or_resume() {
+            ui.separator();
+            item(ui, out, label, (!picked.now.waiting).then_some(action));
         }
         ui.separator();
     } else if !only_crawls {
@@ -544,7 +588,7 @@ fn menu(ui: &mut Ui, picked: &Picked<'_>, text: &dyn Fn() -> String) -> Option<A
         ui.separator();
     }
     if only_crawls {
-        ui.add_enabled_ui(!picked.projects.is_empty(), |ui| {
+        ui.add_enabled_ui(still && !picked.projects.is_empty(), |ui| {
             ui.menu_button(tr("Move to Project"), |ui| {
                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                     for name in picked.projects.keys() {
@@ -557,18 +601,18 @@ fn menu(ui: &mut Ui, picked: &Picked<'_>, text: &dyn Fn() -> String) -> Option<A
                 });
             });
         });
-        item(ui, out, "Move to New Project...", Some(Action::Ask(Ask::NewProject(crawls.clone(), String::new()))));
+        item(ui, out, "Move to New Project...", still.then(|| Action::Ask(Ask::NewProject(crawls.clone(), String::new()))));
         ui.separator();
     }
     let own: Vec<&&Row> = picked.rows.iter().filter(|r| !r.by_project).collect();
-    let lock = |on: bool| own.iter().any(|r| r.locked != on).then(|| Action::Lock(own.iter().map(|r| r.key.clone()).collect(), on));
+    let lock = |on: bool| (still && own.iter().any(|r| r.locked != on)).then(|| Action::Lock(own.iter().map(|r| r.key.clone()).collect(), on));
     item(ui, out, "Lock", lock(true));
     item(ui, out, "Unlock", lock(false));
     if only_crawls {
         ui.separator();
         item(ui, out, "Delete", picked.delete());
         if picked.rows.iter().any(|r| r.crawl.as_ref().is_some_and(|e| e.project.is_some())) {
-            item(ui, out, "Remove from Project", Some(Action::Move(crawls, None)));
+            item(ui, out, "Remove from Project", still.then_some(Action::Move(crawls, None)));
         }
         if picked.rows.len() == 2 {
             ui.separator();
@@ -647,6 +691,8 @@ fn act(shell: &mut Shell, action: Action) {
                 run(shell, |dir| Command::LibraryExport { dir, id, to });
             }
         }
+        Action::Pause(id) => crate::crawls::ask_pause(shell, id),
+        Action::Resume(id) => crate::crawls::resume_headless(shell, id),
         Action::Lock(keys, keep) => {
             for key in keys {
                 run(shell, |dir| match key {
@@ -739,7 +785,7 @@ mod tests {
     fn a_dropped_crawl_goes_where_the_row_under_it_is() {
         let (list, mut w) = (library(), window());
         let rows = rows(&list, &w);
-        let to = |w: &CrawlsWindow, from, to| match dropped(&rows, &picked(w, &rows, &list, (true, None)), Some((from, to))) {
+        let to = |w: &CrawlsWindow, from, to| match dropped(&rows, &picked(w, &rows, &list, Now::default()), Some((from, to))) {
             Some(Action::Move(ids, project)) => Some((ids, project)),
             _ => None,
         };
@@ -749,6 +795,26 @@ mod tests {
         assert_eq!(to(&w, 0, 5), None, "projects don't go in projects");
         w.selection = [Key::Crawl("2".into()), Key::Crawl("4".into())].into();
         assert_eq!(to(&w, 4, 5), Some((vec!["4".into(), "2".into()], Some("Empty".into()))), "the selection goes together");
+    }
+
+    #[test]
+    fn a_headless_crawl_is_paused_while_it_runs_and_resumed_after() {
+        let mut list = library();
+        for (i, status) in [(1, Status::Running), (2, Status::Paused)] {
+            let (_, e) = &mut list.crawls[i];
+            (e.status, e.headless) = (status, true);
+        }
+        let mut w = window();
+        let rows = rows(&list, &w);
+        let mut offered = |id: &str, now: Now<'_>| {
+            w.selection = [Key::Crawl(id.into())].into();
+            let p = picked(&w, &rows, &list, Now { idle: true, ..now });
+            (p.pause_or_resume().map(|(label, _)| label), p.open().is_some(), p.deletable())
+        };
+        assert_eq!(offered("2", Now::default()), (Some("Pause Headless Crawl"), false, false));
+        assert_eq!(offered("3", Now::default()), (Some("Resume Headless Crawl"), true, true));
+        assert_eq!(offered("3", Now { shown: Some("3"), ..Now::default() }).0, None, "the one shown is resumed in the window");
+        assert_eq!(offered("1", Now::default()), (None, true, true));
     }
 
     #[test]

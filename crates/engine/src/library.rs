@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
+use crate::headless;
 use crate::saved::EXTENSION;
 use crate::session::{CrawlMode, Session, SpiderState, replace_file};
 
@@ -61,6 +62,8 @@ pub fn default_folder() -> Option<PathBuf> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
+    /// Being crawled without a window now. Never saved: the run itself says so.
+    Running,
     Paused,
     /// Ended before every URL found was crawled.
     Interrupted,
@@ -72,10 +75,11 @@ pub enum Status {
 }
 
 impl Status {
-    pub const ALL: [Status; 4] = [Status::Paused, Status::Interrupted, Status::Finished, Status::Unknown];
+    pub const ALL: [Status; 5] = [Status::Running, Status::Paused, Status::Interrupted, Status::Finished, Status::Unknown];
 
     pub fn label(self) -> &'static str {
         match self {
+            Status::Running => "Running",
             Status::Paused => "Paused",
             Status::Interrupted => "Interrupted",
             Status::Finished => "Finished",
@@ -193,15 +197,22 @@ pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty() && !id.starts_with('.') && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// The crawls in the library, newest first. A crawl whose file is gone is left out.
+/// The crawls in the library, newest first, with those being crawled without a window. A crawl
+/// whose file is gone is left out.
 pub fn list(dir: &Path) -> Vec<(String, Entry)> {
-    let mut v: Vec<(String, Entry)> = read_index(dir).unwrap_or_default().into_iter().filter(|(id, _)| file(dir, id).is_file()).collect();
+    let mut index: Index = read_index(dir).unwrap_or_default().into_iter().filter(|(id, _)| file(dir, id).is_file()).collect();
+    for (id, now) in headless::all_running(dir) {
+        // A crawl that was resumed keeps the name and place it was given.
+        let entry = index.entry(id).or_insert_with(|| now.clone());
+        (entry.status, entry.urls, entry.percent) = (Status::Running, now.urls, now.percent);
+    }
+    let mut v: Vec<(String, Entry)> = index.into_iter().collect();
     v.sort_by(|a, b| b.1.saved_at.cmp(&a.1.saved_at).then(b.0.cmp(&a.0)));
     v
 }
 
-/// What the index says about crawl `id`.
-pub(crate) fn entry(dir: &Path, id: &str) -> Option<Entry> {
+/// What the index says about crawl `id`: how it was last saved.
+pub fn entry(dir: &Path, id: &str) -> Option<Entry> {
     read_index(dir).ok()?.remove(id)
 }
 
@@ -222,6 +233,25 @@ fn default_name(start: Option<&str>) -> String {
 }
 
 impl Entry {
+    /// A crawl that begins now, without a window: from `start` (the file of a list) and in `project`.
+    pub(crate) fn started(start: &str, mode: CrawlMode, project: &str) -> Entry {
+        let start = (mode == CrawlMode::Spider).then(|| start.trim().to_string());
+        Entry {
+            name: default_name(start.as_deref()),
+            start,
+            mode,
+            saved_at: chrono::Local::now().format(DATE).to_string(),
+            urls: 0,
+            bytes: 0,
+            keep: false,
+            project: Some(project.trim().to_string()).filter(|p| !p.is_empty()),
+            status: Status::Running,
+            percent: None,
+            version: Some(env!("CARGO_PKG_VERSION").into()),
+            headless: true,
+        }
+    }
+
     /// Whether somebody gave the crawl a name, rather than it having the one it was first saved with.
     pub(crate) fn is_named(&self) -> bool {
         self.name != default_name(self.start.as_deref())
@@ -347,6 +377,7 @@ pub fn rename_project(dir: &Path, from: &str, to: &str) -> Result<(), String> {
         if projects.contains_key(&to) {
             return Err(project_exists(&to));
         }
+        project_still(dir, from)?;
         let project = projects.remove(from).ok_or_else(|| no_project(from))?;
         projects.insert(to.clone(), project);
         index.values_mut().filter(|e| e.project.as_deref() == Some(from)).for_each(|e| e.project = Some(to.clone()));
@@ -377,6 +408,9 @@ pub fn delete_project(dir: &Path, name: &str, except: Option<&str>) -> Result<us
         projects.remove(name).ok_or_else(|| no_project(name))?;
         let inside = |(id, e): (&String, &Entry)| (e.project.as_deref() == Some(name) && Some(id.as_str()) != except).then(|| id.clone());
         let ids: Vec<String> = index.iter().filter_map(inside).collect();
+        // Before anything goes, so the project isn't left half deleted.
+        ids.iter().try_for_each(|id| still(dir, id))?;
+        project_still(dir, name)?;
         ids.iter().try_for_each(|id| remove(dir, index, id))?;
         Ok(ids.len())
     })
@@ -389,7 +423,7 @@ fn put(index: &mut Index, ids: &[String], project: Option<&str>) -> Result<(), S
     Ok(())
 }
 
-fn no_crawl(id: &str) -> String {
+pub(crate) fn no_crawl(id: &str) -> String {
     format!("There is no crawl `{id}` in the library")
 }
 
@@ -414,8 +448,20 @@ pub fn delete(dir: &Path, id: &str) -> Result<(), String> {
     change_index(dir, |index| remove(dir, index, id))
 }
 
+/// Fails while crawl `id` is being crawled without a window.
+pub(crate) fn still(dir: &Path, id: &str) -> Result<(), String> {
+    if headless::running(dir, id) { Err("This crawl is running without a window. Pause it first, in File › Crawls".into()) } else { Ok(()) }
+}
+
+/// Fails while a crawl of project `name` is being crawled without a window, also one never saved yet:
+/// it would make the project again when it is saved.
+fn project_still(dir: &Path, name: &str) -> Result<(), String> {
+    headless::all_running(dir).iter().filter(|(_, e)| e.project.as_deref() == Some(name)).try_for_each(|(id, _)| still(dir, id))
+}
+
 /// Takes crawl `id` out of the index and deletes its file and its marker.
 fn remove(dir: &Path, index: &mut Index, id: &str) -> Result<(), String> {
+    still(dir, id)?;
     let path = file(dir, id);
     if index.remove(id).is_none() && !path.exists() {
         return Err(no_crawl(id));
@@ -425,6 +471,7 @@ fn remove(dir: &Path, index: &mut Index, id: &str) -> Result<(), String> {
         _ => {
             // An empty file nothing reads: one left behind does no harm.
             let _ = std::fs::remove_file(open_marker(dir, id));
+            headless::forget(dir, id);
             Ok(())
         }
     }
@@ -438,7 +485,7 @@ pub fn purge(dir: &Path, days: u32, except: Option<&str>, now: chrono::NaiveDate
     let locked = |e: &Entry| e.keep || e.project.as_ref().and_then(|p| projects.get(p)).is_some_and(|p| p.keep);
     let old: Vec<String> = read_index(dir)?
         .into_iter()
-        .filter(|(id, e)| !locked(e) && Some(id.as_str()) != except)
+        .filter(|(id, e)| !locked(e) && Some(id.as_str()) != except && !headless::running(dir, id))
         .filter(|(_, e)| chrono::NaiveDateTime::parse_from_str(&e.saved_at, DATE).is_ok_and(|t| t < cutoff))
         .map(|(id, _)| id)
         .collect();
@@ -473,10 +520,8 @@ pub fn hold_open(dir: &Path, id: &str) -> Option<OpenHold> {
 }
 
 /// The marker of crawl `id` locked for the caller alone, or `None` while a window shows the crawl.
-fn try_exclusive(dir: &Path, id: &str) -> Option<std::fs::File> {
-    let file = std::fs::File::create(open_marker(dir, id)).ok()?;
-    file.try_lock().ok()?;
-    Some(file)
+pub(crate) fn try_exclusive(dir: &Path, id: &str) -> Option<std::fs::File> {
+    headless::take(&open_marker(dir, id))
 }
 
 #[cfg(test)]

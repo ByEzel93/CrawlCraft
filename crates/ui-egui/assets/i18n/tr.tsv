@@ -4056,7 +4056,6 @@ Who is sent an e-mail when a headless crawl is done.	Bir arka plan taraması bit
 Who is sent the e-mail, with commas between them.	E-postanın gönderileceği kişiler, aralarında virgülle.
 Without a folder nothing is exported; the crawl is only saved in the crawl library.	Klasör yoksa hiçbir şey dışa aktarılmaz; tarama yalnızca tarama kitaplığına kaydedilir.
 {0} has started in a new window.	{0} yeni bir pencerede başladı.
-{0} has started running in the background. Its crawl goes in the crawl library.	{0} arka planda çalışmaya başladı. Taraması tarama kitaplığına gider.
 Duplicate Task	Görevi Çoğalt
 Hour	Saat
 Minute	Dakika
@@ -4245,3 +4244,20 @@ These scheduled tasks can't be read. Delete them? They are taken out of the syst
 Delete Invalid Tasks	Geçersiz Görevleri Sil
 {0} is running. It can be changed once it is done.	{0} çalışıyor. Bitince değiştirilebilir.
 The task ended unexpectedly	Görev beklenmedik şekilde sonlandı
+Pause Headless Crawl	Arka Plan Taramasını Duraklat
+Resume Headless Crawl	Arka Plan Taramasını Sürdür
+Pausing the crawl...	Tarama duraklatılıyor...
+Resuming the crawl...	Tarama sürdürülüyor...
+The crawl is paused.	Tarama duraklatıldı.
+The crawl goes on in the background.	Tarama arka planda sürüyor.
+The crawl is still saving or exporting. It is paused once that is done.	Tarama hâlâ kaydediliyor ya da dışa aktarılıyor. Bitince duraklamış olur.
+The crawl was done before it could be paused.	Tarama duraklatılamadan bitti.
+The crawl ended without being saved. An earlier save of it is still there, if it had one.	Tarama kaydedilmeden sona erdi. Daha önce kaydedildiyse o kayıt duruyor.
+The crawl didn't answer. It may be saving or exporting, which can't be paused.	Tarama yanıt vermedi. Kaydediyor ya da dışa aktarıyor olabilir; bunlar duraklatılamaz.
+The crawl couldn't be resumed:	Tarama sürdürülemedi:
+The crawl didn't start again in time.	Tarama zamanında yeniden başlamadı.
+This crawl has exports or an e-mail to make when it is done. Make them now, from what was crawled so far? The crawl can be resumed either way.	Bu taramanın bitince yapılacak dışa aktarmaları ya da e-postası var. Şimdiye kadar taranandan şimdi yapılsın mı? Tarama her iki durumda da sürdürülebilir.
+{0} has started running in the background. It can be paused and resumed in File › Crawls.	{0} arka planda çalışmaya başladı. Dosya › Taramalar'dan duraklatılıp sürdürülebilir.
+Paused on request, so nothing was exported or e-mailed. File › Crawls can resume the crawl	İstek üzerine duraklatıldı; dışa aktarma ve e-posta yapılmadı. Dosya › Taramalar'dan sürdürülebilir
+Paused on request. What could be exported or e-mailed has what was crawled so far. File › Crawls can resume the crawl	İstek üzerine duraklatıldı. Dışa aktarılabilen ve e-postayla gönderilebilenler şimdiye kadar tarananları içerir. Dosya › Taramalar'dan sürdürülebilir
+This crawl is running without a window. Pause it first, in File › Crawls	Bu tarama arka planda çalışıyor. Önce Dosya › Taramalar'dan duraklatın

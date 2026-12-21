@@ -46,7 +46,7 @@ fn folder() -> Result<PathBuf, String> {
 
 /// The program the system's scheduler starts. An AppImage runs from a folder that is gone once it
 /// quits, so the AppImage itself is started.
-fn program() -> Result<PathBuf, String> {
+pub(crate) fn program() -> Result<PathBuf, String> {
     match std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file()) {
         Some(image) => Ok(image),
         None => std::env::current_exe().map_err(|e| format!("Couldn't find CrawlCraft's program: {e}")),
@@ -334,7 +334,7 @@ fn run_now(shell: &mut Shell, task: &Task) {
         Ok(())
     });
     shell.message = Some(match started {
-        Ok(()) if task.headless => (tr_args("{0} has started running in the background. Its crawl goes in the crawl library.", &[&task.name]), false),
+        Ok(()) if task.headless => (tr_args("{0} has started running in the background. It can be paused and resumed in File › Crawls.", &[&task.name]), false),
         Ok(()) => (tr_args("{0} has started in a new window.", &[&task.name]), false),
         Err(why) => (problem(&why), true),
     });
@@ -736,6 +736,7 @@ fn outcome(o: Outcome) -> &'static str {
 fn run_cell(r: &Run, col: usize) -> String {
     let at = |t: &str| NaiveDateTime::parse_from_str(t, schedule::STAMP).ok();
     match col {
+        0 if r.paused => tr("Paused"),
         0 => tr(outcome(r.outcome)),
         1 => r.name.clone(),
         2 => r.project.clone(),
@@ -749,7 +750,7 @@ fn run_cell(r: &Run, col: usize) -> String {
             _ => String::new(),
         },
         _ if r.message.is_empty() && r.outcome == Outcome::Error => tr("No reason given"),
-        _ if r.message == schedule::CUT_SHORT => tr(schedule::CUT_SHORT),
+        _ if [schedule::CUT_SHORT, schedule::PAUSED, schedule::PAUSED_WITH_ACTIONS].contains(&r.message.as_str()) => tr(&r.message),
         _ => r.message.clone(),
     }
 }

@@ -295,6 +295,28 @@ pub fn confirm(ctx: &egui::Context, title: Option<&str>, text: &str) -> Option<b
     answer
 }
 
+/// Asks a question that is answered with Yes or No; `None` until it is.
+pub fn yes_or_no(ctx: &egui::Context, title: &str, text: &str) -> Option<bool> {
+    let mut answer = None;
+    egui::Modal::new(egui::Id::unique(("yes or no", text))).show(ctx, |ui| {
+        ui.set_max_width(420.0);
+        ui.label(egui::RichText::new(title).strong());
+        ui.label(text);
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if primary_button(ui, &crate::i18n::tr("Yes"), true).clicked() {
+                    answer = Some(true);
+                }
+                if ui.add(egui::Button::new(crate::i18n::tr("No")).min_size(vec2(Theme::DIALOG_BUTTON, 0.0))).clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+    });
+    answer
+}
+
 /// A dialog's OK and Cancel buttons, right-aligned with OK last; OK is off unless `ok_enabled`.
 /// Returns `Some(true)` for OK, `Some(false)` for Cancel.
 pub fn ok_cancel(ui: &mut egui::Ui, ok_enabled: bool) -> Option<bool> {

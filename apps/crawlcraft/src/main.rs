@@ -49,6 +49,12 @@ struct Args {
     /// headless one without a window, then exit; another in the window.
     #[arg(long, value_name = "FILE", conflicts_with_all = ["crawl", "list", "open", "file", "library_crawl"])]
     task: Option<PathBuf>,
+    /// Go on with this paused crawl of the crawl library in `--library`, by its id, without a window, then exit.
+    #[arg(long, value_name = "ID", requires = "library", conflicts_with_all = ["crawl", "list", "open", "file", "library_crawl", "task"])]
+    resume_crawl: Option<String>,
+    /// The folder of the crawl library, for `--resume-crawl`.
+    #[arg(long, value_name = "FOLDER", requires = "resume_crawl")]
+    library: Option<PathBuf>,
     /// Interface language for this run (`en`, `tr`), without changing the saved choice.
     #[arg(long)]
     lang: Option<String>,
@@ -183,10 +189,8 @@ impl eframe::App for App {
     }
 }
 
-/// Runs a headless scheduled task and exits with how it went.
-fn run_headless(file: Option<&std::path::Path>) -> ! {
-    let Some(file) = file else { std::process::exit(1) };
-    let run = crawlcraft_engine::schedule::run_headless(file);
+/// Exits with how a run without a window went.
+fn exit_after(run: &crawlcraft_engine::schedule::Run) -> ! {
     let failed = run.outcome == crawlcraft_engine::schedule::Outcome::Error;
     if !run.message.is_empty() {
         eprintln!("{}", run.message);
@@ -199,8 +203,11 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
     let args = Args::parse();
+    if let (Some(id), Some(library)) = (&args.resume_crawl, &args.library) {
+        exit_after(&crawlcraft_engine::schedule::resume_headless(library, id));
+    }
     let task = match args.task.as_deref().map(crawlcraft_engine::schedule::read) {
-        Some(Ok(t)) if t.headless => run_headless(args.task.as_deref()),
+        Some(Ok(t)) if t.headless => exit_after(&crawlcraft_engine::schedule::run_headless(args.task.as_deref().unwrap_or(std::path::Path::new("")))),
         Some(Ok(t)) => Some(t),
         Some(Err(why)) => {
             eprintln!("{why}");

@@ -5,9 +5,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 
-use crawlcraft_engine::library::{self, Entry, Projects};
-use crawlcraft_engine::{Command, SpiderState};
+use crawlcraft_engine::library::{self, Entry, Projects, Status};
+use crawlcraft_engine::{Command, SpiderState, headless};
 use egui::{Context, Ui};
 
 use crate::Shell;
@@ -33,6 +35,10 @@ pub struct Library {
     /// The retention period and folder last applied, so a change applies at once.
     applied: Option<(Option<u32>, Option<PathBuf>)>,
     last_state: Option<SpiderState>,
+    /// The headless crawl that is being paused or resumed.
+    waiting: Option<Waiting>,
+    /// When File › Crawls last looked how far the headless crawls are.
+    looked: Option<Instant>,
     /// Tells other windows' retention purge that the crawl shown is in use: the id and folder it was taken for.
     open_hold: Option<(String, PathBuf, library::OpenHold)>,
 }
@@ -45,6 +51,8 @@ pub enum Ask {
     NewProject(Vec<String>, String),
     /// Whether these are to be deleted.
     Delete(Vec<Key>),
+    /// Whether the exports and e-mail of this headless crawl come when it is paused.
+    PauseActions(String),
 }
 
 /// What the library folder holds.
@@ -90,9 +98,7 @@ pub fn listed() -> Listing {
 
 /// File › Open Recent: the newest library crawls, (id, name and start URL).
 pub fn recent() -> Vec<(String, String)> {
-    listed()
-        .crawls
-        .into_iter()
+    recent_crawls()
         .take(RECENT)
         .map(|(id, e)| {
             let label = match e.start.as_deref() {
@@ -106,7 +112,12 @@ pub fn recent() -> Vec<(String, String)> {
 
 /// The `i`th crawl of [`recent`].
 pub fn recent_id(i: usize) -> Option<String> {
-    listed().crawls.into_iter().nth(i).map(|(id, _)| id)
+    recent_crawls().nth(i).map(|(id, _)| id)
+}
+
+/// The library crawls that can be opened, newest first.
+fn recent_crawls() -> impl Iterator<Item = (String, Entry)> {
+    listed().crawls.into_iter().filter(|(_, e)| e.status != Status::Running)
 }
 
 fn data_generation(shell: &Shell) -> u64 {
@@ -223,6 +234,7 @@ pub fn tick(shell: &mut Shell, ctx: &Context) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
+    wait_for_headless(shell, ctx);
     crate::crawls_window::show(shell, ctx);
     ask_window(shell, ctx);
 }
@@ -263,6 +275,129 @@ pub fn may_open(shell: &Shell) -> bool {
 pub fn open(shell: &mut Shell, id: String) {
     save_if_changed(shell);
     run(shell, |dir| Command::LibraryOpen { dir, id });
+}
+
+/// How long a headless crawl has to take a request to pause.
+const ANSWER: Duration = Duration::from_secs(5);
+/// How long it has to save itself after that, or to start when it is resumed.
+const DONE: Duration = Duration::from_secs(30);
+/// How often it is looked at meanwhile, and how often File › Crawls looks at those that run.
+const LOOK: Duration = Duration::from_millis(250);
+const LOOK_AGAIN: Duration = Duration::from_secs(2);
+
+/// A headless crawl that was asked to pause, or started again.
+struct Waiting {
+    id: String,
+    dir: PathBuf,
+    since: Instant,
+    /// Resuming: what its program says when it ends.
+    resumed: Option<Receiver<Result<(), String>>>,
+}
+
+/// Whether a headless crawl is being paused or resumed, so another has to wait.
+pub fn is_waiting(shell: &Shell) -> bool {
+    shell.library.waiting.is_some()
+}
+
+/// Asks before pausing headless crawl `id` when its task has something to make at the end.
+pub fn ask_pause(shell: &mut Shell, id: String) {
+    let actions = shell.app.library_folder().is_some_and(|dir| headless::has_actions(&dir, &id));
+    if actions {
+        shell.library.ask = Some(Ask::PauseActions(id));
+    } else {
+        pause_headless(shell, id, false);
+    }
+}
+
+fn pause_headless(shell: &mut Shell, id: String, actions: bool) {
+    let asked = id.clone();
+    if run(shell, |dir| Command::LibraryPause { dir, id, actions }) {
+        wait_for(shell, asked, None, "Pausing the crawl...");
+    }
+}
+
+fn wait_for(shell: &mut Shell, id: String, resumed: Option<Receiver<Result<(), String>>>, what: &str) {
+    let Some(dir) = shell.app.library_folder() else { return };
+    shell.library.waiting = Some(Waiting { id, dir, since: Instant::now(), resumed });
+    shell.message = Some((tr(what), false));
+}
+
+/// Goes on with paused headless crawl `id`, again without a window.
+pub fn resume_headless(shell: &mut Shell, id: String) {
+    let Some(dir) = shell.app.library_folder() else { return };
+    let started = crate::scheduling::program().and_then(|program| {
+        std::process::Command::new(&program)
+            .args(["--resume-crawl", &id, "--library"])
+            .arg(&dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Couldn't start {}: {e}", program.display()))
+    });
+    match started {
+        Ok(child) => {
+            let (tell, hear) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let ended = child.wait_with_output();
+                let _ = tell.send(match ended {
+                    Ok(out) if out.status.success() => Ok(()),
+                    Ok(out) => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
+                    Err(e) => Err(e.to_string()),
+                });
+            });
+            wait_for(shell, id, Some(hear), "Resuming the crawl...");
+        }
+        Err(why) => shell.message = Some((format!("{} {why}", tr("The crawl couldn't be resumed:")), true)),
+    }
+}
+
+/// Each frame: sees whether the headless crawl that was asked to pause or go on has done so.
+fn wait_for_headless(shell: &mut Shell, ctx: &Context) {
+    let Some(w) = shell.library.waiting.take() else { return };
+    let running = headless::running(&w.dir, &w.id);
+    let late = w.since.elapsed();
+    let outcome = match &w.resumed {
+        None if !running => Some(Ok("The crawl is paused.")),
+        // Whoever takes the request away first has it: this window, or the crawl.
+        None if late > ANSWER && headless::take_back(&w.dir, &w.id) => {
+            Some(Err(tr("The crawl didn't answer. It may be saving or exporting, which can't be paused.")))
+        }
+        None if late > ANSWER + DONE => Some(Ok("The crawl is still saving. It is paused once that is done.")),
+        None => None,
+        Some(_) if running => Some(Ok("The crawl goes on in the background.")),
+        Some(ended) => match ended.try_recv() {
+            // It had so little left that it is done already.
+            Ok(Ok(())) => Some(Ok("The crawl goes on in the background.")),
+            Ok(Err(why)) => Some(Err(format!("{} {why}", tr("The crawl couldn't be resumed:")))),
+            Err(TryRecvError::Disconnected) => Some(Err(tr("The crawl couldn't be resumed:"))),
+            Err(TryRecvError::Empty) if late > DONE => Some(Err(tr("The crawl didn't start again in time."))),
+            Err(TryRecvError::Empty) => None,
+        },
+    };
+    match outcome {
+        None => {
+            shell.library.waiting = Some(w);
+            ctx.request_repaint_after(LOOK);
+        }
+        Some(done) => {
+            shell.message = Some(done.map_or_else(|why| (why, true), |text| (tr(text), false)));
+            changed();
+        }
+    }
+}
+
+/// While File › Crawls is open: reads the list again now and then, as headless crawls come, go on
+/// and end by themselves.
+pub fn look_again(shell: &mut Shell, ctx: &Context) {
+    if shell.library.looked.is_none_or(|at| at.elapsed() >= LOOK_AGAIN) {
+        shell.library.looked = Some(Instant::now());
+        let was = listed();
+        if library::list(&was.dir) != was.crawls {
+            changed();
+        }
+    }
+    ctx.request_repaint_after(LOOK_AGAIN);
 }
 
 /// Whether the crawl shown is in the library (for Rename and Delete).
@@ -310,6 +445,15 @@ fn ask_window(shell: &mut Shell, ctx: &Context) {
             Some(true) => keys.into_iter().for_each(|key| delete_confirmed(shell, key)),
             Some(false) => {}
         },
+        Some(Ask::PauseActions(id)) => {
+            let text = tr(
+                "This crawl has exports or an e-mail to make when it is done. Make them now, from what was crawled so far? The crawl can be resumed either way.",
+            );
+            match crate::widgets::yes_or_no(ctx, &tr("Pause Headless Crawl"), &text) {
+                None => shell.library.ask = Some(Ask::PauseActions(id)),
+                Some(actions) => pause_headless(shell, id, actions),
+            }
+        }
         None => {}
     }
 }

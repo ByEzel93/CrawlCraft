@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crawlcraft_core::{FilterId, Scope, TabId};
 
 use crate::export;
+use crate::headless::Pause;
 use crate::links::LinkTable;
 use crate::reports::DetailTable;
 use crate::session::{Session, SpiderState};
@@ -65,6 +66,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "export.report", description: "Write one of the Reports menu's reports (chains, pagination, summaries...) to a CSV file" },
     CommandInfo { id: "library.save", description: "Save the crawl to the crawl library under an id" },
     CommandInfo { id: "library.open", description: "Open a crawl from the crawl library" },
+    CommandInfo { id: "library.pause", description: "Ask a crawl that runs without a window to save itself and pause" },
     CommandInfo { id: "library.rename", description: "Rename a crawl in the crawl library" },
     CommandInfo { id: "library.duplicate", description: "Copy a crawl in the crawl library" },
     CommandInfo { id: "library.export", description: "Write a crawl of the crawl library to a file of its own" },
@@ -202,6 +204,13 @@ pub enum Command {
         dir: PathBuf,
         id: String,
     },
+    /// Asks the headless run of a crawl to save it and pause, with or without the exports and
+    /// e-mail of its task. It is done once the crawl isn't running any more.
+    LibraryPause {
+        dir: PathBuf,
+        id: String,
+        actions: bool,
+    },
     LibraryRename {
         dir: PathBuf,
         id: String,
@@ -315,6 +324,7 @@ impl Command {
             Command::ShowSegment(_) => "segments.show",
             Command::LibrarySave { .. } => "library.save",
             Command::LibraryOpen { .. } => "library.open",
+            Command::LibraryPause { .. } => "library.pause",
             Command::LibraryRename { .. } => "library.rename",
             Command::LibraryKeep { .. } => "library.keep",
             Command::LibraryDelete { .. } => "library.delete",
@@ -461,6 +471,7 @@ impl Session {
             Command::ExportIssues(path) => self.write_issues_overview(Dest::file(&path)).map(|n| format!("Exported {n} issues to {}", path.display())),
             Command::LibrarySave { dir, id, headless } => self.save_to_library(&dir, &id, headless).map(|n| format!("Saved {n} URLs to the crawl library")),
             Command::LibraryOpen { dir, id } => {
+                crate::library::still(&dir, &id)?;
                 let name = crate::library::list(&dir)
                     .into_iter()
                     .find(|(i, _)| *i == id)
@@ -469,6 +480,10 @@ impl Session {
                 let n = self.open_crawl(&crate::library::file(&dir, &id))?;
                 self.lock().in_library = Some((dir, id));
                 Ok(format!("Opened {name} ({n} URLs)"))
+            }
+            Command::LibraryPause { dir, id, actions } => {
+                let how = if actions { Pause::WithActions } else { Pause::Only };
+                crate::headless::ask(&dir, &id, how).map(|()| "Asked the crawl to pause".into())
             }
             Command::LibraryRename { dir, id, name } => crate::library::rename(&dir, &id, &name).map(|()| format!("Renamed to {}", name.trim())),
             Command::LibraryKeep { dir, id, keep } => crate::library::keep(&dir, &id, keep).map(|()| kept(keep)),

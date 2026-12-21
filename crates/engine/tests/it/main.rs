@@ -3707,3 +3707,54 @@ fn a_paused_crawl_goes_on_after_it_is_saved_and_opened() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_headless_run_pauses_on_request_and_is_resumed_with_its_task() {
+    use crawlcraft_engine::headless::{self, Pause};
+    use crawlcraft_engine::library::{self, Status};
+    use crawlcraft_engine::schedule::{self, Interval, Outcome, Task};
+    let (base, _) = serve_slow();
+    let root = std::env::temp_dir().join(format!("crawlcraft-pause-headless-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (tasks, folder, out) = (root.join("scheduling"), root.join("library"), root.join("out"));
+    std::fs::create_dir_all(&root).expect("dir");
+    let profile = root.join("profile.json");
+    let config = crawlcraft_core::CrawlConfig { max_threads: 1, limit_rate: true, max_urls_per_sec: 12.0, ..Default::default() };
+    std::fs::write(&profile, config.to_json()).expect("profile");
+    let mut task = Task::new(chrono::Local::now().naive_local());
+    task.interval = Interval::Daily;
+    (task.seed, task.project, task.config) = (format!("{base}/"), "Shop".into(), profile.display().to_string());
+    task.library = folder.display().to_string();
+    task.exports.folder = out.display().to_string();
+    task.exports.tabs = vec!["internal".into()];
+    let file = schedule::save(&tasks, &task).expect("save");
+    let exported = || std::fs::read_dir(&out).into_iter().flatten().count();
+
+    let run = std::thread::spawn(move || schedule::run_headless(&file));
+    let id = loop {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        if let Some((id, e)) = library::list(&folder).into_iter().next() {
+            assert_eq!((e.status, e.headless), (Status::Running, true), "it is listed while it runs");
+            break id;
+        }
+    };
+    assert!(headless::has_actions(&folder, &id));
+    assert!(library::delete(&folder, &id).is_err(), "a running crawl can't be deleted");
+    headless::ask(&folder, &id, Pause::Only).expect("ask");
+    let run = run.join().expect("run");
+    assert!(run.paused && run.outcome == Outcome::Success, "{run:?}");
+    assert_eq!(exported(), 0);
+    let (_, held) = library::list(&folder).into_iter().next().expect("saved");
+    assert_eq!((held.status, held.project.as_deref()), (Status::Paused, Some("Shop")));
+    assert!(headless::ask(&folder, &id, Pause::Only).is_err(), "there is nothing to pause any more");
+
+    let run = schedule::resume_headless(&folder, &id);
+    assert!(!run.paused && run.outcome == Outcome::Success, "{run:?}");
+    let all = library::list(&folder);
+    assert_eq!(all.len(), 1, "the crawl is saved over the paused one");
+    assert!(all[0].1.status == Status::Finished && all[0].1.urls > held.urls && all[0].1.project.as_deref() == Some("Shop"));
+    assert!(exported() > 0, "the task's exports come with the end of the crawl");
+    assert_eq!(schedule::history(&tasks).len(), 2);
+    assert_eq!(schedule::resume_headless(&folder, &id).outcome, Outcome::Error, "a finished crawl isn't resumed");
+    let _ = std::fs::remove_dir_all(&root);
+}

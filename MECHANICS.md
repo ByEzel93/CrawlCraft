@@ -845,7 +845,7 @@ and writes one CSV per supported tab, then prints the issues.
   leaves given the other filters. With a filter or a search, projects without a match are left
   out, and a project found by its name shows all its crawls. Under it: crawls shown and in all,
   projects, space used and free. Trigger comes with scheduling and Compare with crawl comparison.
-- Status: Paused, Finished, Interrupted (stopped with URLs left) or Unknown (saved by a version
+- Status: Running (crawled without a window now), Paused, Finished, Interrupted (stopped with URLs left) or Unknown (saved by a version
   that didn't note it). % Complete is URLs crawled of those found, cut to two decimals. Headless
   is a crawl saved without a window (by an agent).
 - Version: a tick for this version, an arrow for an older one, "!" for a newer one, "?" for unknown.
@@ -863,6 +863,15 @@ and writes one CSV per supported tab, then prints the issues.
   were. Cookies, robots.txt files and answers the APIs still owed aren't kept: the first two are fetched anew, the last
   are asked for with Request API Data. Closing the window pauses a running crawl before saving it. A crawl that was
   stopped, or saved by an older CrawlCraft, can't be resumed.
+- A headless crawl of a scheduled task can be paused and resumed from the row menu, by whatever window or agent (jar).
+  With exports or an e-mail to make at the end, it is asked whether to make them now, from what was crawled so far. It
+  has 5 seconds to take the request and 30 to start again; while it saves or exports it can't be paused (jar). Resumed, it
+  runs without a window again, and makes the exports and the e-mail of its task at its end; the history has a line for
+  each run, and Paused for one that was paused. A crawl shown in the window is resumed there.
+- Ours: a headless run writes a note (`.<id>.run.json`: what it crawls, how far, its task) in the library folder and holds
+  a lock (`.<id>.run`) while it goes on; a request to pause is a file (`.<id>.ask`) it takes away. So a run that is killed
+  is no longer Running, and its crawl is again as it was last saved. A running crawl can't be opened, changed or deleted.
+  Started from a terminal: `crawlcraft --resume-crawl <id> --library <folder>`.
 
 ## Graph colours
 

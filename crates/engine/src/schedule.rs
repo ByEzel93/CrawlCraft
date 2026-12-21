@@ -8,9 +8,13 @@ use std::path::{Path, PathBuf};
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Timelike};
 use serde::{Deserialize, Serialize};
 
+use crawlcraft_core::CrawlConfig;
+
 use crate::Command;
+use crate::headless::{self, Going, Note, Pause};
+use crate::library::Entry;
 use crate::multi::MultiExport;
-use crate::session::Session;
+use crate::session::{CrawlMode, Session, SpiderState};
 
 /// The tasks' folder, in the app folder.
 pub const FOLDER: &str = "scheduling";
@@ -111,7 +115,7 @@ impl Api {
     }
 
     /// Switches it on in `c`.
-    pub fn switch_on(self, c: &mut crawlcraft_core::CrawlConfig) {
+    pub fn switch_on(self, c: &mut CrawlConfig) {
         match self {
             Api::Analytics => c.analytics.enabled = true,
             Api::SearchConsole => c.search_console.enabled = true,
@@ -344,10 +348,16 @@ pub struct Run {
     pub message: String,
     /// The process that runs it, to tell a run that was cut short.
     pub process: u32,
+    /// Its crawl was paused on request, and can be resumed.
+    pub paused: bool,
 }
 
 /// What the history says of a run whose process ended without a word.
 pub const CUT_SHORT: &str = "The task ended unexpectedly";
+
+/// What it says of one that was asked to pause.
+pub const PAUSED: &str = "Paused on request, so nothing was exported or e-mailed. File › Crawls can resume the crawl";
+pub const PAUSED_WITH_ACTIONS: &str = "Paused on request. Exports and e-mails have what was crawled so far. File › Crawls can resume the crawl";
 
 /// The file a run holds locked for as long as it goes on.
 fn run_lock(dir: &Path, run: &Run) -> PathBuf {
@@ -358,17 +368,12 @@ fn run_lock(dir: &Path, run: &Run) -> PathBuf {
 /// Marks `run` as going on, until the file is dropped or its process ends.
 fn hold_run(dir: &Path, run: &Run) -> Option<std::fs::File> {
     std::fs::create_dir_all(dir).ok()?;
-    let file = std::fs::File::create(run_lock(dir, run)).ok()?;
-    file.try_lock().ok()?;
-    Some(file)
+    headless::take(&run_lock(dir, run))
 }
 
 /// Whether nobody holds the lock of `run` any more. When that can't be told, it counts as held.
 fn abandoned(dir: &Path, run: &Run) -> bool {
-    match std::fs::File::open(run_lock(dir, run)) {
-        Ok(f) => f.try_lock().is_ok(),
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-    }
+    headless::is_free(&run_lock(dir, run))
 }
 
 /// Ends the runs in the history that are written down as running, but whose process is gone.
@@ -408,10 +413,10 @@ fn change_history(dir: &Path, f: impl FnOnce(&mut Vec<Run>)) -> Result<(), Strin
     crate::session::replace_file(&path, |file| std::io::Write::write_all(file, text.as_bytes())).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
 }
 
-/// Writes down `run`, in place of the one with its task, start and process.
+/// Writes down `run`, in place of what was written when it began. One that has ended stays.
 pub fn record(dir: &Path, run: &Run) -> Result<(), String> {
     change_history(dir, |all| {
-        all.retain(|r| !(r.task == run.task && r.start == run.start && r.process == run.process));
+        all.retain(|r| r.end.is_some() || !(r.task == run.task && r.start == run.start && r.process == run.process));
         all.push(run.clone());
     })
 }
@@ -423,62 +428,131 @@ pub fn clear_history(dir: &Path) -> Result<(), String> {
 
 /// Runs the task in `path` without a window: crawls, saves the crawl in the library (in the
 /// task's project), writes the exports, and writes the run down in the history of the task's
-/// folder. A task that runs once is switched off after.
+/// folder. A task that runs once is switched off after. Asked to pause, it saves the crawl so
+/// that [`resume_headless`] goes on with it.
 pub fn run_headless(path: &Path) -> Run {
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let task = read(path);
-    let now = || chrono::Local::now().naive_local();
-    let (id, name, project) =
-        task.as_ref().map_or_else(|_| (String::new(), path.display().to_string(), String::new()), |t| (t.id.clone(), t.name.clone(), t.project.clone()));
-    let mut run = Run { task: id, name, project, start: stamp(now()), process: std::process::id(), ..Run::default() };
-    let _ = end_cut_short(&dir);
-    let held = hold_run(&dir, &run);
-    let _ = record(&dir, &run);
-    let done = task.and_then(|t| {
-        let left = crawl(&t);
+    let unread = || Task { name: path.display().to_string(), ..Task::default() };
+    let who = task.as_ref().map_or_else(|_| unread(), Task::clone);
+    recorded(Some(&dir), &who, || {
+        let t = task?;
+        let done = crawl(&t, Some(&dir), None);
         // As it is now: a task deleted meanwhile stays deleted.
         if let Some(now) = read(path).ok().filter(|_| t.interval == Interval::Once) {
             let _ = save(&dir, &Task { enabled: false, ..now });
             let _ = crate::scheduler::unregister(&t.id);
         }
-        left
+        done
+    })
+}
+
+/// Goes on without a window with the paused crawl `id` of the library in `library`: with the
+/// exports and the e-mail of the task it was started for, if any, whose history has this run too.
+pub fn resume_headless(library: &Path, id: &str) -> Run {
+    let (task, tasks) = headless::note(library, id).map_or((None, None), |n| (n.task, n.tasks));
+    let task = Task { library: library.display().to_string(), ..task.unwrap_or_default() };
+    recorded(tasks.as_deref(), &task, || crawl(&task, tasks.as_deref(), Some(id)))
+}
+
+/// Does `work`, a run of `task`, and writes it down in the history in `dir`, if there is one.
+fn recorded(dir: Option<&Path>, task: &Task, work: impl FnOnce() -> Result<Done, String>) -> Run {
+    let now = || chrono::Local::now().naive_local();
+    let (id, name, project) = (task.id.clone(), task.name.clone(), task.project.clone());
+    let mut run = Run { task: id, name, project, start: stamp(now()), process: std::process::id(), ..Run::default() };
+    let held = dir.and_then(|dir| {
+        let _ = end_cut_short(dir);
+        let held = hold_run(dir, &run);
+        let _ = record(dir, &run);
+        held
     });
-    (run.outcome, run.message) = match done {
-        Ok(warnings) if warnings.is_empty() => (Outcome::Success, String::new()),
-        Ok(warnings) => (Outcome::Warning, warnings.join("; ")),
+    (run.outcome, run.message) = match work() {
+        Ok(done) => {
+            run.paused = done.paused.is_some();
+            let paused = done.paused.map(|how| if how == Pause::Only { PAUSED } else { PAUSED_WITH_ACTIONS });
+            let outcome = if done.left.is_empty() { Outcome::Success } else { Outcome::Warning };
+            (outcome, paused.map(str::to_string).into_iter().chain(done.left).collect::<Vec<_>>().join("; "))
+        }
         Err(why) => (Outcome::Error, why),
     };
     run.end = Some(stamp(now()));
-    let _ = record(&dir, &run);
-    if held.is_some() {
-        drop(held);
-        let _ = std::fs::remove_file(run_lock(&dir, &run));
+    if let Some(dir) = dir {
+        let _ = record(dir, &run);
+        if held.is_some() {
+            drop(held);
+            let _ = std::fs::remove_file(run_lock(dir, &run));
+        }
     }
     run
 }
 
-/// Crawls as `task` says; returns what was left undone.
-fn crawl(task: &Task) -> Result<Vec<String>, String> {
-    if let Some(problem) = task.problems().into_iter().next() {
-        return Err(problem);
-    }
+/// How a crawl went that didn't fail: what was left undone, and whether it was paused.
+#[derive(Default)]
+struct Done {
+    left: Vec<String>,
+    paused: Option<Pause>,
+}
+
+/// The configuration `task` crawls with.
+fn config_of(task: &Task) -> Result<CrawlConfig, String> {
     let mut c = match task.config.as_str() {
-        "" => crawlcraft_core::CrawlConfig::default(),
-        file => std::fs::read_to_string(file).map_err(|e| format!("Couldn't read {file}: {e}")).and_then(|t| crawlcraft_core::CrawlConfig::from_json(&t))?,
+        "" => CrawlConfig::default(),
+        file => std::fs::read_to_string(file).map_err(|e| format!("Couldn't read {file}: {e}")).and_then(|t| CrawlConfig::from_json(&t))?,
     };
     for api in &task.apis {
         api.switch_on(&mut c);
     }
-    let mut s = Session::default();
-    s.dispatch(Command::SetConfig(Box::new(c)))?;
+    Ok(c)
+}
+
+/// Starts the crawl of `task` in `s`.
+fn start(s: &mut Session, task: &Task) -> Result<(), String> {
     let seed = task.seed.trim().to_string();
     let start = match (task.mode, task.source) {
         (Mode::Spider, _) => Command::Start(seed),
         (Mode::List, ListSource::Sitemap) => Command::StartSitemapList(seed),
         (Mode::List, ListSource::File) => Command::StartList(std::fs::read_to_string(&seed).map_err(|e| format!("Couldn't read {seed}: {e}"))?),
     };
-    s.dispatch(start)?;
-    s.wait(|_| {});
+    s.dispatch(start).map(drop)
+}
+
+/// Crawls as `task` says, or goes on with the crawl `resume` of its library. `tasks` is the folder
+/// the task is in.
+fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done, String> {
+    if resume.is_none()
+        && let Some(problem) = task.problems().into_iter().next()
+    {
+        return Err(problem);
+    }
+    let library = match task.library.trim() {
+        "" => crate::library::default_folder().ok_or("There is no folder for the crawl library")?,
+        dir => PathBuf::from(dir),
+    };
+    let mut s = Session::default();
+    s.dispatch(Command::SetConfig(Box::new(config_of(task)?)))?;
+    let id = resume.map_or_else(crate::library::new_id, str::to_string);
+    let entry = match resume {
+        Some(id) => {
+            crate::library::try_exclusive(&library, id).ok_or("This crawl is open in a window")?;
+            let entry = crate::library::entry(&library, id).ok_or_else(|| crate::library::no_crawl(id))?;
+            s.open_crawl(&crate::library::file(&library, id))?;
+            if s.state() != SpiderState::Paused {
+                return Err("This crawl can't be resumed: it is done, or was saved without the URLs that were left".into());
+            }
+            entry
+        }
+        None => Entry::started(&task.seed, if task.mode == Mode::List { CrawlMode::List } else { CrawlMode::Spider }, &task.project),
+    };
+    let task_kept = tasks.is_some().then(|| task.clone());
+    let mut going = Going::begin(&library, &id, Note { entry, task: task_kept, tasks: tasks.map(Path::to_path_buf) })?;
+    match resume {
+        Some(_) => s.dispatch(Command::Resume).map(drop)?,
+        None => start(&mut s, task)?,
+    }
+    let paused = s.wait_unless(|p, left| {
+        going.progress(p);
+        if left { going.asked() } else { None }
+    });
     let apis = [
         ("Google Analytics 4", s.analytics_progress()),
         ("Google Search Console", s.search_console_progress()),
@@ -488,18 +562,17 @@ fn crawl(task: &Task) -> Result<Vec<String>, String> {
         ("Moz", s.moz_progress()),
     ];
     let mut left: Vec<String> = apis.into_iter().filter_map(|(api, p)| p.halted.map(|why| format!("{api}: {why}"))).collect();
-    let library = match task.library.trim() {
-        "" => crate::library::default_folder().ok_or("There is no folder for the crawl library")?,
-        dir => PathBuf::from(dir),
-    };
-    let id = crate::library::new_id();
     s.save_to_library(&library, &id, true)?;
-    if let Some(project) = Some(task.project.trim()).filter(|p| !p.is_empty()) {
+    if let Some(project) = Some(task.project.trim()).filter(|p| !p.is_empty() && resume.is_none()) {
         let ids = [id];
         match crate::library::projects(&library).contains_key(project) {
             true => crate::library::move_crawls(&library, &ids, Some(project))?,
             false => crate::library::new_project(&library, project, &ids)?,
         }
+    }
+    going.end(paused.is_some());
+    if paused == Some(Pause::Only) {
+        return Ok(Done { left, paused });
     }
     if task.exports_wanted()
         && let Err(why) = s.multi_export(&task.exports)
@@ -512,7 +585,7 @@ fn crawl(task: &Task) -> Result<Vec<String>, String> {
             left.push(format!("E-mail: {why}"));
         }
     }
-    Ok(left)
+    Ok(Done { left, paused })
 }
 
 /// The local time now, as the history writes it.

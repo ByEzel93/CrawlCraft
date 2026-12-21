@@ -1245,9 +1245,27 @@ impl Session {
     /// Blocks until the crawl finishes (for the CLI). One that paused itself is stopped, since
     /// nobody is there to resume it; [`Session::unavailable`] then says why.
     pub fn wait(&mut self, mut on_tick: impl FnMut(Progress)) {
+        let _: Option<()> = self.wait_unless(|p, _| {
+            on_tick(p);
+            None
+        });
+    }
+
+    /// As [`Session::wait`], but once `asked` gives something, the crawl is paused and that is
+    /// returned. `asked` hears whether URLs are left: without any, the crawl is as good as done, and
+    /// goes on to its end.
+    pub(crate) fn wait_unless<T>(&mut self, mut asked: impl FnMut(Progress, bool) -> Option<T>) -> Option<T> {
         while self.state() != SpiderState::Idle {
             std::thread::sleep(Duration::from_millis(250));
-            on_tick(self.progress());
+            let left = |s: &Session| s.lock().left().next().is_some();
+            if let Some(t) = asked(self.progress(), left(self)) {
+                self.pause();
+                if left(self) {
+                    return Some(t);
+                }
+                // Its last URLs came in just then. Its workers are there, so this can't fail.
+                let _ = self.resume();
+            }
             if !self.unavailable().is_empty() {
                 self.stop();
             }
@@ -1255,6 +1273,7 @@ impl Session {
         for w in self.workers.drain(..) {
             let _ = w.join();
         }
+        None
     }
 }
 

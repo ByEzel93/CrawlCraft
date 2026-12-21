@@ -414,7 +414,7 @@ pub fn delete(dir: &Path, id: &str) -> Result<(), String> {
     change_index(dir, |index| remove(dir, index, id))
 }
 
-/// Takes crawl `id` out of the index and deletes its file.
+/// Takes crawl `id` out of the index and deletes its file and its marker.
 fn remove(dir: &Path, index: &mut Index, id: &str) -> Result<(), String> {
     let path = file(dir, id);
     if index.remove(id).is_none() && !path.exists() {
@@ -422,7 +422,11 @@ fn remove(dir: &Path, index: &mut Index, id: &str) -> Result<(), String> {
     }
     match std::fs::remove_file(&path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Couldn't delete {}: {e}", path.display())),
-        _ => Ok(()),
+        _ => {
+            // An empty file nothing reads: one left behind does no harm.
+            let _ = std::fs::remove_file(open_marker(dir, id));
+            Ok(())
+        }
     }
 }
 
@@ -438,10 +442,41 @@ pub fn purge(dir: &Path, days: u32, except: Option<&str>, now: chrono::NaiveDate
         .filter(|(_, e)| chrono::NaiveDateTime::parse_from_str(&e.saved_at, DATE).is_ok_and(|t| t < cutoff))
         .map(|(id, _)| id)
         .collect();
+    let mut gone = 0;
     for id in &old {
+        // A crawl another window shows is left; the hold is kept until it is deleted, so none opens meanwhile.
+        let Some(_free) = try_exclusive(dir, id) else { continue };
         delete(dir, id)?;
+        gone += 1;
     }
-    Ok(old.len())
+    Ok(gone)
+}
+
+/// The marker file of crawl `id`; the leading dot keeps it from being taken for a crawl.
+fn open_marker(dir: &Path, id: &str) -> PathBuf {
+    dir.join(format!(".{id}.open"))
+}
+
+/// A claim that crawl `id` is shown in a window. It lasts until dropped, or until the program ends.
+pub struct OpenHold {
+    _file: std::fs::File,
+}
+
+/// Marks crawl `id` as shown here, so another window's retention purge leaves it. Several windows may show one crawl.
+pub fn hold_open(dir: &Path, id: &str) -> Option<OpenHold> {
+    if !valid_id(id) {
+        return None;
+    }
+    let file = std::fs::File::create(open_marker(dir, id)).ok()?;
+    file.lock_shared().ok()?;
+    Some(OpenHold { _file: file })
+}
+
+/// The marker of crawl `id` locked for the caller alone, or `None` while a window shows the crawl.
+fn try_exclusive(dir: &Path, id: &str) -> Option<std::fs::File> {
+    let file = std::fs::File::create(open_marker(dir, id)).ok()?;
+    file.try_lock().ok()?;
+    Some(file)
 }
 
 #[cfg(test)]
@@ -471,6 +506,26 @@ mod tests {
             std::fs::write(file(dir, id), b"x").expect("write");
         }
         write(dir, INDEX, &crawls.iter().map(|(id, e)| (id.to_string(), e.clone())).collect::<Index>()).expect("index");
+    }
+
+    #[test]
+    fn retention_leaves_a_crawl_another_window_shows() {
+        let dir = std::env::temp_dir().join(format!("crawlcraft-library-shown-{}", new_id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let mut index = Index::new();
+        for id in ["shown", "idle"] {
+            std::fs::write(file(&dir, id), b"x").expect("write");
+            index.insert(id.into(), entry("2026-01-01 10:00:00", false));
+        }
+        write(&dir, INDEX, &index).expect("index");
+        let now = chrono::NaiveDateTime::parse_from_str("2026-04-01 10:00:00", DATE).expect("date");
+        let hold = hold_open(&dir, "shown").expect("hold");
+        assert_eq!(purge(&dir, 30, None, now), Ok(1));
+        assert!(file(&dir, "shown").exists() && !file(&dir, "idle").exists());
+        drop(hold);
+        assert_eq!(purge(&dir, 30, None, now), Ok(1), "once nobody shows it, it goes");
+        assert!(!open_marker(&dir, "shown").exists() && !open_marker(&dir, "idle").exists(), "a deleted crawl leaves no marker");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

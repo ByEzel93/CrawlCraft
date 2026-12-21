@@ -10,6 +10,8 @@
 mod mac_window;
 #[cfg(target_os = "macos")]
 mod native_menu;
+#[cfg(target_os = "macos")]
+mod opened_files;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -105,6 +107,8 @@ struct App {
     /// Whether the window's title bar has been styled (it's done once the window exists).
     #[cfg(target_os = "macos")]
     title_bar_styled: bool,
+    #[cfg(target_os = "macos")]
+    opened_files: Option<opened_files::OpenedFiles>,
 }
 
 impl App {
@@ -130,6 +134,16 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Runs for a hidden window too, so a file opened then brings it back.
+    #[cfg(target_os = "macos")]
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(file) = self.opened_files.as_ref().and_then(opened_files::OpenedFiles::take) {
+            crawlcraft_ui_egui::menu::open_file(&mut self.shell, file);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         #[cfg(target_os = "macos")]
         {
@@ -280,6 +294,9 @@ fn main() -> eframe::Result<()> {
         Some((_, found)) => found,
         None => None,
     };
+    // A picture's run takes no files: it shows what its command line asks for.
+    #[cfg(target_os = "macos")]
+    let opened_files = (!quiet).then(opened_files::OpenedFiles::listen);
     let result = eframe::run_native(
         "CrawlCraft",
         options,
@@ -370,6 +387,10 @@ fn main() -> eframe::Result<()> {
             {
                 shell.native_menu = native.is_some();
             }
+            #[cfg(target_os = "macos")]
+            if let Some(o) = &opened_files {
+                o.wake(&cc.egui_ctx);
+            }
             Ok(Box::new(App {
                 shell,
                 screenshot,
@@ -383,6 +404,8 @@ fn main() -> eframe::Result<()> {
                 menu_generation,
                 #[cfg(target_os = "macos")]
                 title_bar_styled: false,
+                #[cfg(target_os = "macos")]
+                opened_files,
             }))
         }),
     );
@@ -435,7 +458,7 @@ mod tests {
     #[test]
     fn info_plist_declares_its_versions() {
         let plist = include_str!("../macos/Info.plist");
-        for key in ["CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion"] {
+        for key in ["CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion", "CFBundleDocumentTypes", "UTExportedTypeDeclarations"] {
             assert!(plist.contains(&format!("<key>{key}</key>")), "Info.plist lacks {key}");
         }
     }

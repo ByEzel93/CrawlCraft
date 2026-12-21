@@ -25,8 +25,8 @@ use crate::render::{Rendered, Renderer};
 use crawlcraft_core::html::{self, Scanned};
 use crawlcraft_core::tabs::indexability_of;
 use crawlcraft_core::{
-    Analysis, AnalysisOptions, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkRecord, PageAudit, PageRecord, PathType, SitemapInfo, a11y, custom, sitemap,
-    structured, urls,
+    Analysis, AnalysisOptions, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkList, LinkRecord, PageAudit, PageRecord, PathType, SitemapInfo, a11y, custom,
+    sitemap, structured, urls,
 };
 use url::Url;
 
@@ -94,11 +94,12 @@ impl SpiderState {
 /// Everything the crawl has found.
 #[derive(Default)]
 pub struct CrawlData {
-    /// The vectors are shared, so the analysis can take a copy under the lock in an instant and
-    /// work it out after. A change made meanwhile copies the vector first (see [`Session::analysis`]).
+    /// What the crawl found is shared, so the analysis can take a copy under the lock in an instant
+    /// and work it out after. A change made meanwhile copies the pages first, or the few links it
+    /// touches (see [`Session::analysis`]).
     pub records: Arc<Vec<PageRecord>>,
     pub index: HashMap<String, usize>,
-    pub links: Arc<Vec<LinkRecord>>,
+    pub links: LinkList,
     /// Pages crawled but left out of the results by the Respect switches. They're saved with the
     /// crawl, count as crawled, can be crawled again, and their links count toward inlinks.
     pub left_out: Arc<Vec<PageRecord>>,
@@ -503,7 +504,7 @@ struct AnalysisInput {
     options: AnalysisOptions,
     records: Arc<Vec<PageRecord>>,
     left_out: Arc<Vec<PageRecord>>,
-    links: Arc<Vec<LinkRecord>>,
+    links: LinkList,
     sitemaps: Arc<SitemapInfo>,
     visits_read: bool,
     searches_read: bool,
@@ -647,8 +648,8 @@ impl Session {
         self.comparing.running()
     }
 
-    /// Copies, under one short lock, what the analysis and the counts read. The vectors are only
-    /// shared here, not copied; a change made while they are in use copies the vector it touches.
+    /// Copies, under one short lock, what the analysis and the counts read. The pages and links are
+    /// only shared here, not copied; a change made while they are in use copies what it touches.
     fn analysis_input(&self) -> AnalysisInput {
         let s = self.lock();
         let config = s.config.clone();
@@ -658,7 +659,7 @@ impl Session {
             options: AnalysisOptions { steps, ..AnalysisOptions::from(&config) },
             records: Arc::clone(&s.data.records),
             left_out: Arc::clone(&s.data.left_out),
-            links: Arc::clone(&s.data.links),
+            links: s.data.links.clone(),
             sitemaps: Arc::clone(&s.data.sitemaps),
             visits_read: s.data.visits.read,
             searches_read: s.data.searches.read,
@@ -1177,7 +1178,7 @@ fn take_out(d: &mut CrawlData, gone: &HashSet<&str>) -> usize {
     let before = d.records.len();
     Arc::make_mut(&mut d.records).retain(|r| !gone.contains(r.address.as_str()));
     Arc::make_mut(&mut d.left_out).retain(|r| !gone.contains(r.address.as_str()));
-    Arc::make_mut(&mut d.links).retain(|l| !gone.contains(l.from.as_str()));
+    d.links.retain(|l| !gone.contains(l.from.as_str()));
     d.index = d.records.iter().enumerate().map(|(i, r)| (r.address.clone(), i)).collect();
     d.generation += 1;
     before - d.records.len()
@@ -2040,7 +2041,7 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
 fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start: &Url) {
     if s.replacing.remove(&job.url) {
         // The new row has been read, so the old one's links go now; `put` writes over the row itself.
-        Arc::make_mut(&mut s.data.links).retain(|l| l.from != job.url);
+        s.data.links.retain(|l| l.from != job.url);
         Arc::make_mut(&mut s.data.left_out).retain(|r| r.address != job.url);
     }
     let Outcome { mut record, scanned, sitemap } = outcome;
@@ -2074,7 +2075,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     for (u, kind, follow) in targets {
         enqueue(s, Found { url: &u, kind, follow, depth: job.depth + 1, hops: 0 }, config, start);
     }
-    Arc::make_mut(&mut s.data.links).extend(links);
+    s.data.links.extend(links);
     // List mode reports only the uploaded URLs; the links stay, but their targets aren't added.
     for (address, why) in invalid.into_iter().filter(|_| s.mode != CrawlMode::List) {
         if (config.max_urls > 0 && s.seen.len() >= config.max_urls) || !s.seen.insert(address.clone()) {
@@ -2568,7 +2569,7 @@ mod tests {
         d.data.index.insert(address.into(), i);
         Arc::make_mut(&mut d.data.records).push(r);
         if let Some(from) = from {
-            Arc::make_mut(&mut d.data.links).push(LinkRecord::declared(from, address, LinkKind::Hyperlink));
+            d.data.links.push(LinkRecord::declared(from, address, LinkKind::Hyperlink));
         }
         d.data.generation += 1;
     }

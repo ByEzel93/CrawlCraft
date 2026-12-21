@@ -176,10 +176,10 @@ pub fn hreflang_checks<'a>(
 /// Works out every page's [`PageFlags`].
 /// `anchors` is the non-descriptive anchor list (see [`is_non_descriptive`]). `left_out` are pages
 /// crawled but kept out of the results: their links count, though they get no flags of their own.
-pub fn compute(
-    records: &[PageRecord],
-    left_out: &[PageRecord],
-    links: &[LinkRecord],
+pub fn compute<'a>(
+    records: &'a [PageRecord],
+    left_out: &'a [PageRecord],
+    links: impl IntoIterator<Item = &'a LinkRecord>,
     sitemaps: &SitemapInfo,
     anchors: &[String],
 ) -> HashMap<String, PageFlags> {
@@ -189,7 +189,7 @@ pub fn compute(
     let mut anchors_from: HashMap<&str, HashSet<&str>> = HashMap::new();
     let mut hyperlinked: HashSet<&str> = HashSet::new();
     let mut inlinks: HashMap<&str, Inlinks> = HashMap::new();
-    for l in links.iter().filter(|l| l.kind == LinkKind::Hyperlink) {
+    for l in links.into_iter().filter(|l| l.kind == LinkKind::Hyperlink) {
         anchors_from.entry(l.from.as_str()).or_default().insert(l.to.as_str());
         hyperlinked.insert(l.to.as_str());
         let Some(from) = by_addr.get(l.from.as_str()) else { continue };

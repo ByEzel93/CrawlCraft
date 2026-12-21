@@ -43,6 +43,7 @@ pub mod html;
 pub mod issue;
 pub mod json;
 pub mod link_header;
+pub mod link_list;
 pub mod link_score;
 pub mod majestic;
 pub mod markdown;
@@ -71,6 +72,7 @@ pub mod urls;
 
 pub use config::{ApiAccess, CookieStorage, CrawlConfig, Limit, ProxySettings, RenderConfig, RenderWait, Rendering, Scope, Secret, SystemSettings, Thresholds};
 pub use crosspage::{PageFlags, SitemapInfo};
+pub use link_list::LinkList;
 pub use page::{
     ConsoleEntry, ContentKind, Hreflang, Indexability, JsAudit, LinkKind, LinkOrigin, LinkRecord, PageAudit, PageRecord, PathType, Resource, StructuredData,
 };

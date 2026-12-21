@@ -109,7 +109,7 @@ impl Session {
                 start: s.start.as_ref().map(ToString::to_string),
                 config: s.config.clone(),
                 records: s.data.records.to_vec(),
-                links: s.data.links.to_vec(),
+                links: s.data.links.iter().cloned().collect(),
                 left_out: s.data.left_out.to_vec(),
                 sitemaps: (*s.data.sitemaps).clone(),
                 list_order: s.data.list_order.clone(),
@@ -178,7 +178,7 @@ impl Session {
         s.data = CrawlData {
             records: Arc::new(saved.records),
             index,
-            links: Arc::new(links),
+            links: links.into(),
             left_out: Arc::new(saved.left_out),
             sitemaps: Arc::new(saved.sitemaps),
             list_order: saved.list_order,

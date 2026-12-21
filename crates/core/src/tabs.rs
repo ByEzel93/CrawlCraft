@@ -1353,14 +1353,20 @@ pub struct ImageInfo {
 }
 
 impl Analysis {
-    pub fn compute(records: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo) -> Analysis {
+    pub fn compute<'a>(records: &'a [PageRecord], links: impl IntoIterator<Item = &'a LinkRecord> + Copy, sitemaps: &SitemapInfo) -> Analysis {
         Self::compute_with(records, &[], links, sitemaps, AnalysisOptions::default())
     }
 
     /// [`Analysis::compute`], leaving out what `options` asks.
     /// `left_out` are pages crawled but kept out of the results (the Respect switches): only their
     /// links count.
-    pub fn compute_with(records: &[PageRecord], left_out: &[PageRecord], links: &[LinkRecord], sitemaps: &SitemapInfo, options: AnalysisOptions) -> Analysis {
+    pub fn compute_with<'a>(
+        records: &'a [PageRecord],
+        left_out: &'a [PageRecord],
+        links: impl IntoIterator<Item = &'a LinkRecord> + Copy,
+        sitemaps: &SitemapInfo,
+        options: AnalysisOptions,
+    ) -> Analysis {
         let flags = crosspage::compute(records, left_out, links, sitemaps, &options.non_descriptive_anchors);
         let mut a = Analysis { flags, sitemaps_read: sitemaps.read, options: options.clone(), ..Analysis::default() };
         for r in records.iter().filter(|r| r.internal && r.is_html() && (200..300).contains(&r.status_code)) {
@@ -1417,7 +1423,7 @@ impl Analysis {
         }
         a.count_links(links);
         let mut unique: HashMap<&str, std::collections::HashSet<&str>> = HashMap::new();
-        for l in links.iter().filter(|l| l.kind != LinkKind::Uncrawlable) {
+        for l in links.into_iter().filter(|l| l.kind != LinkKind::Uncrawlable) {
             let e = a.inlinks.entry(l.to.clone()).or_default();
             e.0 += 1;
             if unique.entry(l.to.as_str()).or_default().insert(l.from.as_str()) {
@@ -1448,9 +1454,16 @@ impl Analysis {
 
     /// Counts the different pages each page links to, and those only its rendered HTML links to.
     /// A page's links stand together, as the crawl adds them.
-    fn count_links(&mut self, links: &[LinkRecord]) {
+    fn count_links<'a>(&mut self, links: impl IntoIterator<Item = &'a LinkRecord>) {
         let mut seen: HashSet<&str> = HashSet::new();
-        for page in links.chunk_by(|a, b| a.from == b.from) {
+        let mut page: Vec<&LinkRecord> = Vec::new();
+        let mut links = links.into_iter().peekable();
+        while let Some(first) = links.next() {
+            page.clear();
+            page.push(first);
+            while let Some(l) = links.next_if(|l| l.from == first.from) {
+                page.push(l);
+            }
             seen.clear();
             let mut n = LinkCounts::default();
             // The links of the HTML first, so what is left are those the scripts add.
@@ -1467,9 +1480,7 @@ impl Analysis {
                     }
                 }
             }
-            if !seen.is_empty()
-                && let Some(first) = page.first()
-            {
+            if !seen.is_empty() {
                 self.outlinks.insert(first.from.clone(), n);
             }
         }

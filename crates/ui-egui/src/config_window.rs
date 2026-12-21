@@ -286,7 +286,7 @@ impl Page {
                 "crawl_these_sitemaps",
                 "sitemap_urls",
             ],
-            P::Extraction => &["not_extracted", "structured"],
+            P::Extraction => &["not_extracted", "structured", "pdf"],
             P::Limits => &[
                 "max_urls",
                 "depth_limit",

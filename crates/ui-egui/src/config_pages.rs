@@ -151,11 +151,10 @@ fn sitemaps(ui: &mut Ui, c: &mut CrawlConfig) {
     });
 }
 
-/// A switch for each thing read from a URL; the PDF ones wait for a PDF reader.
+/// A switch for each thing read from a URL.
 fn extraction(ui: &mut Ui, c: &mut CrawlConfig) {
     use crate::pages_dialog::{Cell, table_row, table_row_with};
     use crawlcraft_core::extraction::GROUPS;
-    const NOT_READ: [(&str, &[&str]); 1] = [("PDF", &["Store PDF", "Extract PDF Properties", "Extract Links", "Extract Link Text"])];
     /// Its place among the groups.
     const STRUCTURED: usize = 3;
     stack(ui, GROUPS.len() + 2, |ui, i| {
@@ -171,8 +170,19 @@ fn extraction(ui: &mut Ui, c: &mut CrawlConfig) {
             });
         }
         let Some((title, items)) = GROUPS.get(i - usize::from(i > STRUCTURED)) else {
-            let (title, items) = NOT_READ[0];
-            return section(ui, title, None, |ui| items.iter().for_each(|item| table_row(ui, item, vec![Cell::Never])));
+            let p = &mut c.pdf;
+            return section(ui, "PDF", None, |ui| {
+                table_row_with(
+                    ui,
+                    "Store PDF",
+                    "Keeps each file and its text: for View Source, the exports and the word count.",
+                    vec![Cell::Edit(&mut p.store)],
+                );
+                table_row_with(ui, "Extract PDF Properties", "Subject, author, dates and page count.", vec![Cell::Edit(&mut p.properties)]);
+                table_row(ui, "Extract Links", vec![Cell::Edit(&mut p.links)]);
+                let text = if p.links { Cell::Edit(&mut p.link_text) } else { Cell::Never };
+                table_row_with(ui, "Extract Link Text", "The words each link is on. It takes longer.", vec![text]);
+            });
         };
         section(ui, title, None, |ui| {
             for item in *items {

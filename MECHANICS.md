@@ -746,8 +746,7 @@ and writes one CSV per supported tab, then prints the issues.
 - The `xhtml:link rel="alternate" hreflang` elements of a sitemap entry count for the page the entry lists, whichever of
   the two is read first (jar): they have columns and a link type of their own ("Sitemap Hreflang"), stand after those of
   the HTML and the header, and count in every Hreflang filter. They are crawled with Hreflang › Crawl on.
-- **Not yet:** PDF details,
-  response header columns, image dimensions, choosing columns with the "+".
+- **Not yet:** response header columns, image dimensions, choosing columns with the "+".
 
 ## App identity on macOS
 
@@ -1143,7 +1142,7 @@ when a Retry-After is over two minutes (on).
   - Accessibility exports have a row for each element that breaks a rule, with its place and how to correct it (jar).
     Places are kept for some elements only; Elements Not Listed says how many more there are (ours).
   - Every row of a tab can be exported too (Bulk Export › Tabs).
-- Not yet: the archived website, PDFs and AI.
+- Not yet: the archived website and AI.
 
 ## Multi-Export
 
@@ -1419,7 +1418,21 @@ Named, coloured groups of a site's internal URLs. Source: jar (`SegmentInfo`,
 - Store Rendered HTML off: what reads a rendered page's HTML finds none, rather than the original HTML.
 - HTTP Headers, Cookies and Accessibility start on here and off in the original; we read them anyway, and
   accessibility needs no browser here.
-- Not built: text to code ratio and the PDF switches.
+- Not built: text to code ratio.
+
+### PDF
+
+- Read of internal PDF files that answer 2xx, up to the page size limit (jar). Links are on at first; the file, the
+  properties and the link text are off.
+- Title and keywords always fill Title 1 and Meta Keywords 1. Properties adds PDF Subject, Author, Created, Modified (on
+  this computer's clock) and Page Count to the Internal tab.
+- Store PDF keeps the file and its text: for View Source, All PDF Documents, All PDF Content, the word count and the
+  readability. Text in pictures isn't read.
+- A link is a mark on a page with a web address; its link path is "Page 3" and its origin PDF. An address without a
+  scheme gets `http://`. Neighbouring marks for one address with different texts are one link (jar).
+- Ours: each file is read in a second process, with 1 GB of memory and 20 seconds at most, so a hostile file costs its
+  own details and never the crawl. A file that is damaged, protected with a password or over a limit stays a plain row.
+- Not yet: spelling, custom search and AI prompts on a PDF's text.
 
 ## Structured data
 

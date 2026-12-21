@@ -195,6 +195,9 @@ fn run_headless(file: Option<&std::path::Path>) -> ! {
 }
 
 fn main() -> eframe::Result<()> {
+    if crawlcraft_engine::pdf::serve() {
+        return Ok(());
+    }
     let args = Args::parse();
     let task = match args.task.as_deref().map(crawlcraft_engine::schedule::read) {
         Some(Ok(t)) if t.headless => run_headless(args.task.as_deref()),

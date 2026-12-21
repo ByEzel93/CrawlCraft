@@ -1238,6 +1238,8 @@ pub struct Analysis {
     pub(crate) pages: u32,
     /// A page was rendered, and the PageSpeed API was asked about one.
     pub(crate) rendered: bool,
+    /// The properties of a PDF file were read.
+    pub(crate) pdf_read: bool,
     pub(crate) speed_read: bool,
     /// URL Inspection was asked about one.
     pub(crate) inspected: bool,
@@ -1450,6 +1452,7 @@ impl Analysis {
             widen(&mut a.snippet_width, r.audit.snippets.iter().map(|s| s.values.len()));
             widen(&mut a.most, Many::ALL.iter().map(|m| m.count(r)));
             a.rendered |= r.js.is_some();
+            a.pdf_read |= r.pdf.as_ref().is_some_and(|p| p.pages > 0);
             a.speed_read |= r.pagespeed.is_some();
             a.inspected |= r.inspection.is_some();
             a.majestic_read |= r.majestic.is_some();

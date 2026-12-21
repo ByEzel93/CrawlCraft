@@ -703,6 +703,7 @@ pub struct CrawlConfig {
     /// Spider › Extraction: what is not read from the URLs.
     pub not_extracted: crate::extraction::LeftOut,
     pub structured: StructuredChecks,
+    pub pdf: PdfReading,
     /// Non-indexable pages are left out of the on-page filters and duplicate counts.
     pub ignore_non_indexable_issues: bool,
     /// Paginated pages (with `rel="prev"`) are left out of the duplicate filters.
@@ -858,6 +859,31 @@ impl StructuredChecks {
 impl Default for StructuredChecks {
     fn default() -> Self {
         StructuredChecks { jsonld: true, microdata: true, rdfa: true, schema_org: true, rich_results: true, case_sensitive: false }
+    }
+}
+
+/// Configuration › Spider › Extraction › PDF: what is read from the internal PDF files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PdfReading {
+    /// Keep the file and its text.
+    pub store: bool,
+    pub properties: bool,
+    pub links: bool,
+    /// The text a link is on, as its anchor.
+    pub link_text: bool,
+}
+
+impl PdfReading {
+    /// Whether anything is read.
+    pub fn on(&self) -> bool {
+        self.store || self.properties || self.links
+    }
+}
+
+impl Default for PdfReading {
+    fn default() -> Self {
+        PdfReading { store: false, properties: false, links: true, link_text: false }
     }
 }
 
@@ -1060,6 +1086,7 @@ impl Default for CrawlConfig {
             html_validation: true,
             not_extracted: Default::default(),
             structured: StructuredChecks::default(),
+            pdf: PdfReading::default(),
             ignore_non_indexable_issues: true,
             ignore_paginated_duplicates: true,
             respect_hsts: false,

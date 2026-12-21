@@ -2250,6 +2250,58 @@ fn a_bulk_export_lists_only_the_links_its_filter_is_about() {
 }
 
 #[test]
+fn a_pdf_gives_its_links_properties_and_text() {
+    use crawlcraft_core::page::LinkOrigin;
+    use crawlcraft_engine::bulk::Bulk;
+    let base = serve_bytes("application/pdf", crawlcraft_engine::pdf::sample);
+    let broken = serve_bytes("application/pdf", |_| b"%PDF-1.4 broken".to_vec());
+    let start = format!("{base}/a.pdf");
+    let crawl = |start: &str, store: bool| {
+        let mut s = Session::default();
+        let mut c = s.config();
+        (c.pdf.store, c.pdf.properties, c.pdf.link_text) = (store, store, store);
+        s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+        s.dispatch(Command::Start(start.into())).expect("start");
+        s.wait(|_| {});
+        s
+    };
+    let links = |s: &Session| {
+        s.with_data(|d| d.links.iter().filter(|l| l.from == start).map(|l| (l.to.clone(), l.anchor.clone(), l.path.to_string(), l.origin)).collect::<Vec<_>>())
+    };
+    let mut s = crawl(&start, true);
+    let found = [(format!("{base}/prices"), "Our prices"), ("http://127.0.0.1:9/a".to_string(), "")];
+    assert_eq!(links(&s), found.map(|(to, text)| (to, text.to_string(), "Page 1".to_string(), LinkOrigin::Pdf)));
+    let r = s.with_data(|d| d.get(&start).cloned()).expect("record");
+    assert_eq!((r.titles.as_slice(), r.word_count), (["Price list".to_string()].as_slice(), 4));
+    let dir = std::env::temp_dir().join(format!("crawlcraft-pdf-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for id in ["web.pdf_documents", "web.pdf_content"] {
+        s.dispatch(Command::ExportBulk(Bulk::from_id(id).expect(id), dir.join(id), Format::Csv)).expect(id);
+    }
+    let mut files = Vec::new();
+    let mut folders = vec![dir.clone()];
+    while let Some(f) = folders.pop() {
+        for e in std::fs::read_dir(f).expect("folder").flatten() {
+            if e.path().is_dir() { folders.push(e.path()) } else { files.push(e.path()) }
+        }
+    }
+    files.sort();
+    // The linked page answers with the same PDF, so there are two of each.
+    let [text, _, file, _] = files.as_slice() else { panic!("four files: {files:?}") };
+    assert!(text.ends_with("a.pdf.txt") && file.ends_with("a.pdf"), "{files:?}");
+    assert_eq!(std::fs::read_to_string(text).expect("text"), "Hello world.\nOur\nprices\n");
+    assert!(std::fs::read(file).expect("file").starts_with(b"%PDF-1.4"));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // As it is set at first: the links, and nothing kept. A broken file is still a row.
+    let s = crawl(&start, false);
+    assert_eq!(links(&s).len(), 3);
+    assert!(s.with_data(|d| d.records.iter().all(|r| r.pdf.as_ref().is_none_or(|p| p.file.is_none() && p.pages == 0))));
+    let s = crawl(&broken, true);
+    assert!(s.with_data(|d| d.records.iter().any(|r| r.status_code == 200 && r.pdf.is_none())));
+}
+
+#[test]
 fn a_multi_export_writes_everything_chosen_to_one_folder() {
     use crawlcraft_core::{FilterId, TabId};
     use crawlcraft_engine::multi::{MultiExport, tab_id};

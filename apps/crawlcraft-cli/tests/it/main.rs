@@ -6,7 +6,7 @@
     reason = "test helpers: a failed setup step should panic and fail the test, and a reply's JSON is read by key"
 )]
 
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -235,4 +235,67 @@ fn the_agent_server_does_not_start_without_both_roots() {
         .status()
         .expect("the CLI runs");
     assert!(!status.success());
+}
+
+/// A PDF of a few hundred kilobytes whose page unpacks to four gigabytes.
+fn pdf_that_swells() -> Vec<u8> {
+    let mut packer = flate2::Compress::new(flate2::Compression::best(), false);
+    let mut chunk = Vec::with_capacity(1 << 20);
+    packer.compress_vec(&vec![b' '; 16 << 20], &mut chunk, flate2::FlushCompress::Full).expect("packed");
+    // A block that ends in a full flush stands on its own, so it can be repeated.
+    let mut packed = vec![0x78, 0x9c];
+    (0..256).for_each(|_| packed.extend(&chunk));
+    packed.extend([3, 0, 0, 0, 0, 0]);
+    let mut file = b"%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n\
+        3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 9 9]/Contents 4 0 R>>\nendobj\n"
+        .to_vec();
+    file.extend(format!("4 0 obj\n<</Length {}/Filter/FlateDecode>>stream\n", packed.len()).bytes());
+    file.extend(packed);
+    file.extend(b"\nendstream\nendobj\ntrailer\n<</Root 1 0 R>>\n");
+    file
+}
+
+#[test]
+fn a_pdf_that_swells_does_not_end_the_crawl() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("address"));
+    let sample = crawlcraft_engine::pdf::sample("http://127.0.0.1:9");
+    let swells = pdf_that_swells();
+    assert!(swells.len() < 8 << 20, "{}", swells.len());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut first = String::new();
+            let mut lines = BufReader::new(&stream);
+            let _ = lines.read_line(&mut first);
+            while lines.read_line(&mut String::new()).is_ok_and(|n| n > 2) {}
+            let (kind, body): (_, &[u8]) = match first.split_whitespace().nth(1) {
+                Some("/") => ("text/html", b"<title>Files</title><a href=/swells.pdf>a</a><a href=/good.pdf>b</a><a href=/next>c</a>"),
+                Some("/swells.pdf") => ("application/pdf", &swells),
+                Some("/good.pdf") => ("application/pdf", &sample),
+                _ => ("text/html", b"<title>Next</title>"),
+            };
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body));
+        }
+    });
+    let dir = std::env::temp_dir().join(format!("crawlcraft-cli-pdf-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("folder");
+    let profile = dir.join("profile.json");
+    std::fs::write(&profile, r#"{"pdf": {"store": true, "properties": true}}"#).expect("profile");
+    let out = Command::new(env!("CARGO_BIN_EXE_crawlcraft-cli"))
+        .args(["crawl", &format!("{base}/"), "--ignore-robots", "--config"])
+        .arg(&profile)
+        .arg("--output")
+        .arg(&dir)
+        .output()
+        .expect("the CLI runs");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    let csv = std::fs::read_dir(&dir).expect("folder").flatten().map(|e| e.path()).find(|p| p.to_string_lossy().contains("internal"));
+    let csv = std::fs::read_to_string(csv.expect("the internal tab")).expect("csv");
+    let row = |path: &str| csv.lines().find(|l| l.starts_with(&format!("{base}{path},"))).unwrap_or_default().to_string();
+    assert!(row("/next").contains("Next") && row("/good.pdf").contains("Price list"), "{csv}");
+    assert!(row("/swells.pdf").contains("application/pdf"), "its answer is still a row: {csv}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

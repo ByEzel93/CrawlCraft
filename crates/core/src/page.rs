@@ -231,10 +231,13 @@ pub enum LinkOrigin {
     Dynamic,
     /// In an XML sitemap, in the entry of the page.
     Sitemap,
+    /// In a PDF file.
+    Pdf,
 }
 
 impl LinkOrigin {
-    pub const ALL: [LinkOrigin; 6] = [LinkOrigin::Html, LinkOrigin::Rendered, LinkOrigin::Both, LinkOrigin::Dynamic, LinkOrigin::Http, LinkOrigin::Sitemap];
+    pub const ALL: [LinkOrigin; 7] =
+        [LinkOrigin::Html, LinkOrigin::Rendered, LinkOrigin::Both, LinkOrigin::Dynamic, LinkOrigin::Http, LinkOrigin::Sitemap, LinkOrigin::Pdf];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -244,6 +247,7 @@ impl LinkOrigin {
             LinkOrigin::Http => "HTTP",
             LinkOrigin::Dynamic => "Dynamically Loaded",
             LinkOrigin::Sitemap => "Sitemap XML",
+            LinkOrigin::Pdf => "PDF",
         }
     }
 }
@@ -527,6 +531,8 @@ pub struct PageRecord {
     /// JavaScript rendering: the original HTML's elements and what the browser reported. In
     /// JavaScript mode the page's own fields hold the rendered HTML's elements.
     pub js: Option<Box<JsAudit>>,
+    /// What a PDF file was read for.
+    pub pdf: Option<Box<PdfDetails>>,
     /// The rendered HTML, kept for View Source (capped like `source`).
     pub rendered_source: Option<String>,
     /// What the PageSpeed API said, for pages it was asked about.
@@ -638,6 +644,7 @@ pub struct JsAudit {
     /// Text elements below the contrast the WCAG AA level asks for.
     pub contrast_fails: u32,
     /// PNG of the rendered window.
+    #[serde(with = "file_bytes")]
     pub screenshot: Option<Arc<Vec<u8>>>,
 }
 
@@ -812,6 +819,7 @@ impl PageRecord {
             ai: Default::default(),
             left_out: Default::default(),
             js: None,
+            pdf: None,
             rendered_source: None,
             audit: PageAudit::default(),
         }
@@ -921,6 +929,49 @@ fn moment(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
     [day.clone(), format!("{day} GMT")].iter().find_map(|d| chrono::DateTime::parse_from_rfc2822(d).ok()).map(|t| t.to_utc())
 }
 
+/// The parts of a PDF file (Spider › Extraction › PDF).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct PdfDetails {
+    /// 0 when the properties weren't read.
+    pub pages: u32,
+    pub subject: String,
+    pub author: String,
+    /// `2026-01-31T09:30:00`, by this computer's clock.
+    pub created: String,
+    pub modified: String,
+    /// The text, and the file itself, when the crawl keeps them.
+    pub text: String,
+    #[serde(with = "file_bytes")]
+    pub file: Option<Arc<Vec<u8>>>,
+}
+
+/// Files inside a saved crawl, as Base64. Older crawls have them as a list of numbers.
+mod file_bytes {
+    use super::Arc;
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(file: &Option<Arc<Vec<u8>>>, s: S) -> Result<S::Ok, S::Error> {
+        file.as_ref().map(|f| STANDARD.encode(f.as_slice())).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Arc<Vec<u8>>>, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Kept {
+            Text(String),
+            Numbers(Vec<u8>),
+        }
+        Ok(match Option::<Kept>::deserialize(d)? {
+            Some(Kept::Text(t)) => Some(Arc::new(STANDARD.decode(t).map_err(serde::de::Error::custom)?)),
+            Some(Kept::Numbers(n)) => Some(Arc::new(n)),
+            None => None,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -936,6 +987,20 @@ mod tests {
                 at.pop();
             }
         }
+    }
+
+    #[test]
+    fn a_file_in_a_crawl_is_kept_as_base64_and_an_older_list_of_numbers_is_still_read() {
+        let audit = JsAudit { screenshot: Some(Arc::new(vec![0, 200, 255])), ..JsAudit::default() };
+        let mut saved = serde_json::to_value(&audit).expect("saved");
+        assert_eq!(saved.get("screenshot"), Some(&Value::from("AMj/")));
+        let file = |v: &Value| serde_json::from_value::<JsAudit>(v.clone()).expect("read").screenshot.map(|f| f.to_vec());
+        assert_eq!(file(&saved), Some(vec![0, 200, 255]));
+        let fields = saved.as_object_mut().expect("an object");
+        fields.insert("screenshot".into(), serde_json::json!([0, 200, 255]));
+        assert_eq!(file(&Value::Object(fields.clone())), Some(vec![0, 200, 255]));
+        fields.remove("screenshot");
+        assert_eq!(file(&Value::Object(fields.clone())), None);
     }
 
     #[test]

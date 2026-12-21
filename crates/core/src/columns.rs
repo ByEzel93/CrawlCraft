@@ -268,6 +268,11 @@ pub enum Column {
     Language,
     HttpVersion,
     LastModified,
+    PdfSubject,
+    PdfAuthor,
+    PdfCreated,
+    PdfModified,
+    PdfPageCount,
     Hash,
     UrlLength,
     EncodedAddress,
@@ -547,6 +552,9 @@ impl TabId {
                 if a.rendered {
                     more.extend(CONSOLE);
                 }
+                if a.pdf_read {
+                    more.extend(PDF);
+                }
                 insert_after(&mut v, C::HttpVersion, more);
             }
             _ => {}
@@ -608,6 +616,8 @@ impl TabId {
 }
 
 const CONSOLE: [Column; 5] = [C::JsConsole("error"), C::JsConsole("warning"), C::JsConsole("info"), C::JsConsole("debug"), C::JsConsole("issue")];
+
+const PDF: [Column; 5] = [C::PdfSubject, C::PdfAuthor, C::PdfCreated, C::PdfModified, C::PdfPageCount];
 
 /// The Content tab's columns: what the filter is about.
 fn content(filter: FilterId) -> Vec<Column> {
@@ -793,6 +803,11 @@ impl Column {
             C::Language => "Language",
             C::HttpVersion => "HTTP Version",
             C::LastModified => "Last Modified",
+            C::PdfSubject => "PDF Subject",
+            C::PdfAuthor => "PDF Author",
+            C::PdfCreated => "PDF Created",
+            C::PdfModified => "PDF Modified",
+            C::PdfPageCount => "PDF Page Count",
             C::Hash => "Hash",
             C::UrlLength => "Length",
             C::EncodedAddress => "URL Encoded Address",
@@ -936,7 +951,7 @@ impl Column {
             C::RobotsLine => 600.0,
             C::AltText | C::SocialTag(_) => 220.0,
             C::Ai(_) => 320.0,
-            C::LastModified | C::Hash => 250.0,
+            C::LastModified | C::Hash | C::PdfSubject => 250.0,
             C::ContentType | C::PageSpeedStatus | C::PageSpeed(_) | C::AiStatus | C::WordsPerSentence | C::A11yAll | C::A11yLevel(_) | C::ImageDimensions => {
                 200.0
             }
@@ -971,6 +986,7 @@ impl Column {
             self,
             C::Nth(_, Part::Length | Part::Pixels, _)
                 | C::StatusCode
+                | C::PdfPageCount
                 | C::Size
                 | C::Transferred
                 | C::TotalTransferred
@@ -1055,6 +1071,7 @@ impl Column {
         let similar = |of: &dyn Fn(&crate::embeddings::Closest) -> String| a.semantic.similar.get(&r.address).map(of).unwrap_or_default();
         let fetched = r.status_code > 0;
         let some = |v: &Option<String>| v.clone().unwrap_or_default();
+        let pdf = |of: &dyn Fn(&crate::page::PdfDetails) -> String| r.pdf.as_deref().map(of).unwrap_or_default();
         match self {
             C::Nth(m, part, i) => m.value(part, usize::from(i), r),
             C::Address => r.address.clone(),
@@ -1094,6 +1111,11 @@ impl Column {
             C::Language => some(&r.language),
             C::HttpVersion => r.http_version.clone(),
             C::LastModified => some(&r.last_modified),
+            C::PdfSubject => pdf(&|p| p.subject.clone()),
+            C::PdfAuthor => pdf(&|p| p.author.clone()),
+            C::PdfCreated => pdf(&|p| p.created.clone()),
+            C::PdfModified => pdf(&|p| p.modified.clone()),
+            C::PdfPageCount => pdf(&|p| if p.pages > 0 { p.pages.to_string() } else { String::new() }),
             C::Hash => {
                 if r.hash != 0 {
                     format!("{:016x}", r.hash)

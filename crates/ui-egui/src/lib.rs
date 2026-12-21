@@ -122,6 +122,7 @@ impl DetailTab {
         let rendered = c.render.mode == crawlcraft_core::Rendering::JavaScript;
         match self {
             DetailTab::ImageDetails => c.store_images,
+            DetailTab::ViewSource if c.pdf.store => true,
             DetailTab::ViewSource | DetailTab::Ngrams => c.extracts(Item::Html) || (rendered && c.extracts(Item::RenderedHtml)),
             DetailTab::HttpHeaders => c.extracts(Item::HttpHeaders),
             DetailTab::Cookies => c.extracts(Item::Cookies),

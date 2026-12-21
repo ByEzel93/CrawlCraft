@@ -32,6 +32,7 @@ pub mod multi;
 pub mod ngrams;
 pub mod overview;
 pub mod pagespeed;
+pub mod pdf;
 pub mod private_temp;
 pub mod proofing;
 pub mod render;

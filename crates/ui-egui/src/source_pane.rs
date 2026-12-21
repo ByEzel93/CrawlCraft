@@ -76,7 +76,15 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, record: Option<&PageRecord>) {
         body.painter().rect_filled(rest, 0.0, Theme::c().surface);
         return shown.show(&mut body);
     }
-    let rendered = config.render.mode == Rendering::JavaScript || r.rendered_source.is_some();
+    if r.kind == crawlcraft_core::page::ContentKind::Pdf && shell.source.sides.iter().all(Option::is_none) {
+        let why = match (shell.source.kind, &r.pdf) {
+            (PageFile::Text, Some(p)) if p.file.is_some() => "No text could be read from this PDF",
+            (PageFile::Text, _) => "This PDF's text wasn't kept. Turn on Store PDF in Configuration > Crawl > Extraction.",
+            _ => "A PDF has no HTML. Choose Visible Content.",
+        };
+        return placeholder(&mut body, &tr(why));
+    }
+    let rendered = r.is_html() && (config.render.mode == Rendering::JavaScript || r.rendered_source.is_some());
     let width = if rendered { rest.width() / 2.0 } else { rest.width() };
     for i in 0..if rendered { 2 } else { 1 } {
         let rect = Rect::from_min_size(pos2(rest.left() + width * i as f32, rest.top()), vec2(width, rest.height()));

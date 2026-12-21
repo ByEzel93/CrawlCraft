@@ -245,6 +245,9 @@ struct CrawlArgs {
 const INCOMPLETE_EXIT: u8 = 3;
 
 fn main() -> ExitCode {
+    if crawlcraft_engine::pdf::serve() {
+        return ExitCode::SUCCESS;
+    }
     match Cli::parse().command {
         Cmd::Mcp(a) => match crawlcraft_mcp::serve(&a.read_roots, &a.write_roots, a.max_response_bytes) {
             Ok(()) => ExitCode::SUCCESS,

@@ -2,7 +2,7 @@
 //! that makes a file per page or per issue writes a folder, the others a CSV file.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crawlcraft_core::a11y::{self, Level};
 use crawlcraft_core::config::{ContentArea, MarkdownExport};
@@ -29,6 +29,9 @@ pub enum PageFile {
     Text,
     Markdown,
     Screenshot,
+    /// A PDF file as it was served, and its text.
+    Pdf,
+    PdfText,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -253,6 +256,8 @@ impl Bulk {
                 PageFile::Text => "web.page_text",
                 PageFile::Markdown => "web.page_markdown",
                 PageFile::Screenshot => "web.screenshots",
+                PageFile::Pdf => "web.pdf_documents",
+                PageFile::PdfText => "web.pdf_content",
             }
             .into(),
             Bulk::RequestHeaders => "web.request_headers".into(),
@@ -293,6 +298,8 @@ impl Bulk {
             Bulk::Pages(PageFile::Text) => plain("All Page Text"),
             Bulk::Pages(PageFile::Markdown) => plain("All Page Markdown"),
             Bulk::Pages(PageFile::Screenshot) => plain("Screenshots"),
+            Bulk::Pages(PageFile::Pdf) => plain("All PDF Documents"),
+            Bulk::Pages(PageFile::PdfText) => plain("All PDF Content"),
             Bulk::RequestHeaders => plain("All HTTP Request Headers"),
             Bulk::ResponseHeaders => plain("All HTTP Response Headers"),
             Bulk::Cookies => plain("All Cookies"),
@@ -653,6 +660,19 @@ fn pages(c: &Crawl<'_>, what: PageFile, folder: &Path) -> Result<usize, String> 
     let options = &c.config.markdown;
     let mut n = 0;
     let mut paths = archive::Paths::default();
+    if matches!(what, PageFile::Pdf | PageFile::PdfText) {
+        for r in c.data.records.iter() {
+            let (Ok(url), Some(bytes)) = (url::Url::parse(&r.address), page_bytes(what, false, r, c.config)) else { continue };
+            let path = paths.claim(url.as_str(), archive::path_for(&url, false));
+            // `/report` and `/guide.pdf` alike end in the type of the file written.
+            let ending = |e: &str| path.extension().is_some_and(|x| x.eq_ignore_ascii_case(e));
+            let ext = if what == PageFile::Pdf { "pdf" } else { "txt" };
+            let to = folder.join(if ending(ext) { path.clone() } else { PathBuf::from(format!("{}.{ext}", path.display())) });
+            write_whole(&to, &bytes).map_err(|e| format!("Couldn't write {}: {e}", to.display()))?;
+            n += 1;
+        }
+        return Ok(n);
+    }
     for r in c.data.records.iter().filter(|r| r.is_html()) {
         let Ok(url) = url::Url::parse(&r.address) else { continue };
         let path = paths.claim(url.as_str(), archive::path_for(&url, true));
@@ -682,6 +702,10 @@ fn pages(c: &Crawl<'_>, what: PageFile, folder: &Path) -> Result<usize, String> 
 /// `what` of a page as served or as rendered, with a file's ending for it; `None` when there is
 /// nothing.
 pub fn page_text(what: PageFile, rendered: bool, r: &PageRecord, config: &CrawlConfig) -> Option<(&'static str, String)> {
+    if let Some(pdf) = &r.pdf {
+        let text = matches!(what, PageFile::Text | PageFile::PdfText) && !rendered && !pdf.text.is_empty();
+        return text.then(|| ("txt", pdf.text.clone()));
+    }
     let source = if rendered { r.rendered_source.as_deref() } else { r.source.as_deref() }?;
     page_file(what, source, r, &config.content_area.cleaned(), &config.markdown)
 }
@@ -689,6 +713,7 @@ pub fn page_text(what: PageFile, rendered: bool, r: &PageRecord, config: &CrawlC
 /// `what` of a page as a file's content: its text as [`page_text`] has it, or its screenshot.
 pub fn page_bytes(what: PageFile, rendered: bool, r: &PageRecord, config: &CrawlConfig) -> Option<Vec<u8>> {
     match what {
+        PageFile::Pdf => r.pdf.as_ref()?.file.as_ref().map(|f| f.to_vec()),
         PageFile::Screenshot => r.js.as_ref()?.screenshot.as_ref().map(|png| png.to_vec()),
         _ => page_text(what, rendered, r, config).map(|(_, text)| text.into_bytes()),
     }
@@ -707,7 +732,7 @@ fn page_file(what: PageFile, source: &str, r: &PageRecord, area: &ContentArea, o
             let title = r.titles.first().map(String::as_str).unwrap_or_default();
             markdown::page(source, title, &r.address, &r.base()?, area, options).map(|text| ("md", text))
         }
-        PageFile::Screenshot => None,
+        PageFile::Screenshot | PageFile::Pdf | PageFile::PdfText => None,
     }
 }
 
@@ -786,6 +811,8 @@ pub fn menu(searches: usize, extractors: usize) -> Vec<Node> {
                 one(Bulk::Pages(PageFile::Source)),
                 one(Bulk::Pages(PageFile::Text)),
                 one(Bulk::Pages(PageFile::Markdown)),
+                one(Bulk::Pages(PageFile::Pdf)),
+                one(Bulk::Pages(PageFile::PdfText)),
                 one(Bulk::RequestHeaders),
                 one(Bulk::ResponseHeaders),
                 one(Bulk::Cookies),

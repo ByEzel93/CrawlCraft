@@ -23,7 +23,7 @@ use crawlcraft_core::{ConsoleEntry, JsAudit, Rendering};
 
 use crate::comparing::Comparing;
 use crate::render::{Rendered, Renderer};
-use crawlcraft_core::html::{self, Scanned};
+use crawlcraft_core::html::{self, Scanned, ScannedLink};
 use crawlcraft_core::tabs::indexability_of;
 use crawlcraft_core::{
     Analysis, AnalysisOptions, ArchiveFormat, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkList, LinkRecord, PageAudit, PageRecord, PathType, SitemapInfo,
@@ -38,6 +38,7 @@ use crate::export_name::CrawlNames;
 use crate::fetch::{self, Failure, Fetched};
 use crate::frontier::{Frontier, host_of};
 use crate::overview::FilterCounts;
+use crate::pdf;
 use crate::robots::{Robots, Verdict};
 use crate::spelling::Checker;
 use crate::throttle::{Answer, GaveUp, Throttle, Throttling};
@@ -1725,6 +1726,9 @@ fn fill(
             scanned = Some(s);
         }
     }
+    if r.internal && r.kind == ContentKind::Pdf && (200..300).contains(&r.status_code) && config.pdf.on() && f.body_error.is_none() {
+        scanned = read_pdf(&mut r, std::mem::take(&mut f.body), config).filter(|_| job.explore);
+    }
     r.audit.snippets = snippets;
     from_link_headers(&mut r, url);
     r.leave_out(&config.not_extracted);
@@ -1732,6 +1736,35 @@ fn fill(
     r.indexability = i;
     r.indexability_status = s;
     Outcome { record: r, scanned, sitemap: None }
+}
+
+/// Fills the record of a PDF file, and gives its links. A file that can't be read stays a record of
+/// its answer.
+fn read_pdf(r: &mut PageRecord, file: Vec<u8>, config: &CrawlConfig) -> Option<Scanned> {
+    let read = pdf::read(&file, config.pdf).ok()?;
+    r.titles.extend(Some(read.title).filter(|t| !t.is_empty()));
+    r.meta_keywords.extend(Some(read.keywords).filter(|k| !k.is_empty()));
+    let mut details = read.details;
+    if config.pdf.store {
+        let text = html::scan(&format!("<body><p>{}</p>", crate::sitemap_export::escape(&read.text)));
+        r.word_count = text.word_count;
+        (r.audit.reading_ease, r.audit.sentences, r.audit.words_per_sentence) = readability(&text);
+        (details.text, details.file) = (read.text, Some(Arc::new(file)));
+    }
+    r.pdf = Some(Box::new(details));
+    let links = read.links.into_iter().map(|l| ScannedLink {
+        // `www.a.example/b` is meant as typed into a browser.
+        href: if Url::parse(&l.url) == Err(url::ParseError::RelativeUrlWithoutBase) && !l.url.starts_with(['/', '.', '#', '?']) {
+            format!("http://{}", l.url)
+        } else {
+            l.url
+        },
+        anchor: l.text,
+        path: format!("Page {}", l.page).into(),
+        origin: LinkOrigin::Pdf,
+        ..ScannedLink::default()
+    });
+    Some(Scanned { links: links.collect(), ..Scanned::default() })
 }
 
 /// Adds the canonical, pagination and hreflang links of the `Link` response header after those of the HTML.
@@ -1927,6 +1960,7 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
         phrases.iter().any(|p| t.contains(p))
     };
     let path = Url::parse(&r.address).map(|u| u.path().trim_end_matches('/').ends_with("/404")).unwrap_or(false);
+    let (reading_ease, sentences, words_per_sentence) = readability(s);
     PageAudit {
         title_outside_head: s.title_outside_head,
         meta_outside_head: s.meta_outside_head,
@@ -1950,13 +1984,9 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
             })
             .count() as u32,
         protocol_relative: s.protocol_relative,
-        // The Flesch formula is tuned for English: other languages get no score (estimated).
-        reading_ease: (s.word_count > 0 && s.lang.as_deref().is_none_or(|l| l.trim().to_ascii_lowercase().starts_with("en"))).then(|| {
-            let w = s.word_count as f32;
-            206.835 - 1.015 * (w / s.sentences as f32) - 84.6 * (s.syllables as f32 / w)
-        }),
-        sentences: if s.word_count > 0 { s.sentences as u32 } else { 0 },
-        words_per_sentence: (s.word_count > 0).then(|| s.word_count as f32 / s.sentences as f32),
+        reading_ease,
+        sentences,
+        words_per_sentence,
         text_ratio: Some(s.text_ratio),
         lorem_ipsum: s.lorem_ipsum,
         soft_404: path || r.titles.iter().chain(&r.h1).chain(&r.h2).chain(&s.minor_headings).chain(&s.short_text).any(not_found),
@@ -1967,6 +1997,18 @@ fn audit(s: &html::Scanned, r: &PageRecord, base: &Url, soft_404: &[String]) -> 
         minhash: s.minhash.clone(),
         ..PageAudit::default()
     }
+}
+
+/// A text's reading ease, its sentences, and the words in each on average. The Flesch formula is
+/// tuned for English: other languages get no score (estimated).
+fn readability(s: &Scanned) -> (Option<f32>, u32, Option<f32>) {
+    if s.word_count == 0 {
+        return (None, 0, None);
+    }
+    let words = s.word_count as f32;
+    let each = words / s.sentences as f32;
+    let english = s.lang.as_deref().is_none_or(|l| l.trim().to_ascii_lowercase().starts_with("en"));
+    (english.then(|| 206.835 - 1.015 * each - 84.6 * (s.syllables as f32 / words)), s.sentences as u32, Some(each))
 }
 
 /// What one answer links to.

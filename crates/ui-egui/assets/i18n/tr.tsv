@@ -4107,3 +4107,14 @@ CSV	CSV
 Excel (.xlsx)	Excel (.xlsx)
 One Workbook	Tek Çalışma Kitabı
 Every table is a sheet of the same Excel file.	Her tablo aynı Excel dosyasında bir sayfa olur.
+Keeps each file and its text: for View Source, the exports and the word count.	Her dosyayı ve metnini saklar: Kaynağı Görüntüle, dışa aktarmalar ve kelime sayısı için.
+Subject, author, dates and page count.	Konu, yazar, tarihler ve sayfa sayısı.
+The words each link is on. It takes longer.	Her bağlantının üzerinde durduğu sözcükler. Daha uzun sürer.
+No text could be read from this PDF	Bu PDF'den metin okunamadı
+This PDF's text wasn't kept. Turn on Store PDF in Configuration > Crawl > Extraction.	Bu PDF'nin metni saklanmadı. Yapılandırma > Tarama > Çıkarma bölümünde PDF'yi Sakla'yı açın.
+PDF Subject	PDF Konusu
+PDF Author	PDF Yazarı
+PDF Created	PDF Oluşturulma Tarihi
+PDF Modified	PDF Değiştirilme Tarihi
+PDF Page Count	PDF Sayfa Sayısı
+A PDF has no HTML. Choose Visible Content.	PDF'nin HTML'i yoktur. Görünen İçerik'i seçin.

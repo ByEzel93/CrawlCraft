@@ -15,6 +15,14 @@ use crate::fetch::Fetched;
 #[derive(Debug)]
 pub(crate) struct Warc {
     file: File,
+    /// The file's name in the archive folder.
+    pub name: String,
+}
+
+/// Whether `name` is one [`Warc::create`] gives, and so stays inside the archive folder: a saved crawl can say anything.
+pub(crate) fn is_name(name: &str) -> bool {
+    let middle = name.strip_prefix("archive-").and_then(|n| n.strip_suffix(".warc"));
+    middle.is_some_and(|m| m.chars().all(|c| c.is_ascii_digit() || matches!(c, '-' | '~')))
 }
 
 impl Warc {
@@ -31,7 +39,7 @@ impl Warc {
                 Err(e) => return Err(e),
             }
         };
-        let mut warc = Warc { file };
+        let mut warc = Warc { file, name: name.clone() };
         let about = format!("software: CrawlCraft {}\r\nformat: WARC File Format 1.0\r\n", env!("CARGO_PKG_VERSION"));
         let fields = [("WARC-Filename", name.as_str()), ("Content-Type", "application/warc-fields")];
         warc.append(&record("warcinfo", &new_id(), now, &fields, &[about.as_bytes()]))?;

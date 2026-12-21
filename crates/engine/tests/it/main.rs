@@ -698,6 +698,8 @@ fn archiving_saves_each_page_under_its_host_and_path() {
 
 #[test]
 fn a_crawl_is_archived_to_one_warc_file_errors_included() {
+    use crawlcraft_engine::bulk::Bulk;
+    use crawlcraft_engine::multi::MultiExport;
     let base = serve_with(|path| match path {
         "/" => r#"<title>Home</title><a href="/about">a</a> <a href="/gone">b</a>"#.into(),
         "/about" => "<title>About</title>".into(),
@@ -715,6 +717,32 @@ fn a_crawl_is_archived_to_one_warc_file_errors_included() {
     s.wait(|_| {});
     let files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
     let text = files.first().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+
+    // Exported from the crawl, and from its saved copy; never over the archive itself.
+    let export = |to: &str| Command::ExportBulk(Bulk::ArchivedSite, dir.join(to), Format::Csv);
+    s.dispatch(export("copy")).expect("export");
+    s.save_crawl(&dir.join("crawl.crawlcraft")).expect("save");
+    let mut opened = Session::default();
+    assert!(opened.dispatch(export("none")).is_err(), "nothing was archived");
+    opened.open_crawl(&dir.join("crawl.crawlcraft")).expect("open");
+    opened.dispatch(export("again")).expect("export");
+    let over = MultiExport {
+        folder: dir.display().to_string(),
+        pattern: "x{report}".into(),
+        overwrite: true,
+        bulk: vec!["web.archived_site".into()],
+        ..Default::default()
+    };
+    std::fs::create_dir_all(dir.join("xweb_archived_site")).expect("folder");
+    let mut c = opened.config();
+    c.render.archive_folder = dir.join("xweb_archived_site").display().to_string();
+    let name = files.first().and_then(|f| f.file_name()).expect("a name");
+    std::fs::copy(dir.join(name), dir.join("xweb_archived_site").join(name)).expect("copy");
+    opened.set_config(c);
+    assert!(opened.multi_export(&over).is_err(), "a file copied over itself would be emptied");
+    for copy in ["copy", "again", "xweb_archived_site"] {
+        assert_eq!(std::fs::read_to_string(dir.join(copy).join(name)).ok().as_ref(), Some(&text), "{copy}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(files.len() == 1 && s.save_problem().is_none(), "one file: {files:?}");
     for (path, status, body) in [("/", 200, "<title>Home</title>"), ("/about", 200, "<title>About</title>"), ("/gone", 404, "")] {
@@ -743,7 +771,19 @@ fn two_addresses_that_come_to_one_name_are_archived_to_two_files() {
     let host = dir.join(base.trim_start_matches("http://").replace(':', "_"));
     let saved: Vec<String> = std::fs::read_dir(&host).into_iter().flatten().flatten().filter_map(|e| std::fs::read_to_string(e.path()).ok()).collect();
     let plain = std::fs::read_to_string(host.join("about.html")).unwrap_or_default();
+    // A crawl opened from a file finds both again; what else is in the archive folder stays out.
+    s.save_crawl(&dir.join("crawl.crawlcraft")).expect("save");
+    let mut opened = Session::default();
+    opened.open_crawl(&dir.join("crawl.crawlcraft")).expect("open");
+    let copy = dir.join("copy");
+    opened.dispatch(Command::ExportBulk(crawlcraft_engine::bulk::Bulk::ArchivedSite, copy.clone(), Format::Csv)).expect("export");
+    let names = |dir: &std::path::Path| {
+        let names = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name());
+        names.collect::<std::collections::BTreeSet<_>>()
+    };
+    let copied = (names(&copy).len(), names(&copy.join(host.file_name().expect("host"))) == names(&host));
     let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(copied, (1, true), "the site's files and nothing else");
     for page in ["/about<", "/about.html<"] {
         assert!(saved.iter().any(|t| t.contains(page)), "{page} has a file of its own: {saved:?}");
     }

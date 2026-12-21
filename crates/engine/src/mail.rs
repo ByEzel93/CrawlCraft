@@ -1,13 +1,19 @@
 //! E-mail about a crawl, sent through the person's own SMTP server.
 
 pub use lettre::message::Mailbox;
-use lettre::message::MultiPart;
+use lettre::message::header::ContentType;
+use lettre::message::{Attachment, MultiPart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{Message, SmtpTransport, Transport};
 use serde::{Deserialize, Serialize};
 
-use crate::session::{CrawlMode, Session};
+use std::collections::HashSet;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+
+use crate::multi::Written;
+use crate::session::{CrawlMode, Session, SpiderState};
 
 /// The environment variable the server's password can come from.
 pub const PASSWORD_VARIABLE: &str = "CRAWLCRAFT_SMTP_PASSWORD";
@@ -141,6 +147,8 @@ pub struct Mail {
     pub subject: String,
     pub text: String,
     pub html: String,
+    /// The reports it brings, in a zip file.
+    pub zip: Option<Vec<u8>>,
 }
 
 /// Sends `mail` to `to` through the account's server.
@@ -154,12 +162,7 @@ pub fn send(account: &Account, password: &str, to: &str, mail: &Mail) -> Result<
         return Err("Enter the addresses to write to".into());
     }
     let from: Mailbox = account.username.trim().parse().map_err(|_| "Enter a valid e-mail address as the user name".to_string())?;
-    let mut message = Message::builder().from(from).subject(mail.subject.clone());
-    for t in to {
-        message = message.to(t);
-    }
-    let body = MultiPart::alternative_plain_html(mail.text.clone(), mail.html.clone());
-    let message = message.multipart(body).map_err(|e| e.to_string())?;
+    let message = compose(from, to, mail)?;
     let host = account.host.trim();
     let params = TlsParameters::new(host.to_string()).map_err(|e| e.to_string())?;
     let tls = match account.encryption {
@@ -175,14 +178,99 @@ pub fn send(account: &Account, password: &str, to: &str, mail: &Mail) -> Result<
     transport.send(&message).map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// The message itself, with its attachment.
+fn compose(from: Mailbox, to: Vec<Mailbox>, mail: &Mail) -> Result<Message, String> {
+    let mut message = Message::builder().from(from).subject(mail.subject.clone());
+    for t in to {
+        message = message.to(t);
+    }
+    let body = MultiPart::alternative_plain_html(mail.text.clone(), mail.html.clone());
+    let body = match &mail.zip {
+        None => body,
+        Some(zip) => {
+            let kind = ContentType::parse("application/zip").map_err(|e| e.to_string())?;
+            MultiPart::mixed().multipart(body).singlepart(Attachment::new(ZIP_NAME.into()).body(zip.clone(), kind))
+        }
+    };
+    message.multipart(body).map_err(|e| e.to_string())
+}
+
+/// What the attached file is called.
+const ZIP_NAME: &str = "crawlcraft_reports.zip";
+/// The largest zip that is attached: many mail servers take no more.
+const MAX_ZIP: usize = 20 * 1024 * 1024;
+
+/// The reports for an e-mail, packed: how many files, and the zip unless it is too large.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reports {
+    pub files: usize,
+    pub zip: Option<Vec<u8>>,
+}
+
+impl Reports {
+    /// Packs those of `written` that `chosen` names; `None` when there are none.
+    pub fn pack(written: &[Written], chosen: &[String]) -> Result<Option<Reports>, String> {
+        let mut files: Vec<(String, PathBuf)> = Vec::new();
+        for (_, path) in written.iter().filter(|(id, _)| chosen.contains(id)) {
+            let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if path.is_dir() {
+                let inside = std::fs::read_dir(path).map_err(|e| format!("{}: {e}", path.display()))?;
+                let mut inside: Vec<_> = inside.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "csv")).collect();
+                inside.sort();
+                files.extend(inside.into_iter().map(|p| (format!("{}/{}", name(path), name(&p)), p)));
+            } else {
+                files.push((name(path), path.clone()));
+            }
+        }
+        // The same export can be written twice, to one folder or to two.
+        let mut seen = HashSet::new();
+        files.retain(|(_, path)| seen.insert(path.clone()));
+        let mut taken = HashSet::new();
+        for (name, _) in &mut files {
+            let free = (2..).map(|n| format!("{n}_{name}")).find(|n| !taken.contains(n));
+            if taken.contains(name)
+                && let Some(free) = free
+            {
+                *name = free;
+            }
+            taken.insert(name.clone());
+        }
+        if files.is_empty() {
+            return Ok(None);
+        }
+        let failed = |path: &Path, e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, path) in &files {
+            let large = std::fs::metadata(path).is_ok_and(|m| m.len() >= u64::from(u32::MAX));
+            zip.start_file(name.as_str(), zip::write::SimpleFileOptions::default().large_file(large)).map_err(|e| failed(path, &e))?;
+            let mut from = std::fs::File::open(path).map_err(|e| failed(path, &e))?;
+            std::io::copy(&mut from, &mut zip).map_err(|e| failed(path, &e))?;
+        }
+        let packed = zip.finish().map_err(|e| e.to_string())?.into_inner();
+        Ok(Some(Reports { files: files.len(), zip: Some(packed).filter(|z| z.len() <= MAX_ZIP) }))
+    }
+
+    /// What the e-mail says about them.
+    fn note(&self, tr: &impl Fn(&str) -> String) -> String {
+        let n = self.files.to_string();
+        match &self.zip {
+            Some(zip) => tr("Files attached, in one zip file: {0} ({1} KB)").replace("{0}", &n).replace("{1}", &zip.len().div_ceil(1024).to_string()),
+            None => tr("The {0} reports aren't attached: packed they are over {1} MB, more than many mail servers take. They are in the export folder.")
+                .replace("{0}", &n)
+                .replace("{1}", &(MAX_ZIP >> 20).to_string()),
+        }
+    }
+}
+
 /// What an e-mail says about a crawl.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Summary {
     pub site: String,
     pub mode: CrawlMode,
     pub start: String,
-    /// It ran to the end; otherwise it was stopped.
+    /// It ran to the end; otherwise it was stopped, or paused.
     pub complete: bool,
+    pub paused: bool,
     pub internal_html: usize,
     pub indexable: usize,
     pub non_indexable: usize,
@@ -191,6 +279,8 @@ pub struct Summary {
     pub issues: usize,
     pub warnings: usize,
     pub opportunities: usize,
+    /// The reports the e-mail brings.
+    pub reports: Option<Reports>,
 }
 
 impl Summary {
@@ -208,6 +298,7 @@ impl Summary {
             mode: session.mode(),
             start,
             complete: progress.remaining() == 0,
+            paused: session.state() == SpiderState::Paused,
             internal_html: html,
             indexable: counts.internal_indexable,
             non_indexable: counts.internal_non_indexable,
@@ -216,6 +307,7 @@ impl Summary {
             issues: of(crate::issues::IssueKind::Issue),
             warnings: of(crate::issues::IssueKind::Warning),
             opportunities: of(crate::issues::IssueKind::Opportunity),
+            reports: None,
         }
     }
 
@@ -223,6 +315,8 @@ impl Summary {
     pub fn mail(&self, tr: impl Fn(&str) -> String) -> Mail {
         let (subject, lead) = if self.complete {
             ("Crawl Completed: {0}", "Your crawl has finished.")
+        } else if self.paused {
+            ("Crawl Paused: {0}", "Your crawl was paused before it finished, and can be resumed. What follows is about the part that was crawled.")
         } else {
             ("Crawl Stopped: {0}", "Your crawl was stopped before it finished. What follows is about the part that was crawled.")
         };
@@ -247,7 +341,9 @@ impl Summary {
         let subject = tr(subject).replace("{0}", &self.site);
         let lead = tr(lead);
         let sign = tr("Sent by CrawlCraft");
-        let text = format!("{lead}\n\n{}\n\n{sign}\n", rows.iter().map(|(k, v)| format!("{}: {v}", tr(k))).collect::<Vec<_>>().join("\n"));
+        let note = self.reports.as_ref().map(|r| r.note(&tr)).unwrap_or_default();
+        let below = if note.is_empty() { String::new() } else { format!("{note}\n\n") };
+        let text = format!("{lead}\n\n{}\n\n{below}{sign}\n", rows.iter().map(|(k, v)| format!("{}: {v}", tr(k))).collect::<Vec<_>>().join("\n"));
         let cells: String = rows
             .iter()
             .map(|(k, v)| {
@@ -255,12 +351,13 @@ impl Summary {
             })
             .collect();
         let html = format!(
-            "<div style=\"font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:14px;color:#111\"><h2 style=\"margin:0 0 12px\">{}</h2><p>{}</p><table style=\"border-collapse:collapse\">{cells}</table><p style=\"color:#777;margin-top:16px\">{}</p></div>",
+            "<div style=\"font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:14px;color:#111\"><h2 style=\"margin:0 0 12px\">{}</h2><p>{}</p><table style=\"border-collapse:collapse\">{cells}</table><p>{}</p><p style=\"color:#777;margin-top:16px\">{}</p></div>",
             escape(&subject),
             escape(&lead),
+            escape(&note),
             escape(&sign)
         );
-        Mail { subject, text, html }
+        Mail { subject, text, html, zip: self.reports.as_ref().and_then(|r| r.zip.clone()) }
     }
 }
 
@@ -268,7 +365,12 @@ impl Summary {
 pub fn test_mail(tr: impl Fn(&str) -> String) -> Mail {
     let subject = tr("CrawlCraft Test E-mail");
     let lead = tr("If you are reading this, CrawlCraft can send e-mail with this account.");
-    Mail { text: format!("{lead}\n"), html: format!("<p style=\"font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif\">{}</p>", escape(&lead)), subject }
+    Mail {
+        text: format!("{lead}\n"),
+        html: format!("<p style=\"font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif\">{}</p>", escape(&lead)),
+        subject,
+        zip: None,
+    }
 }
 
 /// "1:02:03" for hours, minutes and seconds.

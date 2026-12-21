@@ -593,11 +593,27 @@ fn page(shell: &mut Shell, ui: &mut Ui, e: &mut Editor) {
                     edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Email Addresses")));
                 });
             });
+            attachments(shell, ui, e);
             let variable = crawlcraft_engine::mail::PASSWORD_VARIABLE;
             note(ui, Note::Info, &tr_args("A scheduled crawl reads the account's password from the environment variable {0}.", &[variable]), |_| {});
         }
     }
     ui.add_space(8.0);
+}
+
+/// Which of the chosen exports the e-mail brings.
+fn attachments(shell: &mut Shell, ui: &mut Ui, e: &mut Editor) {
+    let picks = if e.task.exports_wanted() { multi_window::attachable_picks(shell, &e.task.exports) } else { Vec::new() };
+    if picks.is_empty() {
+        let text = tr("The e-mail can bring reports. Choose a folder and CSV exports for this task first; they can be ticked here then.");
+        return note(ui, Note::Info, &text, |_| {});
+    }
+    // What isn't exported any more can't be sent.
+    let ids = e.task.exports.attachable();
+    e.task.attachments.retain(|id| ids.contains(id));
+    ui.label(RichText::new(tr("Reports to attach to the e-mail, in one zip file:")).color(Theme::c().text));
+    ui.add_space(6.0);
+    multi_window::picker(ui, &picks, &mut e.task.attachments, &mut e.search);
 }
 
 fn general(ui: &mut Ui, e: &mut Editor) {

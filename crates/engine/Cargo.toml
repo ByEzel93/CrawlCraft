@@ -44,7 +44,9 @@ rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs
 # and the system's certificates.
 lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "hostname", "rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 
-[dev-dependencies]
-# Reads the Excel files the tests write; the version rust_xlsxwriter uses (MIT).
+# Packs the reports an e-mail brings, and reads the Excel files the tests write; the version
+# rust_xlsxwriter uses (MIT).
 zip = { version = "9.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
 rcgen = "0.14.12"

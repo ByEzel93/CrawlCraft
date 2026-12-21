@@ -10,7 +10,7 @@ use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
 use crawlcraft_core::spelling::{is_tag, normal_tag};
 use crawlcraft_core::{FilterId, Scope, TabId};
 use crawlcraft_engine::bulk::Bulk;
-use crawlcraft_engine::multi::MultiExport;
+use crawlcraft_engine::multi::{BULK, MultiExport, REPORT, TAB};
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::sheet::Format;
 use crawlcraft_engine::{COMMANDS, Command, Session, issues, spelling};
@@ -243,6 +243,10 @@ struct CrawlArgs {
     /// from the environment variable CRAWLCRAFT_SMTP_PASSWORD.
     #[arg(long = "email-on-complete", value_name = "ADDRESSES")]
     email_on_complete: Option<String>,
+    /// Attach these CSV exports to that e-mail, in one zip file: with commas between them, the ids given
+    /// to `--report` and `--bulk`, those in the `--multi` file, or a tab's (`internal`).
+    #[arg(long = "email-attachments", value_name = "IDS", requires = "email_on_complete", value_delimiter = ',')]
+    email_attachments: Vec<String>,
 }
 
 /// The exit code of a crawl that finished but stopped early or had its PageSpeed requests halted,
@@ -319,6 +323,7 @@ fn main() -> ExitCode {
                 multi,
                 save,
                 email_on_complete,
+                email_attachments,
             } = *args;
             if let Some(Err(e)) = email_on_complete.as_deref().map(crawlcraft_engine::mail::addresses) {
                 eprintln!("{e}");
@@ -342,6 +347,13 @@ fn main() -> ExitCode {
             };
             let multi = match multi.as_deref().map(|p| read_multi(p, &output)).transpose() {
                 Ok(m) => m,
+                Err(e) => {
+                    eprintln!("{e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let attachments = match attachments(&email_attachments, format, &reports, &bulk, multi.as_ref()) {
+                Ok(a) => a,
                 Err(e) => {
                     eprintln!("{e}");
                     return ExitCode::FAILURE;
@@ -423,6 +435,7 @@ fn main() -> ExitCode {
                 multi,
                 save,
                 email_on_complete,
+                attachments,
             };
             match crawl(source, &output, o) {
                 Ok(true) => ExitCode::SUCCESS,
@@ -567,6 +580,8 @@ struct Options {
     multi: Option<MultiExport>,
     save: Option<PathBuf>,
     email_on_complete: Option<String>,
+    /// The exports that e-mail brings, as [`MultiExport::attachable`] names them.
+    attachments: Vec<String>,
 }
 
 fn table_format(name: &str) -> Result<Format, String> {
@@ -581,6 +596,28 @@ fn read_multi(file: &std::path::Path, output: &std::path::Path) -> Result<MultiE
         m.folder = output.display().to_string();
     }
     m.errors().first().map_or(Ok(m.clone()), |e| Err(format!("{}: {e}", file.display())))
+}
+
+/// The exports `--email-attachments` names, among those this crawl writes.
+fn attachments(names: &[String], format: Format, reports: &[Report], bulk: &[Bulk], multi: Option<&MultiExport>) -> Result<Vec<String>, String> {
+    let own = MultiExport {
+        tabs: TabId::ALL.into_iter().filter(|t| t.supported()).map(|t| t.id().to_string()).collect(),
+        reports: reports.iter().map(|r| r.id().to_string()).collect(),
+        bulk: bulk.iter().map(|b| b.id()).collect(),
+        format,
+        ..MultiExport::default()
+    };
+    let known: Vec<String> = own.attachable().into_iter().chain(multi.map(MultiExport::attachable).unwrap_or_default()).collect();
+    let mut chosen = Vec::new();
+    for name in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        let named = known.iter().filter(|id| id.split_once('/').map_or(id.as_str(), |(_, id)| id) == name);
+        let before = chosen.len();
+        chosen.extend(named.cloned());
+        if chosen.len() == before {
+            return Err(format!("`{name}` can't be attached: it isn't one of the CSV exports this crawl writes"));
+        }
+    }
+    Ok(chosen)
 }
 
 /// The reports `--report` asks for; `None` when it asked for the list of ids (printed here).
@@ -753,6 +790,8 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
     let o_multi = o.multi.clone();
     let o_save = o.save.clone();
     let o_email = o.email_on_complete.clone();
+    let o_attachments = o.attachments.clone();
+    let mut written = Vec::new();
     let mut c = o.base;
     if let Some(n) = o.max_urls {
         c.max_urls = n;
@@ -830,6 +869,7 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
     std::fs::create_dir_all(output).map_err(|e| format!("Couldn't create {}: {e}", output.display()))?;
     for tab in TabId::ALL.into_iter().filter(|t| t.supported()) {
         let path = output.join(format!("{}_all.{ending}", tab.id()));
+        written.push((format!("{TAB}{}", tab.id()), path.clone()));
         eprintln!("{}", s.dispatch(Command::ExportCsv { tab, filter: FilterId::All, path })?);
     }
     if o_links {
@@ -846,14 +886,20 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
         eprintln!("The PageSpeed reports are left out: --pagespeed wasn't used");
     }
     for report in o_reports.into_iter().filter(|r| !(left_out && r.needs_pagespeed())) {
-        eprintln!("{}", s.dispatch(Command::ExportReport(report, output.join(format!("{}.{ending}", report.id()))))?);
+        let path = output.join(format!("{}.{ending}", report.id()));
+        written.push((format!("{REPORT}{}", report.id()), path.clone()));
+        eprintln!("{}", s.dispatch(Command::ExportReport(report, path))?);
     }
     for bulk in o_bulk {
         let name = if bulk.is_folder() { bulk.id() } else { format!("{}.{ending}", bulk.id()) };
-        eprintln!("{}", s.dispatch(Command::ExportBulk(bulk, output.join(name), format))?);
+        let path = output.join(name);
+        written.push((format!("{BULK}{}", bulk.id()), path.clone()));
+        eprintln!("{}", s.dispatch(Command::ExportBulk(bulk, path, format))?);
     }
     if let Some(m) = o_multi {
-        eprintln!("{}", s.dispatch(Command::ExportMulti(Box::new(m)))?);
+        let run = s.multi_export_run(&m)?;
+        eprintln!("{}", run.summary());
+        written.extend(run.files);
     }
     if s.mode() == crawlcraft_engine::CrawlMode::List {
         eprintln!("{}", s.dispatch(Command::ExportList(output.join(format!("list_export.{ending}"))))?);
@@ -866,7 +912,10 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
         println!("{:<12} {:<7} {:>6}  {}", i.kind.label(), i.priority.label(), i.urls, i.name);
     }
     if let Some(to) = o_email {
-        let mail = crawlcraft_engine::mail::Summary::of(&mut s).mail(str::to_string);
+        let mut about = crawlcraft_engine::mail::Summary::of(&mut s);
+        about.reports =
+            crawlcraft_engine::mail::Reports::pack(&written, &o_attachments).map_err(|e| format!("The crawl is done, but the e-mail wasn't sent: {e}"))?;
+        let mail = about.mail(str::to_string);
         match crawlcraft_engine::mail::Settings::load().and_then(|m| m.send("", &to, &mail)) {
             Ok(()) => eprintln!("E-mailed {to}"),
             Err(e) => return Err(format!("The crawl is done, but the e-mail wasn't sent: {e}")),

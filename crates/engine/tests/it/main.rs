@@ -2410,6 +2410,55 @@ fn a_multi_export_writes_everything_chosen_to_one_folder() {
 }
 
 #[test]
+fn an_e_mail_brings_the_chosen_csv_exports_in_a_zip() {
+    use crawlcraft_engine::mail::{Reports, Summary};
+    use crawlcraft_engine::multi::MultiExport;
+    let base = serve_with(|path| if path == "/" { "<a href=\"/a\">A</a>".into() } else { "<title>A</title>".into() });
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let dir = std::env::temp_dir().join(format!("crawlcraft-mail-reports-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut m = MultiExport { folder: dir.display().to_string(), overwrite: true, sitemap: true, ..Default::default() };
+    m.tabs = vec!["internal".into(), "external".into()];
+    m.bulk = vec!["issues.all".into(), "web.page_text".into()];
+    m.reports = vec!["all_redirects".into()];
+    let can = m.attachable();
+    assert_eq!(can.len(), 4, "pages as they are can't be attached: {can:?}");
+    let written = s.multi_export_run(&m).expect("export").files;
+
+    let chosen: Vec<String> = can.into_iter().filter(|id| id.contains("internal") || id.contains("issues")).collect();
+    let mut about = Summary::of(&mut s);
+    assert!(about.mail(str::to_string).zip.is_none());
+    about.reports = Reports::pack(&written, &chosen).expect("pack");
+    let mail = about.mail(str::to_string);
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(mail.zip.expect("a zip"))).expect("a zip");
+    let names: Vec<String> = zip.file_names().map(|n| n.expect("a name").into_owned()).collect();
+    assert!(names.iter().any(|n| n.starts_with("issues_all/")), "a folder's files too: {names:?}");
+    assert!(names.iter().all(|n| n == "internal_all.csv" || n.starts_with("issues_all/")), "only what was chosen: {names:?}");
+    let packed = std::io::read_to_string(zip.by_name("internal_all.csv").expect("the tab")).expect("text");
+    assert_eq!(packed, std::fs::read_to_string(dir.join("internal_all.csv")).expect("the export"));
+    assert!(mail.text.contains(&format!("{} (", names.len())), "{}", mail.text);
+
+    // One export written to two folders: both go, under names of their own; one file named twice goes once.
+    let other = dir.join("other");
+    std::fs::create_dir_all(&other).expect("dir");
+    let file = dir.join("internal_all.csv");
+    std::fs::copy(&file, other.join("internal_all.csv")).expect("copy");
+    let twice = [&file, &file, &other.join("internal_all.csv")].map(|p| ("tab/internal".to_string(), p.clone()));
+    assert_eq!(Reports::pack(&twice, &chosen).expect("pack").expect("files").files, 2);
+
+    // Too large to send: the e-mail goes without them, and says so.
+    about.reports = Some(Reports { files: 7, zip: None });
+    let mail = about.mail(str::to_string);
+    assert!(mail.zip.is_none() && mail.text.contains('7') && mail.html.contains('7'));
+    assert_eq!(Reports::pack(&written, &[]), Ok(None));
+    m.format = Format::Xlsx;
+    assert!(m.attachable().is_empty(), "only CSV files are attached");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_multi_export_writes_each_segment_and_an_overview_of_chosen_columns() {
     use crawlcraft_core::query::Rule;
     use crawlcraft_core::segments::{Pick, Segment};
@@ -3573,8 +3622,11 @@ fn a_scheduled_task_crawls_saves_and_exports_as_it_says() {
     let written: Vec<_> = std::fs::read_dir(&out).expect("exports").flatten().collect();
     assert_eq!(written.len(), 1, "{written:?}");
 
-    // A second run goes in the same project; a task that can't run says why.
-    assert_eq!(schedule::run_headless(&file).outcome, Outcome::Success);
+    // A second run goes in the same project, and names an export it couldn't write; a task that can't run says why.
+    task.exports.tabs.push("internal:Gone".into());
+    schedule::save(&tasks, &task).expect("save");
+    let partly = schedule::run_headless(&file);
+    assert!(partly.outcome == Outcome::Warning && partly.message.contains("internal:Gone"), "{partly:?}");
     assert_eq!(crawlcraft_engine::library::list(&library).iter().filter(|(_, e)| e.project.as_deref() == Some("Shop")).count(), 2);
     task.seed = "nowhere".into();
     schedule::save(&tasks, &task).expect("save");
@@ -3632,7 +3684,7 @@ fn e_mail_is_not_sent_to_a_server_that_offers_no_encryption() {
         }
     });
     let account = Account { username: "me@example.com".into(), host: "127.0.0.1".into(), port, encryption: Encryption::Tls };
-    let mail = Mail { subject: "s".into(), text: "t".into(), html: "<p>t</p>".into() };
+    let mail = Mail { subject: "s".into(), text: "t".into(), html: "<p>t</p>".into(), zip: None };
     assert!(send(&account, "secret", "you@example.com", &mail).is_err());
     std::thread::sleep(std::time::Duration::from_millis(100));
     let heard = heard.lock().expect("log").concat();

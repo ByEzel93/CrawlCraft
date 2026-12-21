@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use crawlcraft_core::{ProxySettings, SystemSettings};
 use crawlcraft_engine::export_name;
+use crawlcraft_engine::mail::Settings as Email;
 use crawlcraft_engine::sheet::Format;
 use serde::{Deserialize, Serialize};
 
@@ -73,7 +74,7 @@ pub struct AppSettings {
     pub notify_on_finish: bool,
     /// The e-mail settings, kept in a file of their own that the command line reads too.
     #[serde(skip)]
-    pub email: crawlcraft_engine::mail::Settings,
+    pub email: Email,
     /// The SMTP server's password. Kept in memory only.
     #[serde(skip)]
     pub smtp_password: String,
@@ -167,7 +168,7 @@ impl Default for AppSettings {
             no_browser: false,
             trusted_certificates: Vec::new(),
             notify_on_finish: true,
-            email: crawlcraft_engine::mail::Settings::default(),
+            email: Email::default(),
             smtp_password: String::new(),
             mcp_read_root: String::new(),
             mcp_write_root: String::new(),
@@ -187,6 +188,24 @@ static KNOWN: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::ne
 
 fn remember(v: Option<serde_json::Value>) {
     *KNOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = v;
+}
+
+/// The e-mail settings as this process last read or wrote them.
+static KNOWN_EMAIL: std::sync::Mutex<Option<Email>> = std::sync::Mutex::new(None);
+
+fn remember_email(email: &Email) {
+    *KNOWN_EMAIL.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(email.clone());
+}
+
+/// What to write to the e-mail settings' file: nothing unless this window changed something, so
+/// neither another window's changes nor a file that couldn't be read is lost to an unrelated save.
+fn email_to_save(known: Option<&Email>, on_disk: Option<Email>, mine: &Email) -> Result<Option<Email>, String> {
+    if known == Some(mine) {
+        return Ok(None);
+    }
+    let value = |e: &Email| serde_json::to_value(e).map_err(|e| e.to_string());
+    let merged = merge(known.map(value).transpose()?.as_ref(), on_disk.as_ref().map(value).transpose()?, &value(mine)?);
+    serde_json::from_value(merged).map(Some).map_err(|e| e.to_string())
 }
 
 /// The settings in a file's bytes. None when they don't read as settings: merging into those would keep them broken.
@@ -219,10 +238,11 @@ impl AppSettings {
             Some(p) => {
                 let (mut settings, mut problem) = crate::saved_file::load_json::<AppSettings>(&p);
                 remember(serde_json::to_value(&settings).ok());
-                match crawlcraft_engine::mail::Settings::load() {
+                match Email::load() {
                     Ok(email) => settings.email = email,
                     Err(e) => problem = problem.or(Some(e)),
                 }
+                remember_email(&settings.email);
                 (settings, problem)
             }
             None => (AppSettings::default(), None),
@@ -238,8 +258,10 @@ impl AppSettings {
         let text = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())?;
         crawlcraft_engine::session::write_whole(&path, text.as_bytes())?;
         remember(Some(mine));
-        if crawlcraft_engine::mail::Settings::load().ok().as_ref() != Some(&self.email) {
-            self.email.save()?;
+        let known = KNOWN_EMAIL.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        if let Some(email) = email_to_save(known.as_ref(), Email::load().ok(), &self.email)? {
+            email.save()?;
+            remember_email(&self.email);
         }
         Ok(())
     }
@@ -425,6 +447,16 @@ mod tests {
         let mine = json!({"a": 1});
         assert_eq!(merge(None, Some(json!({"a": 2})), &mine), mine);
         assert_eq!(merge(Some(&json!({"a": 0})), None, &mine), mine);
+    }
+
+    #[test]
+    fn e_mail_settings_are_written_only_when_changed_here() {
+        let to = |to: &str, on_finish| Email { to: to.into(), on_finish, ..Email::default() };
+        let known = to("a@example.com", false);
+        assert_eq!(email_to_save(Some(&known), Some(to("b@example.com", false)), &known), Ok(None), "another window's change stays");
+        assert_eq!(email_to_save(Some(&known), None, &known), Ok(None), "a file that can't be read stays");
+        let merged = email_to_save(Some(&known), Some(to("b@example.com", false)), &to("a@example.com", true));
+        assert_eq!(merged, Ok(Some(to("b@example.com", true))));
     }
 
     #[test]

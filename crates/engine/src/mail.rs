@@ -120,7 +120,7 @@ impl Settings {
         if self.method == Method::Off {
             return Err("No account to send e-mail from: set one up in Settings › Notifications".into());
         }
-        send(&self.account, &password_or_variable(password), to, mail)
+        send(&self.account, password, to, mail)
     }
 }
 
@@ -145,7 +145,8 @@ pub struct Mail {
 
 /// Sends `mail` to `to` through the account's server.
 pub fn send(account: &Account, password: &str, to: &str, mail: &Mail) -> Result<(), String> {
-    if let Some(p) = account.problem(password) {
+    let password = password_or_variable(password);
+    if let Some(p) = account.problem(&password) {
         return Err(p);
     }
     let to = addresses(to)?;
@@ -168,7 +169,7 @@ pub fn send(account: &Account, password: &str, to: &str, mail: &Mail) -> Result<
     let transport = SmtpTransport::builder_dangerous(host)
         .port(account.port())
         .tls(tls)
-        .credentials(Credentials::new(account.username.trim().to_string(), password.to_string()))
+        .credentials(Credentials::new(account.username.trim().to_string(), password))
         .timeout(Some(std::time::Duration::from_secs(30)))
         .build();
     transport.send(&message).map(|_| ()).map_err(|e| e.to_string())
@@ -197,7 +198,8 @@ impl Summary {
         let progress = session.progress();
         let start = session.start_url().unwrap_or_default();
         let site = url::Url::parse(&start).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| start.clone());
-        let counts = session.filter_counts();
+        // The whole crawl, whichever segment is shown.
+        let (_, counts) = session.whole();
         let found = crate::issues::list(&counts, &session.config());
         let of = |k: crate::issues::IssueKind| found.iter().filter(|i| i.kind == k).count();
         let html = counts.get(crawlcraft_core::TabId::Internal, crawlcraft_core::FilterId::Html);
@@ -295,7 +297,8 @@ mod tests {
     fn an_account_needs_an_address_a_host_and_a_password() {
         let mut a = Account { username: "me@example.com".into(), host: "smtp.example.com".into(), ..Account::default() };
         assert_eq!(a.problem("secret"), None);
-        assert!(a.problem("").is_some());
+        // Without one typed in, the environment variable decides.
+        assert_eq!(a.problem("").is_some(), password_or_variable("").is_empty());
         a.host.clear();
         assert!(a.problem("secret").is_some());
         a.host = "smtp.example.com".into();

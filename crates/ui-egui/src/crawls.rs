@@ -214,9 +214,9 @@ pub fn tick(shell: &mut Shell, ctx: &Context) {
     if ctx.input(|i| i.viewport().close_requested()) {
         let active = shell.state() == SpiderState::Active;
         if active {
-            // Cancel the close, stop the crawl, save it, then close again.
+            // Cancel the close, pause the crawl, save it so that it can be resumed, then close again.
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            shell.run(Command::Stop);
+            shell.run(Command::Pause);
         }
         save_if_changed(shell);
         if active {

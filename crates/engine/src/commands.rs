@@ -364,7 +364,7 @@ impl Session {
             },
             Command::Resume => match self.state() {
                 SpiderState::Paused => {
-                    self.resume();
+                    self.resume()?;
                     Ok("Resumed".into())
                 }
                 state => Err(format!("Nothing to resume: the crawl is {}", state.label().to_lowercase())),

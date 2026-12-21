@@ -30,6 +30,7 @@ use crawlcraft_core::{
     Analysis, AnalysisOptions, ArchiveFormat, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkList, LinkRecord, PageAudit, PageRecord, PathType, SitemapInfo,
     a11y, custom, image_size, sitemap, structured, urls,
 };
+use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::auth;
@@ -188,7 +189,7 @@ impl Progress {
 }
 
 /// What a queued URL is fetched for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Role {
     Page,
     /// Read robots.txt for `Sitemap:` lines (or fall back to `/sitemap.xml`); `url` is the start URL.
@@ -196,6 +197,7 @@ enum Role {
     Sitemap,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Job {
     pub(crate) url: String,
     role: Role,
@@ -221,7 +223,8 @@ pub(crate) struct Shared {
     pub(crate) data: CrawlData,
     queue: Frontier,
     pub(crate) seen: HashSet<String>,
-    in_flight: usize,
+    /// The URLs being fetched now.
+    under_way: Vec<Job>,
     pub(crate) state: SpiderState,
     stop: bool,
     pub(crate) start: Option<Url>,
@@ -317,7 +320,7 @@ impl Shared {
             queue: Frontier::default(),
             uncrawled: Some(0),
             seen: HashSet::new(),
-            in_flight: 0,
+            under_way: Vec::new(),
             state: SpiderState::Idle,
             stop: false,
             start: None,
@@ -410,7 +413,38 @@ impl Shared {
         }
     }
 
-    /// Ends the crawl once nothing is queued or under way; says whether it is over.
+    /// The URLs still to be crawled, those being fetched first.
+    pub(crate) fn left(&self) -> impl Iterator<Item = &Job> {
+        self.under_way.iter().chain(self.queue.jobs())
+    }
+
+    /// The URLs the crawl knows of that are neither crawled nor left, such as sitemaps it read.
+    pub(crate) fn also_seen(&self) -> Vec<String> {
+        let crawled = self.data.records.iter().chain(self.data.left_out.iter()).map(|r| r.address.as_str());
+        let known: HashSet<&str> = crawled.chain(self.left().map(|j| j.url.as_str())).collect();
+        self.seen.iter().filter(|u| !known.contains(u.as_str())).cloned().collect()
+    }
+
+    /// Makes a crawl just read from a file one that is paused with `jobs` left, knowing the URLs
+    /// `also_seen` as well. One whose URL rules can't be used stays finished.
+    pub(crate) fn pause_with(&mut self, jobs: Vec<Job>, also_seen: Vec<String>) {
+        let Ok(rules) = compile_rules(&self.config) else { return };
+        adopt_settings(self, rules);
+        // The links of the pages say more than the crawl queued: some were left alone.
+        self.seen = self.data.records.iter().chain(self.data.left_out.iter()).map(|r| r.address.clone()).chain(also_seen).collect();
+        self.uncrawled = self.uncrawled.map(|n| n.saturating_sub(jobs.len()));
+        for j in &jobs {
+            if !self.seen.insert(j.url.clone()) {
+                self.replacing.insert(j.url.clone());
+            } else if j.internal && j.role == Role::Page {
+                count_queued(self, &j.url, j.depth);
+            }
+        }
+        self.queue.extend(jobs);
+        self.state = SpiderState::Paused;
+        self.paused_at = self.ended.take();
+    }
+
     fn pause(&mut self) {
         if self.state == SpiderState::Active {
             self.state = SpiderState::Paused;
@@ -420,7 +454,9 @@ impl Shared {
 
     /// A URL's turn is over, whatever came of it.
     fn done(&mut self, job: &Job) {
-        self.in_flight = self.in_flight.saturating_sub(1);
+        if let Some(at) = self.under_way.iter().position(|j| j.url == job.url && j.role == job.role) {
+            self.under_way.swap_remove(at);
+        }
         self.throttle.end(host_of(&job.url));
     }
 
@@ -461,7 +497,7 @@ impl Shared {
     }
 
     pub(crate) fn finish_if_done(&mut self) -> bool {
-        if self.state == SpiderState::Active && self.in_flight == 0 && self.queue.is_empty() && self.apis_idle() {
+        if self.state == SpiderState::Active && self.under_way.is_empty() && self.queue.is_empty() && self.apis_idle() {
             self.end();
             self.pagespeed.dismiss();
             self.analytics.queue.dismiss();
@@ -753,7 +789,7 @@ impl Session {
     /// crawl opened from a file that doesn't say.
     pub fn uncrawled(&self) -> Option<usize> {
         let s = self.lock();
-        s.uncrawled.map(|n| n + s.queue.jobs().count() + s.in_flight)
+        s.uncrawled.map(|n| n + s.left().count())
     }
 
     pub fn progress(&self) -> Progress {
@@ -951,38 +987,31 @@ impl Session {
 
     fn spawn_workers(&mut self) -> Result<(), String> {
         let config = self.lock().run.clone();
-        // A proxy that can't be used stops the crawl from starting, rather than sending its requests direct.
-        if let Err(e) = fetch::agent(&config) {
-            let mut s = self.lock();
-            s.state = SpiderState::Idle;
-            s.queue.clear();
-            s.ended = Some(Instant::now());
-            return Err(e);
+        match browser_for(&config) {
+            Ok(renderer) => self.man(&config, renderer),
+            Err(e) => {
+                let mut s = self.lock();
+                s.state = SpiderState::Idle;
+                s.queue.clear();
+                s.replacing.clear();
+                s.ended = Some(Instant::now());
+                return Err(e);
+            }
         }
-        // JavaScript mode needs a browser; without one the crawl doesn't start, and says why.
-        let renderer = match config.render.mode {
-            Rendering::JavaScript => match Renderer::launch(&config) {
-                Ok(r) => Some(Arc::new(r)),
-                Err(e) => {
-                    let mut s = self.lock();
-                    s.state = SpiderState::Idle;
-                    s.queue.clear();
-                    s.replacing.clear();
-                    s.ended = Some(Instant::now());
-                    return Err(e);
-                }
-            },
-            Rendering::TextOnly | Rendering::OldAjax => None,
-        };
+        Ok(())
+    }
+
+    /// Starts the workers of the crawl and of the services it asks.
+    fn man(&mut self, config: &CrawlConfig, renderer: Option<Arc<Renderer>>) {
         self.renderer = renderer.as_ref().map_or_else(Weak::new, Arc::downgrade);
-        crate::pagespeed::join_crawl(&self.shared, &config);
-        crate::analytics::join_crawl(&self.shared, &config);
-        crate::search_console::join_crawl(&self.shared, &config);
-        crate::url_inspection::join_crawl(&self.shared, &config);
-        crate::majestic::join_crawl(&self.shared, &config);
-        crate::ahrefs::join_crawl(&self.shared, &config);
-        crate::moz::join_crawl(&self.shared, &config);
-        crate::ai::join_crawl(&self.shared, &config);
+        crate::pagespeed::join_crawl(&self.shared, config);
+        crate::analytics::join_crawl(&self.shared, config);
+        crate::search_console::join_crawl(&self.shared, config);
+        crate::url_inspection::join_crawl(&self.shared, config);
+        crate::majestic::join_crawl(&self.shared, config);
+        crate::ahrefs::join_crawl(&self.shared, config);
+        crate::moz::join_crawl(&self.shared, config);
+        crate::ai::join_crawl(&self.shared, config);
         // Without a stop in between, a worker of the last run may still be there and take one of the new jobs, so it
         // must hear the next stop too.
         if self.over.load(Ordering::Relaxed) {
@@ -994,7 +1023,6 @@ impl Session {
             let (renderer, over) = (renderer.clone(), self.over.clone());
             self.workers.push(std::thread::spawn(move || worker(shared, renderer, over)));
         }
-        Ok(())
     }
 
     pub fn pause(&self) {
@@ -1012,7 +1040,20 @@ impl Session {
         if s.state == SpiderState::Idle { None } else { s.throttle.status(Instant::now()) }
     }
 
-    pub fn resume(&self) {
+    /// Goes on with a paused crawl. One read from a file needs its workers first; when they can't
+    /// start, it stays paused.
+    pub fn resume(&mut self) -> Result<(), String> {
+        if self.state() == SpiderState::Paused && self.workers.iter().all(JoinHandle::is_finished) {
+            let config = {
+                let mut s = self.lock();
+                // Passwords and keys aren't in the file: they are those given since.
+                s.run = Arc::new((*s.run).clone().with_private_of(&s.config));
+                s.run.clone()
+            };
+            let renderer = browser_for(&config)?;
+            self.workers.clear();
+            self.man(&config, renderer);
+        }
         let mut s = self.lock();
         if s.state == SpiderState::Paused {
             s.state = SpiderState::Active;
@@ -1030,6 +1071,7 @@ impl Session {
                 s.paused_for += p.elapsed();
             }
         }
+        Ok(())
     }
 
     /// Crawl Analysis › Start: fills the filters that need the whole crawl. Returns how many steps
@@ -1088,11 +1130,11 @@ impl Session {
             s.paused_for += ended.duration_since(p);
         }
         s.state = SpiderState::Idle;
-        let left = s.queue.jobs().count() + s.in_flight;
+        let left = s.left().count();
         s.uncrawled = s.uncrawled.map(|n| n + left);
         s.queue.clear();
         s.replacing.clear();
-        s.in_flight = 0;
+        s.under_way.clear();
     }
 
     /// Stops and forgets the crawl.
@@ -1222,6 +1264,16 @@ impl Drop for Session {
     }
 }
 
+/// The browser a crawl with these settings needs, if any. Says why it can't start: without its
+/// browser in JavaScript mode, or with a proxy that can't be used, rather than going direct.
+fn browser_for(config: &CrawlConfig) -> Result<Option<Arc<Renderer>>, String> {
+    fetch::agent(config)?;
+    match config.render.mode {
+        Rendering::JavaScript => Renderer::launch(config).map(|r| Some(Arc::new(r))),
+        Rendering::TextOnly | Rendering::OldAjax => Ok(None),
+    }
+}
+
 fn compile_rules(config: &CrawlConfig) -> Result<UrlRules, String> {
     UrlRules::compile(config).map_err(|e| format!("Invalid regular expression: {e}"))
 }
@@ -1236,17 +1288,22 @@ fn adopt_settings(s: &mut Shared, rules: UrlRules) {
     s.per_path.clear();
     s.robots.clear();
     s.robots_failures.clear();
-    for r in s.data.records.iter().chain(s.data.left_out.iter()).filter(|r| r.internal) {
-        *s.per_depth.entry(r.crawl_depth).or_default() += 1;
-        let host = Url::parse(&r.address).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
-        *s.per_host.entry(host).or_default() += 1;
-        for (i, _) in rules.path_limits_for(&r.address) {
-            *s.per_path.entry(i).or_default() += 1;
-        }
-    }
     s.rules = Arc::new(rules);
+    let crawled: Vec<(String, u32)> =
+        s.data.records.iter().chain(s.data.left_out.iter()).filter(|r| r.internal).map(|r| (r.address.clone(), r.crawl_depth)).collect();
+    crawled.iter().for_each(|(url, depth)| count_queued(s, url, *depth));
     s.cookies.add(s.run.auth.cookies());
     s.checker = Arc::new(Checker::new(&s.run));
+}
+
+/// Counts an internal URL toward the limits by depth, host and URL path.
+fn count_queued(s: &mut Shared, url: &str, depth: u32) {
+    *s.per_depth.entry(depth).or_default() += 1;
+    let host = Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
+    *s.per_host.entry(host).or_default() += 1;
+    for (i, _) in s.rules.clone().path_limits_for(url) {
+        *s.per_path.entry(i).or_default() += 1;
+    }
 }
 
 /// Drops the records of `gone` and the links found on them; returns how many records went.
@@ -1307,7 +1364,7 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
         return Next::Wait;
     }
     let max = s.run.max_urls;
-    if max > 0 && s.data.records.len() + s.data.left_out.len() + s.in_flight >= max {
+    if max > 0 && s.data.records.len() + s.data.left_out.len() + s.under_way.len() >= max {
         s.queue.clear();
     }
     let now = Instant::now();
@@ -1320,14 +1377,14 @@ fn next_job(shared: &Mutex<Shared>) -> Next {
             s.next_slot = Some(now + Duration::from_secs_f64(1.0 / f64::from(s.run.max_urls_per_sec.max(0.1))));
         }
         s.throttle.begin(host_of(&job.url), now);
-        s.in_flight += 1;
+        s.under_way.push(job.clone());
         let (config, start) = (s.run.clone(), s.start.clone());
         return match start {
             Some(start) => Next::Job(Box::new((job, config, start))),
             None => Next::Done,
         };
     }
-    if s.in_flight == 0 && s.apis_idle() {
+    if s.under_way.is_empty() && s.apis_idle() {
         s.unavailable = s.queue.given_up(&s.throttle);
         if !s.unavailable.is_empty() {
             s.pause();
@@ -2624,14 +2681,9 @@ fn within_limits(s: &mut Shared, u: &Url, key: &str, depth: u32, config: &CrawlC
         || config.urls_per_depth.exceeded(at_depth + 1)
         || config.per_subdomain.exceeded(on_host + 1);
     let rules = s.rules.clone();
-    let paths: Vec<usize> = rules.path_limits_for(key).map(|(i, _)| i).collect();
     let refused = refused || rules.path_limits_for(key).any(|(i, most)| s.per_path.get(&i).copied().unwrap_or(0) >= most);
     if !refused {
-        s.per_depth.insert(depth, at_depth + 1);
-        s.per_host.insert(host, on_host + 1);
-        for i in paths {
-            *s.per_path.entry(i).or_default() += 1;
-        }
+        count_queued(s, key, depth);
     }
     !refused
 }
@@ -2706,14 +2758,14 @@ mod tests {
 
     #[test]
     fn resuming_after_a_manual_pause_keeps_the_holds() {
-        let (s, host, now) = (Session::default(), "a.test", Instant::now());
+        let (mut s, host, now) = (Session::default(), "a.test", Instant::now());
         s.lock().throttle.note(host, Answer::RateLimited(Some(Duration::from_secs(60))), &CrawlConfig::default(), 0.0, now);
         s.lock().state = SpiderState::Paused;
-        s.resume();
+        s.resume().expect("resume");
         assert!(!s.lock().throttle.lets(host, now), "a manual pause keeps the wait the host asked for");
         s.lock().state = SpiderState::Paused;
         s.lock().unavailable = vec![(host.to_string(), GaveUp::Silent)];
-        s.resume();
+        s.resume().expect("resume");
         assert!(s.lock().throttle.lets(host, now), "after a pause the crawl made itself, every host is tried again");
     }
 

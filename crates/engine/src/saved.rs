@@ -16,7 +16,7 @@ use crawlcraft_core::search_console::SearchNumbers;
 use crawlcraft_core::{CrawlConfig, LinkRecord, PageRecord};
 use serde::{Deserialize, Serialize};
 
-use crate::session::{CrawlData, CrawlMode, Session, SpiderState, replace_file};
+use crate::session::{CrawlData, CrawlMode, Job, Session, SpiderState, replace_file};
 
 /// The file extension of a saved crawl.
 pub const EXTENSION: &str = "crawlcraft";
@@ -64,6 +64,12 @@ struct SavedCrawl {
     /// URLs found and not crawled (absent in older files).
     #[serde(default)]
     uncrawled: Option<usize>,
+    /// Of a paused crawl: the URLs still to be crawled, and those it knows besides them and the pages
+    /// (absent in older files, which can't be resumed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    left: Vec<Job>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    also_seen: Vec<String>,
     /// The names of its WARC files in the archive folder (absent in older files).
     #[serde(default)]
     warc_names: Vec<String>,
@@ -124,6 +130,8 @@ impl Session {
                 searches: s.data.elsewhere(&s.data.searches),
                 analysed: s.analysed.clone(),
                 uncrawled,
+                also_seen: if s.left().next().is_some() { s.also_seen() } else { Vec::new() },
+                left: s.left().cloned().collect(),
                 warc_names: s.warc_names.clone(),
             }
         };
@@ -140,7 +148,8 @@ impl Session {
     }
 
     /// Replaces the current crawl with the one saved in `path`; returns how many URLs it holds.
-    /// Its configuration comes back too, keeping the current passwords and app settings.
+    /// Its configuration comes back too, keeping the current passwords and app settings. One that was
+    /// paused is paused again, so it can be resumed.
     pub fn open_crawl(&mut self, path: &Path) -> Result<usize, String> {
         if self.state() == SpiderState::Active {
             return Err("Pause or stop the crawl before opening a saved crawl".into());
@@ -196,6 +205,9 @@ impl Session {
             searches: Arc::new(saved.searches),
             generation,
         };
+        if !saved.left.is_empty() {
+            s.pause_with(saved.left, saved.also_seen);
+        }
         Ok(n)
     }
 }

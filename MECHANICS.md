@@ -883,6 +883,8 @@ From a static reading of the original's robots.txt classes and settings. `crates
   are compared written one way, and a missing colon after Allow or Disallow is forgiven.
 - **The file:** up to five redirects are followed and the first 500 KB are read. Anything but a 2xx
   answer means no rules. Each scheme, host and port has its own.
+- **`Crawl-delay` is not followed**, as in the original, which doesn't read it either (jar). The speed is set under
+  Speed (threads, URLs a second), and Auto Throttle slows down for a site that asks for it or struggles.
 - **Settings page:** Respect, Ignore, or Ignore but report status; Show Internal and Show External URLs
   Blocked by robots.txt (both on). Hidden URLs are in no tab, filter or export.
 - **Ignore but report** (`report_robots`, read only while `respect_robots` is off) crawls what is

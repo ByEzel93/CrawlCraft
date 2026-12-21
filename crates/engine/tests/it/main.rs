@@ -2995,3 +2995,44 @@ fn moz_metrics_fill_the_link_metrics_tab() {
     assert!(s.moz_progress().halted.is_some_and(|why| why.contains("token is wrong")));
     assert_eq!(cell(&s, "/a", Cell::Value(Metric::FollowExternalPagesToPage)), "42", "the earlier answer stays");
 }
+
+#[test]
+fn a_scheduled_task_crawls_saves_and_exports_as_it_says() {
+    use crawlcraft_engine::schedule::{self, Interval, Outcome, Task};
+    let base = serve_with(|path| if path == "/" { "<title>Home</title><a href=\"/a\">A</a>".into() } else { "<title>A</title>".into() });
+    let root = std::env::temp_dir().join(format!("crawlcraft-schedule-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (tasks, library, out) = (root.join("scheduling"), root.join("library"), root.join("out"));
+    let profile = root.join("profile.json");
+    std::fs::create_dir_all(&root).expect("dir");
+    let config = crawlcraft_core::CrawlConfig { max_urls: 1, ..Default::default() };
+    std::fs::write(&profile, config.to_json()).expect("profile");
+    let mut task = Task::new(chrono::Local::now().naive_local());
+    task.interval = Interval::Daily;
+    (task.seed, task.project, task.config) = (format!("{base}/"), "Shop".into(), profile.display().to_string());
+    task.library = library.display().to_string();
+    task.exports.folder = out.display().to_string();
+    task.exports.tabs = vec!["internal".into()];
+    task.exports.overwrite = true;
+    let file = schedule::save(&tasks, &task).expect("save");
+
+    let run = schedule::run_headless(&file);
+    assert_eq!((run.outcome, run.message.as_str()), (Outcome::Success, ""));
+    assert_eq!(schedule::history(&tasks), std::slice::from_ref(&run), "the run is written down once, finished");
+    let crawls = crawlcraft_engine::library::list(&library);
+    assert_eq!(crawls.len(), 1);
+    let (_, entry) = &crawls[0];
+    assert!(entry.headless && entry.project.as_deref() == Some("Shop"));
+    assert_eq!(entry.urls, 1, "the task's configuration was used");
+    let written: Vec<_> = std::fs::read_dir(&out).expect("exports").flatten().collect();
+    assert_eq!(written.len(), 1, "{written:?}");
+
+    // A second run goes in the same project; a task that can't run says why.
+    assert_eq!(schedule::run_headless(&file).outcome, Outcome::Success);
+    assert_eq!(crawlcraft_engine::library::list(&library).iter().filter(|(_, e)| e.project.as_deref() == Some("Shop")).count(), 2);
+    task.seed = "nowhere".into();
+    schedule::save(&tasks, &task).expect("save");
+    let failed = schedule::run_headless(&file);
+    assert!(failed.outcome == Outcome::Error && failed.message.contains("nowhere"), "{failed:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}

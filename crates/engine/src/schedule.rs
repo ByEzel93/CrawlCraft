@@ -1,0 +1,481 @@
+//! Scheduled crawls (File › Scheduling). Each task is a file in the app folder; an entry of the
+//! system's scheduler ([`crate::scheduler`]) starts CrawlCraft with it at its time. A headless run
+//! crawls without a window, saves the crawl in the library and writes the chosen exports; each
+//! run is written down in the history.
+
+use std::path::{Path, PathBuf};
+
+use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Timelike};
+use serde::{Deserialize, Serialize};
+
+use crate::Command;
+use crate::multi::MultiExport;
+use crate::session::Session;
+
+/// The tasks' folder, in the app folder.
+pub const FOLDER: &str = "scheduling";
+const HISTORY: &str = "history.json";
+const EXTENSION: &str = "json";
+/// How a task's start and the history's times are written.
+pub const TIME: &str = "%Y-%m-%d %H:%M";
+const STAMP: &str = "%Y-%m-%d %H:%M:%S";
+
+/// How often a task runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Interval {
+    #[default]
+    Once,
+    Daily,
+    Weekly,
+    Monthly,
+}
+
+impl Interval {
+    pub const ALL: [Interval; 4] = [Interval::Once, Interval::Daily, Interval::Weekly, Interval::Monthly];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Interval::Once => "Once",
+            Interval::Daily => "Daily",
+            Interval::Weekly => "Weekly",
+            Interval::Monthly => "Monthly",
+        }
+    }
+}
+
+/// What a task crawls.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    #[default]
+    Spider,
+    List,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 2] = [Mode::Spider, Mode::List];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::Spider => "Spider",
+            Mode::List => "List",
+        }
+    }
+}
+
+/// Where a list crawl's URLs come from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListSource {
+    #[default]
+    File,
+    Sitemap,
+}
+
+impl ListSource {
+    pub const ALL: [ListSource; 2] = [ListSource::File, ListSource::Sitemap];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ListSource::File => "File",
+            ListSource::Sitemap => "Sitemap URL",
+        }
+    }
+}
+
+/// An API a task asks about the crawled pages, with the settings of its configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Api {
+    Analytics,
+    SearchConsole,
+    PageSpeed,
+    Majestic,
+    Ahrefs,
+    Moz,
+}
+
+impl Api {
+    pub const ALL: [Api; 6] = [Api::Analytics, Api::SearchConsole, Api::PageSpeed, Api::Majestic, Api::Ahrefs, Api::Moz];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Api::Analytics => "Google Analytics 4",
+            Api::SearchConsole => "Google Search Console",
+            Api::PageSpeed => "PageSpeed Insights",
+            Api::Majestic => "Majestic",
+            Api::Ahrefs => "Ahrefs",
+            Api::Moz => "Moz",
+        }
+    }
+
+    /// Switches it on in `c`.
+    pub fn switch_on(self, c: &mut crawlcraft_core::CrawlConfig) {
+        match self {
+            Api::Analytics => c.analytics.enabled = true,
+            Api::SearchConsole => c.search_console.enabled = true,
+            Api::PageSpeed => c.pagespeed.enabled = true,
+            Api::Majestic => c.majestic.enabled = true,
+            Api::Ahrefs => c.ahrefs.enabled = true,
+            Api::Moz => c.moz.enabled = true,
+        }
+    }
+}
+
+/// A scheduled crawl.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Task {
+    /// Its file's name, and its system entry's.
+    pub id: String,
+    pub name: String,
+    /// The library project its crawls go in; none when empty.
+    pub project: String,
+    pub description: String,
+    /// The first run, local time.
+    pub start: NaiveDateTime,
+    pub interval: Interval,
+    pub enabled: bool,
+    /// Crawls without a window; exports need it.
+    pub headless: bool,
+    pub mode: Mode,
+    pub source: ListSource,
+    /// The start URL, the list file or the sitemap's URL.
+    pub seed: String,
+    /// A configuration profile saved from the window; the default configuration when empty.
+    pub config: String,
+    pub apis: Vec<Api>,
+    /// What a headless run writes when it's done; nothing when no folder is set.
+    pub exports: MultiExport,
+    /// The crawl library the crawls are saved in.
+    pub library: String,
+}
+
+impl Default for Task {
+    fn default() -> Self {
+        Task {
+            id: String::new(),
+            name: String::new(),
+            project: String::new(),
+            description: String::new(),
+            start: NaiveDateTime::default(),
+            interval: Interval::default(),
+            enabled: true,
+            headless: true,
+            mode: Mode::default(),
+            source: ListSource::default(),
+            seed: String::new(),
+            config: String::new(),
+            apis: Vec::new(),
+            exports: MultiExport::default(),
+            library: String::new(),
+        }
+    }
+}
+
+impl Task {
+    /// A new task, first run at the next whole hour.
+    pub fn new(now: NaiveDateTime) -> Task {
+        let hour = now.with_minute(0).and_then(|t| t.with_second(0)).and_then(|t| t.with_nanosecond(0)).unwrap_or(now) + Duration::hours(1);
+        Task { id: crate::library::new_id(), name: "New Task".into(), start: hour, ..Task::default() }
+    }
+
+    /// What is wrong with it, in words; nothing when it can run.
+    pub fn problems(&self) -> Vec<String> {
+        let mut all = Vec::new();
+        if self.name.trim().is_empty() {
+            all.push("The task has no name".to_string());
+        }
+        let seed = self.seed.trim();
+        let is_url = url::Url::parse(seed).is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
+        match (self.mode, self.source) {
+            (Mode::Spider, _) | (Mode::List, ListSource::Sitemap) if !is_url => all.push(format!("Crawl seed: {seed}")),
+            (Mode::List, ListSource::File) if !Path::new(seed).is_file() => all.push(format!("Crawl seed: {seed}")),
+            _ => {}
+        }
+        if !self.config.is_empty() && !Path::new(&self.config).is_file() {
+            all.push(format!("Crawl config: {}", self.config));
+        }
+        if self.exports_wanted() {
+            all.extend(self.exports.errors().into_iter().map(|e| format!("Exports: {e}")));
+        }
+        all
+    }
+
+    /// Whether a run writes exports.
+    pub fn exports_wanted(&self) -> bool {
+        self.headless && !self.exports.folder.trim().is_empty()
+    }
+
+    /// When it runs next after `now`; none when it won't again.
+    pub fn next_run(&self, now: NaiveDateTime) -> Option<NaiveDateTime> {
+        if !self.enabled {
+            return None;
+        }
+        let start = self.start;
+        if start > now {
+            return Some(start);
+        }
+        let at = |d: NaiveDate| d.and_time(start.time());
+        match self.interval {
+            Interval::Once => None,
+            Interval::Daily => {
+                let today = at(now.date());
+                Some(if today > now { today } else { today + Duration::days(1) })
+            }
+            Interval::Weekly => {
+                let ahead = (i64::from(start.weekday().num_days_from_monday()) - i64::from(now.weekday().num_days_from_monday())).rem_euclid(7);
+                let day = at(now.date() + Duration::days(ahead));
+                Some(if day > now { day } else { day + Duration::days(7) })
+            }
+            // The months without the start's day are skipped, as the system schedulers do.
+            Interval::Monthly => (0..=12).find_map(|n| {
+                let first = now.date().with_day(1)?.checked_add_months(chrono::Months::new(n))?;
+                let day = at(first.with_day(start.day())?);
+                (day > now).then_some(day)
+            }),
+        }
+    }
+}
+
+/// The tasks' folder in `app`.
+pub fn folder(app: &Path) -> PathBuf {
+    app.join(FOLDER)
+}
+
+/// Task `id`'s file in `dir`.
+pub fn file(dir: &Path, id: &str) -> PathBuf {
+    dir.join(format!("{id}.{EXTENSION}"))
+}
+
+/// Every task in `dir`, by name; files that aren't tasks are left out.
+pub fn list(dir: &Path) -> Vec<Task> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut all: Vec<Task> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == EXTENSION) && p.file_name().is_some_and(|n| n != HISTORY))
+        .filter_map(|p| read(&p).ok())
+        .collect();
+    all.sort_by_cached_key(|t| (t.name.to_lowercase(), t.id.clone()));
+    all
+}
+
+/// The task in `path`.
+pub fn read(path: &Path) -> Result<Task, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{} isn't a scheduled task: {e}", path.display()))
+}
+
+/// Writes `task` to its file in `dir`; returns the file.
+pub fn save(dir: &Path, task: &Task) -> Result<PathBuf, String> {
+    if !crate::library::valid_id(&task.id) {
+        return Err(format!("`{}` isn't a task id", task.id));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    let path = file(dir, &task.id);
+    let text = serde_json::to_string_pretty(task).map_err(|e| e.to_string())?;
+    crate::session::replace_file(&path, |f| std::io::Write::write_all(f, text.as_bytes())).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+    Ok(path)
+}
+
+/// Removes task `id`'s file.
+pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
+    let path = file(dir, id);
+    match std::fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Couldn't delete {}: {e}", path.display())),
+        _ => Ok(()),
+    }
+}
+
+/// How a run ended, or that it hasn't.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    #[default]
+    Running,
+    Success,
+    /// Done, with something left undone.
+    Warning,
+    Error,
+}
+
+/// One run of a task, in the history.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Run {
+    pub task: String,
+    pub name: String,
+    pub project: String,
+    /// Local time, "YYYY-MM-DD HH:MM:SS".
+    pub start: String,
+    pub end: Option<String>,
+    pub outcome: Outcome,
+    pub message: String,
+    /// The process that runs it, to tell a run that was cut short.
+    pub process: u32,
+}
+
+/// The runs in `dir`, oldest first.
+pub fn history(dir: &Path) -> Vec<Run> {
+    std::fs::read_to_string(dir.join(HISTORY)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// Changes the history and writes it back.
+fn change_history(dir: &Path, f: impl FnOnce(&mut Vec<Run>)) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    let mut all = history(dir);
+    f(&mut all);
+    let text = serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?;
+    let path = dir.join(HISTORY);
+    crate::session::replace_file(&path, |file| std::io::Write::write_all(file, text.as_bytes())).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
+}
+
+/// Writes down `run`, in place of the one with its task, start and process.
+pub fn record(dir: &Path, run: &Run) -> Result<(), String> {
+    change_history(dir, |all| {
+        all.retain(|r| !(r.task == run.task && r.start == run.start && r.process == run.process));
+        all.push(run.clone());
+    })
+}
+
+/// Empties the history.
+pub fn clear_history(dir: &Path) -> Result<(), String> {
+    change_history(dir, Vec::clear)
+}
+
+/// Runs the task in `path` without a window: crawls, saves the crawl in the library (in the
+/// task's project), writes the exports, and writes the run down in the history of the task's
+/// folder. A task that runs once is switched off after.
+pub fn run_headless(path: &Path) -> Run {
+    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    let task = read(path);
+    let now = || chrono::Local::now().naive_local();
+    let (id, name, project) =
+        task.as_ref().map_or_else(|_| (String::new(), path.display().to_string(), String::new()), |t| (t.id.clone(), t.name.clone(), t.project.clone()));
+    let mut run = Run { task: id, name, project, start: stamp(now()), process: std::process::id(), ..Run::default() };
+    let _ = record(&dir, &run);
+    let done = task.and_then(|t| {
+        let left = crawl(&t);
+        if t.interval == Interval::Once {
+            let _ = save(&dir, &Task { enabled: false, ..t.clone() });
+            let _ = crate::scheduler::unregister(&t.id);
+        }
+        left
+    });
+    (run.outcome, run.message) = match done {
+        Ok(warnings) if warnings.is_empty() => (Outcome::Success, String::new()),
+        Ok(warnings) => (Outcome::Warning, warnings.join("; ")),
+        Err(why) => (Outcome::Error, why),
+    };
+    run.end = Some(stamp(now()));
+    let _ = record(&dir, &run);
+    run
+}
+
+/// Crawls as `task` says; returns what was left undone.
+fn crawl(task: &Task) -> Result<Vec<String>, String> {
+    if let Some(problem) = task.problems().into_iter().next() {
+        return Err(problem);
+    }
+    let mut c = match task.config.as_str() {
+        "" => crawlcraft_core::CrawlConfig::default(),
+        file => std::fs::read_to_string(file).map_err(|e| format!("Couldn't read {file}: {e}")).and_then(|t| crawlcraft_core::CrawlConfig::from_json(&t))?,
+    };
+    for api in &task.apis {
+        api.switch_on(&mut c);
+    }
+    let mut s = Session::default();
+    s.dispatch(Command::SetConfig(Box::new(c)))?;
+    let seed = task.seed.trim().to_string();
+    let start = match (task.mode, task.source) {
+        (Mode::Spider, _) => Command::Start(seed),
+        (Mode::List, ListSource::Sitemap) => Command::StartSitemapList(seed),
+        (Mode::List, ListSource::File) => Command::StartList(std::fs::read_to_string(&seed).map_err(|e| format!("Couldn't read {seed}: {e}"))?),
+    };
+    s.dispatch(start)?;
+    s.wait(|_| {});
+    let apis = [
+        ("Google Analytics 4", s.analytics_progress()),
+        ("Google Search Console", s.search_console_progress()),
+        ("PageSpeed Insights", s.pagespeed_progress()),
+        ("Majestic", s.majestic_progress()),
+        ("Ahrefs", s.ahrefs_progress()),
+        ("Moz", s.moz_progress()),
+    ];
+    let mut left: Vec<String> = apis.into_iter().filter_map(|(api, p)| p.halted.map(|why| format!("{api}: {why}"))).collect();
+    let library = match task.library.trim() {
+        "" => crate::library::default_folder().ok_or("There is no folder for the crawl library")?,
+        dir => PathBuf::from(dir),
+    };
+    let id = crate::library::new_id();
+    s.save_to_library(&library, &id, true)?;
+    if let Some(project) = Some(task.project.trim()).filter(|p| !p.is_empty()) {
+        let ids = [id];
+        match crate::library::projects(&library).contains_key(project) {
+            true => crate::library::move_crawls(&library, &ids, Some(project))?,
+            false => crate::library::new_project(&library, project, &ids)?,
+        }
+    }
+    if task.exports_wanted()
+        && let Err(why) = s.multi_export(&task.exports)
+    {
+        left.push(why);
+    }
+    Ok(left)
+}
+
+/// The local time now, as the history writes it.
+pub fn stamp(t: NaiveDateTime) -> String {
+    t.format(STAMP).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(text: &str) -> NaiveDateTime {
+        NaiveDateTime::parse_from_str(text, TIME).unwrap()
+    }
+
+    #[test]
+    fn the_next_run_follows_the_interval() {
+        let mut t = Task { start: at("2026-01-31 09:30"), ..Task::default() };
+        let now = at("2026-03-04 10:00");
+        assert_eq!(t.next_run(at("2026-01-01 00:00")), Some(t.start));
+        assert_eq!(t.next_run(now), None, "once, and past");
+        t.interval = Interval::Daily;
+        assert_eq!(t.next_run(now), Some(at("2026-03-05 09:30")));
+        assert_eq!(t.next_run(at("2026-03-04 08:00")), Some(at("2026-03-04 09:30")));
+        t.interval = Interval::Weekly;
+        assert_eq!(t.next_run(now), Some(at("2026-03-07 09:30")), "a Saturday, as the start");
+        t.interval = Interval::Monthly;
+        assert_eq!(t.next_run(now), Some(at("2026-03-31 09:30")));
+        assert_eq!(t.next_run(at("2026-04-01 00:00")), Some(at("2026-05-31 09:30")), "April has no 31st");
+        t.enabled = false;
+        assert_eq!(t.next_run(now), None);
+    }
+
+    #[test]
+    fn tasks_and_runs_are_kept_in_files() {
+        let dir = crate::private_temp::folder("schedule-test").unwrap();
+        let mut t = Task::new(at("2026-03-04 10:20"));
+        assert_eq!(t.start, at("2026-03-04 11:00"));
+        t.seed = "https://example.com/".into();
+        assert!(t.problems().is_empty(), "{:?}", t.problems());
+        save(&dir, &t).unwrap();
+        assert_eq!(list(&dir), [t.clone()]);
+        let mut run = Run { task: t.id.clone(), start: stamp(t.start), process: 7, ..Run::default() };
+        record(&dir, &run).unwrap();
+        run.outcome = Outcome::Success;
+        record(&dir, &run).unwrap();
+        assert_eq!(history(&dir), [run]);
+        assert_eq!(list(&dir).len(), 1, "the history isn't a task");
+        remove(&dir, &t.id).unwrap();
+        clear_history(&dir).unwrap();
+        assert!(list(&dir).is_empty() && history(&dir).is_empty());
+        t.seed = "not a url".into();
+        assert_eq!(t.problems(), ["Crawl seed: not a url"]);
+    }
+}

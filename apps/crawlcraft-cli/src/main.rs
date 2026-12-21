@@ -46,6 +46,12 @@ enum Cmd {
         #[arg(value_enum, default_value = "analytics")]
         service: Google,
     },
+    /// Run a scheduled task (a file of File › Scheduling) now, without a window: crawl, save the
+    /// crawl in the library, write its exports and write the run down in the task's history.
+    Task {
+        /// The task's file.
+        file: PathBuf,
+    },
     /// Serve the crawler to an AI agent over MCP (stdio). Files are read only inside the read
     /// roots and written only inside the write roots; both are required.
     Mcp(McpArgs),
@@ -252,6 +258,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Cmd::Languages(a) => ended(languages(&a)),
+        Cmd::Task { file } => ended(scheduled(&file)),
         Cmd::Certificates(a) => ended(certificates(&a)),
         Cmd::GoogleSignIn { service } => ended(google_sign_in(service)),
         Cmd::Crawl(args) => {
@@ -418,6 +425,23 @@ fn ended(r: Result<(), String>) -> ExitCode {
 }
 
 /// The lasting permission goes to the standard output alone, so that it can be kept in a variable.
+/// Runs a scheduled task and says how it went.
+fn scheduled(file: &std::path::Path) -> Result<(), String> {
+    use crawlcraft_engine::schedule::{Outcome, run_headless};
+    let run = run_headless(file);
+    match run.outcome {
+        Outcome::Error => Err(run.message),
+        Outcome::Warning => {
+            eprintln!("Done, with something left undone: {}", run.message);
+            Ok(())
+        }
+        Outcome::Success | Outcome::Running => {
+            eprintln!("Done.");
+            Ok(())
+        }
+    }
+}
+
 fn google_sign_in(service: Google) -> Result<(), String> {
     use crawlcraft_core::config::GoogleService;
     use crawlcraft_engine::google::{CLIENT_ID_VARIABLE, CLIENT_SECRET_VARIABLE, NO_CLIENT, SignIn, variable};

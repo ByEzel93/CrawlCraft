@@ -286,6 +286,8 @@ pub enum Column {
     Majestic(crate::majestic::Cell),
     /// One of Ahrefs' metrics about it.
     Ahrefs(crate::ahrefs::Cell),
+    /// One of Moz's metrics about it.
+    Moz(crate::moz::Cell),
     /// Whether the AI prompts were answered, and what failed.
     AiStatus,
     /// An AI prompt's answer.
@@ -664,7 +666,8 @@ fn visits(a: &Analysis) -> impl Iterator<Item = Column> {
 fn links(a: &Analysis) -> impl Iterator<Item = Column> {
     let majestic = a.majestic_read.then(|| crate::majestic::Cell::chosen(&a.options.majestic_metrics)).into_iter().flatten().map(C::Majestic);
     let ahrefs = a.ahrefs_read.then(|| crate::ahrefs::Cell::chosen(&a.options.ahrefs_metrics)).into_iter().flatten().map(C::Ahrefs);
-    majestic.chain(ahrefs)
+    let moz = a.moz_read.then(|| crate::moz::Cell::chosen(&a.options.moz_metrics)).into_iter().flatten().map(C::Moz);
+    majestic.chain(ahrefs).chain(moz)
 }
 
 fn prompts(a: &Analysis) -> impl Iterator<Item = Column> {
@@ -697,6 +700,9 @@ impl Column {
             return cell.heading();
         }
         if let C::Ahrefs(cell) = self {
+            return cell.heading();
+        }
+        if let C::Moz(cell) = self {
             return cell.heading();
         }
         self.name().into()
@@ -780,7 +786,7 @@ impl Column {
             C::Analytics(m) => m.info().heading,
             C::Search(m) => m.heading(),
             C::Inspection(d) => d.heading(),
-            C::Majestic(_) | C::Ahrefs(_) => "",
+            C::Majestic(_) | C::Ahrefs(_) | C::Moz(_) => "",
             C::A11yAll => "All Violations",
             C::A11yLevel(l) => match l {
                 crate::a11y::Level::Wcag2A => "WCAG 2.0 A Violations",
@@ -888,7 +894,8 @@ impl Column {
             C::Indexability | C::Status => 135.0,
             C::Majestic(c) if !c.numeric() => 200.0,
             C::Ahrefs(c) if !c.numeric() => 200.0,
-            C::Majestic(_) | C::Ahrefs(_) => 150.0,
+            C::Moz(c) if !c.numeric() => 200.0,
+            C::Majestic(_) | C::Ahrefs(_) | C::Moz(_) => 150.0,
             C::Inspection(d) => d.width(),
             C::ClosestSimilar => 500.0,
             C::SimilarScore | C::Relevance => 70.0,
@@ -971,6 +978,7 @@ impl Column {
             || matches!(self, C::Analytics(m) if m.numeric())
             || matches!(self, C::Majestic(c) if c.numeric())
             || matches!(self, C::Ahrefs(c) if c.numeric())
+            || matches!(self, C::Moz(c) if c.numeric())
     }
 
     /// What the column sorts record `r` by: its cell, or for Readability the band's place.
@@ -1073,6 +1081,7 @@ impl Column {
             C::Inspection(d) => r.inspection.as_ref().map(|i| d.text(i)).unwrap_or_default(),
             C::Majestic(c) => r.majestic.as_ref().map(|m| c.text(m)).unwrap_or_default(),
             C::Ahrefs(c) => r.ahrefs.as_ref().map(|m| c.text(m)).unwrap_or_default(),
+            C::Moz(c) => r.moz.as_ref().map(|m| c.text(m)).unwrap_or_default(),
             C::Search(m) => r.search.as_ref().map(|n| m.text(n)).unwrap_or_default(),
             C::PageSpeed(m) => r.pagespeed.as_ref().and_then(|p| p.value(m)).map(|v| m.text(v)).unwrap_or_default(),
             C::A11yAll => r.audit.a11y.iter().map(|(_, n)| n).sum::<u32>().to_string(),

@@ -2907,3 +2907,91 @@ fn ahrefs_metrics_fill_the_link_metrics_tab() {
     assert!(s.ahrefs_progress().halted.is_some_and(|why| why.contains("key is wrong")));
     assert_eq!(cell(&s, "/a/b", Cell::Value(Level::Path, Metric::Backlinks)), "7", "the earlier answer stays");
 }
+
+/// Moz's API for the tests: it takes the token "k" and writes down each call's method and query.
+fn serve_moz(asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let head: Vec<String> = (&mut reader).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
+            let header =
+                |name: &str| head.iter().find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()));
+            let mut body = vec![0; header("content-length").and_then(|n| n.parse().ok()).unwrap_or(0)];
+            let _ = reader.read_exact(&mut body);
+            let sent: Value = serde_json::from_slice(&body).unwrap_or_default();
+            let method = sent["method"].as_str().unwrap_or_default().to_string();
+            let query = sent["params"]["data"]["site_query"]["query"].as_str().unwrap_or_default().to_string();
+            asked.lock().expect("lock").push(format!("{method} {query}"));
+            let result = match method.as_str() {
+                _ if header("x-moz-token").as_deref() != Some("k") => None,
+                "quota.lookup" => Some(json!({"quota": {"path": "api.limits.data.rows", "used": 40, "limit": "3000"}})),
+                "data.site.metrics.fetch" => Some(json!({"site_query": {"query": query, "scope": "url"}, "site_metrics": {
+                    "page": query, "page_authority": query.len(), "external_pages_to_page": 50, "external_nofollow_pages_to_page": 8,
+                    "root_domains_to_subdomain": 9, "domain_authority": 27, "spam_score": 2
+                }})),
+                "data.site.metrics.brand.authority.fetch" => Some(json!({"site_query": {"query": query, "scope": "domain"}, "brand_authority_score": 14})),
+                _ => Some(json!({})),
+            };
+            let (status, answer) = match result {
+                Some(r) => (200, json!({"jsonrpc": "2.0", "id": sent["id"], "result": r})),
+                None => (401, json!({"jsonrpc": "2.0", "id": sent["id"], "error": {"message": "The token is wrong", "http_status": 401}})),
+            };
+            let (mut s, answer) = (&stream, answer.to_string());
+            let _ = write!(s, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+        }
+    });
+    format!("http://{addr}/jsonrpc")
+}
+
+#[test]
+fn moz_metrics_fill_the_link_metrics_tab() {
+    use crawlcraft_core::Column;
+    use crawlcraft_core::config::Secret;
+    use crawlcraft_core::moz::{Account, Cell, Metric};
+    use crawlcraft_engine::moz;
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><title>Home</title></head><body><a href="/a">a</a></body></html>"#.into(),
+        _ => "<html><head><title>Other</title></head><body>x</body></html>".into(),
+    });
+    let asked = std::sync::Arc::default();
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.apis.moz_endpoint = Some(serve_moz(std::sync::Arc::clone(&asked)));
+    c.apis.moz_token = Secret("k".into());
+    let units = moz::check(&c).expect("the token is taken");
+    assert_eq!((units.used, units.limit), (40, 3000));
+    c.moz.enabled = true;
+    c.moz.account = Account::Paid;
+    c.moz.metrics.extend([Metric::FollowExternalPagesToPage, Metric::RootDomainsToSubdomain, Metric::DomainAuthority, Metric::BrandAuthority]);
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let progress = s.moz_progress();
+    assert_eq!((progress.done, progress.failed, progress.halted), (2, 0, None));
+    let a = s.analysis();
+    let cell = |s: &Session, path: &str, c: Cell| s.with_data(|d| d.get(&format!("{base}{path}")).map(|r| Column::Moz(c).value(r, &a))).expect("page");
+    let page = format!("{base}/a");
+    assert_eq!(cell(&s, "/a", Cell::Value(Metric::PageAuthority)), page.len().to_string());
+    assert_eq!(cell(&s, "/a", Cell::Value(Metric::FollowExternalPagesToPage)), "42");
+    assert_eq!((cell(&s, "/", Cell::Value(Metric::RootDomainsToSubdomain)), cell(&s, "/a", Cell::Value(Metric::BrandAuthority))), ("9".into(), "14".into()));
+    assert_eq!(cell(&s, "/", Cell::Status), "Success");
+    let headings: Vec<String> = crawlcraft_core::TabId::LinkMetrics.columns_in(crawlcraft_core::FilterId::All, &a).iter().map(|c| c.header()).collect();
+    assert!(headings.contains(&"Moz Domain Authority".to_string()) && headings.contains(&"Moz Page".to_string()), "{headings:?}");
+    let asked: Vec<String> = asked.lock().expect("lock").clone();
+    let host = base.replace("http://", "").split(':').next().unwrap_or_default().to_string();
+    let times = |what: &str| asked.iter().filter(|a| *a == what).count();
+    assert_eq!(times(&format!("data.site.metrics.fetch {host}")), 2, "the subdomain and the domain once each: {asked:?}");
+    assert_eq!(times(&format!("data.site.metrics.brand.authority.fetch {host}")), 1, "{asked:?}");
+
+    // A token Moz refuses stops the requests.
+    c.apis.moz_token = Secret("wrong".into());
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::RequestMoz(vec![page])).expect("request");
+    s.wait(|_| {});
+    assert!(s.moz_progress().halted.is_some_and(|why| why.contains("token is wrong")));
+    assert_eq!(cell(&s, "/a", Cell::Value(Metric::FollowExternalPagesToPage)), "42", "the earlier answer stays");
+}

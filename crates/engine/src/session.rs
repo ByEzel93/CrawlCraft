@@ -269,6 +269,7 @@ pub(crate) struct Shared {
     pub(crate) inspections: crate::requests::Queue<String>,
     pub(crate) majestic: crate::requests::Queue<String>,
     pub(crate) ahrefs: crate::requests::Queue<String>,
+    pub(crate) moz: crate::requests::Queue<String>,
     /// AI prompts to run on pages.
     pub(crate) ai: crate::ai::Queues,
     /// Speed: the earliest the next request may start.
@@ -341,6 +342,7 @@ impl Shared {
             inspections: Default::default(),
             majestic: Default::default(),
             ahrefs: Default::default(),
+            moz: Default::default(),
             ai: Default::default(),
             next_slot: None,
             throttle: Throttle::default(),
@@ -440,6 +442,7 @@ impl Shared {
             && self.inspections.idle()
             && self.majestic.idle()
             && self.ahrefs.idle()
+            && self.moz.idle()
             && self.ai.idle()
     }
 
@@ -452,6 +455,7 @@ impl Shared {
             self.inspections.dismiss();
             self.majestic.dismiss();
             self.ahrefs.dismiss();
+            self.moz.dismiss();
             self.ai.all().for_each(crate::requests::Queue::dismiss);
             self.replacing.clear();
             self.state = SpiderState::Idle;
@@ -907,6 +911,7 @@ impl Session {
         crate::url_inspection::join_crawl(&self.shared, &config);
         crate::majestic::join_crawl(&self.shared, &config);
         crate::ahrefs::join_crawl(&self.shared, &config);
+        crate::moz::join_crawl(&self.shared, &config);
         crate::ai::join_crawl(&self.shared, &config);
         let threads = config.max_threads.clamp(1, 32);
         for _ in 0..threads {
@@ -983,6 +988,7 @@ impl Session {
             s.inspections.cancel();
             s.majestic.cancel();
             s.ahrefs.cancel();
+            s.moz.cancel();
             s.ai.all().for_each(crate::requests::Queue::cancel);
             if let Some(r) = s.recheck.take() {
                 r.cancel();
@@ -2108,6 +2114,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     crate::url_inspection::offer(s, &record, config);
     crate::majestic::offer(s, &record);
     crate::ahrefs::offer(s, &record);
+    crate::moz::offer(s, &record);
     crate::ai::offer(s, &record, config);
     s.data.put(record);
     s.data.generation += 1;

@@ -486,6 +486,8 @@ pub struct PageRecord {
     pub majestic: Option<Box<crate::majestic::Majestic>>,
     /// What Ahrefs knows of the links and searches to the page.
     pub ahrefs: Option<Box<crate::ahrefs::Ahrefs>>,
+    /// What Moz knows of the links to the page and its site.
+    pub moz: Option<Box<crate::moz::Moz>>,
     /// What AI providers answered about the page.
     pub ai: crate::ai::Answers,
     /// What the crawl was told not to read.
@@ -741,6 +743,7 @@ impl PageRecord {
             inspection: None,
             majestic: None,
             ahrefs: None,
+            moz: None,
             ai: Default::default(),
             left_out: Default::default(),
             js: None,

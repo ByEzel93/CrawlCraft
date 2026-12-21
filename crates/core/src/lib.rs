@@ -46,6 +46,7 @@ pub mod link_header;
 pub mod link_score;
 pub mod majestic;
 pub mod markdown;
+pub mod moz;
 pub mod ngrams;
 pub mod page;
 pub mod pagespeed;

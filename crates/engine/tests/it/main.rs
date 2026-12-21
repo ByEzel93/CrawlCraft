@@ -2291,7 +2291,9 @@ fn a_bulk_export_lists_only_the_links_its_filter_is_about() {
 
 #[test]
 fn a_pdf_gives_its_links_properties_and_text() {
+    use crawlcraft_core::custom::{CustomSearch, SearchIn};
     use crawlcraft_core::page::LinkOrigin;
+    use crawlcraft_core::{FilterId, TabId};
     use crawlcraft_engine::bulk::Bulk;
     let base = serve_bytes("application/pdf", crawlcraft_engine::pdf::sample);
     let broken = serve_bytes("application/pdf", |_| b"%PDF-1.4 broken".to_vec());
@@ -2300,6 +2302,8 @@ fn a_pdf_gives_its_links_properties_and_text() {
         let mut s = Session::default();
         let mut c = s.config();
         (c.pdf.store, c.pdf.properties, c.pdf.link_text) = (store, store, store);
+        c.custom_searches = vec![CustomSearch { name: "p".into(), query: "our prices".into(), search_in: SearchIn::PageText, ..CustomSearch::default() }];
+        c.spelling.spelling = true;
         s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
         s.dispatch(Command::Start(start.into())).expect("start");
         s.wait(|_| {});
@@ -2313,6 +2317,10 @@ fn a_pdf_gives_its_links_properties_and_text() {
     assert_eq!(links(&s), found.map(|(to, text)| (to, text.to_string(), "Page 1".to_string(), LinkOrigin::Pdf)));
     let r = s.with_data(|d| d.get(&start).cloned()).expect("record");
     assert_eq!((r.titles.as_slice(), r.word_count), (["Price list".to_string()].as_slice(), 4));
+    // Its text is searched and checked, now and when the crawl's pages are checked again.
+    assert_eq!(s.filter_counts().get(TabId::CustomSearch, FilterId::CustomSearch(0)), 2);
+    assert!(r.audit.language.is_some_and(|l| l.errors.is_empty()));
+    assert_eq!(s.check_language(std::slice::from_ref(&start)), Ok(1));
     let dir = std::env::temp_dir().join(format!("crawlcraft-pdf-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     for id in ["web.pdf_documents", "web.pdf_content"] {
@@ -2334,8 +2342,12 @@ fn a_pdf_gives_its_links_properties_and_text() {
     let _ = std::fs::remove_dir_all(&dir);
 
     // As it is set at first: the links, and nothing kept. A broken file is still a row.
-    let s = crawl(&start, false);
+    let mut s = crawl(&start, false);
     assert_eq!(links(&s).len(), 3);
+    let counts = s.filter_counts();
+    assert_eq!(counts.get(TabId::Content, FilterId::All), 2);
+    assert_eq!(counts.get(TabId::Content, FilterId::LowContentPages), 0, "text that wasn't read isn't thin");
+    assert_eq!(counts.get(TabId::CustomSearch, FilterId::CustomSearch(0)), 0);
     assert!(s.with_data(|d| d.records.iter().all(|r| r.pdf.as_ref().is_none_or(|p| p.file.is_none() && p.pages == 0))));
     let s = crawl(&broken, true);
     assert!(s.with_data(|d| d.records.iter().any(|r| r.status_code == 200 && r.pdf.is_none())));

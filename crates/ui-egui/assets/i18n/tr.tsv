@@ -656,7 +656,7 @@ Custom Extraction...	Özel Çıkarma...
 + Add	+ Ekle
 Changes apply to the next crawl.	Değişiklikler bir sonraki taramada uygulanır.
 Invalid regular expression	Geçersiz düzenli ifade
-Search the source code or text of internal HTML pages. Results show in the Custom Search tab.	Dahili HTML sayfalarının kaynak kodunda veya metninde arama yapın. Sonuçlar Özel Arama sekmesinde görünür.
+Search the source code or text of internal HTML pages, and the text of PDFs. Results show in the Custom Search tab.	Dahili HTML sayfalarının kaynak kodunda veya metninde ve PDF'lerin metninde arama yapın. Sonuçlar Özel Arama sekmesinde görünür.
 Extract data from internal HTML pages with XPath, CSS Path or regex. Results show in the Custom Extraction tab.	XPath, CSS Path veya regex ile dahili HTML sayfalarından veri çıkarın. Sonuçlar Özel Çıkarma sekmesinde görünür.
 Extractor	Çıkarıcı
 Crawling	Taranıyor

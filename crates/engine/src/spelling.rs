@@ -8,7 +8,9 @@ use std::sync::{Mutex, Once, OnceLock, PoisonError, mpsc};
 use craft_font_store::{Caller, Cancel, FontStore, Network, PackIndex};
 use craft_proof::{IssueKind, Options, ProofLang};
 use crawlcraft_core::config::ContentArea;
-use crawlcraft_core::spelling::{Accepted, ErrorKind, LanguageError, MAX_ERRORS, PageErrors, Paragraph, Section, SpellingConfig, paragraphs, primary, rule_of};
+use crawlcraft_core::spelling::{
+    Accepted, ErrorKind, LanguageError, MAX_ERRORS, PageErrors, Paragraph, Section, SpellingConfig, paragraphs, pdf_paragraphs, primary, rule_of,
+};
 use crawlcraft_core::{CrawlConfig, PageRecord};
 
 use crate::library::app_folder;
@@ -183,6 +185,16 @@ impl Checker {
 
     /// What's wrong with the text of a page, whose HTML is `html`; `None` when checking is off.
     pub fn check(&self, page: &PageRecord, html: &str) -> Option<PageErrors> {
+        self.check_body(page, |language| paragraphs(html, &self.area, language))
+    }
+
+    /// As [`Checker::check`], of a PDF with the text `text`. It names no language, so it is checked
+    /// in the chosen one.
+    pub fn check_pdf(&self, page: &PageRecord, text: &str) -> Option<PageErrors> {
+        self.check_body(page, |_| pdf_paragraphs(text))
+    }
+
+    fn check_body(&self, page: &PageRecord, body: impl FnOnce(&str) -> Vec<Paragraph>) -> Option<PageErrors> {
         if !self.config.on() {
             return None;
         }
@@ -191,11 +203,9 @@ impl Checker {
         let known = !self.config.spelling || has_dictionary(lang);
         let first = |texts: &[String]| vec![Paragraph::plain(texts.first().map(String::as_str).unwrap_or_default())];
         let mut errors = Vec::new();
-        for (section, text) in [
-            (Section::Body, paragraphs(html, &self.area, &language)),
-            (Section::Title, first(&page.titles)),
-            (Section::MetaDescription, first(&page.meta_descriptions)),
-        ] {
+        for (section, text) in
+            [(Section::Body, body(&language)), (Section::Title, first(&page.titles)), (Section::MetaDescription, first(&page.meta_descriptions))]
+        {
             errors.extend(text.iter().flat_map(|p| self.paragraph(p, section, lang, &language, known)).take(MAX_ERRORS));
         }
         Some(PageErrors { language, no_dictionary: !known, errors })
@@ -274,6 +284,17 @@ pub fn missing(records: &[PageRecord]) -> Vec<(String, usize, Option<&'static st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pdf_is_checked_in_the_chosen_language_across_its_lines() {
+        let spelling = SpellingConfig { spelling: true, language: "en-us".into(), ..SpellingConfig::default() };
+        let checker = Checker::new(&CrawlConfig { spelling, ..CrawlConfig::default() });
+        let page = PageRecord::new("https://a.test/a.pdf".into(), true, 0);
+        let found = checker.check_pdf(&page, "Our inter-\nnational prices\nare qadresz here.\n").expect("checked");
+        let words: Vec<&str> = found.errors.iter().map(|e| e.text.as_str()).collect();
+        assert_eq!((found.language.as_str(), words), ("en-us", vec!["qadresz"]));
+        assert_eq!(found.errors[0].in_context(), "Our international prices are qadresz here.");
+    }
 
     #[test]
     fn a_damaged_dictionary_is_an_error_not_an_empty_one() {

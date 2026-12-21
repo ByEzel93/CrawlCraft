@@ -180,18 +180,24 @@ pub fn search_pattern(s: &CustomSearch) -> Option<Regex> {
 /// How many times each search's pattern occurs in the page; for "Does Not Contain", 1 when it
 /// doesn't occur and 0 when it does.
 pub fn search(html: &str, dom: &Dom, searches: &[CustomSearch]) -> Vec<u32> {
-    searches
-        .iter()
-        .map(|s| {
-            let Some(re) = search_pattern(s).filter(|_| !s.query.is_empty()) else { return 0 };
-            let hay = haystack(html, dom, s);
-            let n = re.find_iter(&hay).count() as u32;
-            match s.mode {
-                SearchMode::Contains => n,
-                SearchMode::NotContains => u32::from(n == 0),
-            }
-        })
-        .collect()
+    searches.iter().map(|s| hits(s, || haystack(html, dom, s))).collect()
+}
+
+/// As [`search`], in the text of a PDF. It has no HTML, so only searches in Page Text look at it;
+/// the others count nothing, whatever their mode.
+pub fn search_pdf(text: &str, searches: &[CustomSearch]) -> Vec<u32> {
+    let text = crate::html::collapse(text);
+    searches.iter().map(|s| if s.search_in == SearchIn::PageText { hits(s, || text.clone()) } else { 0 }).collect()
+}
+
+/// What search `s` counts in the text `hay` gives.
+fn hits(s: &CustomSearch, hay: impl FnOnce() -> String) -> u32 {
+    let Some(re) = search_pattern(s).filter(|_| !s.query.is_empty()) else { return 0 };
+    let n = re.find_iter(&hay()).count() as u32;
+    match s.mode {
+        SearchMode::Contains => n,
+        SearchMode::NotContains => u32::from(n == 0),
+    }
 }
 
 fn haystack(html: &str, dom: &Dom, search: &CustomSearch) -> String {
@@ -270,6 +276,19 @@ pub fn extract(html: &str, dom: &Dom, e: &Extractor) -> Result<Vec<String>, &'st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_page_text_is_searched_in_a_pdf() {
+        let s = |mode, search_in| CustomSearch { name: "x".into(), mode, query: "our prices".into(), search_in, ..CustomSearch::default() };
+        let all = [
+            s(SearchMode::Contains, SearchIn::PageText),
+            s(SearchMode::NotContains, SearchIn::PageText),
+            s(SearchMode::Contains, SearchIn::Html),
+            s(SearchMode::NotContains, SearchIn::Head),
+        ];
+        assert_eq!(search_pdf("Hello.\nOur\nprices\n", &all), [1, 0, 0, 0], "words that go on in the next line are found");
+        assert_eq!(search_pdf("Hello.", &all), [0, 1, 0, 0]);
+    }
 
     #[test]
     fn a_search_counts_matches_and_does_not_contain_flips() {

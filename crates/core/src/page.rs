@@ -829,6 +829,11 @@ impl PageRecord {
         self.kind == ContentKind::Html
     }
 
+    /// The text of a PDF, when the crawl keeps it and there is any.
+    pub fn pdf_text(&self) -> Option<&str> {
+        self.pdf.as_deref().map(|p| p.text.as_str()).filter(|t| !t.trim().is_empty())
+    }
+
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }

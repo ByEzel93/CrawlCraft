@@ -52,6 +52,7 @@ pub mod moz;
 pub mod ngrams;
 pub mod page;
 pub mod pagespeed;
+pub mod picked;
 pub mod pixels;
 pub mod query;
 pub mod query_text;

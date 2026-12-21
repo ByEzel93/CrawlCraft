@@ -52,6 +52,7 @@ pub mod snippets;
 pub mod spelling;
 pub mod throttle;
 pub mod url_inspection;
+pub mod visual;
 mod warc;
 mod wire;
 

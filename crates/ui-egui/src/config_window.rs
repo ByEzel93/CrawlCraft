@@ -397,6 +397,8 @@ pub struct State {
     pub snippet_trial: crate::try_url::Trying<crawlcraft_engine::snippets::Trial>,
     /// Custom Search's Bulk Add form, when open.
     pub bulk_search: Option<crate::custom_window::Bulk>,
+    /// The visual extractor, when open.
+    pub visual: Option<Box<crate::visual_window::VisualExtractor>>,
     pub ai: crate::ai_panes::State,
     pub analytics: crate::google_analytics::State,
     pub search_console: crate::google_search_console::State,
@@ -463,6 +465,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_ui.snippet_trial = Default::default();
     shell.config_ui.ai = Default::default();
     shell.config_ui.bulk_search = None;
+    shell.config_ui.visual = None;
     shell.config_ui.analytics = crate::google_analytics::State::new(shell.session.analytics_quota());
     shell.config_ui.search_console = crate::google_search_console::State::new(shell.session.inspection_progress());
     shell.config_ui.pagespeed = Default::default();

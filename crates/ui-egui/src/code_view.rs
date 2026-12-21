@@ -17,7 +17,7 @@ const MAX_HITS: usize = 10_000;
 
 /// What a part of HTML is, for its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Ink {
+pub(crate) enum Ink {
     Text,
     Tag,
     Attribute,
@@ -26,7 +26,7 @@ enum Ink {
 }
 
 impl Ink {
-    fn colour(self) -> Color32 {
+    pub fn colour(self) -> Color32 {
         let c = Theme::c();
         match self {
             Ink::Text => c.text,

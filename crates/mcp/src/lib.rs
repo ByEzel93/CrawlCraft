@@ -442,13 +442,14 @@ impl Tools for Crawler {
             tool(
                 "multi_export",
                 "Export several things at once",
-                "Write several tabs, bulk exports and reports, the sitemaps and the crawl to one folder. `tabs` holds entries such as \"internal\" or \"page_titles:Missing\" (a tab's id and a filter's label, as `overview` lists them), `bulk` ids of `bulk_exports`, `reports` ids that `export_report` takes, `crawl_overview` and `issues_overview`. A new folder named after the time is made in `path` unless `overwrite`.",
+                "Write several tabs, bulk exports and reports, the sitemaps and the crawl to one folder. `tabs` holds entries such as \"internal\" or \"page_titles:Missing\" (a tab's id and a filter's label, as `overview` lists them), `bulk` ids of `bulk_exports`, `reports` ids that `export_report` takes, `crawl_overview` and `issues_overview`. With segments set up, each tab also gets a file for every segment. `overview_columns` makes one row about the crawl with those columns: `site_crawled`, `total_urls_crawled`, `depth_3`, `top_inlinks_1_url`, `response_times_0s_to_1s`, `issues_total` and the like, or a tab's filter as in `tabs`. A new folder named after the time is made in `path` unless `overwrite`.",
                 object(
                     json!({
                         "path": path_prop(Access::Write),
                         "tabs": {"type": "array", "items": {"type": "string"}},
                         "bulk": {"type": "array", "items": {"type": "string"}},
                         "reports": {"type": "array", "items": {"type": "string"}},
+                        "overview_columns": {"type": "array", "items": {"type": "string"}},
                         "sitemap": {"type": "boolean"},
                         "images_sitemap": {"type": "boolean"},
                         "save_crawl": {"type": "boolean"},

@@ -2047,7 +2047,21 @@ The exports of the Reports menu.	Raporlar menüsündeki dışa aktarmalar.
 The file name must hold {report}, or every export would be written to the same file.	Dosya adında {report} bulunmalı, yoksa hepsi aynı dosyaya yazılır.
 The links behind a filter, and what the crawl keeps of every page.	Bir filtrenin arkasındaki bağlantılar ve taramanın her sayfadan sakladıkları.
 The presets can't be read, so they are left as they are: {0}	Ön ayarlar okunamadı, bu yüzden oldukları gibi bırakıldı: {0}
-The rows of a tab's filter, with its columns.	Bir sekme filtresinin satırları, sütunlarıyla birlikte.
+The rows of a tab's filter, with its columns. With segments set up, each also gets a file for every segment.	Bir sekme filtresinin satırları, sütunlarıyla birlikte. Segment tanımlıysa her birine segment başına ayrı bir dosya da yazılır.
+One row about the crawl, with the numbers ticked here as its columns, in the order they were ticked.	Tarama hakkında tek satır: burada işaretlenen değerler, işaretlenme sırasıyla sütun olur.
+Custom Crawl Overview	Özel Tarama Özeti
+Site Crawled	Taranan Site
+Last Modified Date	Son Değişiklik Tarihi
+Last Modified Time	Son Değişiklik Saati
+Report Date	Rapor Tarihi
+Report Time	Rapor Saati
+URLs Displayed	Gösterilen URL
+Depth {0}	Derinlik {0}
+Top Inlinks {0} URL	En Çok Bağlantı Alan {0}. URL
+Top Inlinks {0} Number of Inlinks	En Çok Bağlantı Alan {0}. URL'nin Gelen Bağlantı Sayısı
+Response Times {0}s to {1}s	Yanıt Süresi {0}-{1} sn
+Response Times {0}s or more	Yanıt Süresi {0} sn veya daha uzun
+Issues Total	Toplam Sorun
 The sitemaps and the crawl itself.	Site haritaları ve taramanın kendisi.
 The whole crawl, to open in CrawlCraft again.	CrawlCraft'ta yeniden açmak için taramanın tamamı.
 This folder	Bu klasör

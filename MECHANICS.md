@@ -1156,8 +1156,16 @@ when a Retry-After is over two minutes (on).
   Here the pattern must hold the report's name.
 - "All" issues includes the files of each kind, so those aren't written twice.
 - Our choices: presets are kept in `export_presets.json` in the settings folder, and one saved to a file is what
-  the command line's `--multi` takes. The tabs' rows are those of the segment shown; the rest is the whole crawl.
-- Not yet: Google Sheets, a custom crawl overview and a file for each segment.
+  the command line's `--multi` takes. Everything is of the whole crawl, whichever segment is shown.
+- With segments set up, each tab's filter is written for the whole crawl, for the URLs in no segment and for every
+  segment (jar). A segment's file has its name at the end, `internal_all_blog.csv`; names that come to the same file
+  get a number (ours).
+- Custom Crawl Overview is a table of one row, with the chosen numbers as its columns: the site, dates and times, URL
+  totals, every tab's filters, pages by depth, the 20 pages with the most inlinks and how many each has, response
+  times, and how many kinds of issues were found (jar). The numbers are those of Crawl Overview.
+  - Ours: the depth columns start at 0, the start page, and the response times go up to 9 to 10 seconds before "10s or
+    more", as in Crawl Overview. The original names them Depth 1 to 10+ and has no column for 9 to 10 seconds.
+- Not yet: Google Sheets.
 
 ## Custom Link Positions
 

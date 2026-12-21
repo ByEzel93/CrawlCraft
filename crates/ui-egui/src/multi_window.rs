@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use crawlcraft_engine::crawl_overview::Column;
 use crawlcraft_engine::export_name::{self, CrawlNames, NameParts};
 use crawlcraft_engine::multi::{MultiExport, Run, tab_id};
 use crawlcraft_engine::sheet::Format;
@@ -15,6 +16,10 @@ use crate::menu::{self, Pick};
 use crate::pages_dialog::{self, NamedList, PageRow, card, choice, divider, field, page_row, setting, switch};
 use crate::theme::Theme;
 
+/// What the pages say that the Configure Task dialog has too.
+pub(crate) const TABS_INTRO: &str = "The rows of a tab's filter, with its columns. With segments set up, each also gets a file for every segment.";
+pub(crate) const OVERVIEW_INTRO: &str = "One row about the crawl, with the numbers ticked here as its columns, in the order they were ticked.";
+
 /// A page of the window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 enum MultiPage {
@@ -24,11 +29,13 @@ enum MultiPage {
     Bulk,
     Reports,
     LocalFiles,
+    Overview,
     Presets,
 }
 
 impl MultiPage {
-    const ALL: [MultiPage; 6] = [MultiPage::Output, MultiPage::Tabs, MultiPage::Bulk, MultiPage::Reports, MultiPage::LocalFiles, MultiPage::Presets];
+    const ALL: [MultiPage; 7] =
+        [MultiPage::Output, MultiPage::Tabs, MultiPage::Bulk, MultiPage::Reports, MultiPage::LocalFiles, MultiPage::Overview, MultiPage::Presets];
 
     fn label(self) -> &'static str {
         match self {
@@ -37,6 +44,7 @@ impl MultiPage {
             MultiPage::Bulk => "Bulk Export",
             MultiPage::Reports => "Reports",
             MultiPage::LocalFiles => "Other Files",
+            MultiPage::Overview => "Custom Crawl Overview",
             MultiPage::Presets => "Presets",
         }
     }
@@ -44,10 +52,11 @@ impl MultiPage {
     fn description(self) -> &'static str {
         match self {
             MultiPage::Output => "Where the exports go and what their files are called.",
-            MultiPage::Tabs => "The rows of a tab's filter, with its columns.",
+            MultiPage::Tabs => TABS_INTRO,
             MultiPage::Bulk => "The links behind a filter, and what the crawl keeps of every page.",
             MultiPage::Reports => "The exports of the Reports menu.",
             MultiPage::LocalFiles => "The sitemaps and the crawl itself.",
+            MultiPage::Overview => OVERVIEW_INTRO,
             MultiPage::Presets => "Keep what is chosen in this window under a name, to use it again.",
         }
     }
@@ -59,6 +68,7 @@ impl MultiPage {
             MultiPage::Bulk => m.bulk.len(),
             MultiPage::Reports => m.reports.len(),
             MultiPage::LocalFiles => [m.sitemap, m.images_sitemap, m.save_crawl].into_iter().filter(|on| *on).count(),
+            MultiPage::Overview => m.overview_columns.len(),
             MultiPage::Output | MultiPage::Presets => 0,
         }
     }
@@ -249,6 +259,7 @@ fn page(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
         MultiPage::Bulk => picker(ui, &menu::bulk_picks(shell), &mut w.draft.bulk, &mut w.search),
         MultiPage::Reports => picker(ui, &menu::report_picks(), &mut w.draft.reports, &mut w.search),
         MultiPage::LocalFiles => other_files(ui, &mut w.draft),
+        MultiPage::Overview => picker(ui, &overview_picks(shell), &mut w.draft.overview_columns, &mut w.search),
         MultiPage::Presets => presets(shell, ui, w),
     }
     ui.add_space(8.0);
@@ -346,6 +357,20 @@ pub(crate) fn tab_picks(shell: &mut Shell) -> Vec<Pick> {
         Pick::Group(tr(t.title()), filters)
     })
     .collect()
+}
+
+/// What the Custom Crawl Overview can have as a column: numbers about the crawl, then each tab's filters.
+pub(crate) fn overview_picks(shell: &mut Shell) -> Vec<Pick> {
+    let (a, th) = (shell.session.analysis(), shell.session.config().thresholds);
+    let one = |c: Column| {
+        let (name, values) = c.name()?;
+        let values: Vec<&str> = values.iter().map(String::as_str).collect();
+        Some(Pick::One(tr_args(name, &values), c.id(&a, &th)))
+    };
+    let mut picks: Vec<Pick> =
+        Column::groups().into_iter().map(|(name, columns)| Pick::Group(tr(name), columns.into_iter().filter_map(one).collect())).collect();
+    picks.extend(tab_picks(shell));
+    picks
 }
 
 /// A tree of exports to tick, with a search over it.
@@ -499,6 +524,7 @@ mod tests {
         };
         let (a, th) = (shell.session.analysis(), shell.session.config().thresholds);
         assert!(ids(tab_picks(&mut shell)).iter().all(|id| tab_of(id, &a, &th).is_some()));
+        assert!(ids(overview_picks(&mut shell)).iter().all(|id| Column::from_id(id, &a, &th).is_some()));
         assert!(ids(menu::bulk_picks(&shell)).iter().all(|id| Bulk::from_id(id).is_some()));
         assert!(ids(menu::report_picks()).iter().all(|id| is_report(id)));
     }

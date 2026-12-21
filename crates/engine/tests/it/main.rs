@@ -2357,6 +2357,47 @@ fn a_multi_export_writes_everything_chosen_to_one_folder() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_multi_export_writes_each_segment_and_an_overview_of_chosen_columns() {
+    use crawlcraft_core::query::Rule;
+    use crawlcraft_core::segments::{Pick, Segment};
+    use crawlcraft_engine::multi::MultiExport;
+    let base = serve_with(|path| match path {
+        "/" => "<title>Home</title><a href=\"/shop/a\">A</a><a href=\"/shop/b\">B</a><a href=\"/about\">C</a><a href=\"http://127.0.0.1:9/\">X</a>".into(),
+        _ => "<title>Page</title>".into(),
+    });
+    let segment =
+        |name: &str, value: &str| Segment { name: name.into(), groups: vec![vec![Rule { value: value.into(), ..Rule::default() }]], ..Segment::default() };
+    // Two names that come to the same file, and one that isn't ASCII.
+    let mut s = Session::default();
+    let segments = vec![segment("Shop/A", "/shop/a"), segment("shop a", "/shop/"), segment("Ürünler", "nothing")];
+    s.set_config(crawlcraft_core::CrawlConfig { segments, ..Default::default() });
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    s.show_segment(Pick::One(0));
+    let dir = std::env::temp_dir().join(format!("crawlcraft-segments-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let m = MultiExport {
+        folder: dir.display().to_string(),
+        overwrite: true,
+        tabs: vec!["internal".into(), "internal:Gone".into()],
+        overview_columns: ["site_crawled", "total_urls_encountered", "internal:All", "gone", "depth_1", "issues_total"].map(String::from).to_vec(),
+        ..Default::default()
+    };
+    let said = s.multi_export(&m).expect("export");
+    assert!(said.contains("Wrote 6 exports") && said.contains("failed: 2"), "each unknown export is named once: {said}");
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let rows = |name: &str| read(name).lines().count() - 1;
+    let files = ["internal_all.csv", "internal_all_unsegmented.csv", "internal_all_shop_a.csv", "internal_all_shop_a_2.csv", "internal_all_ürünler.csv"];
+    assert_eq!(files.map(rows), [4, 2, 1, 2, 0], "the whole crawl first, whichever segment is shown");
+    let overview = read("custom_crawl_overview.csv");
+    let (headings, row) = overview.trim_start_matches('\u{feff}').split_once('\n').expect("two lines");
+    assert_eq!(headings.trim().replace('"', ""), "Site Crawled,Total URLs Encountered,Internal:All,Depth 1,Issues Total");
+    assert!(row.replace('"', "").starts_with(&format!("{base}/,5,4,3,")), "of the whole crawl: {row}");
+    assert_eq!(s.analysis().pick, Pick::One(0), "the window still shows its segment");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A site with a login page that sets a cookie and stores a value, a page for members only, and a
 /// folder behind HTTP authentication (`u` and `p`).
 fn serve_members() -> String {

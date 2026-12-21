@@ -706,11 +706,16 @@ impl Session {
 
     /// The analysis and counts of the whole crawl, whichever segment is shown.
     pub fn whole(&mut self) -> (Arc<Analysis>, Arc<FilterCounts>) {
-        let pick = self.pick;
-        self.show_segment(Pick::All);
-        let all = (self.analysis(), self.filter_counts());
+        self.in_segment(Pick::All, |s| (s.analysis(), s.filter_counts()))
+    }
+
+    /// What `f` does with `pick` shown; what was shown before is shown again after it.
+    pub(crate) fn in_segment<T>(&mut self, pick: Pick, f: impl FnOnce(&mut Session) -> T) -> T {
+        let before = self.pick;
         self.show_segment(pick);
-        all
+        let done = f(self);
+        self.show_segment(before);
+        done
     }
 
     /// The names of the custom searches and of the extractors, as configured.

@@ -182,7 +182,7 @@ pub fn new_id() -> String {
 }
 
 /// Whether `id` could name a file in the library (no folders, nothing hidden).
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty() && !id.starts_with('.') && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 

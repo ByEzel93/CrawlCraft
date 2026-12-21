@@ -37,6 +37,8 @@ pub mod reports;
 pub mod requests;
 pub mod robots;
 pub mod saved;
+pub mod schedule;
+pub mod scheduler;
 pub mod search_console;
 pub mod segments;
 pub mod semantic_search;

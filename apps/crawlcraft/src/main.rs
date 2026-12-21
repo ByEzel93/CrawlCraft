@@ -43,6 +43,10 @@ struct Args {
     /// Open this crawl of the crawl library, by its id.
     #[arg(long, value_name = "ID", conflicts_with_all = ["crawl", "list", "open", "file"])]
     library_crawl: Option<String>,
+    /// Run this scheduled task (a file of File › Scheduling), as the system's scheduler does: a
+    /// headless one without a window, then exit; another in the window.
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["crawl", "list", "open", "file", "library_crawl"])]
+    task: Option<PathBuf>,
     /// Interface language for this run (`en`, `tr`), without changing the saved choice.
     #[arg(long)]
     lang: Option<String>,
@@ -165,8 +169,28 @@ impl eframe::App for App {
     }
 }
 
+/// Runs a headless scheduled task and exits with how it went.
+fn run_headless(file: Option<&std::path::Path>) -> ! {
+    let Some(file) = file else { std::process::exit(1) };
+    let run = crawlcraft_engine::schedule::run_headless(file);
+    let failed = run.outcome == crawlcraft_engine::schedule::Outcome::Error;
+    if !run.message.is_empty() {
+        eprintln!("{}", run.message);
+    }
+    std::process::exit(i32::from(failed));
+}
+
 fn main() -> eframe::Result<()> {
     let args = Args::parse();
+    let task = match args.task.as_deref().map(crawlcraft_engine::schedule::read) {
+        Some(Ok(t)) if t.headless => run_headless(args.task.as_deref()),
+        Some(Ok(t)) => Some(t),
+        Some(Err(why)) => {
+            eprintln!("{why}");
+            std::process::exit(1);
+        }
+        None => None,
+    };
     // Screenshot mode keeps its settings, recent lists, usage counts and crawl library in a folder
     // of its own, so the picture never reads or changes the person's files. The folder is removed at exit.
     let scratch = if args.screenshot.is_some() {
@@ -300,6 +324,9 @@ fn main() -> eframe::Result<()> {
             }
             if let Some(id) = library_crawl {
                 crawlcraft_ui_egui::crawls::open(&mut shell, id);
+            }
+            if let Some(t) = &task {
+                crawlcraft_ui_egui::scheduling::start(&mut shell, t);
             }
             if let Some(t) = lower_tab {
                 shell.detail_tab = t;

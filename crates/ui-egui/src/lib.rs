@@ -54,6 +54,7 @@ pub mod rendered_pane;
 pub mod robots_window;
 pub mod rule_editor;
 pub mod saved_file;
+pub mod scheduling;
 pub mod segments_pane;
 pub mod segments_window;
 pub mod semantic_pane;

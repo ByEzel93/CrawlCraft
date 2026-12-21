@@ -1956,3 +1956,24 @@ Configuration › API Access › Moz, off at first:
   data.site.metrics.brand.authority.fetch of the root domain.
 - A refused token stops the requests; too many requests wait a minute; a server error is tried again.
 - Headings: "Moz <metric>"; the status column says Success or why it failed. `crawl --moz` uses the saved metrics.
+
+## Scheduling
+
+File › Scheduling (studied in the original's scheduler package). The original keeps no list of its own: each
+task is an entry of the system's scheduler, holding the whole command line and its name, description, start
+and interval as extra keys. It uses a launch agent on macOS (`StartCalendarInterval` with Hour and Minute, plus
+Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Task Scheduler on Windows.
+
+- A task has a name, a project, a description, a first run (date and time), an interval (Once, Daily, Weekly,
+  Monthly) and Enabled. Spider options: headless (needed for exports), crawler mode (spider or list), the list's
+  source (a file or a sitemap URL), the crawl seed and a configuration profile. A tick for each API to use.
+- The next run follows the interval from the first run: the same time each day, the same weekday each week, the
+  same day each month (months without that day are skipped, as the system schedulers do). A task that is off,
+  or ran once, has none.
+- A headless run crawls without a window, saves the crawl in the library (headless, in the task's project,
+  made if missing) and writes the exports. Each run goes in the history with its start, end, outcome (success,
+  success with something left undone, such as an API that stopped, or error) and message.
+- Ours: the task is a JSON file in the app folder's `scheduling` folder, and the system entry runs
+  `crawlcraft --task <file>`, so the command line stays short. The exports are a Multi-Export. `crawlcraft-cli
+  task <file>` runs a task at once. API keys are never saved, so a scheduled run can use an API only when its
+  key is in its environment variable. A run that opens a window isn't written in the history.

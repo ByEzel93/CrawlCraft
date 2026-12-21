@@ -28,7 +28,7 @@ struct Graph {
 
 /// Each scored URL's Link Score. A URL that redirects, is canonicalised elsewhere or has no
 /// inlinks has none. `max_redirects` is how many hops a score is passed through.
-pub fn compute(records: &[PageRecord], links: &[LinkRecord], max_redirects: usize) -> HashMap<String, u8> {
+pub fn compute<'a>(records: &[PageRecord], links: impl IntoIterator<Item = &'a LinkRecord>, max_redirects: usize) -> HashMap<String, u8> {
     let nodes: Vec<&PageRecord> = records.iter().filter(|r| r.internal).collect();
     let g = graph(&nodes, links);
     let scored: Vec<usize> = (0..nodes.len()).filter(|&i| !g.hop.get(i).copied().unwrap_or(true) && g.linked.get(i).copied().unwrap_or(false)).collect();
@@ -62,7 +62,7 @@ pub fn compute(records: &[PageRecord], links: &[LinkRecord], max_redirects: usiz
     scored.iter().filter_map(|&i| nodes.get(i).map(|node| (node.address.clone(), place(at(i))))).collect()
 }
 
-fn graph(nodes: &[&PageRecord], links: &[LinkRecord]) -> Graph {
+fn graph<'a>(nodes: &[&PageRecord], links: impl IntoIterator<Item = &'a LinkRecord>) -> Graph {
     let index: HashMap<&str, usize> = nodes.iter().enumerate().map(|(i, r)| (r.address.as_str(), i)).collect();
     let named = |r: &PageRecord| r.redirect_url.clone().or_else(|| r.canonicals.first().cloned()).filter(|t| *t != r.address);
     let mut g = Graph {
@@ -72,7 +72,7 @@ fn graph(nodes: &[&PageRecord], links: &[LinkRecord]) -> Graph {
         linked: vec![false; nodes.len()],
         sources: vec![HashSet::new(); nodes.len()],
     };
-    for l in links.iter().filter(|l| matches!(l.kind, LinkKind::Hyperlink | LinkKind::Canonical | LinkKind::Redirect)) {
+    for l in links.into_iter().filter(|l| matches!(l.kind, LinkKind::Hyperlink | LinkKind::Canonical | LinkKind::Redirect)) {
         if let (Some(&from), Some(&to)) = (index.get(l.from.as_str()), index.get(l.to.as_str()))
             && from != to
             && let Some(out) = g.out.get_mut(from)

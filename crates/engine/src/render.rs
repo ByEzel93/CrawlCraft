@@ -25,6 +25,9 @@ pub struct Rendered {
     pub weight: u64,
     /// What it loaded, or tried to.
     pub resources: Vec<Resource>,
+    /// Of `resources`, those a redirect led to.
+    pub redirected: HashSet<String>,
+    pub images: Vec<MeasuredImage>,
     pub console: Vec<ConsoleEntry>,
     pub probe: Probe,
     pub screenshot: Option<Vec<u8>>,
@@ -44,6 +47,17 @@ pub struct Probe {
     /// Selectors of those elements, at most [`crawlcraft_core::a11y::MOST_PLACES`] each.
     pub small_target_places: Vec<String>,
     pub contrast_places: Vec<String>,
+}
+
+/// An `<img>` of the laid-out page, or a `<source>` with the size of the `<img>` it stands for.
+#[derive(Debug, Default, PartialEq, serde::Deserialize)]
+pub struct MeasuredImage {
+    /// Its attributes as written.
+    pub src: String,
+    pub srcset: String,
+    pub display: (u32, u32),
+    /// The size of the file `src` names, if the page shows that one.
+    pub natural: Option<(u32, u32)>,
 }
 
 /// A browser shared by the crawl's workers; each page gets its own tab.
@@ -167,6 +181,7 @@ impl Renderer {
                 html = flat;
             }
             let probe = string(&mut tab, PROBE).map(|j| parse_probe(&j)).unwrap_or_default();
+            let images = string(&mut tab, IMAGES).ok().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
             if r.screenshots && r.resize_to_content {
                 // Grow the window to the page's height, give the page time to lay out again, then shoot.
                 let full = tab
@@ -186,10 +201,11 @@ impl Renderer {
             } else {
                 None
             };
-            let (resources, weight) = resources(tab.events(), tab.received(), &tab.refused, &mut self.sizes.lock().unwrap_or_else(PoisonError::into_inner));
+            let (resources, redirected, weight) =
+                resources(tab.events(), tab.received(), &tab.refused, &mut self.sizes.lock().unwrap_or_else(PoisonError::into_inner));
             // Last, so that a snippet can't change what was read.
             let snippets = crate::snippets::extract(&mut tab, content_type, config);
-            Ok::<_, String>(Rendered { html, weight, resources, console: Vec::new(), probe, screenshot, snippets, failed_actions })
+            Ok::<_, String>(Rendered { html, weight, resources, redirected, images, console: Vec::new(), probe, screenshot, snippets, failed_actions })
         })()
         .map_err(fail)?;
         if r.console_log {
@@ -209,7 +225,13 @@ const MAX_SIZES: usize = 5_000;
 /// tab's events and the bytes each request received. What came from the browser's cache counts as
 /// much as when it was loaded, which `sizes` remembers. `refused` are the addresses robots.txt
 /// didn't let it load.
-fn resources(events: &[Value], received: &HashMap<String, u64>, refused: &HashSet<String>, sizes: &mut HashMap<String, u64>) -> (Vec<Resource>, u64) {
+fn resources(
+    events: &[Value],
+    received: &HashMap<String, u64>,
+    refused: &HashSet<String>,
+    sizes: &mut HashMap<String, u64>,
+) -> (Vec<Resource>, HashSet<String>, u64) {
+    let mut redirected = HashSet::new();
     let mut all: Vec<Resource> = Vec::new();
     let mut known: HashMap<&str, usize> = HashMap::new();
     // The page's own request, and where its last entry ends: it is no file of its own.
@@ -234,7 +256,11 @@ fn resources(events: &[Value], received: &HashMap<String, u64>, refused: &HashSe
         }
         if method == "Network.requestWillBeSent" {
             known.insert(id, all.len());
-            all.push(Resource { url: p.field("request").field("url").as_str().unwrap_or_default().to_string(), ..Resource::default() });
+            let url = p.field("request").field("url").as_str().unwrap_or_default().to_string();
+            if !p["redirectResponse"].is_null() {
+                redirected.insert(url.clone());
+            }
+            all.push(Resource { url, ..Resource::default() });
             if *page.get_or_insert(id) == id {
                 own = all.len();
             }
@@ -273,7 +299,7 @@ fn resources(events: &[Value], received: &HashMap<String, u64>, refused: &HashSe
     // Without a status the page stopped waiting for it, or was read before it came.
     all.retain(|r| r.url.starts_with("http") && !(r.status_code == 0 && r.status.is_empty()) && seen.insert(r.url.clone()));
     all.truncate(MAX_RESOURCES);
-    (all, weight)
+    (all, redirected, weight)
 }
 
 /// Sets the emulated window: size, scaling factor and whether it's a mobile device.
@@ -335,6 +361,16 @@ fn parse_probe(json: &str) -> Probe {
         contrast_places: places("contrastPlaces"),
     }
 }
+
+/// Measures the images of the laid-out page and returns JSON, at most 10,000 of them.
+const IMAGES: &str = r#"(() => JSON.stringify([...document.querySelectorAll('img, picture > source')].slice(0, 10000).map(el => {
+  const written = name => { const v = el.getAttribute(name) || ''; return /^\s*data:/i.test(v) ? '' : v; };
+  const image = el.tagName === 'IMG' ? el : [...el.parentElement.querySelectorAll('img')].pop();
+  const shown = image === el && el.naturalWidth > 0 && el.naturalHeight > 0 && el.currentSrc === el.src;
+  return { src: image === el ? written('src') || written('data-src') : '', srcset: written('srcset'),
+    display: image ? [image.clientWidth, image.clientHeight] : [0, 0],
+    natural: shown ? [el.naturalWidth, el.naturalHeight] : null };
+})))()"#;
 
 /// Measures the laid-out page and returns JSON. Our own script; it reads only, changing nothing.
 const PROBE: &str = r#"(() => {
@@ -460,7 +496,7 @@ mod tests {
         let mut sizes = HashMap::new();
         let mut weigh = |events: &[Value]| {
             let (kept, got) = kept_events(events);
-            resources(&kept, &got, &HashSet::new(), &mut sizes).1
+            resources(&kept, &got, &HashSet::new(), &mut sizes).2
         };
         assert_eq!((weigh(&first), weigh(&second)), (1000, 950));
     }
@@ -493,7 +529,7 @@ mod tests {
         .concat();
         let refused = HashSet::from(["https://a.com/private/y.js".to_string()]);
         let (kept, got) = kept_events(&events);
-        let (found, _) = resources(&kept, &got, &refused, &mut HashMap::new());
+        let (found, ..) = resources(&kept, &got, &refused, &mut HashMap::new());
         let short: Vec<_> = found.iter().map(|r| (r.url.rsplit('/').next().unwrap(), r.status_code, r.status.as_str(), r.blocked())).collect();
         assert_eq!(
             short,

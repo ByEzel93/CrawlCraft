@@ -1,3 +1,2 @@
-Address,All Violations,WCAG 2.0 A Violations,WCAG 2.0 AA Violations,WCAG 2.0 AAA Violations,WCAG 2.1 A Violations,WCAG 2.1 AA Violations,WCAG 2.2 AA Violations,Best Practice Violations,Indexability,Indexability Status
-http://127.0.0.1:8954/,1,0,0,0,0,0,0,1,Indexable,
-http://127.0.0.1:8954/iletisim,3,1,0,0,0,0,0,2,Indexable,
+﻿Address,Content Type,Status Code,Status,Indexability,Indexability Status,All Violations,WCAG 2.0 A Violations,WCAG 2.0 AA Violations,WCAG 2.0 AAA Violations,WCAG 2.1 A Violations,WCAG 2.1 AA Violations,WCAG 2.2 AA Violations,Best Practice Violations
+http://127.0.0.1:8932/,text/html,200,OK,Indexable,,2,1,0,0,0,0,0,1

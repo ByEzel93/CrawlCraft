@@ -1,3 +1,8 @@
-Address,Occurrences,Meta Robots 1,X-Robots-Tag 1,Meta Refresh 1,Indexability,Indexability Status
-http://127.0.0.1:8954/,0,,,,Indexable,
-http://127.0.0.1:8954/iletisim,0,,,,Indexable,
+﻿Address,Occurrences,Meta Robots 1,X-Robots-Tag 1,Meta Refresh 1,Canonical Link Element 1,HTTP Canonical,Indexability,Indexability Status
+http://127.0.0.1:8932/,0,,,,,,Indexable,
+http://127.0.0.1:8932/s.css,0,,,,,,Indexable,
+http://127.0.0.1:8932/good.png?a,0,,,,,,Indexable,
+http://127.0.0.1:8932/good.png?c,0,,,,,,Indexable,
+http://127.0.0.1:8932/logo.svg,0,,,,,,Indexable,
+http://127.0.0.1:8932/good.png?background,0,,,,,,Indexable,
+http://127.0.0.1:8932/good.png?b,0,,,,,,Indexable,

@@ -1,3 +1,2 @@
-Address,Status Code,Status,HTML Word Count,Rendered HTML Word Count,Word Count Change,JS Word Count %,HTML Title,Rendered HTML Title,HTML H1,Rendered HTML H1,HTML Meta Description,Rendered HTML Meta Description,HTML Canonical,Rendered HTML Canonical,Unique JS Outlinks,JS Error,JS Warning,JS Issue,Indexability,Indexability Status
-http://127.0.0.1:8954/,200,OK,0,,,,Home,,,,,,http://127.0.0.1:8954/,,,,,,Indexable,
-http://127.0.0.1:8954/iletisim,200,OK,0,,,,C,,,,,,,,,,,,Indexable,
+﻿Address,Status Code,Status,HTML Word Count,Rendered HTML Word Count,Word Count Change,JS Word Count %,HTML Title,Rendered HTML Title,HTML H1,Rendered HTML H1,HTML Meta Description,Rendered HTML Meta Description,HTML Canonical,Rendered HTML Canonical,Unique Inlinks,Unique JS Inlinks,Unique Outlinks,Unique JS Outlinks,Unique External Outlinks,Unique External JS Outlinks,HTML Meta Robots 1,Rendered HTML Meta Robots 1,Pretty URL,Ugly URL,JS Error,JS Warning,JS Info,JS Debug,JS Issue
+http://127.0.0.1:8932/,200,OK,1,1,0,0.00,Images,Images,Images,Images,,,,,0,0,0,0,0,0,,,,,0,0,0,0,0

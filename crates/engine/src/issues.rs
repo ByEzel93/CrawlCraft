@@ -114,6 +114,8 @@ const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
         (T::H2, F::OverChars, K::Opportunity, P::Low),
         (T::Images, F::AltOverChars, K::Opportunity, P::Low),
         (T::Images, F::MissingSizeAttributes, K::Opportunity, P::Low),
+        (T::Images, F::WrongSizeImages, K::Opportunity, P::Low),
+        (T::Images, F::BackgroundImages, K::Warning, P::Low),
         (T::Url, F::Underscores, K::Opportunity, P::Low),
         (T::Url, F::UrlOverChars, K::Opportunity, P::Low),
         (T::Pagination, F::PaginationNotInAnchor, K::Issue, P::High),

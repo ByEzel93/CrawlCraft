@@ -1,3 +1,8 @@
-Address,Content Type,Status Code,Status,Indexability,Indexability Status,Hash,Length
-http://127.0.0.1:8954/,text/html,200,OK,Indexable,,cbf29ce484222325,22
-http://127.0.0.1:8954/iletisim,text/html,200,OK,Indexable,,cbf29ce484222325,30
+﻿Address,Content Type,Status Code,Status,Indexability,Indexability Status,Hash,Length,Canonical Link Element 1,URL Encoded Address
+http://127.0.0.1:8932/,text/html,200,OK,Indexable,,fc8531b2fd0f31cb,22,,http://127.0.0.1:8932/
+http://127.0.0.1:8932/s.css,text/css,200,OK,Indexable,,,27,,http://127.0.0.1:8932/s.css
+http://127.0.0.1:8932/good.png?a,image/png,200,OK,Indexable,,,32,,http://127.0.0.1:8932/good.png?a
+http://127.0.0.1:8932/good.png?c,image/png,200,OK,Indexable,,,32,,http://127.0.0.1:8932/good.png?c
+http://127.0.0.1:8932/logo.svg,image/svg+xml,200,OK,Indexable,,,30,,http://127.0.0.1:8932/logo.svg
+http://127.0.0.1:8932/good.png?background,image/png,200,OK,Indexable,,,41,,http://127.0.0.1:8932/good.png?background
+http://127.0.0.1:8932/good.png?b,image/png,200,OK,Indexable,,,32,,http://127.0.0.1:8932/good.png?b

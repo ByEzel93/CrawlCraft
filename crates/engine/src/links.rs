@@ -6,9 +6,11 @@ use std::sync::Arc;
 
 use crawlcraft_core::crosspage::{anchor_phrases, is_non_descriptive, link_text};
 use crawlcraft_core::extraction::Item;
-use crawlcraft_core::html::ScannedLink;
-use crawlcraft_core::{LinkKind, LinkOrigin, LinkRecord, urls};
+use crawlcraft_core::html::{LinkKindSlot, ScannedLink};
+use crawlcraft_core::page::{ContentKind, Resource, ShownSize};
+use crawlcraft_core::{LinkKind, LinkOrigin, LinkRecord, PageRecord, urls};
 
+use crate::render::MeasuredImage;
 use crate::reports::Table;
 use crate::session::CrawlData;
 
@@ -42,6 +44,11 @@ impl LinkTable {
         LinkTable::ALL.into_iter().find(|t| t.id() == id)
     }
 
+    /// Its column names, in English.
+    pub fn headers(self) -> &'static [&'static str] {
+        if self == LinkTable::Images { &IMAGE_HEADERS } else { &LINK_HEADERS }
+    }
+
     /// The kinds of link it lists; none named means every kind.
     pub fn kinds(self) -> &'static [LinkKind] {
         match self {
@@ -61,7 +68,7 @@ impl LinkTable {
                 LinkKind::Iframe,
             ],
             LinkTable::Images => &[LinkKind::Image],
-            LinkTable::Resources => &[LinkKind::Css, LinkKind::Font, LinkKind::JavaScript, LinkKind::Video, LinkKind::Audio, LinkKind::Swf],
+            LinkTable::Resources => &[LinkKind::Css, LinkKind::Font, LinkKind::JavaScript, LinkKind::Video, LinkKind::Audio, LinkKind::Swf, LinkKind::Misc],
         }
     }
 
@@ -138,6 +145,8 @@ pub struct LinkRow {
     pub status: String,
     pub size: String,
     pub transferred: String,
+    /// For an image: the size of its file, by its attributes and as shown, and the bytes to save.
+    pub sizes: [String; 4],
 }
 
 /// The column names of a link table, in English.
@@ -162,6 +171,24 @@ pub const LINK_HEADERS: [&str; 18] = [
     "Transferred (Bytes)",
 ];
 
+/// The column names of the table of images, in English.
+pub const IMAGE_HEADERS: [&str; 14] = [
+    "From",
+    "To",
+    "Alt Text",
+    "Title",
+    "Real Dimensions (WxH)",
+    "Dimensions in Attributes (WxH)",
+    "Display Dimensions (WxH)",
+    "Potential Savings",
+    "Path Type",
+    "Link Path",
+    "Link Position",
+    "Link Origin",
+    "Size (Bytes)",
+    "Transferred (Bytes)",
+];
+
 impl LinkRow {
     pub(crate) fn new(d: &CrawlData, l: &LinkRecord) -> LinkRow {
         let target = d.get(&l.to);
@@ -171,16 +198,12 @@ impl LinkRow {
             status: target.map(|t| t.status.clone()).unwrap_or_default(),
             size: target.filter(|t| t.has(Item::PageSize)).map(|t| t.size_bytes.to_string()).unwrap_or_default(),
             transferred: target.and_then(|t| t.transferred_bytes).map(|n| n.to_string()).unwrap_or_default(),
+            sizes: if l.kind == LinkKind::Image { image_sizes(target, l) } else { Default::default() },
         }
     }
 
-    /// The text in column `col` of [`LINK_HEADERS`], in English.
-    pub fn cell(&self, col: usize) -> &str {
-        self.named(LINK_HEADERS.get(col).copied().unwrap_or_default())
-    }
-
-    /// The text in the column of [`LINK_HEADERS`] called `name`.
-    pub(crate) fn named(&self, name: &str) -> &str {
+    /// The text in the column of [`LINK_HEADERS`] or [`IMAGE_HEADERS`] called `name`, in English.
+    pub fn named(&self, name: &str) -> &str {
         let l = &self.link;
         match name {
             "Type" => l.type_label(),
@@ -203,9 +226,22 @@ impl LinkRow {
             "Link Origin" => l.origin.label(),
             "Size (Bytes)" => &self.size,
             "Transferred (Bytes)" => &self.transferred,
+            "Real Dimensions (WxH)" => &self.sizes[0],
+            "Dimensions in Attributes (WxH)" => &self.sizes[1],
+            "Display Dimensions (WxH)" => &self.sizes[2],
+            "Potential Savings" => &self.sizes[3],
             _ => "",
         }
     }
+}
+
+/// What [`LinkRow::sizes`] holds for the image link `l` to `target`.
+fn image_sizes(target: Option<&PageRecord>, l: &LinkRecord) -> [String; 4] {
+    let text = |size: Option<(u32, u32)>| size.map(|(w, h)| format!("{w}x{h}")).unwrap_or_default();
+    let shown = l.shown.as_deref().copied().unwrap_or_default();
+    let real = target.and_then(|t| t.image_size).or(shown.natural);
+    let savings = target.and_then(|t| crawlcraft_core::image_size::savings(t, l));
+    [text(real), text(shown.attributes), text(shown.display), savings.map(|n| n.to_string()).unwrap_or_default()]
 }
 
 /// The links `view` shows of `table` for each of `urls` in turn. Links of different URLs are put
@@ -316,8 +352,8 @@ pub fn table(d: &CrawlData, table: LinkTable, urls: &[String], view: &LinkView, 
         let rows = anchors(d, table, urls, view, phrases).iter().map(AnchorRow::cells).collect();
         return Table { rows, ..Table::new(&anchor_headers(table)) };
     }
-    let rows = rows(d, table, urls, view, usize::MAX).iter().map(|r| (0..LINK_HEADERS.len()).map(|c| r.cell(c).to_string()).collect()).collect();
-    Table { rows, ..Table::new(&LINK_HEADERS) }
+    let rows = rows(d, table, urls, view, usize::MAX).iter().map(|r| table.headers().iter().map(|h| r.named(h).to_string()).collect()).collect();
+    Table { rows, ..Table::new(table.headers()) }
 }
 
 /// Texts many links have in common, such as their path, each kept in memory once.
@@ -335,6 +371,43 @@ impl Texts {
             }
         }
     }
+}
+
+/// Gives each image link the size its element has in the rendered page.
+pub(crate) fn measure(links: &mut [ScannedLink], images: Vec<MeasuredImage>) {
+    let mut found: HashMap<String, VecDeque<ShownSize>> = HashMap::new();
+    for i in images {
+        let size = ShownSize { display: Some(i.display), ..ShownSize::default() };
+        for candidate in crawlcraft_core::html::srcset_urls(&i.srcset) {
+            found.entry(candidate).or_default().push_back(size);
+        }
+        found.entry(i.src.trim().to_string()).or_default().push_back(ShownSize { natural: i.natural, ..size });
+    }
+    for l in links.iter_mut().filter(|l| l.kind.kind() == LinkKind::Image) {
+        if let Some(size) = found.get_mut(l.href.trim()).and_then(VecDeque::pop_front) {
+            let shown = l.shown.get_or_insert_default();
+            (shown.display, shown.natural) = (size.display, size.natural);
+        }
+    }
+}
+
+/// Links to the files the browser loaded that aren't among the addresses `named` by the page, once
+/// each. What a script asked for as data is left out, and where a named address redirects to.
+pub(crate) fn dynamic(loaded: &[Resource], redirected: &HashSet<String>, named: &mut HashSet<String>) -> Vec<ScannedLink> {
+    use ContentKind as K;
+    let mut out = Vec::new();
+    for r in loaded.iter().filter(|r| r.status_code != 0 && !redirected.contains(&r.url)) {
+        let kind = match ContentKind::detect(&r.content_type, &r.url) {
+            K::Font => LinkKind::Font,
+            K::Image | K::Css | K::JavaScript | K::Media => LinkKind::Misc,
+            _ => continue,
+        };
+        let Ok(url) = url::Url::parse(&r.url) else { continue };
+        if named.insert(urls::key(&url)) {
+            out.push(ScannedLink { href: r.url.clone(), kind: LinkKindSlot(Some(kind)), origin: LinkOrigin::Dynamic, ..ScannedLink::default() });
+        }
+    }
+    out
 }
 
 /// Notes on each link whether the page has it as served, as rendered or both, pairing links of one
@@ -381,5 +454,33 @@ mod tests {
         let got = rows(&d, LinkTable::Inlinks, &["https://a.com/x".to_string()], &LinkView::default(), usize::MAX);
         assert_eq!(got.len(), 1, "only the crawlable link is an inlink");
         assert!(got.iter().all(|r| r.link.kind == LinkKind::Hyperlink));
+    }
+
+    #[test]
+    fn image_links_get_the_size_of_their_own_element() {
+        let image = |href: &str, srcset| ScannedLink { href: href.into(), srcset, kind: LinkKindSlot(Some(LinkKind::Image)), ..ScannedLink::default() };
+        let mut links = vec![image("a.png", false), image("big.png", true), image("a.png", false), image("not-measured.png", false)];
+        let measured = |src: &str, srcset: &str, side| MeasuredImage { src: src.into(), srcset: srcset.into(), display: (side, side), natural: None };
+        measure(&mut links, vec![measured("a.png", "big.png 2x", 10), measured("a.png", "", 20)]);
+        let shown: Vec<_> = links.iter().map(|l| l.shown.as_ref().and_then(|s| s.display)).collect();
+        assert_eq!(shown, [Some((10, 10)), Some((10, 10)), Some((20, 20)), None]);
+    }
+
+    #[test]
+    fn only_files_the_page_does_not_name_are_dynamically_loaded() {
+        let file =
+            |url: &str, status_code, content_type: &str| Resource { url: url.into(), status_code, content_type: content_type.into(), ..Resource::default() };
+        let loaded = [
+            file("https://a.test/named.png", 200, "image/png"),
+            file("https://a.test/moved-to.png", 200, "image/png"),
+            file("https://a.test/background.png", 200, "image/png"),
+            file("https://a.test/f.woff2", 200, "font/woff2"),
+            file("https://a.test/data", 200, "application/json"),
+            file("https://a.test/refused.png", 0, ""),
+        ];
+        let mut named = HashSet::from(["https://a.test/named.png".to_string()]);
+        let found = dynamic(&loaded, &HashSet::from(["https://a.test/moved-to.png".to_string()]), &mut named);
+        let found: Vec<_> = found.iter().map(|l| (l.href.as_str(), l.kind.kind())).collect();
+        assert_eq!(found, [("https://a.test/background.png", LinkKind::Misc), ("https://a.test/f.woff2", LinkKind::Font)]);
     }
 }

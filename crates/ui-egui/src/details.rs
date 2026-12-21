@@ -13,7 +13,7 @@ use crawlcraft_core::dom::Sought;
 use crawlcraft_core::extraction::Item;
 use crawlcraft_engine::proofing::OnPage;
 use crawlcraft_engine::reports::{self, DetailTable, Report};
-use crawlcraft_engine::{Command, LINK_HEADERS, LinkRow, LinkTable};
+use crawlcraft_engine::{Command, IMAGE_HEADERS, LINK_HEADERS, LinkRow, LinkTable};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     crate::snippet_pane::settle(shell);
@@ -147,7 +147,8 @@ pub(crate) fn columns(shell: &Shell, place: Place) -> (Vec<&'static str>, &'stat
     };
     match tab {
         DetailTab::Inlinks => (LINK_HEADERS.to_vec(), "From"),
-        DetailTab::Outlinks | DetailTab::ImageDetails | DetailTab::Resources => (LINK_HEADERS.to_vec(), "To"),
+        DetailTab::Outlinks | DetailTab::Resources => (LINK_HEADERS.to_vec(), "To"),
+        DetailTab::ImageDetails => (IMAGE_HEADERS.to_vec(), "To"),
         DetailTab::UrlDetails => (vec!["Name", "Value"], "Name"),
         DetailTab::RenderedPage => (reports::RESOURCE_HEADERS.to_vec(), "Resource"),
         DetailTab::ChromeConsoleLog => (reports::CONSOLE_HEADERS.to_vec(), "Description"),
@@ -209,7 +210,7 @@ pub(crate) type TextRows = Vec<Vec<String>>;
 pub(crate) enum Rows {
     Text(Vec<Vec<String>>),
     Shared(std::sync::Arc<TextRows>),
-    Links(std::sync::Arc<Vec<LinkRow>>),
+    Links(std::sync::Arc<Vec<LinkRow>>, LinkTable),
     /// Links put together by anchor text.
     Anchors(std::sync::Arc<TextRows>),
     Language(std::sync::Arc<Vec<OnPage>>),
@@ -220,7 +221,7 @@ impl Rows {
         match self {
             Rows::Text(r) => r.len(),
             Rows::Shared(r) | Rows::Anchors(r) => r.len(),
-            Rows::Links(r) => r.len(),
+            Rows::Links(r, _) => r.len(),
             Rows::Language(r) => r.len(),
         }
     }
@@ -230,7 +231,7 @@ impl Rows {
             Rows::Text(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
             Rows::Shared(r) | Rows::Anchors(r) => r.get(row).and_then(|r| r.get(col)).cloned().unwrap_or_default(),
             Rows::Language(r) => r.get(row).map(|e| crate::proofing_panes::cell(e, col)).unwrap_or_default(),
-            Rows::Links(r) => r.get(row).map(|l| crate::link_panes::cell(l, col)).unwrap_or_default(),
+            Rows::Links(r, table) => r.get(row).map(|l| crate::link_panes::cell(l, *table, col)).unwrap_or_default(),
         }
     }
 }
@@ -326,7 +327,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
 pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: bool) -> usize {
     let audit_widths = shell.pagespeed_details.columns().1;
     let names = match rows {
-        Rows::Links(_) => LINK_HEADERS.to_vec(),
+        Rows::Links(_, table) => table.headers().to_vec(),
         _ => columns(shell, shell.lower_place()).0,
     };
     let headers: Vec<String> = names.iter().map(|h| tr(h)).collect();
@@ -334,6 +335,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         _ if names == LINK_HEADERS => {
             vec![110.0, 300.0, 300.0, 180.0, 140.0, 120.0, 60.0, 70.0, 110.0, 90.0, 100.0, 120.0, 110.0, 300.0, 110.0, 130.0, 90.0, 110.0]
         }
+        _ if names == IMAGE_HEADERS => vec![300.0, 300.0, 180.0, 120.0, 160.0, 210.0, 170.0, 130.0, 120.0, 300.0, 110.0, 130.0, 90.0, 110.0],
         _ if matches!(rows, Rows::Anchors(..)) => vec![200.0, 80.0, 130.0, 100.0, 140.0, 110.0, 120.0, 120.0],
         _ if shell.detail_tab == DetailTab::PageSpeedDetails => audit_widths,
         2 => vec![260.0, 900.0],
@@ -361,6 +363,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
                         | "Size (Bytes)"
                         | "Transferred (Bytes)"
                         | "Savings (Bytes)"
+                        | "Potential Savings"
                         | "Savings (ms)"
                         | "Time (ms)"
                 )
@@ -485,7 +488,7 @@ fn link_menu(shell: &mut Shell, ui: &mut Ui, rows: &Rows, cell: Option<(usize, u
         }
         return;
     }
-    let Rows::Links(links) = rows else { return };
+    let Rows::Links(links, _) = rows else { return };
     let picked: Vec<&LinkRow> = picked.iter().filter_map(|&r| links.get(r)).collect();
     let (from, to) = (distinct(picked.iter().map(|l| l.link.from.clone())), distinct(picked.iter().map(|l| l.link.to.clone())));
     ui.separator();

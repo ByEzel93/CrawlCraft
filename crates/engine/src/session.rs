@@ -26,7 +26,7 @@ use crawlcraft_core::html::{self, Scanned};
 use crawlcraft_core::tabs::indexability_of;
 use crawlcraft_core::{
     Analysis, AnalysisOptions, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkList, LinkRecord, PageAudit, PageRecord, PathType, SitemapInfo, a11y, custom,
-    extraction::Item, image_size, sitemap, structured, urls,
+    image_size, sitemap, structured, urls,
 };
 use url::Url;
 
@@ -1585,7 +1585,7 @@ fn fill(
 ) -> Outcome {
     basics(&mut r, &mut f, config);
     r.too_large = f.too_large && r.is_html();
-    if r.kind == ContentKind::Image && (200..300).contains(&r.status_code) && config.extracts(Item::SocialTags) {
+    if r.kind == ContentKind::Image && (200..300).contains(&r.status_code) {
         r.image_size = image_size::read(&f.body);
     }
     if config.assume_html && r.content_type.trim().is_empty() {
@@ -1666,7 +1666,7 @@ fn fill(
             r.audit.language = checker.check(&r, &text).map(Box::new);
         }
         if let Some((raw, rd)) = original {
-            js_audit(&mut r, &raw, rd, &mut s, &base, &rules);
+            js_audit(&mut r, &raw, rd, &mut s, &base, &rules, config);
             const CAP: usize = 512 * 1024;
             r.rendered_source = Some(if text.len() > CAP { text.chars().take(CAP).collect() } else { text.clone() });
             r.source = Some(if raw.len() > CAP { raw.chars().take(CAP).collect() } else { raw });
@@ -1749,7 +1749,7 @@ fn social_tags(a: &mut PageAudit, s: &Scanned, base: &Url) {
 }
 
 /// Compares the original HTML with the rendered one and keeps what the browser reported.
-fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &mut Scanned, base: &Url, rules: &UrlRules) {
+fn js_audit(r: &mut PageRecord, raw: &str, mut rd: Rendered, rendered: &mut Scanned, base: &Url, rules: &UrlRules, config: &CrawlConfig) {
     let o = scan_page(raw, rules);
     // Social networks don't run scripts, so the tags count as the server sent them.
     social_tags(&mut r.audit, &o, base);
@@ -1765,7 +1765,13 @@ fn js_audit(r: &mut PageRecord, raw: &str, rd: Rendered, rendered: &mut Scanned,
     let before = links(&o);
     let mut js_outlinks: Vec<String> = links(rendered).into_iter().filter(|l| !before.contains(l)).collect();
     js_outlinks.sort();
+    crate::links::measure(&mut rendered.links, std::mem::take(&mut rd.images));
     crate::links::compare(o.links, &mut rendered.links, base);
+    // What the page names but the crawl doesn't read counts as loaded by the browser alone.
+    let known = |l: &&html::ScannedLink| (config.extract_srcset || !l.srcset) && config.reads(l.kind.kind(), true);
+    let mut named: HashSet<String> = rendered.links.iter().filter(known).filter_map(|l| urls::resolve(base, &l.href)).map(|u| urls::key(&u)).collect();
+    named.insert(r.address.clone());
+    rendered.links.extend(crate::links::dynamic(&rd.resources, &rd.redirected, &mut named));
     let p = rd.probe;
     for (rule, n) in [("color-contrast", p.contrast_fails), ("target-size", p.small_targets)] {
         let Some(i) = a11y::rule_index(rule).map(|i| i as u16) else { continue };
@@ -1979,6 +1985,7 @@ fn gather(record: &mut PageRecord, scanned: Option<&html::Scanned>, config: &Cra
                 path_type: PathType::of(&l.href),
                 origin: l.origin,
                 internal: None,
+                shown: l.shown.clone(),
             };
             let Some(u) = urls::resolve_link(&base, &l.href, keep_fragment).map(|u| rules.rewrite(&u)) else {
                 if config.crawl_invalid_links

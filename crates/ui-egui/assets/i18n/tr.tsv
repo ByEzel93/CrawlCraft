@@ -3917,3 +3917,16 @@ OG Image Ratio	OG Görsel Oranı
 X Card Image Size (bytes)	X Kartı Görsel Boyutu (bayt)
 X Card Image Dimensions	X Kartı Görsel Ölçüleri
 X Card Image Ratio	X Kartı Görsel Oranı
+Background Images	Arka Plan Görselleri
+Incorrectly Sized Images	Yanlış Boyutlu Görseller
+Misc	Diğer
+Dynamically Loaded	Dinamik Yüklenen
+Real Dimensions (WxH)	Gerçek Boyutlar (GxY)
+Dimensions in Attributes (WxH)	Özniteliklerdeki Boyutlar (GxY)
+Display Dimensions (WxH)	Görüntülenme Boyutları (GxY)
+Potential Savings	Olası Tasarruf
+Finds background images, and images much larger or smaller than they are shown.	Arka plan görsellerini ve gösterildiğinden çok büyük ya da küçük olan görselleri bulur.
+A stylesheet or a script shows these images; no img tag names them. Search engines rarely index such images, and screen readers get no text for them.	Bu görselleri bir stil dosyası ya da betik gösteriyor; hiçbir img etiketinde adları geçmiyor. Arama motorları böyle görselleri nadiren dizine ekler, ekran okuyucular da onlar için bir metin alamaz.
+Keep this for decoration. Put an image that tells something in an img tag with an alt text.	Bunu yalnızca süsleme için kullanın. Bir şey anlatan görseli alt metni olan bir img etiketine koyun.
+These images have many more or fewer pixels than the room they get in the page: at the size shown, the file would differ by over 4 KB. Large ones slow the page down, small ones look blurred.	Bu görsellerin pikseli, sayfada kapladıkları yere göre çok fazla ya da çok az: gösterildiği boyutta dosya 4 KB'tan fazla değişirdi. Büyükler sayfayı yavaşlatır, küçükler bulanık görünür.
+Save each image at the size it is shown, and offer several sizes with srcset for small and large screens.	Her görseli gösterildiği boyutta kaydedin; küçük ve büyük ekranlar için srcset ile birkaç boyut sunun.

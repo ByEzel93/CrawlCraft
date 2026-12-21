@@ -175,6 +175,25 @@ const IMAGE_ATTRIBUTES: &[&str] = &[
     "Link Origin",
 ];
 
+const IMAGE_SIZES: &[&str] = &[
+    "Type",
+    "Source",
+    "Source Segments",
+    "Destination",
+    "Destination Segments",
+    "Size (Bytes)",
+    "Alt Text",
+    "Alt Text Length",
+    "Path Type",
+    "Link Path",
+    "Link Position",
+    "Link Origin",
+    "Real Dimensions (WxH)",
+    "Dimensions in Attributes (WxH)",
+    "Display Dimensions (WxH)",
+    "Potential Savings",
+];
+
 type Test<'a> = Box<dyn Fn(&LinkRecord) -> bool + 'a>;
 
 /// Which links an export lists.
@@ -467,6 +486,10 @@ fn image_rule<'a>(c: &Crawl<'a>, filter: FilterId) -> Option<Rule<'a>> {
         F::AltOverChars => (ALT_LENGTH, Box::new(move |l| l.alt.as_deref().is_some_and(|a| a.chars().count() > th.alt_over_chars))),
         F::MissingSizeAttributes => (IMAGE_ATTRIBUTES, Box::new(|l| !l.has_size_attrs)),
         F::MissingImageTitle => (IMAGE_TITLE, Box::new(|l| !l.has_title)),
+        F::WrongSizeImages => (IMAGE_SIZES, Box::new(move |l| d.get(&l.to).is_some_and(|r| crawlcraft_core::image_size::is_wrong(r, l)))),
+        F::BackgroundImages => {
+            return Some(Rule { pages: Some((TabId::Images, filter)), inlinks: true, columns: LINKS, test: Box::new(|l| l.origin == LinkOrigin::Dynamic) });
+        }
         _ => (LINKS, Box::new(|_| true)),
     };
     Some(Rule { pages: None, inlinks: true, columns, test: Box::new(move |l| l.kind == LinkKind::Image && test(l)) })
@@ -752,7 +775,10 @@ pub fn menu(searches: usize, extractors: usize) -> Vec<Node> {
     ));
     let mut images = links(TabId::Images, &[F::All, F::MissingAltText, F::MissingAltAttribute]);
     images.push(one(Bulk::ImagesWithoutAlt));
-    images.extend(links(TabId::Images, &[F::ImageOverKb, F::AltOverChars, F::MissingSizeAttributes, F::MissingImageTitle]));
+    images.extend(links(
+        TabId::Images,
+        &[F::ImageOverKb, F::AltOverChars, F::BackgroundImages, F::WrongSizeImages, F::MissingSizeAttributes, F::MissingImageTitle],
+    ));
     let mut javascript = vec![one(Bulk::BlockedResources)];
     javascript.extend(links(TabId::JavaScript, &[F::ContainsJsLinks]));
     javascript.push(one(Bulk::JavaScriptIssues));

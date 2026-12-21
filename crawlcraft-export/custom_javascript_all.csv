@@ -1,3 +1,8 @@
-Address,Status Code,Status
-http://127.0.0.1:8954/,200,OK
-http://127.0.0.1:8954/iletisim,200,OK
+﻿Address,Content Type,Status Code,Status
+http://127.0.0.1:8932/,text/html,200,OK
+http://127.0.0.1:8932/s.css,text/css,200,OK
+http://127.0.0.1:8932/good.png?a,image/png,200,OK
+http://127.0.0.1:8932/good.png?c,image/png,200,OK
+http://127.0.0.1:8932/logo.svg,image/svg+xml,200,OK
+http://127.0.0.1:8932/good.png?background,image/png,200,OK
+http://127.0.0.1:8932/good.png?b,image/png,200,OK

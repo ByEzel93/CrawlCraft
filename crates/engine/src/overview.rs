@@ -15,12 +15,15 @@ pub struct FilterCounts {
     pub blocked_internal: usize,
     pub blocked_external: usize,
     pub total: usize,
+    /// Those robots.txt didn't keep from being crawled.
+    pub crawled: usize,
 }
 
 impl FilterCounts {
     pub fn compute(records: &[PageRecord], a: &Analysis, th: &Thresholds) -> FilterCounts {
         let mut c = FilterCounts { total: records.iter().filter(|r| a.picked(r)).count(), ..FilterCounts::default() };
         for r in records.iter().filter(|r| a.picked(r)) {
+            c.crawled += usize::from(!r.blocked_by_robots);
             if r.internal {
                 c.internal += 1;
                 if r.blocked_by_robots || r.robots_disallowed {

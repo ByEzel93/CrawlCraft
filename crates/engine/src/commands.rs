@@ -517,13 +517,6 @@ impl Session {
         }
     }
 
-    /// Writes every tab's filters with their counts; returns how many rows.
-    pub(crate) fn write_crawl_overview(&mut self, path: &Path) -> Result<usize, String> {
-        let th = self.config().thresholds;
-        let counts = self.filter_counts();
-        export::overview_csv(&counts, &self.analysis(), &th, path).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
-    }
-
     /// Writes the Issues list; returns how many issues.
     pub(crate) fn write_issues_overview(&mut self, path: &Path) -> Result<usize, String> {
         let list = crate::issues::list(&self.filter_counts(), &self.config());

@@ -38,6 +38,9 @@ struct SavedCrawl {
     /// When it was saved, local time "YYYY-MM-DD HH:MM:SS".
     saved_at: String,
     started_at: Option<String>,
+    /// When its results last changed (absent in older files).
+    #[serde(default)]
+    modified_at: Option<String>,
     elapsed_secs: u64,
     mode: CrawlMode,
     start: Option<String>,
@@ -104,6 +107,7 @@ impl Session {
                 app_version: env!("CARGO_PKG_VERSION").into(),
                 saved_at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
                 started_at: s.started_at.clone(),
+                modified_at: s.modified_at.clone(),
                 elapsed_secs,
                 mode: s.mode,
                 start: s.start.as_ref().map(ToString::to_string),
@@ -159,6 +163,7 @@ impl Session {
         s.mode = saved.mode;
         s.start = saved.start.as_deref().and_then(|u| url::Url::parse(u).ok());
         s.started_at = saved.started_at;
+        s.modified_at = saved.modified_at.or(Some(saved.saved_at));
         // The clock shows the crawl's own duration, stopped.
         let now = Instant::now();
         s.started = now.checked_sub(Duration::from_secs(saved.elapsed_secs)).or(Some(now));

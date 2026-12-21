@@ -49,8 +49,8 @@ pub enum CrawlMode {
     List,
 }
 
-/// How [`Shared::started_at`] is written.
-const STARTED_AT: &str = "%Y-%m-%d %H:%M:%S";
+/// How [`Shared::started_at`] and [`Shared::modified_at`] are written.
+pub(crate) const STARTED_AT: &str = "%Y-%m-%d %H:%M:%S";
 
 impl CrawlMode {
     pub const ALL: [CrawlMode; 2] = [CrawlMode::Spider, CrawlMode::List];
@@ -242,6 +242,8 @@ pub(crate) struct Shared {
     pub(crate) started: Option<Instant>,
     /// Wall-clock start of the crawl, "YYYY-MM-DD HH:MM:SS".
     pub(crate) started_at: Option<String>,
+    /// When its results last changed.
+    pub(crate) modified_at: Option<String>,
     /// The library folder and id the crawl is saved as, once it is in the library.
     pub(crate) in_library: Option<(std::path::PathBuf, String)>,
     /// When the crawl stopped or ran out of URLs; the clock stops there.
@@ -324,6 +326,7 @@ impl Shared {
             cookies: crawlcraft_core::cookies::Jar::default(),
             started: None,
             started_at: None,
+            modified_at: None,
             in_library: None,
             ended: None,
             paused_for: Duration::ZERO,
@@ -1198,6 +1201,7 @@ fn begin(s: &mut Shared, mode: CrawlMode, start: &Url) -> Result<(), String> {
     s.state = SpiderState::Active;
     s.started = Some(Instant::now());
     s.started_at = Some(chrono::Local::now().format(STARTED_AT).to_string());
+    s.modified_at = s.started_at.clone();
     s.in_library = None;
     Ok(())
 }
@@ -2128,6 +2132,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
         Arc::make_mut(&mut s.data.records).push(r);
     }
     let shown = if record.internal { config.show_blocked_internal } else { config.show_blocked_external };
+    s.modified_at = Some(chrono::Local::now().format(STARTED_AT).to_string());
     let left_out = respected_away(&record, config) || ((record.blocked_by_robots || record.robots_disallowed) && !shown);
     // What isn't stored was only read to be crawled; the page's indexability is already settled.
     if !config.store_canonicals {

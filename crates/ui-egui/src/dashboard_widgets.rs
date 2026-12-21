@@ -11,6 +11,7 @@ use crate::overview::{donut, donut_with};
 use crate::theme::Theme;
 use crawlcraft_core::tabs::NON_INDEXABLE_REASONS;
 use crawlcraft_core::{Analysis, FilterId, Indexability, TabId, Thresholds};
+use crawlcraft_engine::crawl_overview::clock;
 use crawlcraft_engine::issues::{self, Issue, IssueChanges, IssueKind, Priority};
 use crawlcraft_engine::segments::View;
 
@@ -93,10 +94,6 @@ pub fn title(k: &Kind, th: &Thresholds) -> String {
     }
 }
 
-fn clock(secs: u64) -> String {
-    format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
-}
-
 /// Draws the widget's content in `body`.
 pub fn body(shell: &mut Shell, ui: &mut Ui, body: Rect, w: &Widget) {
     match &w.kind {
@@ -149,7 +146,7 @@ fn summary_value(shell: &mut Shell, s: Summary) -> usize {
     let c = shell.counts();
     match s {
         Summary::Encountered => shell.session.progress().total,
-        Summary::Crawled => c.total,
+        Summary::Crawled => c.crawled,
         Summary::Internal => c.internal,
         Summary::External => c.external,
         Summary::Indexable => c.internal_indexable,

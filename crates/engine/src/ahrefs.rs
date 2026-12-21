@@ -1,8 +1,7 @@
 //! Asking Ahrefs' API (version 3) about crawled pages, for the Link Metrics tab. What it says of
 //! a host is asked once and shared by its pages.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crawlcraft_core::ahrefs::{Ahrefs, AhrefsConfig, Found, Level, read};
@@ -11,7 +10,7 @@ use crawlcraft_core::{CrawlConfig, PageRecord, TabId};
 use serde_json::{Value, json};
 
 use crate::fetch::{self, Fetched};
-use crate::requests::{self, Api, Progress, Queue, Verdict};
+use crate::requests::{self, Answers, Api, Progress, Queue, Verdict};
 use crate::session::{Session, Shared, lock};
 
 /// The environment variable that holds the API key when none was entered.
@@ -76,7 +75,7 @@ struct Asker {
     key: Option<String>,
     settings: AhrefsConfig,
     /// Answers about hosts, by level and target.
-    shared: Mutex<HashMap<(Level, String), Found>>,
+    shared: Answers<(Level, String), Found>,
 }
 
 type Failing = Verdict<(), String>;
@@ -90,7 +89,7 @@ impl Asker {
             endpoint: config.apis.ahrefs_endpoint.clone().unwrap_or_else(|| ENDPOINT.into()),
             key: key(config),
             settings: config.ahrefs.clone(),
-            shared: Mutex::default(),
+            shared: Answers::default(),
         }
     }
 
@@ -112,9 +111,8 @@ impl Asker {
 
     fn about(&self, page: &str) -> Result<Vec<(Level, Found)>, Failing> {
         let targets: Vec<(Level, (String, &str, &str))> = self.settings.levels().into_iter().filter_map(|l| Some((l, l.target(page)?))).collect();
-        let known =
-            |l: Level, t: &String| l.shared().then(|| self.shared.lock().unwrap_or_else(PoisonError::into_inner).get(&(l, t.clone())).cloned()).flatten();
-        let open: Vec<&(Level, (String, &str, &str))> = targets.iter().filter(|(l, (t, ..))| known(*l, t).is_none()).collect();
+        let (known, claim) = self.shared.claim(targets.iter().filter(|(l, _)| l.shared()).map(|(l, (t, ..))| (*l, t.clone())));
+        let open: Vec<&(Level, (String, &str, &str))> = targets.iter().filter(|(l, (t, ..))| !known.contains_key(&(*l, t.clone()))).collect();
         let mut found: Vec<(Level, Found)> = Vec::new();
         if !open.is_empty() {
             let mut body = json!({
@@ -132,16 +130,12 @@ impl Asker {
                 let row = rows.iter().find(|r| r.field("index").as_u64() == Some(i as u64)).or_else(|| rows.get(i));
                 let f = row.map(|r| read(r)).unwrap_or_default();
                 if level.shared() {
-                    self.shared.lock().unwrap_or_else(PoisonError::into_inner).insert((*level, target.clone()), f.clone());
+                    claim.keep((*level, target.clone()), f.clone());
                 }
                 found.push((*level, f));
             }
         }
-        for (l, (t, ..)) in &targets {
-            if let Some(f) = known(*l, t).filter(|_| !found.iter().any(|(x, _)| x == l)) {
-                found.push((*l, f));
-            }
-        }
+        found.extend(known.into_iter().map(|((l, _), f)| (l, f)));
         found.sort_by_key(|(l, _)| *l);
         Ok(found)
     }

@@ -1,9 +1,8 @@
 //! Asking Moz's API about crawled pages, for the Link Metrics tab. What it says of a subdomain or
 //! root domain is asked once and shared by its pages.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crawlcraft_core::json::Field;
@@ -12,7 +11,7 @@ use crawlcraft_core::{CrawlConfig, PageRecord, TabId};
 use serde_json::{Value, json};
 
 use crate::fetch::{self, Fetched};
-use crate::requests::{self, Api, Progress, Queue, Verdict};
+use crate::requests::{self, Answers, Api, Progress, Queue, Verdict};
 use crate::session::{Session, Shared, lock};
 
 /// The environment variable that holds the access token when none was entered.
@@ -70,7 +69,7 @@ struct Asker {
     key: Option<String>,
     settings: MozConfig,
     /// Answers about subdomains and root domains, by request and address.
-    shared: Mutex<HashMap<(Ask, String), Value>>,
+    shared: Answers<(Ask, String), Value>,
     sent: AtomicU64,
 }
 
@@ -85,7 +84,7 @@ impl Asker {
             endpoint: config.apis.moz_endpoint.clone().unwrap_or_else(|| ENDPOINT.into()),
             key: key(config),
             settings: config.moz.clone(),
-            shared: Mutex::default(),
+            shared: Answers::default(),
             sent: AtomicU64::new(0),
         }
     }
@@ -107,14 +106,14 @@ impl Asker {
             Ask::Brand => (Level::Domain, "domain", "data.site.metrics.brand.authority.fetch"),
         };
         let Some(query) = level.query(page) else { return Ok(None) };
-        let held = |q: &String| self.shared.lock().unwrap_or_else(PoisonError::into_inner).get(&(ask, q.clone())).cloned();
-        if let Some(known) = level.shared().then(|| held(&query)).flatten() {
+        let (known, claim) = self.shared.claim(level.shared().then(|| (ask, query.clone())));
+        if let Some(known) = known.into_values().next() {
             return Ok(Some(known));
         }
         let answer = self.call(method, json!({"site_query": {"query": query, "scope": scope}}))?;
         let found = answer.get("site_metrics").cloned().unwrap_or(answer);
         if level.shared() {
-            self.shared.lock().unwrap_or_else(PoisonError::into_inner).insert((ask, query), found.clone());
+            claim.keep((ask, query), found.clone());
         }
         Ok(Some(found))
     }

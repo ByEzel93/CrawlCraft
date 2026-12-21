@@ -389,9 +389,12 @@ pub struct State {
     /// The Segments page: the search in a rule's list of fields, and the last test's result.
     pub field_search: String,
     pub segment_test: Option<Result<(usize, usize), String>>,
+    /// The URL to try a segment on, and whether it was in it.
+    pub segment_url: String,
+    pub segment_trial: crate::try_url::Trying<Result<bool, String>>,
     /// The Custom JavaScript page: the URL to try a snippet on, and how that went.
     pub snippet_url: String,
-    pub snippet_trial: crate::snippets_window::Trying,
+    pub snippet_trial: crate::try_url::Trying<crawlcraft_engine::snippets::Trial>,
     /// Custom Search's Bulk Add form, when open.
     pub bulk_search: Option<crate::custom_window::Bulk>,
     pub ai: crate::ai_panes::State,
@@ -456,6 +459,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_ui.page = page;
     shell.config_ui.row = None;
     shell.config_ui.segment_test = None;
+    shell.config_ui.segment_trial = Default::default();
     shell.config_ui.snippet_trial = Default::default();
     shell.config_ui.ai = Default::default();
     shell.config_ui.bulk_search = None;

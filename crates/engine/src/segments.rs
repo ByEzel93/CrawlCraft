@@ -3,9 +3,85 @@
 use crawlcraft_core::tabs::NON_INDEXABLE_REASONS;
 use crawlcraft_core::{Analysis, CrawlConfig, Indexability, PageRecord, tabs::holds};
 
-use crawlcraft_core::segments::Pick;
+use crawlcraft_core::query::Query;
+use crawlcraft_core::segments::{Pick, Segment, basis, beyond_a_page, holds as holds_page};
+use crawlcraft_core::urls::parse_start;
 
 use crate::issues::{self, IssueKind, Priority};
+use crate::session::Session;
+
+/// Why some rules can't be tried on one page; their names follow.
+pub const BEYOND_A_PAGE: &str = "These rules are about more than one page, so only a crawl can test them";
+
+/// Gets one page, with the crawl's own settings, and says whether `segment` holds it. Nothing the page loads or
+/// links to is fetched, no service is asked and nothing is saved.
+pub fn try_on(config: &CrawlConfig, segment: &Segment, url: &str) -> Result<bool, String> {
+    let known = basis(config);
+    if segment.groups.is_empty() {
+        return Err("The segment has no rules yet".into());
+    }
+    Query::compile(&segment.groups, &known)?;
+    let beyond = beyond_a_page(segment, &known);
+    if !beyond.is_empty() {
+        return Err(format!("{BEYOND_A_PAGE}: {}", beyond.join(", ")));
+    }
+    // One line only: a list would be crawled whole.
+    let page = parse_start(url).filter(|_| url.trim().lines().count() == 1).ok_or("Enter a valid http(s) URL")?;
+    let mut s = Session::new(only_the_page(config));
+    s.start_list(page.as_str())?;
+    s.wait(|_| {});
+    let a = s.analysis();
+    let found =
+        s.with_data(|d| d.list_order.first().and_then(|u| d.get(u)).map(|r| (holds_page(segment, r, &a, &config.thresholds), r.status_code, r.status.clone())));
+    match found {
+        None => Err("The page couldn't be read".into()),
+        Some((_, 0, why)) => Err(why),
+        Some((held, ..)) => held.ok_or_else(|| "The page couldn't be read".into()),
+    }
+}
+
+/// [`try_on`] on a thread of its own; the answer arrives on the channel.
+pub fn try_in_background(config: CrawlConfig, segment: Segment, url: String) -> std::sync::mpsc::Receiver<Result<bool, String>> {
+    crate::in_background(move || try_on(&config, &segment, &url))
+}
+
+fn only_the_page(config: &CrawlConfig) -> CrawlConfig {
+    let mut c = CrawlConfig { segments: Vec::new(), snippets: Vec::new(), include: Vec::new(), exclude: Vec::new(), ..config.clone() };
+    for off in [
+        &mut c.check_images,
+        &mut c.crawl_media,
+        &mut c.check_css,
+        &mut c.check_javascript,
+        &mut c.crawl_swf,
+        &mut c.check_external,
+        &mut c.crawl_canonicals,
+        &mut c.crawl_pagination,
+        &mut c.crawl_hreflang,
+        &mut c.crawl_amp,
+        &mut c.crawl_meta_refresh,
+        &mut c.crawl_iframes,
+        &mut c.crawl_mobile_alternate,
+        &mut c.crawl_sitemaps,
+        &mut c.always_follow_redirects,
+        &mut c.always_follow_canonicals,
+        &mut c.respect_noindex,
+        &mut c.respect_canonicals,
+        &mut c.respect_next_prev,
+        &mut c.green_hosting,
+        &mut c.markdown.save,
+        &mut c.render.archive,
+        &mut c.pagespeed.enabled,
+        &mut c.analytics.enabled,
+        &mut c.search_console.enabled,
+        &mut c.majestic.enabled,
+        &mut c.ahrefs.enabled,
+        &mut c.moz.enabled,
+    ] {
+        *off = false;
+    }
+    c.ai = Default::default();
+    c
+}
 
 /// What the table counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

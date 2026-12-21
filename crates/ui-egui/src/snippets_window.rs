@@ -1,8 +1,6 @@
 //! The Custom JavaScript page of the configuration dialog: the snippets, the code of the selected one
 //! and a place to try it.
 
-use std::sync::mpsc::{Receiver, TryRecvError};
-
 use egui::{RichText, TextEdit, Ui};
 
 use crate::Shell;
@@ -13,13 +11,6 @@ use crate::theme::Theme;
 use crawlcraft_core::Rendering;
 use crawlcraft_core::snippets::{EXAMPLES, FOLDER, MAX_SNIPPETS, MAX_WAIT_SECS, Snippet, SnippetKind, problem};
 use crawlcraft_engine::snippets::{Trial, try_in_background};
-
-/// A snippet being tried, and what came of the last try.
-#[derive(Debug, Default)]
-pub struct Trying {
-    running: Option<Receiver<Trial>>,
-    last: Option<Trial>,
-}
 
 pub fn page(shell: &mut Shell, ui: &mut Ui) {
     let c = &mut shell.config_draft;
@@ -43,7 +34,7 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
     });
     if (shell.config_ui.row, &shell.config_draft.snippets) != (before.0, &before.1) {
         // What a try found is no longer about what's shown.
-        shell.config_ui.snippet_trial = Trying::default();
+        shell.config_ui.snippet_trial = Default::default();
     }
 }
 
@@ -132,28 +123,9 @@ fn test(shell: &mut Shell, ui: &mut Ui) {
     // Borrowed, not copied: the snippet's code is copied only when a test starts.
     let Some(s) = shell.config_ui.row.and_then(|i| shell.config_draft.snippets.get(i)) else { return };
     let trying = &mut shell.config_ui.snippet_trial;
-    if let Some(from) = &trying.running {
-        match from.try_recv() {
-            Ok(t) => *trying = Trying { running: None, last: Some(t) },
-            Err(TryRecvError::Empty) => ui.ctx().request_repaint_after(std::time::Duration::from_millis(200)),
-            Err(TryRecvError::Disconnected) => trying.running = None,
-        }
-    }
     section(ui, "Test", None, |ui| {
-        ui.horizontal(|ui| {
-            let url = &mut shell.config_ui.snippet_url;
-            let edit = ui.add(TextEdit::singleline(url).desired_width(Theme::URL_FIELD).hint_text(tr("Enter a URL to try it on")));
-            edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Enter a URL to try it on")));
-            let entered = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let ready = trying.running.is_none() && !url.trim().is_empty() && !s.code.trim().is_empty();
-            if (ui.add_enabled(ready, egui::Button::new(tr("Test"))).clicked() || entered) && ready {
-                *trying = Trying { running: Some(try_in_background(shell.config_draft.clone(), s.clone(), url.clone())), last: None };
-            }
-            if trying.running.is_some() {
-                ui.spinner();
-                ui.label(tr("Opening the page..."));
-            }
-        });
+        let start = |url: String| try_in_background(shell.config_draft.clone(), s.clone(), url);
+        trying.line(ui, &mut shell.config_ui.snippet_url, !s.code.trim().is_empty(), start);
         if let Some(t) = &trying.last {
             ui.add_space(6.0);
             outcome(ui, t, s.kind);

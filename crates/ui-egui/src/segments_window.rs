@@ -12,19 +12,26 @@ use crate::rule_editor::{self, Fields};
 use crate::theme::Theme;
 use crawlcraft_core::Thresholds;
 use crawlcraft_core::query::Rule;
-use crawlcraft_core::segments::{MAX_SEGMENTS, Segment, count};
+use crawlcraft_core::segments::{MAX_SEGMENTS, Segment, basis, beyond_a_page, count};
+use crawlcraft_engine::segments::{BEYOND_A_PAGE, try_in_background};
 
 pub fn page(shell: &mut Shell, ui: &mut Ui) {
     let values = config_window::draft_values(shell);
-    let before = shell.config_draft.segments.clone();
+    let before = (shell.config_ui.row, shell.config_draft.segments.clone());
     list(shell, ui, values.segments_bad);
     let row = shell.config_ui.row;
     if let Some(s) = row.and_then(|i| shell.config_draft.segments.get_mut(i)) {
         editor(ui, s, &values.fields, &mut shell.config_ui.field_search);
-        test(shell, ui);
+        section(ui, "Test", None, |ui| {
+            on_url(shell, ui, &values.fields);
+            ui.add_space(6.0);
+            on_crawl(shell, ui);
+        });
     }
-    if shell.config_draft.segments != before {
+    if (shell.config_ui.row, &shell.config_draft.segments) != (before.0, &before.1) {
+        // What a test found is no longer about what's shown.
         shell.config_ui.segment_test = None;
+        shell.config_ui.segment_trial = Default::default();
     }
 }
 
@@ -71,8 +78,29 @@ fn editor(ui: &mut Ui, s: &mut Segment, fields: &Fields, search: &mut String) {
     });
 }
 
+/// Gets one page and says whether the selected segment holds it.
+fn on_url(shell: &mut Shell, ui: &mut Ui, fields: &Fields) {
+    let Some(s) = shell.config_ui.row.and_then(|i| shell.config_draft.segments.get(i)) else { return };
+    // By the names the rules above show.
+    let label = |id: &str| fields.iter().find(|f| f.0.eq_ignore_ascii_case(id)).map_or_else(|| id.to_string(), |f| f.1.clone());
+    let beyond: Vec<String> = beyond_a_page(s, &basis(&shell.config_draft)).into_iter().map(label).collect();
+    let trying = &mut shell.config_ui.segment_trial;
+    let start = |url: String| try_in_background(shell.config_draft.clone(), s.clone(), url);
+    trying.line(ui, &mut shell.config_ui.segment_url, !s.groups.is_empty() && beyond.is_empty(), start);
+    if !beyond.is_empty() {
+        let text = explain(&format!("{BEYOND_A_PAGE}: {}", beyond.join(", ")));
+        ui.add(egui::Label::new(RichText::new(text).color(Theme::c().text_muted)).wrap());
+    }
+    match &trying.last {
+        Some(Ok(true)) => _ = ui.label(tr("The URL is in this segment.")),
+        Some(Ok(false)) => _ = ui.label(tr("The URL isn't in this segment.")),
+        Some(Err(e)) => _ = ui.add(egui::Label::new(RichText::new(explain(e)).color(Theme::c().danger)).wrap()),
+        None => {}
+    }
+}
+
 /// Tries the selected segment on the loaded crawl.
-fn test(shell: &mut Shell, ui: &mut Ui) {
+fn on_crawl(shell: &mut Shell, ui: &mut Ui) {
     let loaded = shell.session.with_data(|d| d.records.iter().any(|r| r.internal));
     ui.horizontal(|ui| {
         let button = ui.add_enabled(loaded, egui::Button::new(tr("Test on This Crawl")));

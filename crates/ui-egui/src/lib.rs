@@ -73,6 +73,7 @@ pub mod table_search;
 pub mod theme;
 pub mod throttle_panes;
 pub mod toolbar;
+mod try_url;
 pub mod update_window;
 pub mod updates;
 pub mod url_menu;

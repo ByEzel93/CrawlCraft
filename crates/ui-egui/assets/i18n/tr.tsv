@@ -1518,6 +1518,11 @@ There is no column or filter	Böyle bir sütun ya da filtre yok
 A filter only takes "is_empty"	Bir filtre yalnızca "is_empty" alır
 At most {} rules	En fazla {} kural
 At most {} segments	En fazla {} segment
+The URL is in this segment.	URL bu segmentte.
+The URL isn't in this segment.	URL bu segmentte değil.
+These rules are about more than one page, so only a crawl can test them	Bu kurallar birden çok sayfayla ilgili, bu yüzden yalnızca bir taramayla denenebilir
+The segment has no rules yet	Segmentin henüz kuralı yok
+The page couldn't be read	Sayfa okunamadı
 This segment needs Crawl Analysis: run it first	Bu segment Tarama Analizi'ni gerektiriyor: önce onu çalıştır
 There are no segments: add them under Configuration, Segments	Segment yok: Yapılandırma, Segmentler altından ekle
 Export this table to a CSV file in Downloads	Bu tabloyu İndirilenler'e CSV olarak aktar

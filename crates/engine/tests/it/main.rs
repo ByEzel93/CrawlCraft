@@ -3142,3 +3142,26 @@ fn a_scheduled_task_crawls_saves_and_exports_as_it_says() {
     assert!(failed.outcome == Outcome::Error && failed.message.contains("nowhere"), "{failed:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_segment_is_tried_on_one_url_without_fetching_anything_else() {
+    use crawlcraft_core::query::{Op, Rule};
+    use crawlcraft_core::segments::Segment;
+    use crawlcraft_engine::segments::try_on;
+    static ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let base = serve_with(|path| {
+        ASKED.lock().expect("lock").push(path.into());
+        r#"<title>Red shoes</title><link rel="stylesheet" href="/s.css"><img src="/i.png"><a href="/b">B</a>"#.into()
+    });
+    let rule = |field: &str, value: &str| Rule { field: field.into(), op: Op::Contains, value: value.into(), ..Rule::default() };
+    let of = |r: Rule| Segment { groups: vec![vec![r]], ..Segment::new("Shoes".into(), 0) };
+    let config = crawlcraft_core::CrawlConfig::default();
+    let url = format!("{base}/shoes");
+    assert_eq!(try_on(&config, &of(rule("Title 1", "shoes")), &url), Ok(true));
+    assert_eq!(try_on(&config, &of(rule("Title 1", "hats")), &url), Ok(false));
+    let asked = ASKED.lock().expect("lock").iter().filter(|p| *p != "/robots.txt" && *p != "/shoes").cloned().collect::<Vec<_>>();
+    assert!(asked.is_empty(), "{asked:?}");
+    assert!(try_on(&config, &of(rule("Inlinks", "1")), &url).is_err_and(|e| e.ends_with("Inlinks")), "one page can't tell its inlinks");
+    assert!(try_on(&config, &of(rule("Title 1", "x")), "http://127.0.0.1:1/").is_err(), "no answer isn't a no");
+    assert!(try_on(&config, &of(rule("Title 1", "x")), &format!("{url}\n{base}/b")).is_err(), "one URL, not a list");
+}

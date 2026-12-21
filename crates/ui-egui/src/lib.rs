@@ -37,6 +37,7 @@ pub mod login_panes;
 pub mod main_table;
 pub mod majestic;
 pub mod markdown;
+pub mod mcp_server;
 pub mod menu;
 pub mod metric_tree;
 pub mod moz;
@@ -318,6 +319,8 @@ pub struct Shell {
     pub multi: Option<multi_window::MultiWindow>,
     /// File › Scheduling and the windows it opens.
     pub scheduling: scheduling::Scheduling,
+    /// The MCP server, while it runs.
+    pub mcp: Option<mcp_server::McpServer>,
     pub updates: updates::Updates,
     pub dashboard: dashboard::Board,
     pub show_about: bool,
@@ -422,6 +425,7 @@ impl Default for Shell {
             sitemap: None,
             multi: None,
             scheduling: scheduling::Scheduling::default(),
+            mcp: None,
             updates: updates::Updates::default(),
             dashboard: dashboard::Board::load(),
             show_about: false,
@@ -476,10 +480,7 @@ impl Shell {
                     recent::add(list, &item);
                 }
                 if opened {
-                    // The window shows the opened crawl as it was: its mode, start URL and settings.
-                    self.mode = self.session.mode();
-                    self.url_input = self.session.start_url().unwrap_or_default();
-                    self.config_draft = self.session.config();
+                    self.show_as_crawled();
                 }
             }
             Err(e) => self.message = Some((e, true)),
@@ -487,13 +488,25 @@ impl Shell {
         let ok = !self.message.as_ref().is_some_and(|m| m.1);
         crawls::after_command(self, cmd_id, library_id, ok);
         if is_clear {
-            self.selected_url = None;
-            self.selection.clear();
-            self.anchor_url = None;
-            self.semantic = Default::default();
-            if let Some(w) = &mut self.clusters {
-                w.forget();
-            }
+            self.forget_picks();
+        }
+    }
+
+    /// Shows the session's crawl as it was made: its mode, start URL and settings.
+    pub(crate) fn show_as_crawled(&mut self) {
+        self.mode = self.session.mode();
+        self.url_input = self.session.start_url().unwrap_or_default();
+        self.config_draft = self.session.config();
+    }
+
+    /// Another crawl is shown: what was picked in the last one is gone.
+    pub(crate) fn forget_picks(&mut self) {
+        self.selected_url = None;
+        self.selection.clear();
+        self.anchor_url = None;
+        self.semantic = Default::default();
+        if let Some(w) = &mut self.clusters {
+            w.forget();
         }
     }
 
@@ -802,6 +815,7 @@ impl Shell {
         menu::about(self, ui.ctx());
         debug_window::show(self, ui.ctx());
         usage::show(self, ui.ctx());
+        mcp_server::tick(self, ui.ctx());
         crawls::tick(self, ui.ctx());
         list_mode::dialog(self, ui.ctx());
         throttle_panes::dialog(self, ui.ctx());

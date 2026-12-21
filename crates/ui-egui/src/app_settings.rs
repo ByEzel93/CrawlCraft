@@ -74,6 +74,10 @@ pub struct AppSettings {
     pub mcp_write_root: String,
     /// The longest reply the agent server sends, in bytes.
     pub mcp_max_response: usize,
+    /// The port the window's MCP server opens on.
+    pub mcp_port: u16,
+    /// Whether the window starts its MCP server when it opens.
+    pub mcp_auto_start: bool,
     /// Whether crawls are also saved to the crawl library when they stop.
     pub storage: StorageChoice,
     /// The crawl library folder; empty: the default one in the app's folder.
@@ -156,6 +160,8 @@ impl Default for AppSettings {
             mcp_read_root: String::new(),
             mcp_write_root: String::new(),
             mcp_max_response: 100_000,
+            mcp_port: crate::mcp_server::DEFAULT_PORT,
+            mcp_auto_start: false,
             storage: StorageChoice::Library,
             library_dir: String::new(),
             retention: RetentionChoice::Never,
@@ -286,6 +292,9 @@ impl AppSettings {
                 e.push("An agent folder doesn't exist.");
                 break;
             }
+        }
+        if self.mcp_port == 0 {
+            e.push("The MCP server's port must be between 1 and 65535.");
         }
         e
     }

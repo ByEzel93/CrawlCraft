@@ -102,6 +102,8 @@ crawlcraft-cli crawl https://example.com/ --config profile.json --javascript
 
 The assistant can read and write files only inside the two folders you give it.
 
+To let it work on the crawl you see, choose MCP › Start MCP Server and give the assistant `http://127.0.0.1:11435/mcp`.
+
 ## Build from source
 
 ```sh

@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 crawlcraft-core = { workspace = true }
 crawlcraft-engine = { workspace = true }
+crawlcraft-mcp = { workspace = true }
 egui = { workspace = true }
 sys-locale = "0.3"
 rfd = { workspace = true }

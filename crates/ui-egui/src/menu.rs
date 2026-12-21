@@ -80,6 +80,8 @@ pub enum MenuAction {
     Crawls,
     /// File › Scheduling: the scheduled crawls.
     Scheduling,
+    McpStart,
+    McpStop,
     /// File › Open Recent: a library crawl, by its place in the list.
     LibraryRecent(usize),
     /// File › Close: saves (with library storage) and clears the crawl.
@@ -158,7 +160,7 @@ impl MenuAction {
         v.extend(HelpLink::ALL.map(A::Link));
         v.extend(TabId::ALL.into_iter().filter(|t| t.supported()).map(A::ExportTab));
         v.extend(Report::ALL.map(A::Report));
-        v.extend([A::Import, A::Export, A::Crawls, A::Scheduling, A::Close, A::Rename, A::Delete]);
+        v.extend([A::Import, A::Export, A::Crawls, A::Scheduling, A::McpStart, A::McpStop, A::Close, A::Rename, A::Delete]);
         v.extend((0..crate::crawls::RECENT).map(A::LibraryRecent));
         for list in [List::SavedCrawls, List::StartUrls, List::Profiles] {
             v.extend((0..recent::MAX).map(|i| A::Recent(list, i)));
@@ -205,6 +207,8 @@ impl MenuAction {
             A::Import => "file.import".into(),
             A::Crawls => "file.crawls".into(),
             A::Scheduling => "file.scheduling".into(),
+            A::McpStart => "mcp.start".into(),
+            A::McpStop => "mcp.stop".into(),
             A::LibraryRecent(i) => format!("file.open_recent.{i}"),
             A::Close => "file.close".into(),
             A::Rename => "file.rename".into(),
@@ -586,7 +590,12 @@ pub fn model(shell: &Shell) -> Vec<(String, Vec<Entry>)> {
         ),
         (
             tr("MCP"),
-            vec![off("Start MCP Server"), off("Stop MCP Server"), Entry::Separator, act("Configure", MenuAction::Settings(Some(SettingsPage::McpServer)))],
+            vec![
+                act("Start MCP Server", A::McpStart),
+                act("Stop MCP Server", A::McpStop),
+                Entry::Separator,
+                act("Configure", A::Settings(Some(SettingsPage::McpServer))),
+            ],
         ),
         (tr("Help"), help_menu()),
     ]
@@ -606,6 +615,8 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
             state != SpiderState::Active && has_crawl()
         }
         A::RequestApiData => has_crawl(),
+        A::McpStart => shell.mcp.is_none(),
+        A::McpStop => shell.mcp.is_some(),
         A::Rename | A::Delete => state != SpiderState::Active && crate::crawls::in_library(shell),
         _ => true,
     }
@@ -655,6 +666,8 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::Settings(p) => crate::settings_window::open(shell, p),
         A::Crawls => shell.library.window.open = true,
         A::Scheduling => crate::scheduling::open(shell),
+        A::McpStart => crate::mcp_server::start(shell, &shell.app.clone(), ctx),
+        A::McpStop => crate::mcp_server::stop(shell),
         A::LibraryRecent(i) => {
             if let Some(id) = crate::crawls::recent_id(i) {
                 crate::crawls::open(shell, id);

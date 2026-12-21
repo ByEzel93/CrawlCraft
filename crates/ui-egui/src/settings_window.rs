@@ -86,7 +86,7 @@ impl SettingsPage {
             SettingsPage::EmbeddedBrowser => &["Chrome", "JavaScript"],
             SettingsPage::TrustedCertificates => &["Certificate", "HTTPS", "Intranet"],
             SettingsPage::Notifications => &["E-mail", "Notify me when a crawl finishes"],
-            SettingsPage::McpServer => &["MCP", "AI", "Agent", "Read folder", "Write folder"],
+            SettingsPage::McpServer => &["MCP", "AI", "Agent", "Read folder", "Write folder", "Port"],
         }
     }
 
@@ -196,7 +196,7 @@ fn page_errors(draft: &AppSettings, p: SettingsPage) -> bool {
         SettingsPage::Network => on("proxy"),
         SettingsPage::ExportFilename => on("export file name"),
         SettingsPage::EmbeddedBrowser => on("browser"),
-        SettingsPage::McpServer => on("agent folder"),
+        SettingsPage::McpServer => on("agent folder") || on("MCP server"),
         _ => false,
     }
 }
@@ -754,10 +754,35 @@ fn mcp_server(shell: &mut Shell, ui: &mut Ui) {
         ui,
         Note::Info,
         &tr(
-            "An AI assistant that speaks MCP (Model Context Protocol) can crawl sites and read the results through CrawlCraft's command-line tool. The assistant starts the tool itself, so its crawls don't show in this window.",
+            "An AI assistant that speaks MCP (Model Context Protocol) can crawl sites and read the results, in this window or with CrawlCraft's command-line tool. Any program on this computer can use the server while it runs, and what the assistant reads goes to its provider.",
         ),
         |_| {},
     );
+    let (mut start, mut stop) = (false, false);
+    let running = shell.mcp.as_ref().map(|m| m.url());
+    card(ui, "Server in this window", None, |ui| {
+        let state = tr(if running.is_some() { "Running" } else { "Stopped" });
+        setting(ui, &state, &tr("The assistant works on the crawl this window shows."), |ui| {
+            if running.is_some() {
+                stop = ui.button(tr("Stop MCP Server")).clicked();
+            } else {
+                start = ui.add_enabled(d.errors().is_empty(), egui::Button::new(tr("Start MCP Server"))).clicked();
+            }
+        });
+        divider(ui);
+        let url = running.clone().unwrap_or_else(|| crate::mcp_server::address(d.mcp_port));
+        setting(ui, &tr("Address"), &tr("Give it to the assistant as an HTTP server."), |ui| {
+            if ui.button(tr("Copy")).clicked() {
+                ui.ctx().copy_text(url.clone());
+            }
+            let shown = ui.add(egui::TextEdit::singleline(&mut url.as_str()).desired_width(230.0));
+            shown.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Address")));
+        });
+        divider(ui);
+        pages_dialog::number_with(ui, "Port", &tr("A running server keeps its port and folders until it is started again."), &mut d.mcp_port, 1..=65535);
+        divider(ui);
+        pages_dialog::switch(ui, &mut d.mcp_auto_start, &tr("Start with CrawlCraft"), &tr("The server starts when the window opens."));
+    });
     card(ui, "Files", None, |ui| {
         let folder = |ui: &mut Ui, label: &str, help: &str, value: &mut String| {
             setting(ui, &tr(label), &tr(help), |ui| {
@@ -780,8 +805,8 @@ fn mcp_server(shell: &mut Shell, ui: &mut Ui) {
     });
     let (cli, found) = crate::app_settings::cli_path();
     let config = d.mcp_client_config(&cli);
-    card(ui, "Connect an assistant", None, |ui| {
-        ui.label(tr("Add this to your assistant's MCP settings:"));
+    card(ui, "Without the window", None, |ui| {
+        ui.label(tr("The assistant starts the command-line tool itself, and its crawls don't show here. Add this to its MCP settings:"));
         ui.add_space(6.0);
         let mut shown = config.as_str();
         ui.add(egui::TextEdit::multiline(&mut shown).code_editor().desired_width(f32::INFINITY).desired_rows(10));
@@ -803,6 +828,13 @@ fn mcp_server(shell: &mut Shell, ui: &mut Ui) {
                 }
             },
         );
+    }
+    if start {
+        let settings = shell.settings.draft.clone();
+        crate::mcp_server::start(shell, &settings, ui.ctx());
+    }
+    if stop {
+        crate::mcp_server::stop(shell);
     }
 }
 

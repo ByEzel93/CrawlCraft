@@ -566,8 +566,8 @@ and writes one CSV per supported tab, then prints the issues.
       front, on by default, with a test button; e-mail is disabled) and MCP Server (the read and
       write folders an AI assistant may use, Downloads unless chosen, the longest reply, and the
       client configuration that starts `crawlcraft-cli mcp` with them, to copy; it warns when the
-      CLI isn't next to the app). MCP › Configure opens it; Start and Stop stay disabled because
-      the assistant starts the server itself.
+      CLI isn't next to the app). MCP › Configure opens it; Start and Stop run the window's own
+      server (see MCP server in the window).
       The CLI takes `--trust-cert FILE` for the same.
     - `crawlcraft-cli mcp --automation-read-root DIR --automation-write-root DIR` serves the
       crawler over MCP on stdio (craft-libs' craft-mcp-server) and refuses to start without both
@@ -1989,3 +1989,17 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
 - Scheduling History lists each run's status, task, project, start, end, duration and message ("No reason
   given" for an error without one), newest first, with the counts of crawls, successes, errors and running ones
   and when it was last read. Refresh reads it again; Clear All empties it after asking.
+
+## MCP server in the window
+
+MCP › Start MCP Server, Stop MCP Server and Configure (studied in the original's mcp package and settings page).
+
+- The original serves streamable HTTP on 127.0.0.1 only, on port 11435 unless set otherwise, with one folder for
+  files, a longest reply of 100000 bytes, and a switch to start with the application (off). The status bar says
+  that the server is active. Its embedded script runtime isn't in ours.
+- Ours answers at `http://127.0.0.1:11435/mcp`. Each POST holds one message and gets one JSON reply; there are no
+  event streams or batches. A request must name this computer in its Host header, and in Origin if it has one, so
+  a web page elsewhere can't reach the server through the browser. Any program on this computer can.
+- The tools are those of `crawlcraft-cli mcp`, with its read folder, write folder and longest reply, but they act
+  on the window's crawl. Before an agent's call replaces that crawl, the window saves it to the library as it
+  does before its own commands, then shows the new one. A `crawl_wait` call is held without blocking the window.

@@ -865,12 +865,15 @@ and writes one CSV per supported tab, then prints the issues.
   stopped, or saved by an older CrawlCraft, can't be resumed.
 - A headless crawl of a scheduled task can be paused and resumed from the row menu, by whatever window or agent (jar).
   With exports or an e-mail to make at the end, it is asked whether to make them now, from what was crawled so far. It
-  has 5 seconds to take the request and 30 to start again; while it saves or exports it can't be paused (jar). Resumed, it
+  has 5 seconds to take the request and 30 to start again; before its first page and while it saves or exports it can't be
+  paused (jar; the first page ours). It counts as running until its exports and e-mail are done, so it can't be resumed before. Resumed, it
   runs without a window again, and makes the exports and the e-mail of its task at its end; the history has a line for
   each run, and Paused for one that was paused. A crawl shown in the window is resumed there.
 - Ours: a headless run writes a note (`.<id>.run.json`: what it crawls, how far, its task) in the library folder and holds
   a lock (`.<id>.run`) while it goes on; a request to pause is a file (`.<id>.ask`) it takes away. So a run that is killed
-  is no longer Running, and its crawl is again as it was last saved. A running crawl can't be opened, changed or deleted.
+  is no longer Running, and its crawl is again as it was last saved. A running crawl can't be opened, changed or
+  deleted, nor its project renamed or deleted. Saved over from a window or by an agent, a paused one is no longer its task's.
+  An agent can ask for the exports only when their folder is inside its write folders.
   Started from a terminal: `crawlcraft --resume-crawl <id> --library <folder>`.
 
 ## Graph colours

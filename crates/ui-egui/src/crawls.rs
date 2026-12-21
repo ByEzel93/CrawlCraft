@@ -290,8 +290,15 @@ struct Waiting {
     id: String,
     dir: PathBuf,
     since: Instant,
-    /// Resuming: what its program says when it ends.
-    resumed: Option<Receiver<Result<(), String>>>,
+    /// How it was last saved when it was asked.
+    saved: Option<Entry>,
+    resumed: Option<Resumed>,
+}
+
+/// The program that goes on with a crawl, and what it says when it ends.
+struct Resumed {
+    process: u32,
+    ended: Receiver<Result<(), String>>,
 }
 
 /// Whether a headless crawl is being paused or resumed, so another has to wait.
@@ -316,9 +323,9 @@ fn pause_headless(shell: &mut Shell, id: String, actions: bool) {
     }
 }
 
-fn wait_for(shell: &mut Shell, id: String, resumed: Option<Receiver<Result<(), String>>>, what: &str) {
+fn wait_for(shell: &mut Shell, id: String, resumed: Option<Resumed>, what: &str) {
     let Some(dir) = shell.app.library_folder() else { return };
-    shell.library.waiting = Some(Waiting { id, dir, since: Instant::now(), resumed });
+    shell.library.waiting = Some(Waiting { saved: library::entry(&dir, &id), id, dir, since: Instant::now(), resumed });
     shell.message = Some((tr(what), false));
 }
 
@@ -337,16 +344,15 @@ pub fn resume_headless(shell: &mut Shell, id: String) {
     });
     match started {
         Ok(child) => {
-            let (tell, hear) = std::sync::mpsc::channel();
+            let (process, (tell, ended)) = (child.id(), std::sync::mpsc::channel());
             std::thread::spawn(move || {
-                let ended = child.wait_with_output();
-                let _ = tell.send(match ended {
+                let _ = tell.send(match child.wait_with_output() {
                     Ok(out) if out.status.success() => Ok(()),
                     Ok(out) => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
                     Err(e) => Err(e.to_string()),
                 });
             });
-            wait_for(shell, id, Some(hear), "Resuming the crawl...");
+            wait_for(shell, id, Some(Resumed { process, ended }), "Resuming the crawl...");
         }
         Err(why) => shell.message = Some((format!("{} {why}", tr("The crawl couldn't be resumed:")), true)),
     }
@@ -358,15 +364,20 @@ fn wait_for_headless(shell: &mut Shell, ctx: &Context) {
     let running = headless::running(&w.dir, &w.id);
     let late = w.since.elapsed();
     let outcome = match &w.resumed {
-        None if !running => Some(Ok("The crawl is paused.")),
+        // That it runs no more doesn't say it paused: it may be done, or have been cut short.
+        None if !running => Some(match library::entry(&w.dir, &w.id).filter(|now| w.saved.as_ref() != Some(now)).map(|now| now.status) {
+            Some(Status::Paused) => Ok("The crawl is paused."),
+            Some(_) => Ok("The crawl was done before it could be paused."),
+            None => Err(tr("The crawl ended without being saved. An earlier save of it is still there, if it had one.")),
+        }),
         // Whoever takes the request away first has it: this window, or the crawl.
         None if late > ANSWER && headless::take_back(&w.dir, &w.id) => {
             Some(Err(tr("The crawl didn't answer. It may be saving or exporting, which can't be paused.")))
         }
-        None if late > ANSWER + DONE => Some(Ok("The crawl is still saving. It is paused once that is done.")),
+        None if late > ANSWER + DONE => Some(Ok("The crawl is still saving or exporting. It is paused once that is done.")),
         None => None,
-        Some(_) if running => Some(Ok("The crawl goes on in the background.")),
-        Some(ended) => match ended.try_recv() {
+        Some(r) if headless::started_by(&w.dir, &w.id, r.process) => Some(Ok("The crawl goes on in the background.")),
+        Some(r) => match r.ended.try_recv() {
             // It had so little left that it is done already.
             Ok(Ok(())) => Some(Ok("The crawl goes on in the background.")),
             Ok(Err(why)) => Some(Err(format!("{} {why}", tr("The crawl couldn't be resumed:")))),

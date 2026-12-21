@@ -268,7 +268,11 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Cmd::Languages(a) => ended(languages(&a)),
-        Cmd::Task { file } => ended(scheduled(&file)),
+        Cmd::Task { file } => match scheduled(&file) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::from(INCOMPLETE_EXIT),
+            Err(e) => ended(Err(e)),
+        },
         Cmd::Certificates(a) => ended(certificates(&a)),
         Cmd::GoogleSignIn { service } => ended(google_sign_in(service)),
         Cmd::Crawl(args) => {
@@ -443,19 +447,23 @@ fn ended(r: Result<(), String>) -> ExitCode {
 }
 
 /// The lasting permission goes to the standard output alone, so that it can be kept in a variable.
-/// Runs a scheduled task and says how it went.
-fn scheduled(file: &std::path::Path) -> Result<(), String> {
+/// Runs a scheduled task and says how it went; false when it was paused.
+fn scheduled(file: &std::path::Path) -> Result<bool, String> {
     use crawlcraft_engine::schedule::{Outcome, run_headless};
     let run = run_headless(file);
     match run.outcome {
         Outcome::Error => Err(run.message),
+        _ if run.paused => {
+            eprintln!("{}", run.message);
+            Ok(false)
+        }
         Outcome::Warning => {
             eprintln!("Done, with something left undone: {}", run.message);
-            Ok(())
+            Ok(true)
         }
         Outcome::Success | Outcome::Running => {
             eprintln!("Done.");
-            Ok(())
+            Ok(true)
         }
     }
 }

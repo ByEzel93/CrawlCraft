@@ -243,7 +243,7 @@ impl Tools for Crawler {
                         "name": string("The new name, for `rename` and `rename_project`."),
                         "project": string("The project's name."),
                         "path": string("The file to write, for `export`."),
-                        "actions": {"type": "boolean", "description": "For `pause`: also write the exports and send the e-mail of its task."},
+                        "actions": {"type": "boolean", "description": "For `pause`: also write the exports and send the e-mail of its task. Its export folder must be inside the allowed folders."},
                         "days": {"type": "integer", "minimum": 1, "description": "The age in days, for `purge`."}
                     }),
                     &["action", "folder"],
@@ -729,7 +729,14 @@ impl Crawler {
                         Ok(json!({"id": id, "result": msg}))
                     }
                     "open" => command(&mut self.session, Command::LibraryOpen { dir, id: id()? }),
-                    "pause" => command(&mut self.session, Command::LibraryPause { dir, id: id()?, actions: args.get("actions").and_then(Value::as_bool).unwrap_or(false) }),
+                    "pause" => {
+                        let (id, actions) = (id()?, args.get("actions").and_then(Value::as_bool).unwrap_or(false));
+                        // The run writes them, but because an agent asked.
+                        if let Some(to) = crawlcraft_engine::headless::exports_to(&dir, &id).filter(|_| actions) {
+                            self.roots.check(&to, Access::Write).map_err(|e| format!("Its exports can't be written now: {e}"))?;
+                        }
+                        command(&mut self.session, Command::LibraryPause { dir, id, actions })
+                    }
                     "rename" => command(&mut self.session, Command::LibraryRename { dir, id: id()?, name: name()? }),
                     "duplicate" => command(&mut self.session, Command::LibraryDuplicate { dir, id: id()? }),
                     "export" => {

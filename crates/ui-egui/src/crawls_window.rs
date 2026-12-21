@@ -534,9 +534,6 @@ fn dropped(rows: &[Row], picked: &Picked<'_>, drop: Option<(usize, usize)>) -> O
     let (from, to) = drop?;
     let (source, target) = (rows.get(from)?, rows.get(to)?);
     let Key::Crawl(id) = &source.key else { return None };
-    if is_running(source) {
-        return None;
-    }
     let project = match (&target.key, &target.crawl) {
         (Key::Project(p), _) => Some(p.clone()),
         (_, crawl) => crawl.as_ref().and_then(|e| e.project.clone()).filter(|p| picked.projects.contains_key(p)),
@@ -544,6 +541,9 @@ fn dropped(rows: &[Row], picked: &Picked<'_>, drop: Option<(usize, usize)>) -> O
     // A row dragged from outside the selection goes alone.
     let ids = picked.crawls();
     let ids = if ids.contains(id) { ids } else { vec![id.clone()] };
+    if rows.iter().any(|r| matches!(&r.key, Key::Crawl(i) if ids.contains(i)) && is_running(r)) {
+        return None;
+    }
     let moves = rows.iter().any(|r| matches!(&r.key, Key::Crawl(i) if ids.contains(i)) && r.crawl.as_ref().is_some_and(|e| e.project != project));
     moves.then_some(Action::Move(ids, project))
 }

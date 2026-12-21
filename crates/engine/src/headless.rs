@@ -63,6 +63,9 @@ pub(crate) struct Note {
     /// The task it runs for, as it was then, and the folder with that task's history.
     pub(crate) task: Option<Task>,
     pub(crate) tasks: Option<PathBuf>,
+    /// The process whose crawl did start; none while it is still being loaded.
+    #[serde(default)]
+    pub(crate) started: Option<u32>,
 }
 
 fn hidden(dir: &Path, id: &str, end: &str) -> PathBuf {
@@ -101,6 +104,11 @@ pub fn running(dir: &Path, id: &str) -> bool {
     valid_id(id) && !is_free(&lock_file(dir, id))
 }
 
+/// Whether the program `process` crawls `id` now: it got past loading and starting it.
+pub fn started_by(dir: &Path, id: &str, process: u32) -> bool {
+    running(dir, id) && note(dir, id).is_some_and(|n| n.started == Some(process))
+}
+
 /// The crawls being crawled without a window now.
 pub(crate) fn all_running(dir: &Path) -> Vec<(String, Entry)> {
     noted(dir).into_iter().filter(|id| running(dir, id)).filter_map(|id| note(dir, &id).map(|n| (id, n.entry))).collect()
@@ -109,6 +117,11 @@ pub(crate) fn all_running(dir: &Path) -> Vec<(String, Entry)> {
 /// Whether the run of crawl `id` was to export or e-mail something when done.
 pub fn has_actions(dir: &Path, id: &str) -> bool {
     note(dir, id).and_then(|n| n.task).is_some_and(|t| t.exports_wanted() || t.emails_wanted())
+}
+
+/// The folder the run of crawl `id` writes its task's exports to, if it makes any.
+pub fn exports_to(dir: &Path, id: &str) -> Option<PathBuf> {
+    note(dir, id).and_then(|n| n.task).filter(Task::exports_wanted).map(|t| PathBuf::from(t.exports.folder.trim()))
 }
 
 /// Asks the run of crawl `id` to pause. It has once [`running`] says no.
@@ -145,7 +158,7 @@ impl Going {
         let lock = take(&lock_file(dir, id)).ok_or("This crawl is already running without a window")?;
         let _ = take_back(dir, id);
         let mut going = Going { dir: dir.into(), id: id.into(), note, noted: Instant::now(), stays: file(dir, id).exists(), _lock: lock };
-        going.note.entry.status = Status::Running;
+        (going.note.entry.status, going.note.started) = (Status::Running, None);
         going.write()?;
         Ok(going)
     }
@@ -155,6 +168,12 @@ impl Going {
         let text = serde_json::to_vec(&self.note).map_err(|e| e.to_string())?;
         let path = hidden(&self.dir, &self.id, NOTE);
         replace_file(&path, |f| std::io::Write::write_all(f, &text)).map_err(|e| format!("Couldn't write {}: {e}", path.display()))
+    }
+
+    /// The crawl is under way.
+    pub(crate) fn started(&mut self) -> Result<(), String> {
+        self.note.started = Some(std::process::id());
+        self.write()
     }
 
     /// Writes down now and then how far the crawl got.
@@ -174,8 +193,9 @@ impl Going {
         [Pause::Only, Pause::WithActions].into_iter().find(|p| p.word() == word)
     }
 
-    /// The crawl is saved. `paused`: it can be resumed, so the note stays.
-    pub(crate) fn end(mut self, paused: bool) {
+    /// The crawl is saved. `paused`: it can be resumed, so the note stays. It still counts as running
+    /// until this is dropped, so nobody resumes it while its exports are written.
+    pub(crate) fn saved(&mut self, paused: bool) {
         self.stays = paused;
     }
 }

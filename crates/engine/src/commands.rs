@@ -469,7 +469,13 @@ impl Session {
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
             Command::ExportIssues(path) => self.write_issues_overview(Dest::file(&path)).map(|n| format!("Exported {n} issues to {}", path.display())),
-            Command::LibrarySave { dir, id, headless } => self.save_to_library(&dir, &id, headless).map(|n| format!("Saved {n} URLs to the crawl library")),
+            Command::LibrarySave { dir, id, headless } => {
+                crate::library::still(&dir, &id)?;
+                let n = self.save_to_library(&dir, &id, headless)?;
+                // It isn't the crawl a scheduled run left there any more, so that task has no part in it.
+                crate::headless::forget(&dir, &id);
+                Ok(format!("Saved {n} URLs to the crawl library"))
+            }
             Command::LibraryOpen { dir, id } => {
                 crate::library::still(&dir, &id)?;
                 let name = crate::library::list(&dir)

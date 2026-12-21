@@ -211,8 +211,8 @@ pub fn list(dir: &Path) -> Vec<(String, Entry)> {
     v
 }
 
-/// What the index says about crawl `id`.
-pub(crate) fn entry(dir: &Path, id: &str) -> Option<Entry> {
+/// What the index says about crawl `id`: how it was last saved.
+pub fn entry(dir: &Path, id: &str) -> Option<Entry> {
     read_index(dir).ok()?.remove(id)
 }
 
@@ -377,6 +377,7 @@ pub fn rename_project(dir: &Path, from: &str, to: &str) -> Result<(), String> {
         if projects.contains_key(&to) {
             return Err(project_exists(&to));
         }
+        project_still(dir, from)?;
         let project = projects.remove(from).ok_or_else(|| no_project(from))?;
         projects.insert(to.clone(), project);
         index.values_mut().filter(|e| e.project.as_deref() == Some(from)).for_each(|e| e.project = Some(to.clone()));
@@ -409,6 +410,7 @@ pub fn delete_project(dir: &Path, name: &str, except: Option<&str>) -> Result<us
         let ids: Vec<String> = index.iter().filter_map(inside).collect();
         // Before anything goes, so the project isn't left half deleted.
         ids.iter().try_for_each(|id| still(dir, id))?;
+        project_still(dir, name)?;
         ids.iter().try_for_each(|id| remove(dir, index, id))?;
         Ok(ids.len())
     })
@@ -449,6 +451,12 @@ pub fn delete(dir: &Path, id: &str) -> Result<(), String> {
 /// Fails while crawl `id` is being crawled without a window.
 pub(crate) fn still(dir: &Path, id: &str) -> Result<(), String> {
     if headless::running(dir, id) { Err("This crawl is running without a window. Pause it first, in File › Crawls".into()) } else { Ok(()) }
+}
+
+/// Fails while a crawl of project `name` is being crawled without a window, also one never saved yet:
+/// it would make the project again when it is saved.
+fn project_still(dir: &Path, name: &str) -> Result<(), String> {
+    headless::all_running(dir).iter().filter(|(_, e)| e.project.as_deref() == Some(name)).try_for_each(|(id, _)| still(dir, id))
 }
 
 /// Takes crawl `id` out of the index and deletes its file and its marker.

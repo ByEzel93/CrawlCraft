@@ -357,7 +357,7 @@ pub const CUT_SHORT: &str = "The task ended unexpectedly";
 
 /// What it says of one that was asked to pause.
 pub const PAUSED: &str = "Paused on request, so nothing was exported or e-mailed. File › Crawls can resume the crawl";
-pub const PAUSED_WITH_ACTIONS: &str = "Paused on request. Exports and e-mails have what was crawled so far. File › Crawls can resume the crawl";
+pub const PAUSED_WITH_ACTIONS: &str = "Paused on request. What could be exported or e-mailed has what was crawled so far. File › Crawls can resume the crawl";
 
 /// The file a run holds locked for as long as it goes on.
 fn run_lock(dir: &Path, run: &Run) -> PathBuf {
@@ -493,9 +493,10 @@ struct Done {
     paused: Option<Pause>,
 }
 
-/// The configuration `task` crawls with.
-fn config_of(task: &Task) -> Result<CrawlConfig, String> {
+/// The configuration `task` crawls with. A saved crawl has its own, but for the APIs.
+fn config_of(task: &Task, saved: bool) -> Result<CrawlConfig, String> {
     let mut c = match task.config.as_str() {
+        _ if saved => CrawlConfig::default(),
         "" => CrawlConfig::default(),
         file => std::fs::read_to_string(file).map_err(|e| format!("Couldn't read {file}: {e}")).and_then(|t| CrawlConfig::from_json(&t))?,
     };
@@ -529,29 +530,36 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
         dir => PathBuf::from(dir),
     };
     let mut s = Session::default();
-    s.dispatch(Command::SetConfig(Box::new(config_of(task)?)))?;
+    s.dispatch(Command::SetConfig(Box::new(config_of(task, resume.is_some())?)))?;
     let id = resume.map_or_else(crate::library::new_id, str::to_string);
+    // Held until the crawl is loaded, so it isn't opened or deleted meanwhile.
+    let closed = match resume {
+        Some(id) => Some(crate::library::try_exclusive(&library, id).ok_or("This crawl is open in a window")?),
+        None => None,
+    };
     let entry = match resume {
+        Some(id) => crate::library::entry(&library, id).ok_or_else(|| crate::library::no_crawl(id))?,
+        None => Entry::started(&task.seed, if task.mode == Mode::List { CrawlMode::List } else { CrawlMode::Spider }, &task.project),
+    };
+    let task_kept = tasks.is_some().then(|| task.clone());
+    let mut going = Going::begin(&library, &id, Note { entry, task: task_kept, tasks: tasks.map(Path::to_path_buf), started: None })?;
+    match resume {
+        // Only now that no other run can save over it.
         Some(id) => {
-            crate::library::try_exclusive(&library, id).ok_or("This crawl is open in a window")?;
-            let entry = crate::library::entry(&library, id).ok_or_else(|| crate::library::no_crawl(id))?;
             s.open_crawl(&crate::library::file(&library, id))?;
             if s.state() != SpiderState::Paused {
                 return Err("This crawl can't be resumed: it is done, or was saved without the URLs that were left".into());
             }
-            entry
+            s.dispatch(Command::Resume)?;
         }
-        None => Entry::started(&task.seed, if task.mode == Mode::List { CrawlMode::List } else { CrawlMode::Spider }, &task.project),
-    };
-    let task_kept = tasks.is_some().then(|| task.clone());
-    let mut going = Going::begin(&library, &id, Note { entry, task: task_kept, tasks: tasks.map(Path::to_path_buf) })?;
-    match resume {
-        Some(_) => s.dispatch(Command::Resume).map(drop)?,
         None => start(&mut s, task)?,
     }
+    drop(closed);
+    going.started()?;
     let paused = s.wait_unless(|p, left| {
         going.progress(p);
-        if left { going.asked() } else { None }
+        // Before its first page there is nothing to save, so nothing to go on with later.
+        if left && p.completed > 0 { going.asked() } else { None }
     });
     let apis = [
         ("Google Analytics 4", s.analytics_progress()),
@@ -563,6 +571,7 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
     ];
     let mut left: Vec<String> = apis.into_iter().filter_map(|(api, p)| p.halted.map(|why| format!("{api}: {why}"))).collect();
     s.save_to_library(&library, &id, true)?;
+    going.saved(paused.is_some());
     if let Some(project) = Some(task.project.trim()).filter(|p| !p.is_empty() && resume.is_none()) {
         let ids = [id];
         match crate::library::projects(&library).contains_key(project) {
@@ -570,7 +579,6 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
             false => crate::library::new_project(&library, project, &ids)?,
         }
     }
-    going.end(paused.is_some());
     if paused == Some(Pause::Only) {
         return Ok(Done { left, paused });
     }

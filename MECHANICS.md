@@ -2180,6 +2180,12 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
 - Scheduling History lists each run's status, task, project, start, end, duration and message ("No reason
   given" for an error without one), newest first, with the counts of crawls, successes, errors and running ones
   and when it was last read. Refresh reads it again; Clear All empties it after asking.
+- A run holds a lock file while it goes on. A run written down as running whose lock nobody holds was cut short (the
+  computer went off, the process was killed): it becomes an error that says so (jar). This is looked at when the
+  history is shown and when a task starts. A task that is running can't be edited (jar), nor switched on or off (ours).
+- Opening the window repairs and tidies (jar): tasks whose program is gone, because CrawlCraft was moved, are pointed
+  at the running one and named in a message; tasks whose file can't be read are listed, with an offer to delete them.
+  An AppImage is entered by its own path, not that of the folder it runs from, which is gone once it quits.
 
 ## MCP server in the window
 

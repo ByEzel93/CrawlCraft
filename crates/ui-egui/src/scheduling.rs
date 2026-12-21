@@ -32,6 +32,8 @@ pub struct Scheduling {
     history: Option<History>,
     /// The task to be deleted once that is confirmed.
     delete: Option<Task>,
+    /// The tasks that can't be read, with the reasons, to be deleted if that is confirmed.
+    invalid: Vec<(String, String)>,
 }
 
 /// The table's columns and their widths.
@@ -42,16 +44,43 @@ fn folder() -> Result<PathBuf, String> {
     crawlcraft_engine::library::app_folder().map(|a| schedule::folder(&a)).ok_or_else(|| "There is no folder for scheduled tasks.".to_string())
 }
 
+/// The program the system's scheduler starts. An AppImage runs from a folder that is gone once it
+/// quits, so the AppImage itself is started.
+fn program() -> Result<PathBuf, String> {
+    match std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file()) {
+        Some(image) => Ok(image),
+        None => std::env::current_exe().map_err(|e| format!("Couldn't find CrawlCraft's program: {e}")),
+    }
+}
+
 /// What the system's scheduler runs for the task in `file`.
 fn launch(file: &Path) -> Result<Launch, String> {
-    let program = std::env::current_exe().map_err(|e| format!("Couldn't find CrawlCraft's program: {e}"))?;
-    Ok(Launch::task(program, file))
+    Ok(Launch::task(program()?, file))
 }
 
 /// File › Scheduling.
 pub fn open(shell: &mut Shell) {
     shell.scheduling.open = true;
     reload(&mut shell.scheduling);
+    let Ok(dir) = folder() else { return };
+    shell.scheduling.invalid = schedule::unreadable(&dir);
+    repair(shell);
+}
+
+/// Points the tasks whose program is gone at this one, and says which they were.
+fn repair(shell: &mut Shell) {
+    let lost: Vec<Task> = shell.scheduling.tasks.iter().filter(|t| t.lost()).cloned().collect();
+    if lost.is_empty() {
+        return;
+    }
+    let done = lost.iter().try_for_each(store);
+    let worked = done.is_ok();
+    report(shell, done);
+    if worked {
+        let names = lost.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(", ");
+        let text = tr_args("These tasks started a CrawlCraft that is no longer there. They start this one now: {0}", &[&names]);
+        shell.message = Some((text, false));
+    }
 }
 
 fn reload(s: &mut Scheduling) {
@@ -115,6 +144,17 @@ pub fn show(shell: &mut Shell, ctx: &Context) {
             }
             Some(false) => shell.scheduling.delete = None,
             None => {}
+        }
+    }
+    if !shell.scheduling.invalid.is_empty() {
+        let why = shell.scheduling.invalid.iter().map(|(_, why)| problem(why)).collect::<Vec<_>>().join("\n");
+        let text = format!("{}\n\n{why}", tr("These scheduled tasks can't be read. Delete them? They are taken out of the system's scheduler too."));
+        if let Some(yes) = crate::widgets::confirm(ctx, Some(&tr("Delete Invalid Tasks")), &text) {
+            let invalid = std::mem::take(&mut shell.scheduling.invalid);
+            if yes {
+                let done = folder().and_then(|d| invalid.iter().try_for_each(|(id, _)| scheduler::unregister(id).and_then(|()| schedule::remove(&d, id))));
+                report(shell, done);
+            }
         }
     }
 }
@@ -232,8 +272,18 @@ fn report(shell: &mut Shell, done: Result<(), String>) {
 
 /// Saves `task` and puts it in the system's scheduler.
 fn store(task: &Task) -> Result<(), String> {
-    let file = schedule::save(&folder()?, task)?;
-    scheduler::register(task, &launch(&file)?)
+    let task = Task { program: program()?, ..task.clone() };
+    let file = schedule::save(&folder()?, &task)?;
+    scheduler::register(&task, &launch(&file)?)
+}
+
+/// Whether `task` is being run now; says that it can't be changed meanwhile.
+fn busy(shell: &mut Shell, task: &Task) -> bool {
+    let busy = folder().is_ok_and(|d| schedule::running(&d, &task.id));
+    if busy {
+        shell.message = Some((tr_args("{0} is running. It can be changed once it is done.", &[&task.name]), true));
+    }
+    busy
 }
 
 fn act(shell: &mut Shell, action: Action, ctx: &Context) {
@@ -251,6 +301,7 @@ fn act(shell: &mut Shell, action: Action, ctx: &Context) {
             task.id = crawlcraft_engine::library::new_id();
             shell.scheduling.editor = Some(Editor::new(task));
         }
+        (Action::Edit | Action::Toggle, Some(task)) if busy(shell, &task) => {}
         (Action::Edit, Some(task)) => shell.scheduling.editor = Some(Editor::new(task)),
         (Action::Toggle, Some(mut task)) => {
             task.enabled = !task.enabled;
@@ -661,7 +712,13 @@ const RUN_COLUMNS: [(&str, f32); 7] =
 
 impl History {
     fn load() -> History {
-        let runs = folder().map(|d| schedule::history(&d)).unwrap_or_default();
+        let runs = folder()
+            .map(|d| {
+                // What can't be written down now is tried again at the next look.
+                let _ = schedule::end_cut_short(&d);
+                schedule::history(&d)
+            })
+            .unwrap_or_default();
         let refreshed = chrono::Local::now().format("%H:%M:%S").to_string();
         History { runs, table: TableState::default(), fitted: 0.0, refreshed, clear: false }
     }
@@ -692,6 +749,7 @@ fn run_cell(r: &Run, col: usize) -> String {
             _ => String::new(),
         },
         _ if r.message.is_empty() && r.outcome == Outcome::Error => tr("No reason given"),
+        _ if r.message == schedule::CUT_SHORT => tr(schedule::CUT_SHORT),
         _ => r.message.clone(),
     }
 }

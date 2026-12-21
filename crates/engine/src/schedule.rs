@@ -152,6 +152,8 @@ pub struct Task {
     pub library: String,
     /// Who is sent an e-mail when a headless run is done, with commas between them; nobody when empty.
     pub emails: String,
+    /// The program its system entry starts; empty when that isn't known.
+    pub program: PathBuf,
 }
 
 impl Default for Task {
@@ -173,6 +175,7 @@ impl Default for Task {
             exports: MultiExport::default(),
             library: String::new(),
             emails: String::new(),
+            program: PathBuf::new(),
         }
     }
 }
@@ -211,6 +214,11 @@ impl Task {
             }
         }
         all
+    }
+
+    /// Whether its system entry starts a program that is gone, such as a CrawlCraft that was moved.
+    pub fn lost(&self) -> bool {
+        self.enabled && !self.program.as_os_str().is_empty() && !self.program.exists()
     }
 
     /// Whether a run writes exports.
@@ -264,15 +272,21 @@ pub fn file(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.{EXTENSION}"))
 }
 
+/// The files of the tasks in `dir`.
+fn files(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+    entries.filter(|p| p.extension().is_some_and(|x| x == EXTENSION) && p.file_name().is_some_and(|n| n != HISTORY))
+}
+
+/// The tasks in `dir` that can't be read: the id of each, and why.
+pub fn unreadable(dir: &Path) -> Vec<(String, String)> {
+    let id = |p: &Path| p.file_stem().and_then(|s| s.to_str()).filter(|s| crate::library::valid_id(s)).map(str::to_string);
+    files(dir).filter_map(|p| Some((id(&p)?, read(&p).err()?))).collect()
+}
+
 /// Every task in `dir`, by name; files that aren't tasks are left out.
 pub fn list(dir: &Path) -> Vec<Task> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut all: Vec<Task> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == EXTENSION) && p.file_name().is_some_and(|n| n != HISTORY))
-        .filter_map(|p| read(&p).ok())
-        .collect();
+    let mut all: Vec<Task> = files(dir).filter_map(|p| read(&p).ok()).collect();
     all.sort_by_cached_key(|t| (t.name.to_lowercase(), t.id.clone()));
     all
 }
@@ -332,14 +346,61 @@ pub struct Run {
     pub process: u32,
 }
 
+/// What the history says of a run whose process ended without a word.
+pub const CUT_SHORT: &str = "The task ended unexpectedly";
+
+/// The file a run holds locked for as long as it goes on.
+fn run_lock(dir: &Path, run: &Run) -> PathBuf {
+    let start: String = run.start.chars().filter(char::is_ascii_digit).collect();
+    dir.join(format!(".{}-{start}-{}.run", run.task, run.process))
+}
+
+/// Marks `run` as going on, until the file is dropped or its process ends.
+fn hold_run(dir: &Path, run: &Run) -> Option<std::fs::File> {
+    std::fs::create_dir_all(dir).ok()?;
+    let file = std::fs::File::create(run_lock(dir, run)).ok()?;
+    file.try_lock().ok()?;
+    Some(file)
+}
+
+/// Whether nobody holds the lock of `run` any more. When that can't be told, it counts as held.
+fn abandoned(dir: &Path, run: &Run) -> bool {
+    match std::fs::File::open(run_lock(dir, run)) {
+        Ok(f) => f.try_lock().is_ok(),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+/// Ends the runs in the history that are written down as running, but whose process is gone.
+pub fn end_cut_short(dir: &Path) -> Result<(), String> {
+    let cut = |r: &Run| r.outcome == Outcome::Running && abandoned(dir, r);
+    if !history(dir).iter().any(cut) {
+        return Ok(());
+    }
+    change_history(dir, |all| {
+        for r in all.iter_mut().filter(|r| cut(r)) {
+            (r.outcome, r.message) = (Outcome::Error, CUT_SHORT.into());
+            let _ = std::fs::remove_file(run_lock(dir, r));
+        }
+    })
+}
+
+/// Whether task `id` is being run now.
+pub fn running(dir: &Path, id: &str) -> bool {
+    history(dir).iter().any(|r| r.task == id && r.outcome == Outcome::Running && !abandoned(dir, r))
+}
+
 /// The runs in `dir`, oldest first.
 pub fn history(dir: &Path) -> Vec<Run> {
     std::fs::read_to_string(dir.join(HISTORY)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-/// Changes the history and writes it back.
+/// Changes the history and writes it back. One process at a time does, so no run is lost.
 fn change_history(dir: &Path, f: impl FnOnce(&mut Vec<Run>)) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    // Where files can't be locked, the history is written all the same.
+    let turn = std::fs::File::create(dir.join(".history.lock"));
+    let _ = turn.as_ref().map(std::fs::File::lock);
     let mut all = history(dir);
     f(&mut all);
     let text = serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?;
@@ -370,11 +431,14 @@ pub fn run_headless(path: &Path) -> Run {
     let (id, name, project) =
         task.as_ref().map_or_else(|_| (String::new(), path.display().to_string(), String::new()), |t| (t.id.clone(), t.name.clone(), t.project.clone()));
     let mut run = Run { task: id, name, project, start: stamp(now()), process: std::process::id(), ..Run::default() };
+    let _ = end_cut_short(&dir);
+    let held = hold_run(&dir, &run);
     let _ = record(&dir, &run);
     let done = task.and_then(|t| {
         let left = crawl(&t);
-        if t.interval == Interval::Once {
-            let _ = save(&dir, &Task { enabled: false, ..t.clone() });
+        // As it is now: a task deleted meanwhile stays deleted.
+        if let Some(now) = read(path).ok().filter(|_| t.interval == Interval::Once) {
+            let _ = save(&dir, &Task { enabled: false, ..now });
             let _ = crate::scheduler::unregister(&t.id);
         }
         left
@@ -386,6 +450,10 @@ pub fn run_headless(path: &Path) -> Run {
     };
     run.end = Some(stamp(now()));
     let _ = record(&dir, &run);
+    if held.is_some() {
+        drop(held);
+        let _ = std::fs::remove_file(run_lock(&dir, &run));
+    }
     run
 }
 
@@ -476,6 +544,49 @@ mod tests {
         assert_eq!(t.next_run(at("2026-04-01 00:00")), Some(at("2026-05-31 09:30")), "April has no 31st");
         t.enabled = false;
         assert_eq!(t.next_run(now), None);
+    }
+
+    #[test]
+    fn a_run_whose_process_is_gone_is_ended_and_one_going_on_is_not() {
+        let dir = crate::private_temp::folder("schedule-cut-short-test").unwrap();
+        clear_history(&dir).unwrap();
+        let run = |task: &str| Run { task: task.into(), start: "2026-03-04 11:00:00".into(), process: 7, ..Run::default() };
+        let held = hold_run(&dir, &run("going"));
+        assert!(held.is_some());
+        // Its process died: the lock's file is there, and nobody holds it.
+        drop(hold_run(&dir, &run("died")));
+        for task in ["going", "died"] {
+            record(&dir, &run(task)).unwrap();
+        }
+        assert!(running(&dir, "going") && !running(&dir, "died"));
+        end_cut_short(&dir).unwrap();
+        let outcomes: Vec<(String, Outcome, bool)> = history(&dir).into_iter().map(|r| (r.task, r.outcome, r.message.is_empty())).collect();
+        assert_eq!(outcomes, [("going".to_string(), Outcome::Running, true), ("died".to_string(), Outcome::Error, false)]);
+        drop(held);
+        assert!(!running(&dir, "going"));
+        clear_history(&dir).unwrap();
+        let _ = std::fs::remove_file(run_lock(&dir, &run("going")));
+    }
+
+    #[test]
+    fn a_task_that_cannot_be_read_and_one_whose_program_is_gone_are_found() {
+        let dir = crate::private_temp::folder("schedule-invalid-test").unwrap();
+        let mut t = Task::new(at("2026-03-04 10:20"));
+        assert!(!t.lost(), "an unknown program isn't a missing one");
+        t.program = std::env::current_exe().unwrap();
+        assert!(!t.lost());
+        t.program = dir.join("gone").join("crawlcraft");
+        assert!(t.lost());
+        t.enabled = false;
+        assert!(!t.lost(), "a task that is off has no entry");
+        save(&dir, &t).unwrap();
+        std::fs::write(file(&dir, "broken"), "{").unwrap();
+        clear_history(&dir).unwrap();
+        let bad: Vec<String> = unreadable(&dir).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(bad, ["broken"]);
+        for id in ["broken", &t.id] {
+            remove(&dir, id).unwrap();
+        }
     }
 
     #[test]

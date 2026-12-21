@@ -8,6 +8,7 @@ pub mod auth;
 pub mod bulk;
 mod cdp;
 pub mod certs;
+mod chains;
 mod charset;
 pub mod clusters;
 pub mod commands;

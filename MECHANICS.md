@@ -782,10 +782,18 @@ and writes one CSV per supported tab, then prints the issues.
   - In list mode Site Crawled says List (ours). The Total URLs Description wording is ours.
 - Orphan Pages lists each URL with what knows it, GA4, GSC or SITEMAP (jar). Addresses only Google Analytics
   knows, that weren't crawled, are listed without a scheme.
-- Our choice: a chain starts at a URL that no other crawled URL redirects (or canonicalises) to;
-  a loop starts at its first URL in crawl order. A chain is cut after 64 steps. "All Redirects"
-  lists every chain of one step or more, "Redirect Chains" two or more (or a loop), "Redirects to
-  Error" those ending in 4xx, 5xx or no response.
+- Chain reports, from the class files: a chain starts at a URL that no other URL redirects to (or names as its
+  canonical, for a canonical). Two URLs that lead to each other are listed from the lower address.
+  - "All Redirects" has every chain of one step or more, the others two or more or a loop. "Redirects to Error" has
+    those that end in 4xx, 5xx or no response, but not in a URL robots.txt blocks.
+  - Redirects are HTTP, HSTS, JavaScript, meta refresh and HTTP refresh. 302, 303, 307 and the two refreshes make
+    "Temp Redirect in Chain" true. A chain of more than one type is Mixed.
+  - A row is one link to the first URL: its source, alt text, anchor text, path and position. One without links has a
+    row too. Ten steps have columns, and a loop ends in "Loop Detected".
+  - The final address of a loop is the URL after the one that came back.
+  - In list mode there is a row for each uploaded URL, in upload order, whether it redirects or not, and no source.
+  - Ours: a loop of three or more URLs that nothing leads into is listed from its lowest address, and a chain is cut
+    after 64 steps. A redirect without a target isn't listed.
 - Our choice: summaries (console, accessibility, headers, cookies) count a URL once per message,
   rule or header; a cookie is told apart by its name, domain (the page's host when it sets none)
   and path, and counts every Set-Cookie of it. The header summary doesn't show the values of cookies and keys.

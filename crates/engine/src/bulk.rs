@@ -43,6 +43,7 @@ pub enum Bulk {
     ImagesWithoutAlt,
     PathType(PathType),
     Pages(PageFile),
+    RequestHeaders,
     ResponseHeaders,
     Cookies,
     /// Every structured data item of a filter's pages.
@@ -254,6 +255,7 @@ impl Bulk {
                 PageFile::Screenshot => "web.screenshots",
             }
             .into(),
+            Bulk::RequestHeaders => "web.request_headers".into(),
             Bulk::ResponseHeaders => "web.response_headers".into(),
             Bulk::Cookies => "web.cookies".into(),
             Bulk::Structured(filter) => of(TabId::StructuredData, filter),
@@ -291,6 +293,7 @@ impl Bulk {
             Bulk::Pages(PageFile::Text) => plain("All Page Text"),
             Bulk::Pages(PageFile::Markdown) => plain("All Page Markdown"),
             Bulk::Pages(PageFile::Screenshot) => plain("Screenshots"),
+            Bulk::RequestHeaders => plain("All HTTP Request Headers"),
             Bulk::ResponseHeaders => plain("All HTTP Response Headers"),
             Bulk::Cookies => plain("All Cookies"),
             Bulk::Structured(filter) => plain(&filter.label(TabId::StructuredData, th)),
@@ -370,7 +373,8 @@ impl Bulk {
             Bulk::Links(TabId::Security, _) => insecure_forms(c),
             Bulk::Links(TabId::Links, _) => empty_anchors(c),
             Bulk::Links(TabId::Sitemaps, filter) => in_sitemaps(c, filter),
-            Bulk::ResponseHeaders => headers(d),
+            Bulk::RequestHeaders => headers(d, |r| &r.request_headers),
+            Bulk::ResponseHeaders => headers(d, |r| r.shown_headers()),
             Bulk::Cookies => reports::cookies_of(d.records.iter()),
             Bulk::Structured(filter) => reports::structured_items(d, |r| c.shows(TabId::StructuredData, filter, r)),
             Bulk::RichResults => rich_results(c),
@@ -571,14 +575,14 @@ fn in_sitemaps(c: &Crawl<'_>, filter: FilterId) -> Table {
     t
 }
 
-/// Every URL's response headers, a column for each name.
-fn headers(d: &CrawlData) -> Table {
+/// Every URL's headers of one side, a column for each name.
+fn headers(d: &CrawlData, of: impl Fn(&PageRecord) -> &[(String, String)]) -> Table {
     let mut names: Vec<String> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
     let mut rows = Vec::new();
-    for r in d.records.iter().filter(|r| !r.shown_headers().is_empty()) {
+    for r in d.records.iter().filter(|r| !of(r).is_empty()) {
         let mut row = vec![r.address.clone()];
-        for (name, value) in r.shown_headers() {
+        for (name, value) in of(r) {
             let i = *at.entry(name.to_ascii_lowercase()).or_insert_with(|| {
                 names.push(name.to_ascii_lowercase());
                 names.len()
@@ -782,6 +786,7 @@ pub fn menu(searches: usize, extractors: usize) -> Vec<Node> {
                 one(Bulk::Pages(PageFile::Source)),
                 one(Bulk::Pages(PageFile::Text)),
                 one(Bulk::Pages(PageFile::Markdown)),
+                one(Bulk::RequestHeaders),
                 one(Bulk::ResponseHeaders),
                 one(Bulk::Cookies),
             ],

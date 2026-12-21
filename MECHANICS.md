@@ -1143,7 +1143,7 @@ when a Retry-After is over two minutes (on).
   - Accessibility exports have a row for each element that breaks a rule, with its place and how to correct it (jar).
     Places are kept for some elements only; Elements Not Listed says how many more there are (ours).
   - Every row of a tab can be exported too (Bulk Export › Tabs).
-- Not yet: the archived website, PDFs, request headers, semantically similar pages, URL Inspection and AI.
+- Not yet: the archived website, PDFs and AI.
 
 ## Multi-Export
 

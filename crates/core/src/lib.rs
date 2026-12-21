@@ -71,7 +71,9 @@ pub mod url_inspection;
 pub mod url_tree;
 pub mod urls;
 
-pub use config::{ApiAccess, CookieStorage, CrawlConfig, Limit, ProxySettings, RenderConfig, RenderWait, Rendering, Scope, Secret, SystemSettings, Thresholds};
+pub use config::{
+    ApiAccess, ArchiveFormat, CookieStorage, CrawlConfig, Limit, ProxySettings, RenderConfig, RenderWait, Rendering, Scope, Secret, SystemSettings, Thresholds,
+};
 pub use crosspage::{PageFlags, SitemapInfo};
 pub use link_list::LinkList;
 pub use page::{

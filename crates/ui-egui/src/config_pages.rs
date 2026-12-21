@@ -273,17 +273,20 @@ pub fn folder(ui: &mut Ui, name: &str, path: &mut String) {
 
 fn archive_website(ui: &mut Ui, r: &mut crawlcraft_core::RenderConfig) {
     use crate::pages_dialog::field;
-    let help = tr("Save each page (as rendered, in JavaScript mode) and file the crawl fetches to a folder, laid out by site and path, to browse offline.");
+    use crawlcraft_core::ArchiveFormat;
+    let chosen = r.archive.then_some(r.archive_format);
+    let label = |f: Option<ArchiveFormat>| tr(f.map_or("Do Not Archive", ArchiveFormat::label));
+    let help = tr(chosen.map_or("Keep a copy of every page and file the crawl fetches.", ArchiveFormat::help));
     field(ui, &tr("Archive Website"), &help, |ui| {
-        let label = if r.archive { "Archive" } else { "Do Not Archive" };
-        let shown = egui::ComboBox::from_id_salt("cfg_archive").selected_text(tr(label)).width(220.0).show_ui(ui, |ui| {
-            for (l, on) in [("Do Not Archive", false), ("Archive", true)] {
-                if crate::widgets::dropdown_item(ui, r.archive == on, &tr(l), None).clicked() {
-                    r.archive = on;
+        let shown = egui::ComboBox::from_id_salt("cfg_archive").selected_text(label(chosen)).width(220.0).show_ui(ui, |ui| {
+            for f in std::iter::once(None).chain(ArchiveFormat::ALL.map(Some)) {
+                if crate::widgets::dropdown_item(ui, chosen == f, &label(f), None).clicked() {
+                    r.archive = f.is_some();
+                    r.archive_format = f.unwrap_or(r.archive_format);
                 }
             }
         });
-        let name = format!("{}: {}", tr("Archive Website"), tr(label));
+        let name = format!("{}: {}", tr("Archive Website"), label(chosen));
         shown.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &name));
     });
     if !r.archive {

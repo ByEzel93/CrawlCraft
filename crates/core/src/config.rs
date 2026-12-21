@@ -148,6 +148,36 @@ pub const WINDOW_PRESETS: [WindowPreset; 17] = [
     preset("Custom", 1920, 1080, 1.0, false, true),
 ];
 
+/// How Archive Website keeps what it saves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ArchiveFormat {
+    /// One file with every request and answer.
+    Warc,
+    /// A file for each URL, in folders that follow the URL's path.
+    #[default]
+    Files,
+}
+
+impl ArchiveFormat {
+    pub const ALL: [ArchiveFormat; 2] = [ArchiveFormat::Warc, ArchiveFormat::Files];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ArchiveFormat::Warc => "WARC",
+            ArchiveFormat::Files => "Hierarchical URL Archive",
+        }
+    }
+
+    pub fn help(self) -> &'static str {
+        match self {
+            ArchiveFormat::Warc => "One file with every request and answer as the server sent it, in the format that web archives and their tools share.",
+            ArchiveFormat::Files => {
+                "Save each page (as rendered, in JavaScript mode) and file the crawl fetches to a folder, laid out by site and path, to browse offline."
+            }
+        }
+    }
+}
+
 /// JavaScript rendering settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -175,9 +205,9 @@ pub struct RenderConfig {
     pub flatten_shadow_dom: bool,
     /// Read what iframes of the page's own origin hold as part of the page.
     pub flatten_iframes: bool,
-    /// Archive Website: save each 2xx response (pages as rendered, in JavaScript mode) under
-    /// `archive_folder`, laid out by host and path.
+    /// Archive Website: save what the crawl fetches under `archive_folder`, as `archive_format` says.
     pub archive: bool,
+    pub archive_format: ArchiveFormat,
     pub archive_folder: String,
 }
 
@@ -216,6 +246,7 @@ impl Default for RenderConfig {
             flatten_shadow_dom: true,
             flatten_iframes: true,
             archive: false,
+            archive_format: ArchiveFormat::default(),
             archive_folder: String::new(),
         };
         r.apply_preset(0);

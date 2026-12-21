@@ -25,8 +25,8 @@ use crate::render::{Rendered, Renderer};
 use crawlcraft_core::html::{self, Scanned};
 use crawlcraft_core::tabs::indexability_of;
 use crawlcraft_core::{
-    Analysis, AnalysisOptions, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkList, LinkRecord, PageAudit, PageRecord, PathType, SitemapInfo, a11y, custom,
-    image_size, sitemap, structured, urls,
+    Analysis, AnalysisOptions, ArchiveFormat, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkList, LinkRecord, PageAudit, PageRecord, PathType, SitemapInfo,
+    a11y, custom, image_size, sitemap, structured, urls,
 };
 use url::Url;
 
@@ -40,6 +40,7 @@ use crate::overview::FilterCounts;
 use crate::robots::{Robots, Verdict};
 use crate::spelling::Checker;
 use crate::throttle::{Answer, GaveUp, Throttle, Throttling};
+use crate::warc::Warc;
 
 /// How URLs get into the crawl: by following links from a start URL, or from an uploaded list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -237,6 +238,8 @@ pub(crate) struct Shared {
     /// Which address owns each file saved by Archive Website and by Markdown, so two never share one.
     archive_paths: crawlcraft_core::archive::Paths,
     markdown_paths: crawlcraft_core::archive::Paths,
+    /// The crawl's WARC file, once something was written. It has a lock of its own, so writing doesn't hold up the crawl.
+    warc: Arc<Mutex<Option<Warc>>>,
     /// The cookies kept and sent back (Cookie Storage).
     cookies: crawlcraft_core::cookies::Jar,
     pub(crate) started: Option<Instant>,
@@ -322,6 +325,7 @@ impl Shared {
             save_failures: 0,
             save_error: None,
             archive_paths: Default::default(),
+            warc: Default::default(),
             markdown_paths: Default::default(),
             cookies: crawlcraft_core::cookies::Jar::default(),
             started: None,
@@ -764,7 +768,7 @@ impl Session {
     pub fn archived(&self, url: &str) -> Option<std::path::PathBuf> {
         let s = self.lock();
         let r = &s.config.render;
-        if !r.archive || r.archive_folder.trim().is_empty() || !s.data.get(url)?.is_html() {
+        if !r.archive || r.archive_format != ArchiveFormat::Files || r.archive_folder.trim().is_empty() || !s.data.get(url)?.is_html() {
             return None;
         }
         // A crawl opened from a file doesn't have the paths it was saved under.
@@ -1215,7 +1219,7 @@ fn queue_listed(s: &mut Shared, u: &Url) {
     }
 }
 
-pub(crate) fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+pub(crate) fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
     shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
@@ -1440,6 +1444,7 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
         }
     }
     let asked = snapshot.as_ref().unwrap_or(&url);
+    let mut answered_by = asked.clone();
     let mut page_cookies = crawlcraft_core::cookies::Jar::of(config.auth.cookies());
     let mut fetched = request(agent, asked, config, cookie_header(shared, config, &page_cookies, asked));
     if again(shared, job, &fetched, config) {
@@ -1474,9 +1479,13 @@ fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &
                         r.robots_line = line;
                     }
                     fetched = Ok(g);
+                    answered_by = u;
                 }
             }
         }
+    }
+    if let Ok(f) = &fetched {
+        archive_exchange(shared, config, &answered_by, f);
     }
     match fetched {
         Err(e) => {
@@ -2228,9 +2237,27 @@ fn body_of(f: &Fetched) -> Result<&[u8], &str> {
     f.body_error.as_deref().map_or(Ok(&f.body), Err)
 }
 
-/// Archive Website: saves a 2xx response's bytes under the archive folder.
+/// Archive Website as WARC: adds a request and its answer, whatever its status, to the crawl's file.
+fn archive_exchange(shared: &Mutex<Shared>, config: &CrawlConfig, url: &Url, f: &Fetched) {
+    let r = &config.render;
+    if !r.archive || r.archive_format != ArchiveFormat::Warc || r.archive_folder.trim().is_empty() {
+        return;
+    }
+    let written = body_of(f).map_err(body_unread).and_then(|_| {
+        let now = chrono::Utc::now();
+        let warc = lock(shared).warc.clone();
+        let mut warc = lock(&warc);
+        if warc.is_none() {
+            *warc = Some(Warc::create(std::path::Path::new(&r.archive_folder), now).map_err(|e| e.to_string())?);
+        }
+        warc.as_mut().map_or(Ok(()), |w| w.write(url, f, now)).map_err(|e| e.to_string())
+    });
+    note_unsaved(shared, url, written);
+}
+
+/// Archive Website as files: saves a 2xx response's bytes under the archive folder.
 fn archive(shared: &Mutex<Shared>, config: &CrawlConfig, url: &Url, html: bool, status: u16, body: Result<&[u8], &str>) {
-    if config.render.archive && (200..300).contains(&status) {
+    if config.render.archive && config.render.archive_format == ArchiveFormat::Files && (200..300).contains(&status) {
         let path = lock(shared).archive_paths.claim(url.as_str(), crawlcraft_core::archive::path_for(url, html));
         save_response(shared, &config.render.archive_folder, &path, url, body);
     }
@@ -2256,10 +2283,19 @@ fn save_response(shared: &Mutex<Shared>, folder: &str, path: &std::path::Path, u
         return;
     }
     let written = match body {
-        Err(e) => Err(format!("the body couldn't be read ({e})")),
+        Err(e) => Err(body_unread(e)),
         Ok([]) => return,
         Ok(bytes) => write_whole(&std::path::Path::new(folder).join(path), bytes),
     };
+    note_unsaved(shared, url, written);
+}
+
+fn body_unread(why: &str) -> String {
+    format!("the body couldn't be read ({why})")
+}
+
+/// Counts a failure to save and keeps the first reason.
+fn note_unsaved(shared: &Mutex<Shared>, url: &Url, written: Result<(), String>) {
     if let Err(e) = written {
         let mut s = lock(shared);
         s.save_failures += 1;

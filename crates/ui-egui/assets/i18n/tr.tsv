@@ -968,7 +968,6 @@ Remove this limit	Bu sınırı kaldır
 Not a valid regular expression:	Geçerli bir düzenli ifade değil:
 Archive Website	Web Sitesini Arşivle
 Do Not Archive	Arşivleme Yok
-Archive	Arşivle
 Archive Folder	Arşiv Klasörü
 Choose a folder	Bir klasör seçin
 Nothing is archived until a folder is chosen.	Bir klasör seçilene kadar hiçbir şey arşivlenmez.
@@ -4076,3 +4075,7 @@ External Redirection (JavaScript)	Harici Yönlendirme (JavaScript)
 JavaScript Redirect	JavaScript Yönlendirmesi
 A script on these pages sends the browser to another URL while they load. This is found only with JavaScript rendering. A crawler that runs no scripts stays on the page and never learns of the new URL.	Bu sayfalardaki bir betik, sayfa yüklenirken tarayıcıyı başka bir URL'ye gönderiyor. Bu yalnızca JavaScript oluşturma açıkken bulunur. Betik çalıştırmayan bir tarayıcı bot sayfada kalır ve yeni URL'yi hiç öğrenmez.
 Redirect on the server with a 301 or 308 where you can, and link straight to the new URL.	Mümkünse sunucuda 301 ya da 308 ile yönlendirin ve doğrudan yeni URL'ye bağlantı verin.
+WARC	WARC
+Hierarchical URL Archive	Klasörlü URL Arşivi
+Keep a copy of every page and file the crawl fetches.	Taramanın getirdiği her sayfanın ve dosyanın bir kopyasını sakla.
+One file with every request and answer as the server sent it, in the format that web archives and their tools share.	Her istek ve sunucunun gönderdiği haliyle her yanıt tek bir dosyada, web arşivlerinin ve araçlarının ortak biçiminde.

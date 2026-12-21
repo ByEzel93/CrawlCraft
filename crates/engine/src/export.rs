@@ -113,24 +113,6 @@ pub fn overview(counts: &FilterCounts, a: &Analysis, th: &Thresholds) -> Vec<Ove
     out
 }
 
-/// Writes every tab and filter with its URL count and share of the tab.
-pub fn overview_csv(counts: &FilterCounts, a: &Analysis, th: &Thresholds, path: &Path) -> std::io::Result<usize> {
-    replace_file(path, |f| {
-        f.write_all(BOM)?;
-        writeln!(f, "Tab,Filter,URLs,% of Total")?;
-        writeln!(f, "Summary,Total URLs Encountered,{},", counts.total)?;
-        writeln!(f, "Summary,Total Internal URLs,{},", counts.internal)?;
-        writeln!(f, "Summary,Total External URLs,{},", counts.external)?;
-        writeln!(f, "Summary,Total Internal Indexable URLs,{},", counts.internal_indexable)?;
-        writeln!(f, "Summary,Total Internal Non-Indexable URLs,{},", counts.internal_non_indexable)?;
-        let lines = overview(counts, a, th);
-        for l in &lines {
-            writeln!(f, "{},{},{},{:.2}", field(l.tab.title()), field(&l.label), l.urls, l.percent)?;
-        }
-        Ok(5 + lines.len())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

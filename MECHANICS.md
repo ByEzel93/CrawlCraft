@@ -752,6 +752,13 @@ and writes one CSV per supported tab, then prints the issues.
 
 - Our choice: each report is written straight to a CSV file in the downloads folder (named by
   the export file name setting), like Crawl Overview; the status bar says how many rows.
+- Crawl Overview, its sections in order, from the class files: the site and the dates, times and duration of
+  the crawl and the report; counts as a share of the URLs encountered, then as a share of the URLs in the
+  results; every tab's filters; pages by depth; the 20 pages with the most unique inlinks; response times.
+  - Total URLs Crawled leaves out what robots.txt blocked, here and in the Overview tab.
+  - Pages are internal HTML pages with a 2xx response, and the depth and inlink shares are of their number.
+  - Last Modified is when a URL's result last changed. Files saved before 0.1.10 have the time they were saved.
+  - In list mode Site Crawled says List (ours). The Total URLs Description wording is ours.
 - Orphan Pages lists each URL with what knows it, GA4, GSC or SITEMAP (jar). Addresses only Google Analytics
   knows, that weren't crawled, are listed without a scheme.
 - Our choice: a chain starts at a URL that no other crawled URL redirects (or canonicalises) to;

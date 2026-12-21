@@ -13,6 +13,7 @@ pub mod clusters;
 pub mod commands;
 mod comparing;
 mod console;
+pub mod crawl_overview;
 pub mod download;
 pub mod export;
 pub mod export_name;

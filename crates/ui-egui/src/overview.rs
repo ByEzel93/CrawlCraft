@@ -81,7 +81,7 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
             ("Total URLs Encountered", progress.total, total),
             ("Total Internal Blocked by robots.txt", counts.blocked_internal, total),
             ("Total External Blocked by robots.txt", counts.blocked_external, total),
-            ("Total URLs Crawled", counts.total, total),
+            ("Total URLs Crawled", counts.crawled, total),
             ("Total Internal URLs", counts.internal, total),
             ("Total External URLs", counts.external, total),
             ("Total Internal Indexable URLs", counts.internal_indexable, internal),

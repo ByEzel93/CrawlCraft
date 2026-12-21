@@ -24,6 +24,9 @@ egui = { workspace = true }
 image = { workspace = true }
 clap = { workspace = true }
 
+[build-dependencies]
+winresource = { workspace = true }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = { workspace = true }
 muda = { workspace = true }

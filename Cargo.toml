@@ -58,6 +58,8 @@ rfd = "0.18"
 arboard = { version = "3.7", default-features = false }
 # The macOS hook that keeps a `--screenshot` run from taking focus; same version eframe uses.
 winit = { version = "=0.30.13", default-features = false }
+# The icon and the version details of the Windows program (MIT).
+winresource = { version = "0.1.34", default-features = false }
 # Line differences in View Source (Apache-2.0).
 similar = { version = "3.3", default-features = false, features = ["std"] }
 

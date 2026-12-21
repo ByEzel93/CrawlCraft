@@ -42,6 +42,12 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --locked
+      - name: The Windows program has its icon and version
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --locked -p crawlcraft
+          scripts/check-windows-exe.ps1 target/debug/crawlcraft.exe
 
   deny:
     name: Dependencies (cargo-deny)

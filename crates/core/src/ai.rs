@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::ContentArea;
 use crate::extraction::Item;
-use crate::page::PageRecord;
+use crate::page::{ContentKind, PageRecord, PdfDetails};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Provider {
@@ -103,6 +103,37 @@ impl Kind {
     }
 }
 
+/// The type of URLs a prompt runs on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Content {
+    #[default]
+    Html,
+    Pdf,
+    Image,
+}
+
+impl Content {
+    pub const ALL: [Content; 3] = [Content::Html, Content::Pdf, Content::Image];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Content::Html => "HTML",
+            Content::Pdf => "PDF",
+            Content::Image => "Image",
+        }
+    }
+
+    /// Whether `r` is of this type.
+    pub fn is(self, r: &PageRecord) -> bool {
+        r.kind
+            == match self {
+                Content::Html => ContentKind::Html,
+                Content::Pdf => ContentKind::Pdf,
+                Content::Image => ContentKind::Image,
+            }
+    }
+}
+
 /// A part of a page that a prompt sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Target {
@@ -127,6 +158,11 @@ pub enum Target {
     ResponseTime,
     LastModified,
     CrawlDepth,
+    PdfText,
+    PdfAuthor,
+    PdfSubject,
+    /// The picture itself.
+    Image,
     /// What a custom extractor found, by its position.
     Extractor(u8),
     /// What a custom JavaScript snippet gave, by its position among the extractions.
@@ -145,8 +181,29 @@ impl Target {
         })
     }
 
-    /// Those every page has.
-    pub const FIXED: [Target; 21] = [
+    /// The type of URLs that has it; none when every type does.
+    fn content(self) -> Option<Content> {
+        Some(match self {
+            Target::PageText
+            | Target::Html
+            | Target::Title
+            | Target::Description
+            | Target::Keywords
+            | Target::H1
+            | Target::H2
+            | Target::Language
+            | Target::Canonical
+            | Target::WordCount
+            | Target::ReadingEase
+            | Target::Extractor(_) => Content::Html,
+            Target::PdfText | Target::PdfAuthor | Target::PdfSubject => Content::Pdf,
+            Target::Image => Content::Image,
+            _ => return None,
+        })
+    }
+
+    /// Those there always are.
+    pub const FIXED: [Target; 25] = [
         Target::PageText,
         Target::Html,
         Target::Title,
@@ -168,6 +225,10 @@ impl Target {
         Target::ResponseTime,
         Target::LastModified,
         Target::CrawlDepth,
+        Target::PdfText,
+        Target::PdfAuthor,
+        Target::PdfSubject,
+        Target::Image,
     ];
 
     /// Every one there is with so many extractors and JavaScript extractions set up.
@@ -199,6 +260,10 @@ impl Target {
             Target::ResponseTime => "Response Time",
             Target::LastModified => "Last Modified",
             Target::CrawlDepth => "Crawl Depth",
+            Target::PdfText => "PDF Content",
+            Target::PdfAuthor => "Author",
+            Target::PdfSubject => "Subject",
+            Target::Image => "Image",
             Target::Extractor(i) => return format!("Extractor {}", u16::from(i) + 1),
             Target::Snippet(i) => return format!("JavaScript {}", u16::from(i) + 1),
         }
@@ -211,13 +276,15 @@ impl Target {
         letters.split('_').filter(|w| !w.is_empty()).collect::<Vec<_>>().join("_")
     }
 
-    /// What `r` has of it; empty when it has none.
+    /// What `r` has of it; empty when it has none. A picture is in words only its address: it goes with the request on
+    /// its own.
     fn of(self, r: &PageRecord, settings: &Connection, area: &ContentArea) -> String {
         let cut = |text: String| match settings.limit_content {
             true => text.chars().skip(settings.content_start).take(settings.content_max).collect(),
             false => text,
         };
         let html = || r.html().unwrap_or_default();
+        let pdf = |part: fn(&PdfDetails) -> &String| r.pdf.as_deref().map(part).cloned().unwrap_or_default();
         if self.item().is_some_and(|i| !r.has(i)) {
             return String::new();
         }
@@ -230,7 +297,7 @@ impl Target {
             Target::H1 => r.h1.join("\n"),
             Target::H2 => r.h2.join("\n"),
             Target::Language => r.language.clone().unwrap_or_default(),
-            Target::Address => r.address.clone(),
+            Target::Address | Target::Image => r.address.clone(),
             Target::ContentType => r.content_type.clone(),
             Target::Indexability => r.indexability.label().into(),
             Target::IndexabilityStatus => r.indexability_status.clone(),
@@ -243,6 +310,9 @@ impl Target {
             Target::ResponseTime => format!("{:.3}", r.response_time_ms as f64 / 1000.0),
             Target::LastModified => r.last_modified.clone().unwrap_or_default(),
             Target::CrawlDepth => r.crawl_depth.to_string(),
+            Target::PdfText => cut(pdf(|d| &d.text)),
+            Target::PdfAuthor => pdf(|d| &d.author),
+            Target::PdfSubject => pdf(|d| &d.subject),
             Target::Extractor(i) => r.audit.extracted.get(usize::from(i)).map(|v| v.join("\n")).unwrap_or_default(),
             Target::Snippet(i) => r.audit.snippets.get(usize::from(i)).map(|s| s.values.join("\n")).unwrap_or_default(),
         }
@@ -274,6 +344,8 @@ pub struct Prompt {
     pub provider: Provider,
     pub kind: Kind,
     pub model: String,
+    /// The type of URLs it runs on.
+    pub content: Content,
     /// What to do with the content; for embeddings, a text written in front of it.
     pub text: String,
     /// Sent after the text. When `advanced`, the text names them in braces instead.
@@ -309,6 +381,7 @@ impl Prompt {
             provider,
             kind: Kind::Text,
             model: provider.model(Kind::Text).into(),
+            content: Content::Html,
             text: String::new(),
             targets: vec![Target::PageText],
             advanced: false,
@@ -334,7 +407,44 @@ impl Prompt {
         let kind = if provider.kinds().contains(&kind) { kind } else { Kind::Text };
         if (provider, kind) != (self.provider, self.kind) {
             (self.provider, self.kind, self.model) = (provider, kind, provider.model(kind).into());
+            self.settle();
         }
+    }
+
+    /// Runs it on another type of URLs, and sends what those have.
+    pub fn run_on(&mut self, content: Content) {
+        if content != self.content {
+            self.content = content;
+            self.settle();
+        }
+    }
+
+    /// Lets go of what can't be sent, for something that can.
+    fn settle(&mut self) {
+        let before = self.targets.len();
+        self.targets = self.targets.iter().copied().filter(|t| self.can_send(*t)).collect();
+        if self.targets.is_empty() && before > 0 {
+            let usual = [Target::PageText, Target::PdfText, Target::Image, Target::Address];
+            self.targets.extend(usual.into_iter().find(|t| self.can_send(*t)));
+        }
+    }
+
+    /// Whether the URLs it runs on can have `t`, and its model can take it. Embeddings are made of words only.
+    pub fn can_send(&self, t: Target) -> bool {
+        t.content().is_none_or(|c| c == self.content) && (t != Target::Image || self.kind != Kind::Embeddings)
+    }
+
+    /// Whether it sends `t`, chosen or named in the text.
+    fn sends(&self, t: Target) -> bool {
+        match self.names_targets() {
+            true => split(&self.text).any(|x| matches!(x, Part::Named(id) if by_id(id) == Some(t))),
+            false => self.targets.contains(&t),
+        }
+    }
+
+    /// Whether the picture itself goes with the request.
+    pub fn sends_image(&self) -> bool {
+        self.can_send(Target::Image) && self.sends(Target::Image)
     }
 
     /// Whether the text itself names what is sent of the page. Only words can do that.
@@ -342,7 +452,7 @@ impl Prompt {
         self.advanced && self.kind == Kind::Text
     }
 
-    /// What is sent about `r`, or why nothing is.
+    /// The words sent about `r`, or why nothing is.
     pub fn message(&self, r: &PageRecord, settings: &Connection, area: &ContentArea) -> Result<String, String> {
         let mut missing = Vec::new();
         let mut of = |t: Target| {
@@ -361,11 +471,13 @@ impl Prompt {
                 })
                 .collect()
         } else {
-            let content = match self.targets[..] {
+            let words: Vec<Target> = self.targets.iter().copied().filter(|t| *t != Target::Image).collect();
+            let content = match words[..] {
                 [one] => of(one),
-                _ => self.targets.iter().map(|t| format!("{}: {}", t.label(), of(*t))).collect::<Vec<_>>().join("\n\n"),
+                _ => words.iter().map(|t| format!("{}: {}", t.label(), of(*t))).collect::<Vec<_>>().join("\n\n"),
             };
             match self.kind {
+                Kind::Text if words.is_empty() => self.text.trim().to_string(),
                 Kind::Text => format!("{}\n\n{content}", self.text.trim()),
                 Kind::Embeddings => format!("{}{content}", self.text),
                 Kind::Moderation => content,
@@ -374,7 +486,7 @@ impl Prompt {
         if !missing.is_empty() && !settings.allow_missing {
             return Err(format!("{NO_CONTENT} {}", missing.join(", ")));
         }
-        if message.trim().is_empty() { Err(NOTHING.into()) } else { Ok(message) }
+        if message.trim().is_empty() && !self.sends_image() { Err(NOTHING.into()) } else { Ok(message) }
     }
 }
 
@@ -563,6 +675,7 @@ pub fn problem(c: &crate::CrawlConfig) -> Option<(usize, String)> {
     let known = Target::all(c.extractors.len(), snippets);
     list.iter().enumerate().find_map(|(i, p)| {
         let name = p.name.trim();
+        let known: Vec<Target> = known.iter().copied().filter(|t| p.can_send(*t)).collect();
         let named: Vec<&str> = split(&p.text).filter_map(|x| if let Part::Named(id) = x { Some(id) } else { None }).collect();
         let why = if name.is_empty() {
             "Enter a name".into()
@@ -580,6 +693,10 @@ pub fn problem(c: &crate::CrawlConfig) -> Option<(usize, String)> {
             format!("No part of a page has this name: {{{id}}}")
         } else if !p.names_targets() && (p.targets.is_empty() || p.targets.iter().any(|t| !known.contains(t))) {
             "Choose what to send of the page".into()
+        } else if p.sends(Target::PdfText) && !c.pdf.store {
+            "Turn on Store PDF in Configuration > Crawl > Extraction to send what PDFs say".into()
+        } else if (p.sends(Target::PdfAuthor) || p.sends(Target::PdfSubject)) && !c.pdf.properties {
+            "Turn on Extract PDF Properties in Configuration > Crawl > Extraction to send them".into()
         } else if !p.segment.is_empty() && !c.segments.iter().any(|s| s.name.trim() == p.segment) {
             "There is no segment of this name".into()
         } else if p.extra.iter().chain(p.query.extra.iter().filter(|_| p.kind == Kind::Embeddings)).any(|e| e.name.trim().is_empty() || e.json().is_none()) {
@@ -680,6 +797,36 @@ mod tests {
         assert_eq!(sent(&advanced, &c).expect("a message"), r#"Is "Shoes" good? Say {"ok": true} {or}"#);
         let prefix = Prompt { text: "query: ".into(), kind: Kind::Embeddings, targets: vec![Target::Title], ..simple };
         assert_eq!(sent(&prefix, &c).expect("a message"), "query: Shoes");
+    }
+
+    #[test]
+    fn a_prompt_sends_only_what_its_type_of_urls_has() {
+        let mut p = Prompt { targets: vec![Target::Title, Target::Address], text: "Say".into(), ..Prompt::default() };
+        p.run_on(Content::Pdf);
+        assert_eq!(p.targets, [Target::Address], "a PDF is no page, but has an address");
+        p.targets = vec![Target::PdfText];
+        p.run_on(Content::Image);
+        assert_eq!((&p.targets[..], p.sends_image()), (&[Target::Image][..], true));
+        assert_eq!(sent(&p, &Connection::default()).expect("a message"), "Say", "the picture goes beside the words");
+        let named = Prompt { text: "Is {image} fine?".into(), advanced: true, targets: Vec::new(), ..p.clone() };
+        assert!(named.sends_image());
+        p.set(Provider::OpenAi, Kind::Embeddings);
+        assert!(!p.sends_image() && !p.targets.is_empty(), "embeddings are made of words");
+    }
+
+    #[test]
+    fn what_a_pdf_says_is_sent_only_when_the_crawl_keeps_it() {
+        let mut p = Prompt { name: "a".into(), text: "Sum up".into(), ..Prompt::default() };
+        p.run_on(Content::Pdf);
+        let mut c = crate::CrawlConfig::default();
+        c.ai.prompts = vec![p.clone()];
+        c.pdf.store = false;
+        assert!(problem(&c).is_some_and(|(_, why)| why.contains("Store PDF")));
+        c.pdf.store = true;
+        assert_eq!(problem(&c), None);
+        let mut r = PageRecord::new("https://a.test/a.pdf".into(), true, 1);
+        r.pdf = Some(Box::new(PdfDetails { text: "A manual".into(), ..PdfDetails::default() }));
+        assert_eq!(p.message(&r, &Connection::default(), &ContentArea::default()).expect("a message"), "Sum up\n\nA manual");
     }
 
     #[test]

@@ -5,18 +5,28 @@ use crate::page::{LinkRecord, PageRecord};
 
 /// The pixels across and down; `None` for other formats, damaged files and an empty image.
 pub fn read(file: &[u8]) -> Option<(u32, u32)> {
-    let size = if file.starts_with(b"\x89PNG") {
-        (big(file, 16, 4)?, big(file, 20, 4)?)
-    } else if file.starts_with(b"GIF") {
-        (little(file, 6, 2)?, little(file, 8, 2)?)
-    } else if file.starts_with(&[0xff, 0xd8]) {
-        jpeg(file)?
-    } else if file.starts_with(b"RIFF") && file.get(8..12)? == b"WEBP" {
-        webp(file)?
-    } else {
-        return None;
+    let size = match media_type(file)? {
+        "image/png" => (big(file, 16, 4)?, big(file, 20, 4)?),
+        "image/gif" => (little(file, 6, 2)?, little(file, 8, 2)?),
+        "image/jpeg" => jpeg(file)?,
+        _ => webp(file)?,
     };
     (size.0 > 0 && size.1 > 0).then_some(size)
+}
+
+/// Which of the four formats a file is in, whatever its name or its server says.
+pub fn media_type(file: &[u8]) -> Option<&'static str> {
+    Some(if file.starts_with(b"\x89PNG") {
+        "image/png"
+    } else if file.starts_with(b"GIF") {
+        "image/gif"
+    } else if file.starts_with(&[0xff, 0xd8]) {
+        "image/jpeg"
+    } else if file.starts_with(b"RIFF") && file.get(8..12)? == b"WEBP" {
+        "image/webp"
+    } else {
+        return None;
+    })
 }
 
 fn big(file: &[u8], at: usize, bytes: usize) -> Option<u32> {

@@ -1615,13 +1615,20 @@ uses it; `--inspect-urls` adds URL Inspection.
 
 ## AI
 
-Configuration › API Access › AI and the AI tab: prompts a person writes run on each internal HTML page
-that answered 2xx, through OpenAI, Gemini, Anthropic or Ollama. The providers, kinds of model, parts of
+Configuration › API Access › AI and the AI tab: prompts a person writes run on each internal page, PDF or
+image that answered 2xx, through OpenAI, Gemini, Anthropic or Ollama. The providers, kinds of model, parts of
 a page, limits and their defaults follow the original (jar); the wording, names and requests are ours.
 
 - A prompt has a name (its column's heading, unique), a provider, a kind, a model, a text, what to send
   of the page, an optional segment and extra parameters that are added to the request as they are. At
   most 100.
+- A prompt runs on one type of URLs: HTML (default), PDF or Image (jar). A PDF gives its text, author and
+  subject, for which Store PDF or Extract PDF Properties must be on (jar; else the prompt is refused); an
+  image gives itself. The other facts (address, indexability, size and the like) every type has; titles,
+  headings, the words' numbers and extractors only pages do.
+- An image is fetched again from the site, with the crawl's settings, when its prompt runs, and sent as
+  Base64. Its format is read from the file; only PNG, JPEG, GIF and WebP go out (ours). Embeddings are made
+  of words only. Named in the text (`{image}`), its address stands there (ours).
 - Kinds: Text; Embeddings (the text is a prefix of the content); Moderation (OpenAI; the content alone,
   the answer names what was flagged).
 - What can be sent: the content area's text, HTML, titles, descriptions, headings, the page's facts, and
@@ -1654,7 +1661,7 @@ Keys are kept in memory only and sent in headers. They can come from `CRAWLCRAFT
 `CRAWLCRAFT_GEMINI_KEY` and `CRAWLCRAFT_ANTHROPIC_KEY`, but then go only to the provider's own server,
 so a profile that names another one doesn't get them.
 
-Not there yet: PDFs and images as content, and making images and speech.
+Not there yet: making images and speech.
 
 ## Custom JavaScript
 

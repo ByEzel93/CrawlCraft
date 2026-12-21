@@ -3,13 +3,15 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use crawlcraft_core::ai::{Answer, Connection, Kind, Prompt, Provider};
 use crawlcraft_core::config::ContentArea;
 use crawlcraft_core::json::Field;
-use crawlcraft_core::{CrawlConfig, PageRecord, segments};
+use crawlcraft_core::{CrawlConfig, PageRecord, image_size, segments};
 use serde_json::{Value, json};
 
 use crate::commands::Command;
@@ -54,9 +56,9 @@ impl Queues {
     }
 }
 
-/// Whether `p` is meant for `r`: a page that answered with success, in the prompt's segment.
+/// Whether `p` is meant for `r`: a URL of its type that answered with success, in the prompt's segment.
 fn suits(p: &Prompt, r: &PageRecord, config: &CrawlConfig) -> bool {
-    let page = r.internal && r.is_html() && (200..300).contains(&r.status_code);
+    let page = r.internal && p.content.is(r) && (200..300).contains(&r.status_code);
     let in_segment = || {
         let s = config.segments.iter().find(|s| s.name.trim() == p.segment);
         s.is_some_and(|s| segments::holds(s, r, &segments::basis(config), &config.thresholds) == Some(true))
@@ -108,6 +110,12 @@ fn to_ask(config: &CrawlConfig) -> Result<Vec<Provider>, String> {
     Ok(on)
 }
 
+/// A picture as requests hold it.
+struct Picture {
+    media_type: &'static str,
+    base64: String,
+}
+
 /// A connection to one provider.
 struct Asker {
     agent: Result<fetch::Client, String>,
@@ -119,6 +127,9 @@ struct Asker {
     area: ContentArea,
     /// Requests a minute, as set or as the answers allow.
     pace: AtomicU32,
+    /// How the crawl reaches the site, for its pictures; the connection is made for the first one.
+    site: CrawlConfig,
+    site_agent: OnceLock<Result<fetch::Client, String>>,
 }
 
 type Verdict = requests::Verdict<Answer, String>;
@@ -138,6 +149,8 @@ impl Asker {
             settings,
             prompts: config.ai.prompts_of(provider).cloned().collect(),
             area: config.content_area.cleaned(),
+            site: config.clone(),
+            site_agent: OnceLock::new(),
         }
     }
 
@@ -163,24 +176,54 @@ impl Asker {
         out
     }
 
+    /// Fetches the picture at `url` from the site: a crawl doesn't keep them.
+    fn picture(&self, url: &str) -> Result<Picture, String> {
+        let agent = self.site_agent.get_or_init(|| fetch::agent(&self.site)).as_ref().map_err(String::clone)?;
+        let (_, f) = crate::download::follow(agent, url, &self.site).map_err(|e| format!("The image couldn't be loaded: {e}"))?;
+        let media_type = image_size::media_type(&f.body)
+            .ok_or_else(|| format!("Only PNG, JPEG, GIF and WebP images can be sent: {}", header(&f, "content-type").unwrap_or("?")))?;
+        Ok(Picture { media_type, base64: STANDARD.encode(&f.body) })
+    }
+
+    /// Runs a prompt on `url`, with its picture when the prompt sends it.
+    fn send(&self, p: &Prompt, url: &str, message: &str) -> Verdict {
+        match p.sends_image().then(|| self.picture(url)).transpose() {
+            Ok(picture) => self.run(p, message, picture.as_ref()),
+            Err(why) => Verdict::Failed(why),
+        }
+    }
+
     /// Where a prompt goes, and the request's body.
-    fn request(&self, p: &Prompt, message: &str) -> (String, Value) {
+    fn request(&self, p: &Prompt, message: &str, picture: Option<&Picture>) -> (String, Value) {
         let model = p.model.trim();
         let system = Some(self.settings.system_prompt.trim()).filter(|s| !s.is_empty());
         let paths = &self.settings.paths;
+        // The words and the picture, as OpenAI takes them; the words alone stay a plain text.
+        let openai = || match picture {
+            Some(x) => {
+                let shown = json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", x.media_type, x.base64)}});
+                with_words(json!({"type": "text", "text": message}), message, shown)
+            }
+            None => message.into(),
+        };
         let (url, mut body, extras) = match (self.provider, p.kind) {
             (Provider::OpenAi, Kind::Embeddings) => {
                 (self.url("v1/embeddings", &paths.embeddings), json!({"model": model, "input": message, "encoding_format": "float"}), "")
             }
-            (Provider::OpenAi, Kind::Moderation) => (self.url("v1/moderations", &paths.moderation), json!({"model": model, "input": message}), ""),
+            (Provider::OpenAi, Kind::Moderation) => (self.url("v1/moderations", &paths.moderation), json!({"model": model, "input": openai()}), ""),
             (Provider::OpenAi, Kind::Text) => {
-                let said = |role: &str, text: &str| json!({"role": role, "content": text});
-                let messages: Vec<Value> = system.map(|s| said("system", s)).into_iter().chain([said("user", message)]).collect();
+                let said = |role: &str, content: Value| json!({"role": role, "content": content});
+                let messages: Vec<Value> = system.map(|s| said("system", s.into())).into_iter().chain([said("user", openai())]).collect();
                 (self.url("v1/chat/completions", &paths.text), json!({"model": model, "messages": messages}), "")
             }
             (Provider::Gemini, kind) => {
                 let named = if model.contains('/') { model.to_string() } else { format!("models/{model}") };
-                let content = json!({"parts": [{"text": message}]});
+                let words = json!({"text": message});
+                let parts = match picture {
+                    Some(x) => with_words(words, message, json!({"inline_data": {"mime_type": x.media_type, "data": x.base64}})),
+                    None => json!([words]),
+                };
+                let content = json!({"parts": parts});
                 if kind == Kind::Embeddings {
                     (self.url(&format!("{named}:embedContent"), ""), json!({"model": named, "content": content}), "")
                 } else {
@@ -192,7 +235,14 @@ impl Asker {
                 }
             }
             (Provider::Anthropic, _) => {
-                let mut body = json!({"model": model, "max_tokens": self.settings.max_tokens, "messages": [{"role": "user", "content": message}]});
+                let content = match picture {
+                    Some(x) => {
+                        let shown = json!({"type": "image", "source": {"type": "base64", "media_type": x.media_type, "data": x.base64}});
+                        with_words(json!({"type": "text", "text": message}), message, shown)
+                    }
+                    None => message.into(),
+                };
+                let mut body = json!({"model": model, "max_tokens": self.settings.max_tokens, "messages": [{"role": "user", "content": content}]});
                 if let Some(s) = system {
                     set(&mut body, "system", s.into());
                 }
@@ -201,6 +251,9 @@ impl Asker {
             (Provider::Ollama, Kind::Embeddings) => (self.url("api/embeddings", &paths.embeddings), json!({"model": model, "prompt": message}), "options"),
             (Provider::Ollama, _) => {
                 let mut body = json!({"model": model, "prompt": message, "stream": false});
+                if let Some(x) = picture {
+                    set(&mut body, "images", json!([x.base64]));
+                }
                 if let Some(s) = system {
                     set(&mut body, "system", s.into());
                 }
@@ -217,8 +270,8 @@ impl Asker {
         (url, body)
     }
 
-    fn run(&self, p: &Prompt, message: &str) -> Verdict {
-        let (url, body) = self.request(p, message);
+    fn run(&self, p: &Prompt, message: &str, picture: Option<&Picture>) -> Verdict {
+        let (url, body) = self.request(p, message, picture);
         let agent = match &self.agent {
             Ok(agent) => agent,
             Err(why) => return Verdict::Halt(why.clone()),
@@ -286,7 +339,7 @@ impl Api for Asker {
         let Some(page) = page else { return Verdict::Failed("The page was removed".into()) };
         let Some(p) = self.prompts.iter().find(|p| p.name == *name) else { return Verdict::Failed("The prompt was removed".into()) };
         match p.message(&page, &self.settings, &self.area) {
-            Ok(message) => self.run(p, &message),
+            Ok(message) => self.send(p, url, &message),
             Err(why) => Verdict::Failed(why),
         }
     }
@@ -338,6 +391,11 @@ fn verdict(f: &Fetched, provider: Provider, kind: Kind) -> Verdict {
         (says, _) if f.status >= 500 => Verdict::Later(says, Duration::ZERO),
         (says, _) => Verdict::Failed(says),
     }
+}
+
+/// A picture, and the words that go with it, if there are any.
+fn with_words(words: Value, message: &str, picture: Value) -> Value {
+    if message.trim().is_empty() { json!([picture]) } else { json!([picture, words]) }
 }
 
 /// Sets a key of a request body. A body that is not an object is left as it is.
@@ -438,8 +496,10 @@ pub fn models(config: &CrawlConfig, p: Provider) -> Result<Vec<String>, String> 
 /// What trying a prompt on one page came to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Trial {
-    /// What was sent.
+    /// The words that were sent.
     pub sent: String,
+    /// Whether the picture went with them.
+    pub with_image: bool,
     pub answer: Answer,
 }
 
@@ -462,12 +522,15 @@ pub fn try_prompt(config: &CrawlConfig, prompt: &Prompt, url: &str) -> Result<Tr
     if !(200..300).contains(&page.status_code) {
         return Err(format!("The page didn't load: {} {}", page.status_code, page.status));
     }
+    if !prompt.content.is(&page) {
+        return Err(format!("The prompt runs on another type of URLs: {}", prompt.content.label()));
+    }
     let sent = prompt.message(&page, &asker.settings, &asker.area)?;
-    let answer = match asker.run(prompt, &sent) {
+    let answer = match asker.send(prompt, &page.address, &sent) {
         Verdict::Done(a) => a,
         Verdict::Failed(why) | Verdict::Later(why, _) | Verdict::Halt(why) => Answer::Failed(why),
     };
-    Ok(Trial { sent, answer })
+    Ok(Trial { sent, with_image: prompt.sends_image(), answer })
 }
 
 /// The numbers of a search term, made the way the prompt's pages were. Blocks until they're here.
@@ -476,7 +539,7 @@ pub(crate) fn embed_term(config: &CrawlConfig, prompt: &str, term: &str) -> Resu
     let (prompt, text) = prompt.ok_or("Choose an embedding prompt")?.for_term(term);
     let asker = Asker::new(config, prompt.provider);
     asker.ready()?;
-    match asker.run(&prompt, &text) {
+    match asker.run(&prompt, &text, None) {
         Verdict::Done(Answer::Embedding(numbers)) => Ok(numbers),
         Verdict::Done(Answer::Failed(why)) | Verdict::Failed(why) | Verdict::Later(why, _) | Verdict::Halt(why) => Err(why),
         Verdict::Done(Answer::Text(_)) => Err("The answer holds no embedding".into()),
@@ -564,7 +627,7 @@ mod tests {
         let body = |p: Provider, kind: Kind| {
             let mut prompt = Prompt { extra: extra.clone(), ..Prompt::default() };
             prompt.set(p, kind);
-            Asker::new(&c, p).request(&prompt, "Hi")
+            Asker::new(&c, p).request(&prompt, "Hi", None)
         };
         let (url, v) = body(Provider::OpenAi, Kind::Text);
         assert_eq!(url, "https://api.openai.com/v1/chat/completions");
@@ -578,6 +641,28 @@ mod tests {
         let (url, v) = body(Provider::Ollama, Kind::Embeddings);
         assert_eq!(url, "http://localhost:11434/api/embeddings");
         assert_eq!((&v["prompt"], &v["options"]["top_k"]), (&json!("Hi"), &json!(3)));
+    }
+
+    #[test]
+    fn a_picture_goes_to_each_provider_the_way_it_takes_them() {
+        let c = CrawlConfig::default();
+        let picture = Picture { media_type: "image/png", base64: "QUJD".into() };
+        let body = |p: Provider, kind: Kind, words: &str| {
+            let mut prompt = Prompt::default();
+            prompt.set(p, kind);
+            Asker::new(&c, p).request(&prompt, words, Some(&picture)).1
+        };
+        let v = body(Provider::OpenAi, Kind::Text, "Hi");
+        let content = &v["messages"][0]["content"];
+        assert_eq!((&content[0]["image_url"]["url"], &content[1]["text"]), (&json!("data:image/png;base64,QUJD"), &json!("Hi")));
+        let v = body(Provider::OpenAi, Kind::Moderation, "");
+        assert_eq!(v["input"].as_array().map(Vec::len), Some(1), "no empty words beside the picture");
+        let v = body(Provider::Gemini, Kind::Text, "Hi");
+        assert_eq!(v["contents"][0]["parts"][0]["inline_data"], json!({"mime_type": "image/png", "data": "QUJD"}));
+        let v = body(Provider::Anthropic, Kind::Text, "Hi");
+        assert_eq!(v["messages"][0]["content"][0]["source"], json!({"type": "base64", "media_type": "image/png", "data": "QUJD"}));
+        let v = body(Provider::Ollama, Kind::Text, "Hi");
+        assert_eq!((&v["images"], &v["prompt"]), (&json!(["QUJD"]), &json!("Hi")));
     }
 
     #[test]

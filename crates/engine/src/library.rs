@@ -407,7 +407,7 @@ pub fn delete(dir: &Path, id: &str) -> Result<(), String> {
     change_index(dir, |index| remove(dir, index, id))
 }
 
-/// Takes crawl `id` out of the index and deletes its file.
+/// Takes crawl `id` out of the index and deletes its file and its marker.
 fn remove(dir: &Path, index: &mut Index, id: &str) -> Result<(), String> {
     let path = file(dir, id);
     if index.remove(id).is_none() && !path.exists() {
@@ -415,7 +415,11 @@ fn remove(dir: &Path, index: &mut Index, id: &str) -> Result<(), String> {
     }
     match std::fs::remove_file(&path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Couldn't delete {}: {e}", path.display())),
-        _ => Ok(()),
+        _ => {
+            // An empty file nothing reads: one left behind does no harm.
+            let _ = std::fs::remove_file(open_marker(dir, id));
+            Ok(())
+        }
     }
 }
 
@@ -499,7 +503,7 @@ mod tests {
 
     #[test]
     fn retention_leaves_a_crawl_another_window_shows() {
-        let dir = std::env::temp_dir().join(format!("crawlcraft-library-{}", new_id()));
+        let dir = std::env::temp_dir().join(format!("crawlcraft-library-shown-{}", new_id()));
         std::fs::create_dir_all(&dir).expect("dir");
         let mut index = Index::new();
         for id in ["shown", "idle"] {
@@ -513,6 +517,7 @@ mod tests {
         assert!(file(&dir, "shown").exists() && !file(&dir, "idle").exists());
         drop(hold);
         assert_eq!(purge(&dir, 30, None, now), Ok(1), "once nobody shows it, it goes");
+        assert!(!open_marker(&dir, "shown").exists() && !open_marker(&dir, "idle").exists(), "a deleted crawl leaves no marker");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

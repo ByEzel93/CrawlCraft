@@ -74,6 +74,11 @@ impl Paths {
         path
     }
 
+    /// Every path given.
+    pub fn all(&self) -> impl Iterator<Item = &Path> {
+        self.given.values().map(PathBuf::as_path)
+    }
+
     /// The path `owner` was given, if it was.
     pub fn of(&self, owner: &str) -> Option<&Path> {
         self.given.get(owner).map(PathBuf::as_path)

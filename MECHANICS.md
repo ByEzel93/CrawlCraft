@@ -1070,6 +1070,9 @@ when a Retry-After is over two minutes (on).
   query becomes a short hash in the name (`list_q1a2b3c4d.html`). Every part keeps only letters,
   digits and `.-_`, `.` and `..` parts are dropped, and Windows device names get a `_` in front
   (`_CON.html`). Links in the saved pages aren't rewritten.
+- Bulk Export › Web › Archived Website copies what was saved of the crawl to a new folder: the WARC file, or every file
+  of the URL archive (jar). Ours: a crawl opened from a file can be exported too, as long as its archive folder is
+  still there; only this crawl's files are copied, as several crawls can share the folder.
 - Our choice: two URLs that come to one name (`/about` and `/about.html`, `/a+b` and `/a_b`, names cut
   at 120 characters, `/About` and `/about`, compared without case for macOS and Windows) don't share a
   file. The crawl remembers which URL each saved path belongs to: the first keeps the plain name, a later
@@ -1142,7 +1145,7 @@ when a Retry-After is over two minutes (on).
   - Accessibility exports have a row for each element that breaks a rule, with its place and how to correct it (jar).
     Places are kept for some elements only; Elements Not Listed says how many more there are (ours).
   - Every row of a tab can be exported too (Bulk Export › Tabs).
-- Not yet: the archived website and AI.
+- Not yet: AI.
 
 ## Multi-Export
 

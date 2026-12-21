@@ -46,6 +46,8 @@ pub enum Bulk {
     ImagesWithoutAlt,
     PathType(PathType),
     Pages(PageFile),
+    /// What Archive Website saved of the crawl.
+    ArchivedSite,
     RequestHeaders,
     ResponseHeaders,
     Cookies,
@@ -260,6 +262,7 @@ impl Bulk {
                 PageFile::PdfText => "web.pdf_content",
             }
             .into(),
+            Bulk::ArchivedSite => "web.archived_site".into(),
             Bulk::RequestHeaders => "web.request_headers".into(),
             Bulk::ResponseHeaders => "web.response_headers".into(),
             Bulk::Cookies => "web.cookies".into(),
@@ -300,6 +303,7 @@ impl Bulk {
             Bulk::Pages(PageFile::Screenshot) => plain("Screenshots"),
             Bulk::Pages(PageFile::Pdf) => plain("All PDF Documents"),
             Bulk::Pages(PageFile::PdfText) => plain("All PDF Content"),
+            Bulk::ArchivedSite => plain("Archived Website"),
             Bulk::RequestHeaders => plain("All HTTP Request Headers"),
             Bulk::ResponseHeaders => plain("All HTTP Response Headers"),
             Bulk::Cookies => plain("All Cookies"),
@@ -323,7 +327,7 @@ impl Bulk {
 
     /// It writes a folder of files, not one CSV file.
     pub fn is_folder(self) -> bool {
-        matches!(self, Bulk::Pages(_) | Bulk::Issues(_))
+        matches!(self, Bulk::Pages(_) | Bulk::Issues(_) | Bulk::ArchivedSite)
     }
 
     /// It's made of what Google's URL Inspection answered.
@@ -643,7 +647,7 @@ fn near_duplicates(c: &Crawl<'_>) -> Table {
 }
 
 /// Makes the folder. Unless `replace`, only a new one or an empty one will do: nothing is overwritten.
-fn new_folder(path: &Path, replace: bool) -> Result<(), String> {
+pub(crate) fn new_folder(path: &Path, replace: bool) -> Result<(), String> {
     let failed = |e: std::io::Error| format!("Couldn't write {}: {e}", path.display());
     std::fs::create_dir_all(path).map_err(failed)?;
     if !replace && std::fs::read_dir(path).map_err(failed)?.next().is_some() {
@@ -808,6 +812,7 @@ pub fn menu(searches: usize, extractors: usize) -> Vec<Node> {
             "Web",
             vec![
                 one(Bulk::Pages(PageFile::Screenshot)),
+                one(Bulk::ArchivedSite),
                 one(Bulk::Pages(PageFile::Source)),
                 one(Bulk::Pages(PageFile::Text)),
                 one(Bulk::Pages(PageFile::Markdown)),

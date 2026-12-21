@@ -64,6 +64,9 @@ struct SavedCrawl {
     /// URLs found and not crawled (absent in older files).
     #[serde(default)]
     uncrawled: Option<usize>,
+    /// The names of its WARC files in the archive folder (absent in older files).
+    #[serde(default)]
+    warc_names: Vec<String>,
 }
 
 fn every_step() -> Option<BTreeSet<Step>> {
@@ -121,6 +124,7 @@ impl Session {
                 searches: s.data.elsewhere(&s.data.searches),
                 analysed: s.analysed.clone(),
                 uncrawled,
+                warc_names: s.warc_names.clone(),
             }
         };
         let n = saved.records.len();
@@ -177,6 +181,7 @@ impl Session {
         s.seen = seen;
         s.analysed = saved.analysed;
         s.uncrawled = saved.uncrawled;
+        s.warc_names = saved.warc_names;
         let generation = s.data.generation + 1;
         let index: HashMap<String, usize> = saved.records.iter().enumerate().map(|(i, r)| (r.address.clone(), i)).collect();
         let n = saved.records.len();

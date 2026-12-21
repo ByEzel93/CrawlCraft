@@ -521,18 +521,7 @@ pub(crate) fn report_picks() -> Vec<Pick> {
 fn export_entry(node: bulk::Node, names: &[Vec<String>; 2]) -> Entry {
     match node {
         bulk::Node::One(b) => Entry::Action(export_label(b, names), MenuAction::BulkExport(b), None),
-        bulk::Node::Group(label, nodes) => {
-            let mut entries: Vec<Entry> = nodes.into_iter().map(|n| export_entry(n, names)).collect();
-            // The exports of a group that this version can't make yet, each at its place.
-            let missing: &[(usize, &str)] = match label {
-                "Web" => &[(1, "Archived Website")],
-                _ => &[],
-            };
-            for (at, name) in missing {
-                entries.insert((*at).min(entries.len()), off(name));
-            }
-            sub(label, entries)
-        }
+        bulk::Node::Group(label, nodes) => sub(label, nodes.into_iter().map(|n| export_entry(n, names)).collect()),
     }
 }
 

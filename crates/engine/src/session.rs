@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher as _, RandomState};
 use std::io::Read as _;
 use std::io::Write as _;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
@@ -242,6 +243,8 @@ pub(crate) struct Shared {
     markdown_paths: crawlcraft_core::archive::Paths,
     /// The crawl's WARC file, once something was written. It has a lock of its own, so writing doesn't hold up the crawl.
     warc: Arc<Mutex<Option<Warc>>>,
+    /// The WARC files of this crawl, by name: one more each time it went on after it was opened from a file.
+    pub(crate) warc_names: Vec<String>,
     /// The cookies kept and sent back (Cookie Storage).
     cookies: crawlcraft_core::cookies::Jar,
     pub(crate) started: Option<Instant>,
@@ -328,6 +331,7 @@ impl Shared {
             save_error: None,
             archive_paths: Default::default(),
             warc: Default::default(),
+            warc_names: Vec::new(),
             markdown_paths: Default::default(),
             cookies: crawlcraft_core::cookies::Jar::default(),
             started: None,
@@ -786,6 +790,48 @@ impl Session {
         let opens = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
         let file = std::path::Path::new(&r.archive_folder).join(path);
         (opens && file.is_file()).then_some(file)
+    }
+
+    /// Copies what Archive Website saved of this crawl to `folder`; returns how many files. `replace` lets it write
+    /// into a folder that holds files.
+    pub(crate) fn write_archive(&self, folder: &std::path::Path, replace: bool) -> Result<usize, String> {
+        let (from, warc, files) = {
+            let s = self.lock();
+            let r = &s.config.render;
+            if !r.archive || r.archive_folder.trim().is_empty() {
+                return Err("This export needs Archive Website: switch it on in Configuration › Spider › Rendering before the crawl".into());
+            }
+            let files: Vec<PathBuf> = if r.archive_format == ArchiveFormat::Warc {
+                s.warc_names.iter().filter(|n| crate::warc::is_name(n)).map(PathBuf::from).collect()
+            } else {
+                // A crawl opened from a file doesn't have the paths it was saved under: they are given again in the same order.
+                let mut paths = s.archive_paths.clone();
+                for r in s.data.records.iter().filter(|r| r.status_code / 100 == 2) {
+                    if let Ok(url) = Url::parse(&r.address) {
+                        paths.claim(url.as_str(), crawlcraft_core::archive::path_for(&url, r.is_html()));
+                    }
+                }
+                paths.all().map(PathBuf::from).collect()
+            };
+            (PathBuf::from(&r.archive_folder), s.warc.clone(), files)
+        };
+        // Held, so that nothing is added to a file that is being copied.
+        let _writing = lock(&warc);
+        let files: Vec<PathBuf> = files.into_iter().filter(|f| from.join(f).is_file()).collect();
+        if files.is_empty() {
+            return Err(format!("The archive folder {} has nothing of this crawl", from.display()));
+        }
+        crate::bulk::new_folder(folder, replace)?;
+        // A file copied over itself would be emptied.
+        if folder.canonicalize().ok() == from.canonicalize().ok() {
+            return Err(format!("{} is the archive itself: choose another folder", folder.display()));
+        }
+        for file in &files {
+            let to = folder.join(file);
+            let copied = to.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::copy(from.join(file), &to));
+            copied.map_err(|e| format!("Couldn't write {}: {e}", to.display()))?;
+        }
+        Ok(files.len())
     }
 
     /// Archive Website and Markdown: how many files couldn't be saved in this crawl, and the first
@@ -2319,7 +2365,9 @@ fn archive_exchange(shared: &Mutex<Shared>, config: &CrawlConfig, url: &Url, f: 
         let warc = lock(shared).warc.clone();
         let mut warc = lock(&warc);
         if warc.is_none() {
-            *warc = Some(Warc::create(std::path::Path::new(&r.archive_folder), now).map_err(|e| e.to_string())?);
+            let new = Warc::create(std::path::Path::new(&r.archive_folder), now).map_err(|e| e.to_string())?;
+            lock(shared).warc_names.push(new.name.clone());
+            *warc = Some(new);
         }
         warc.as_mut().map_or(Ok(()), |w| w.write(url, f, now)).map_err(|e| e.to_string())
     });

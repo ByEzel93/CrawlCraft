@@ -537,6 +537,9 @@ impl Session {
 
     /// Writes a bulk export; returns how many rows or files. `replace` lets it write into a folder that holds files.
     pub(crate) fn write_bulk(&mut self, bulk: crate::bulk::Bulk, to: Dest<'_>, replace: bool) -> Result<usize, String> {
+        if bulk == crate::bulk::Bulk::ArchivedSite {
+            return self.write_archive(to.path, replace);
+        }
         let config = self.config();
         // As with a report, an inlink can come from another segment.
         let (analysis, counts) = self.whole();

@@ -2127,6 +2127,50 @@ fn the_language_versions_of_a_sitemap_belong_to_the_pages_it_lists() {
 }
 
 #[test]
+fn a_stop_does_not_wait_for_answers_under_way() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("address"));
+    let (asked, asks) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut open = Vec::new();
+        for stream in listener.incoming().flatten() {
+            let mut first = String::new();
+            let _ = std::io::BufReader::new(&stream).read_line(&mut first);
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let answer = match path.as_str() {
+                "/robots.txt" => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                // Its body never comes to an end.
+                "/half" => "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 900\r\n\r\n<html>",
+                "/good" => "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 6\r\nConnection: close\r\n\r\n<html>",
+                // No answer at all.
+                _ => "",
+            };
+            let _ = (&stream).write_all(answer.as_bytes());
+            if matches!(path.as_str(), "/robots.txt" | "/good") {
+                continue;
+            }
+            open.push(stream);
+            let _ = asked.send(path);
+        }
+    });
+    let mut s = Session::default();
+    s.dispatch(Command::StartList(format!("{base}/silent\n{base}/half\nhttp://10.255.255.1/"))).expect("start");
+    for _ in 0..2 {
+        asks.recv_timeout(CRAWL_LIMIT).expect("both were asked");
+    }
+    let before = std::time::Instant::now();
+    s.stop();
+    let took = before.elapsed();
+    assert!(took < std::time::Duration::from_secs(3), "the stop took {took:?}");
+    assert_eq!(s.state(), crawlcraft_engine::SpiderState::Idle);
+    assert!(s.with_data(|d| !d.records.iter().any(|r| r.address.starts_with(&base))), "what was cut off isn't a result");
+    // The site isn't held against its cut-off answers.
+    s.dispatch(Command::StartList(format!("{base}/good"))).expect("again");
+    s.wait(|_| {});
+    assert_eq!(s.with_data(|d| d.records.iter().map(|r| (r.address.clone(), r.status_code)).collect::<Vec<_>>()), [(format!("{base}/good"), 200)]);
+}
+
+#[test]
 fn repeated_x_robots_tag_and_refresh_lines_are_all_read() {
     let base = serve_headers("<html><body><a href=\"/refresh\">page</a></body></html>", |path| match path {
         // The origin sends one line of each, and a CDN adds a second.

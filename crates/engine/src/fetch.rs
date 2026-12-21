@@ -1,6 +1,9 @@
 //! One HTTP request: redirects are not followed (they're recorded and queued), error statuses are
 //! answers, not failures.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 use crate::wire::Wire;
@@ -54,8 +57,81 @@ impl From<Failure> for String {
 /// Makes requests, one at a time, and knows what their answers looked like on the wire.
 #[derive(Debug)]
 pub struct Client {
+    line: Line,
+    helper: Option<Helper>,
+}
+
+/// What requests go through.
+#[derive(Clone, Debug)]
+struct Line {
     agent: ureq::Agent,
     wire: Wire,
+}
+
+/// One request.
+struct Ask {
+    url: String,
+    /// What to POST; without it, it's a GET.
+    body: Option<String>,
+    headers: Vec<(String, String)>,
+    limit: u64,
+}
+
+/// A thread that makes the requests of a client which must be able to walk away from them. An address being looked up or
+/// connected to can't be interrupted, so the thread is left to run into its time limit alone.
+#[derive(Debug)]
+struct Helper {
+    /// Each request with where its answer goes.
+    asks: Sender<(Ask, Sender<Result<Fetched, Failure>>)>,
+    over: Arc<AtomicBool>,
+}
+
+/// How long it may take to see that a request isn't wanted any more.
+const GLANCE: Duration = Duration::from_millis(50);
+
+impl Helper {
+    fn new(line: Line, over: Arc<AtomicBool>) -> Helper {
+        let (asks, asked) = channel::<(Ask, Sender<_>)>();
+        std::thread::spawn(move || {
+            for (ask, answer) in asked {
+                let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| line.send(&ask)));
+                // Nobody waits for it any more after a stop.
+                let _ = answer.send(got.unwrap_or_else(|_| Err(broken("Internal Error"))));
+            }
+        });
+        Helper { asks, over }
+    }
+
+    fn send(&self, line: &Line, ask: Ask) -> Result<Fetched, Failure> {
+        let stopped = || Err(Failure { kind: FailKind::Dropped, reason: "Stopped".into() });
+        let (tell, answer) = channel();
+        if self.over.load(Ordering::Relaxed) || self.asks.send((ask, tell)).is_err() {
+            return stopped();
+        }
+        loop {
+            match answer.recv_timeout(GLANCE) {
+                Ok(got) => return got,
+                Err(RecvTimeoutError::Timeout) if self.over.load(Ordering::Relaxed) => {
+                    // What is being read or written ends at once.
+                    line.agent.clone().shutdown();
+                    return stopped();
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Err(broken("Internal Error")),
+            }
+        }
+    }
+}
+
+fn broken(why: &str) -> Failure {
+    Failure { kind: FailKind::Other, reason: why.into() }
+}
+
+/// A client as [`agent`] makes it, whose requests end soon after `over` is set. It makes none after that.
+pub fn agent_until(config: &CrawlConfig, over: Arc<AtomicBool>) -> Result<Client, String> {
+    let client = agent(config)?;
+    let helper = Helper::new(client.line.clone(), over);
+    Ok(Client { helper: Some(helper), ..client })
 }
 
 pub fn agent(config: &CrawlConfig) -> Result<Client, String> {
@@ -73,7 +149,8 @@ pub fn agent(config: &CrawlConfig) -> Result<Client, String> {
     builder = builder.tls_config(ureq::tls::TlsConfig::builder().root_certs(crate::certs::roots(&sys.trusted_certs)).build());
     let wire = Wire::default();
     let connector = DefaultConnector::default().chain(wire.clone());
-    Ok(Client { agent: ureq::Agent::with_parts(builder.build(), connector, DefaultResolver::default()), wire })
+    let agent = ureq::Agent::with_parts(builder.build(), connector, DefaultResolver::default());
+    Ok(Client { line: Line { agent, wire }, helper: None })
 }
 
 /// The proxy for the Settings' address. The Settings dialog refuses an address that doesn't make one,
@@ -88,14 +165,12 @@ fn proxy(p: &crawlcraft_core::ProxySettings) -> Result<ureq::Proxy, String> {
 
 /// GETs `url`. `Err` carries the reason there was no response (shown as the Status).
 pub fn get(client: &Client, url: &str, limit: u64, headers: &[(String, String)]) -> Result<Fetched, Failure> {
-    let req = with(client.agent.get(url), headers);
-    send(client, limit, || req.call())
+    client.send(Ask { url: url.into(), body: None, headers: headers.to_vec(), limit })
 }
 
 /// POSTs `body` to `url`, as [`get`] GETs.
 pub fn post(client: &Client, url: &str, limit: u64, headers: &[(String, String)], body: &str) -> Result<Fetched, Failure> {
-    let req = with(client.agent.post(url), headers);
-    send(client, limit, || req.send(body))
+    client.send(Ask { url: url.into(), body: Some(body.into()), headers: headers.to_vec(), limit })
 }
 
 fn with<B>(mut req: ureq::RequestBuilder<B>, headers: &[(String, String)]) -> ureq::RequestBuilder<B> {
@@ -105,16 +180,35 @@ fn with<B>(mut req: ureq::RequestBuilder<B>, headers: &[(String, String)]) -> ur
     req
 }
 
-fn send(client: &Client, limit: u64, go: impl FnOnce() -> Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Fetched, Failure> {
+impl Client {
+    fn send(&self, ask: Ask) -> Result<Fetched, Failure> {
+        match &self.helper {
+            Some(h) => h.send(&self.line, ask),
+            None => self.line.send(&ask),
+        }
+    }
+}
+
+impl Line {
+    fn send(&self, ask: &Ask) -> Result<Fetched, Failure> {
+        let (agent, url) = (&self.agent, ask.url.as_str());
+        match &ask.body {
+            Some(body) => read(&self.wire, ask.limit, || with(agent.post(url), &ask.headers).send(body)),
+            None => read(&self.wire, ask.limit, || with(agent.get(url), &ask.headers).call()),
+        }
+    }
+}
+
+fn read(wire: &Wire, limit: u64, go: impl FnOnce() -> Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Fetched, Failure> {
     let started = Instant::now();
-    client.wire.reset();
+    wire.reset();
     let mut resp = go().map_err(|e| Failure { kind: kind(&e, started.elapsed()), reason: describe(e) })?;
     let status = resp.status();
     let reason = status.canonical_reason().unwrap_or("").to_string();
     let mut headers: Vec<(String, String)> = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
     for name in ["content-encoding", "content-length"] {
         if !headers.iter().any(|(k, _)| k == name)
-            && let Some(v) = client.wire.header(name)
+            && let Some(v) = wire.header(name)
         {
             headers.push((name.into(), v));
         }
@@ -129,12 +223,12 @@ fn send(client: &Client, limit: u64, go: impl FnOnce() -> Result<ureq::http::Res
         }
     };
     // A chunked body's count includes the few bytes that frame each chunk.
-    let transferred = client.wire.body_bytes();
+    let transferred = wire.body_bytes();
     Ok(Fetched {
         status: status.as_u16(),
         reason,
         headers,
-        asked: client.wire.asked(),
+        asked: wire.asked(),
         body,
         body_error,
         too_large,

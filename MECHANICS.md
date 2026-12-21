@@ -634,6 +634,7 @@ and writes one CSV per supported tab, then prints the issues.
       only until the app quits. The language keeps its own file; choosing System deletes it.
   - Scheduling is the only File item that is disabled. Saved crawls (Crawls…, Close, Rename, Delete, Import, Export) are enabled.
   - Start, Pause, Stop and Clear are no longer in File (the original has them only on the toolbar).
+  - Stop doesn't wait for the answers under way: they are cut off, and those URLs count as not crawled.
   - The old Scope menu is gone: Crawl Outside of Start Folder on the Crawl page sets it.
   - What can be picked when (jar): exports, reports, Crawl Analysis and Close need a crawl that stands still; New, Crawls,
     Rename, Delete and the sitemaps wait until a running one pauses; modes, imports, recent crawls and loading a

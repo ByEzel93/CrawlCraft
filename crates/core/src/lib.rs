@@ -40,6 +40,7 @@ pub mod extraction;
 pub mod flatten;
 pub mod google;
 pub mod html;
+pub mod image_size;
 pub mod issue;
 pub mod json;
 pub mod link_header;

@@ -71,7 +71,7 @@ impl Step {
             Step::Analytics => "Finds visited pages no page links to.",
             Step::SearchConsole => "Finds pages in Google's results that no page links to.",
             Step::Amp => "Finds AMP pages that fail, or that their main page doesn't name.",
-            Step::Social => "Finds Open Graph and X Card images that fail or are too large.",
+            Step::Social => "Finds Open Graph and X Card images that fail, are too large, or have the wrong format or size.",
         }
     }
 
@@ -89,7 +89,8 @@ impl Step {
             (TabId::Analytics, F::OrphanUrls) => Step::Analytics,
             (TabId::SearchConsole, F::OrphanUrls) => Step::SearchConsole,
             (TabId::Amp, F::AmpNonOk | F::AmpMissingReturn) => Step::Amp,
-            (TabId::Social, F::NonOkOgImage | F::OgImageOver5Mb | F::NonOkXImage | F::XImageOver5Mb) => Step::Social,
+            (TabId::Social, F::NonOkOgImage | F::InvalidOgImage | F::OgImageOver5Mb | F::OgImageWrongSize) => Step::Social,
+            (TabId::Social, F::NonOkXImage | F::InvalidXImage | F::XImageOver5Mb | F::XImageWrongSize) => Step::Social,
             _ => return None,
         })
     }

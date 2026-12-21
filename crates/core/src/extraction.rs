@@ -223,7 +223,9 @@ impl PageRecord {
                 let a = &mut self.audit;
                 a.og.clear();
                 a.x_cards.clear();
-                (a.og_image_url, a.x_image_url) = (None, None);
+                a.og_images.clear();
+                a.x_images.clear();
+                self.image_size = None;
             }
             Item::Accessibility => {
                 let a = &mut self.audit;

@@ -34,6 +34,10 @@ pub struct State {
     /// The prompt being tried, by its position, and how that went.
     trying: Option<(usize, Receiver<Result<Trial, String>>)>,
     tried: Option<(usize, Result<Trial, String>)>,
+    /// The picture that prompt made.
+    picture: Option<egui::TextureHandle>,
+    /// Why what it made couldn't be opened.
+    not_opened: Option<String>,
     listing: Option<(Provider, Receiver<Names>)>,
     models: BTreeMap<Provider, Names>,
 }
@@ -66,6 +70,11 @@ impl State {
         if let Some((i, from)) = &self.trying {
             match from.try_recv() {
                 Ok(t) => {
+                    self.picture = match &t {
+                        Ok(Trial { answer: Answer::File(f), .. }) => crate::widgets::decode(f, ctx.input(|i| i.max_texture_side))
+                            .map(|image| ctx.load_texture("ai_picture", image, egui::TextureOptions::LINEAR)),
+                        _ => None,
+                    };
                     self.tried = Some((*i, t));
                     self.trying = None;
                 }
@@ -227,7 +236,7 @@ fn list(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider, known: &[
                 types.response.on_hover_text(tr("The type of URLs to run the prompt on."));
                 x.run_on(content);
                 let hint = if x.kind == Kind::Embeddings { "Prefix (optional)" } else { "What to do with the content" };
-                ui.add_enabled_ui(x.kind != Kind::Moderation, |ui| text(ui, &mut x.text, width, hint, &tr(hint)));
+                ui.add_enabled_ui(x.kind.instructed() || x.kind == Kind::Embeddings, |ui| text(ui, &mut x.text, width, hint, &tr(hint)));
                 ui.add_enabled_ui(!x.advanced, |ui| targets(ui, &mut x, known, CONTENT));
                 let open = st.open == Some(i);
                 if glyph_button(ui, Glyph::Gear, open, &tr("Edit and Test")).clicked() {
@@ -300,12 +309,14 @@ fn kind_help(k: Kind) -> &'static str {
         Kind::Text => "An answer in words.",
         Kind::Embeddings => "Numbers that place the content's meaning, to find pages that are alike.",
         Kind::Moderation => "Whether the content is harmful, and how.",
+        Kind::Image => "A picture made as the prompt says.",
+        Kind::Speech => "The content read aloud, by the usual voice unless an extra parameter names one: voice (OpenAI) or voiceName (Gemini).",
     }
 }
 
 /// The instructions and the parts of the page that go with them.
 fn what_to_send(ui: &mut Ui, x: &mut Prompt, known: &[Target]) {
-    if x.kind == Kind::Text {
+    if x.kind.instructed() {
         ui.label(tr("Prompt"));
         let edit = ui
             .add(TextEdit::multiline(&mut x.text).desired_rows(4).desired_width(f32::INFINITY).lock_focus(false).hint_text(tr("What to do with the content")));
@@ -410,7 +421,7 @@ fn trial(ui: &mut Ui, st: &mut State, c: &CrawlConfig, x: &Prompt, i: usize) {
         let ready = st.trying.is_none() && !st.url.trim().is_empty();
         if (ui.add_enabled(ready, egui::Button::new(tr("Test"))).clicked() || entered) && ready {
             let (config, prompt, url) = (c.clone(), x.clone(), st.url.clone());
-            st.tried = None;
+            (st.tried, st.not_opened) = (None, None);
             st.trying = Some((i, crawlcraft_engine::in_background(move || try_prompt(&config, &prompt, &url))));
         }
         if st.trying.as_ref().is_some_and(|(at, _)| *at == i) {
@@ -428,6 +439,20 @@ fn trial(ui: &mut Ui, st: &mut State, c: &CrawlConfig, x: &Prompt, i: usize) {
                 Answer::Failed(why) => failed(ui, why),
                 Answer::Embedding(v) => {
                     ui.label(tr_args("An embedding of {0} numbers", &[&v.len().to_string()]));
+                }
+                Answer::File(file) => {
+                    if let Some(p) = &st.picture {
+                        ui.add(egui::Image::new(p).max_size(egui::vec2(ui.available_width(), 300.0)));
+                    }
+                    ui.horizontal(|ui| {
+                        ui.label(t.answer.text());
+                        if crawlcraft_core::ai::ending(file) != "bin" && ui.button(tr("Open")).clicked() {
+                            st.not_opened = crate::url_menu::open_made(file).err();
+                        }
+                    });
+                    if let Some(why) = &st.not_opened {
+                        failed(ui, why);
+                    }
                 }
                 Answer::Text(answer) => {
                     ui.add(egui::Label::new(answer).wrap());
@@ -497,6 +522,8 @@ fn server(ui: &mut Ui, a: &mut Connection, p: Provider) {
             ("Text Path", &mut a.paths.text, "/v1/chat/completions"),
             ("Embeddings Path", &mut a.paths.embeddings, "/v1/embeddings"),
             ("Moderation Path", &mut a.paths.moderation, "/v1/moderations"),
+            ("Image Path", &mut a.paths.image, "/v1/images/generations"),
+            ("Speech Path", &mut a.paths.speech, "/v1/audio/speech"),
             ("Models Path", &mut a.paths.models, "/v1/models"),
         ],
         Provider::Ollama => &mut [("Text Path", &mut a.paths.text, "/api/generate"), ("Embeddings Path", &mut a.paths.embeddings, "/api/embeddings")],

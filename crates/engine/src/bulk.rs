@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crawlcraft_core::a11y::{self, Level};
+use crawlcraft_core::ai::{self, Answer};
 use crawlcraft_core::config::{ContentArea, MarkdownExport};
 use crawlcraft_core::crosspage::{anchor_phrases, is_localhost, is_non_descriptive, link_text, normalise_anchor};
 use crawlcraft_core::extraction::Item;
@@ -48,6 +49,9 @@ pub enum Bulk {
     Pages(PageFile),
     /// What Archive Website saved of the crawl.
     ArchivedSite,
+    /// The pictures AI prompts made, and the texts they read aloud.
+    AiImages,
+    AiSpeech,
     RequestHeaders,
     ResponseHeaders,
     Cookies,
@@ -263,6 +267,8 @@ impl Bulk {
             }
             .into(),
             Bulk::ArchivedSite => "web.archived_site".into(),
+            Bulk::AiImages => "ai.images".into(),
+            Bulk::AiSpeech => "ai.speech".into(),
             Bulk::RequestHeaders => "web.request_headers".into(),
             Bulk::ResponseHeaders => "web.response_headers".into(),
             Bulk::Cookies => "web.cookies".into(),
@@ -304,6 +310,8 @@ impl Bulk {
             Bulk::Pages(PageFile::Pdf) => plain("All PDF Documents"),
             Bulk::Pages(PageFile::PdfText) => plain("All PDF Content"),
             Bulk::ArchivedSite => plain("Archived Website"),
+            Bulk::AiImages => plain("Images"),
+            Bulk::AiSpeech => plain("Text to Speech Audio"),
             Bulk::RequestHeaders => plain("All HTTP Request Headers"),
             Bulk::ResponseHeaders => plain("All HTTP Response Headers"),
             Bulk::Cookies => plain("All Cookies"),
@@ -327,7 +335,12 @@ impl Bulk {
 
     /// It writes a folder of files, not one CSV file.
     pub fn is_folder(self) -> bool {
-        matches!(self, Bulk::Pages(_) | Bulk::Issues(_) | Bulk::ArchivedSite)
+        matches!(self, Bulk::Issues(_)) || self.is_files()
+    }
+
+    /// It writes files as they are, not tables.
+    pub(crate) fn is_files(self) -> bool {
+        matches!(self, Bulk::Pages(_) | Bulk::ArchivedSite | Bulk::AiImages | Bulk::AiSpeech)
     }
 
     /// It's made of what Google's URL Inspection answered.
@@ -349,6 +362,7 @@ impl Bulk {
     pub(crate) fn write(self, c: &Crawl<'_>, to: Dest<'_>) -> Result<usize, String> {
         match self {
             Bulk::Pages(what) => pages(c, what, to.path),
+            Bulk::AiImages | Bulk::AiSpeech => made_files(c, self == Bulk::AiImages, to.path),
             Bulk::Issues(kind) => issue_files(c, kind, to),
             _ => match self.rule(c) {
                 Some(rule) => link_rows(c, &rule, to),
@@ -703,6 +717,31 @@ fn pages(c: &Crawl<'_>, what: PageFile, folder: &Path) -> Result<usize, String> 
     Ok(n)
 }
 
+/// Writes the pictures or the sounds AI prompts made, in a folder for each prompt.
+fn made_files(c: &Crawl<'_>, pictures: bool, folder: &Path) -> Result<usize, String> {
+    let made = c.data.records.iter().flat_map(|r| {
+        let files = r.ai.iter().filter_map(|(name, a)| if let Answer::File(f) = a { Some((name, f)) } else { None });
+        files.filter(|(_, f)| ai::is_picture(f) == pictures).map(move |(name, f)| (r, name, f))
+    });
+    let mut made = made.peekable();
+    if made.peek().is_none() {
+        return Err(match pictures {
+            true => "This export needs an AI prompt that makes images: add one in Configuration › API Access › AI".into(),
+            false => "This export needs an AI prompt that makes speech: add one in Configuration › API Access › AI".into(),
+        });
+    }
+    new_folder(folder, c.replace)?;
+    let mut n = 0;
+    let mut paths = archive::Paths::default();
+    for (r, name, file) in made {
+        let Ok(url) = url::Url::parse(&r.address) else { continue };
+        let to = folder.join(paths.claim(&format!("{name}\n{url}"), archive::made_path_for(name, &url, r.is_html(), ai::ending(file))));
+        write_whole(&to, file).map_err(|e| format!("Couldn't write {}: {e}", to.display()))?;
+        n += 1;
+    }
+    Ok(n)
+}
+
 /// `what` of a page as served or as rendered, with a file's ending for it; `None` when there is
 /// nothing.
 pub fn page_text(what: PageFile, rendered: bool, r: &PageRecord, config: &CrawlConfig) -> Option<(&'static str, String)> {
@@ -863,6 +902,7 @@ pub fn menu(searches: usize, extractors: usize) -> Vec<Node> {
         Node::Group("URL Inspection", [Bulk::RichResults, Bulk::ReferringPages, Bulk::InspectedSitemaps].map(one).into()),
         Node::Group("Accessibility", accessibility),
         Node::Group("Issues", [None, Some(IssueKind::Issue), Some(IssueKind::Warning), Some(IssueKind::Opportunity)].map(|k| one(Bulk::Issues(k))).into()),
+        Node::Group("AI", vec![one(Bulk::AiImages), one(Bulk::AiSpeech)]),
     ]);
     menu
 }

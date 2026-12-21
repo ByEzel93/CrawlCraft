@@ -947,7 +947,7 @@ pub struct PdfDetails {
 }
 
 /// Files inside a saved crawl, as Base64. Older crawls have them as a list of numbers.
-mod file_bytes {
+pub(crate) mod file_bytes {
     use super::Arc;
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
@@ -969,6 +969,19 @@ mod file_bytes {
             Some(Kept::Numbers(n)) => Some(Arc::new(n)),
             None => None,
         })
+    }
+
+    /// The same for a file that is always there.
+    pub(crate) mod whole {
+        use super::{Arc, Deserializer, Serializer};
+
+        pub fn serialize<S: Serializer>(file: &Arc<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
+            super::serialize(&Some(file.clone()), s)
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Vec<u8>>, D::Error> {
+            super::deserialize(d)?.ok_or_else(|| serde::de::Error::custom("the file is missing"))
+        }
     }
 }
 

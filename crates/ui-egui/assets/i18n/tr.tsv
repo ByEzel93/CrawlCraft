@@ -2108,6 +2108,18 @@ Get a key from {0}	{0} üzerinden anahtar alın
 No prompts yet. Each one becomes a column of the AI tab.	Henüz istem yok. Her istem Yapay Zeka sekmesinde bir sütun olur.
 An answer in words.	Yazılı bir cevap.
 Numbers that place the content's meaning, to find pages that are alike.	Benzer sayfaları bulmak için içeriğin anlamını gösteren sayılar.
+A picture made as the prompt says.	İstemin anlattığı gibi yapılmış bir görsel.
+The content read aloud, by the usual voice unless an extra parameter names one: voice (OpenAI) or voiceName (Gemini).	İçeriğin sesli okunması. Ek parametrelerde başka bir ses seçilmedikçe olağan ses kullanılır: voice (OpenAI) veya voiceName (Gemini).
+Image Generation	Görsel Üretme
+Text to Speech	Metinden Sese Çevirme
+Image Path	Görsel Yolu
+Speech Path	Ses Yolu
+Open AI File	Yapay Zeka Dosyasını Aç
+The answer holds no image	Cevapta görsel yok
+The answer holds no sound	Cevapta ses yok
+This export needs an AI prompt that makes images	Bu dışa aktarım için görsel üreten bir yapay zeka istemi gerekli
+This export needs an AI prompt that makes speech	Bu dışa aktarım için ses üreten bir yapay zeka istemi gerekli
+add one in Configuration › API Access › AI	Yapılandırma › API Erişimi › Yapay Zeka'dan ekleyin
 Whether the content is harmful, and how.	İçeriğin zararlı olup olmadığı ve nedeni.
 Moderation	Denetim
 Model	Model

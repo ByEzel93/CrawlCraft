@@ -1661,7 +1661,18 @@ Keys are kept in memory only and sent in headers. They can come from `CRAWLCRAFT
 `CRAWLCRAFT_GEMINI_KEY` and `CRAWLCRAFT_ANTHROPIC_KEY`, but then go only to the provider's own server,
 so a profile that names another one doesn't get them.
 
-Not there yet: making images and speech.
+Making images and speech (requests and default models: jar):
+
+- Image Generation: OpenAI `/v1/images/generations` (gpt-image-1-mini), Gemini (gemini-3.1-flash-image; a
+  model called imagen… through `:predict`), Ollama `/api/generate` at 1024 x 768 (x/z-image-turbo). The
+  prompt's text says what to make; the content follows it.
+- Text to Speech: OpenAI `/v1/audio/speech` (gpt-4o-mini-tts, voice alloy), Gemini
+  (gemini-3.1-flash-tts-preview, voice Kore). The content alone is read; an extra parameter `voice` or
+  `voiceName` picks another. Gemini sends bare samples, which become a WAV file.
+- The file is kept with the page and in the saved crawl. Its cell shows format and size, and the URL's
+  menu opens it with the computer's own program (ours). Bulk Export › AI writes the images or the sounds,
+  a folder for each prompt.
+- Gemini has one pace for all its kinds (ours; the original has one for each).
 
 ## Custom JavaScript
 

@@ -2624,6 +2624,10 @@ fn serve_ai() -> String {
             let asked: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
             let (status, answer) = if value("authorization:").as_deref() != Some("bearer good") {
                 ("401 Unauthorized", serde_json::json!({"error": {"message": "Incorrect API key"}}))
+            } else if asked["voice"].is_string() {
+                ("200 OK", serde_json::json!("ID3"))
+            } else if asked["prompt"].is_string() {
+                ("200 OK", serde_json::json!({"data": [{"b64_json": "iVBORw0KGgo="}]}))
             } else if let Some(text) = asked["input"].as_str() {
                 ("200 OK", serde_json::json!({"data": [{"embedding": [text.len(), 1]}]}))
             } else {
@@ -2635,7 +2639,7 @@ fn serve_ai() -> String {
                     false => ("200 OK", serde_json::json!({"choices": [{"message": {"content": said.to_uppercase()}, "finish_reason": "stop"}]})),
                 }
             };
-            let (mut s, answer) = (&stream, answer.to_string());
+            let (mut s, answer) = (&stream, answer.as_str().map_or_else(|| answer.to_string(), str::to_string));
             let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
         }
     });
@@ -2707,6 +2711,45 @@ fn an_image_prompt_runs_on_images_alone_and_sends_the_picture() {
     let shown = trial("/a.png").expect("a trial");
     assert_eq!((shown.sent.as_str(), shown.with_image), ("Describe", true));
     assert!(trial("/").is_err_and(|why| why.ends_with("Image")));
+}
+
+#[test]
+fn pictures_and_speech_a_model_makes_are_kept_and_exported() {
+    use crawlcraft_core::ai::{Kind, Prompt, Provider, Target};
+    use crawlcraft_core::config::Secret;
+    use crawlcraft_engine::bulk::Bulk;
+    let base = serve_with(|_| "<html><head><title>Home</title></head><body>x</body></html>".into());
+    let dir = crawlcraft_engine::private_temp::folder("ai-files").expect("folder");
+    let mut s = Session::default();
+    let mut c = s.config();
+    let made = |name: &str, kind: Kind| {
+        let mut p = Prompt { name: name.into(), text: "Draw".into(), targets: vec![Target::Title], ..Prompt::default() };
+        p.set(Provider::OpenAi, kind);
+        p
+    };
+    c.ai.prompts = vec![made("Card", Kind::Image), made("Read", Kind::Speech)];
+    (c.ai.openai.enabled, c.ai.openai.per_minute, c.ai.openai.server) = (true, 6000, serve_ai());
+    c.apis.ai_keys.insert(Provider::OpenAi, Secret("good".into()));
+    let export = |bulk: Bulk, to: &std::path::Path| Command::ExportBulk(bulk, to.to_path_buf(), Format::Csv);
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+
+    let crawl = dir.join("a.crawlcraft");
+    s.dispatch(Command::SaveCrawl(crawl.clone())).expect("save");
+    let mut opened = Session::default();
+    opened.dispatch(Command::OpenCrawl(crawl)).expect("open");
+    opened.wait(|_| {});
+    let (images, speech) = (dir.join("images"), dir.join("speech"));
+    opened.dispatch(export(Bulk::AiImages, &images)).expect("images");
+    opened.dispatch(export(Bulk::AiSpeech, &speech)).expect("speech");
+    let host = base.trim_start_matches("http://").replace(':', "_");
+    assert!(std::fs::read(images.join("Card").join(&host).join("index.html.png")).expect("the picture").starts_with(b"\x89PNG"));
+    assert_eq!(std::fs::read(speech.join("Read").join(&host).join("index.html.mp3")).expect("the sound"), b"ID3");
+
+    let none = Session::default().dispatch(export(Bulk::AiImages, &dir.join("none")));
+    assert!(none.is_err() && !dir.join("none").exists(), "nothing made, nothing written");
+    std::fs::remove_dir_all(dir).expect("removed");
 }
 
 #[test]

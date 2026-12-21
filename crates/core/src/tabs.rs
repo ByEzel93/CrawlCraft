@@ -236,8 +236,7 @@ impl TabId {
                 F::MissingReferrerPolicy,
             ],
             TabId::ResponseCodes => {
-                // The original's order; its JavaScript-redirect filters need a rendering crawl, so
-                // they are left out.
+                // The original's order.
                 use Resp as R;
                 let mut v = vec![
                     F::All,
@@ -246,6 +245,7 @@ impl TabId {
                     F::NoResponse,
                     F::Success,
                     F::Redirection,
+                    F::Response(None, R::ScriptRedirect),
                     F::Response(None, R::MetaRefresh),
                     F::Response(None, R::HttpRefresh),
                     F::ClientError,
@@ -253,7 +253,9 @@ impl TabId {
                     F::Response(None, R::AllErrors),
                 ];
                 for side in [Side::Internal, Side::External] {
-                    for k in [R::All, R::Blocked, R::BlockedResource, R::NoResponse, R::Success, R::Redirection, R::MetaRefresh, R::HttpRefresh] {
+                    for k in
+                        [R::All, R::Blocked, R::BlockedResource, R::NoResponse, R::Success, R::Redirection, R::ScriptRedirect, R::MetaRefresh, R::HttpRefresh]
+                    {
                         v.push(F::Response(Some(side), k));
                     }
                     if side == Side::Internal {
@@ -848,6 +850,7 @@ pub enum Resp {
     Redirection,
     MetaRefresh,
     HttpRefresh,
+    ScriptRedirect,
     RedirectChain,
     RedirectLoop,
     ClientError,
@@ -866,6 +869,7 @@ impl Resp {
             Resp::Redirection => "Redirection (3xx)",
             Resp::MetaRefresh => "Redirection (Meta Refresh)",
             Resp::HttpRefresh => "Redirection (HTTP Refresh)",
+            Resp::ScriptRedirect => "Redirection (JavaScript)",
             Resp::RedirectChain => "Redirect Chain",
             Resp::RedirectLoop => "Redirect Loop",
             Resp::ClientError => "Client Error (4xx)",
@@ -1944,6 +1948,7 @@ fn response_kind(k: Resp, r: &PageRecord, a: &Analysis) -> bool {
         Resp::Redirection => (300..400).contains(&r.status_code),
         Resp::MetaRefresh => r.meta_refresh.as_deref().is_some_and(refresh_url) && !(a.options.respect_self_refresh && refreshes_itself(r)),
         Resp::HttpRefresh => r.header_lines("refresh").any(refresh_url),
+        Resp::ScriptRedirect => r.script_redirect.is_some(),
         Resp::RedirectChain => a.flags_of(&r.address).redirect_chain,
         Resp::RedirectLoop => a.flags_of(&r.address).redirect_loop,
         Resp::ClientError => (400..500).contains(&r.status_code),
@@ -2349,7 +2354,7 @@ pub const NON_INDEXABLE_REASONS: [&str; 10] = [
 pub fn indexability_of(r: &PageRecord, config: &crate::CrawlConfig) -> (Indexability, String) {
     let refresh = r.meta_refresh.as_deref().is_some_and(|v| refresh_target(v).is_some());
     let reloads = refresh && refreshes_itself(r);
-    let sent_on = (refresh && !reloads) || r.http_refresh().is_some();
+    let sent_on = (refresh && !reloads) || r.http_refresh().is_some() || r.script_redirect.is_some();
     let barred = match r.status_code {
         _ if r.too_large => Some("Max Page Size Exceeded"),
         _ if r.blocked_by_robots || r.robots_disallowed => Some("Blocked by robots.txt"),
@@ -2692,5 +2697,19 @@ mod tests {
         assert_eq!(shown(FilterId::BackgroundImages), ["background.png"]);
         assert_eq!(shown(FilterId::WrongSizeImages), ["large.png", "stretched.png"]);
         assert!(shown(FilterId::MissingAltAttribute).iter().all(|n| *n != "background.png"), "no img tag, so no alt text to miss");
+    }
+
+    #[test]
+    fn a_page_a_script_leads_away_from_is_a_redirect_with_its_own_status() {
+        let mut r = page("https://a.test/old", "old");
+        (r.status_code, r.script_redirect) = (200, Some("https://a.test/new".into()));
+        let a = Analysis::compute(std::slice::from_ref(&r), &[], &Default::default());
+        let shown = |k| matches(TabId::ResponseCodes, FilterId::Response(None, k), &r, &a, &Thresholds::default());
+        assert!(shown(Resp::ScriptRedirect) && !shown(Resp::MetaRefresh));
+        assert_eq!(indexability_of(&r, &Default::default()), (Indexability::NonIndexable, "Redirected".into()));
+        assert_eq!(
+            (crate::Column::RedirectUrl.value(&r, &a), crate::Column::RedirectType.value(&r, &a)),
+            ("https://a.test/new".into(), "JavaScript Redirect".into())
+        );
     }
 }

@@ -108,6 +108,8 @@ pub enum LinkKind {
     MetaRefresh,
     /// Where a `Refresh` response header sends to.
     HttpRefresh,
+    /// Where a script sends the browser while the page is rendered.
+    ScriptRedirect,
     /// The page's AMP version (`<link rel="amphtml">`).
     Amp,
     /// The page's version for small screens (`<link rel="alternate" media>`).
@@ -140,6 +142,7 @@ impl LinkKind {
             LinkKind::Iframe => "Iframe",
             LinkKind::MetaRefresh => "Meta Refresh Redirect",
             LinkKind::HttpRefresh => "HTTP Refresh Redirect",
+            LinkKind::ScriptRedirect => "JavaScript Redirect",
             LinkKind::Amp => "AMPHTML",
             LinkKind::MobileAlternate => "Mobile Alternate",
             // Its crawlability tells the two apart.
@@ -157,6 +160,11 @@ impl LinkKind {
 }
 
 impl LinkKind {
+    /// Whether it sends the visitor on to the URL.
+    pub fn redirects(self) -> bool {
+        matches!(self, LinkKind::Redirect | LinkKind::MetaRefresh | LinkKind::HttpRefresh | LinkKind::ScriptRedirect)
+    }
+
     /// Whether the page loads the URL to show itself.
     pub fn is_resource(self) -> bool {
         use LinkKind as K;
@@ -454,6 +462,8 @@ pub struct PageRecord {
     /// How many of the canonicals, next and prev pages and hreflang entries the `Link` header named.
     pub from_header: FromHeader,
     pub redirect_url: Option<String>,
+    /// Where a script sent the browser on to while the page was rendered.
+    pub script_redirect: Option<String>,
     pub size_bytes: u64,
     /// The body's bytes as they came over the network; none in crawls saved before it was counted.
     pub transferred_bytes: Option<u64>,
@@ -750,6 +760,7 @@ impl PageRecord {
             canonicals: Vec::new(),
             from_header: FromHeader::default(),
             redirect_url: None,
+            script_redirect: None,
             size_bytes: 0,
             transferred_bytes: None,
             image_size: None,

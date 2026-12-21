@@ -50,6 +50,7 @@ const RULES: &[(TabId, FilterId, IssueKind, Priority)] = {
         (T::ResponseCodes, F::Response(Some(Side::Internal), Resp::Redirection), K::Warning, P::Low),
         (T::ResponseCodes, F::Response(Some(Side::Internal), Resp::MetaRefresh), K::Warning, P::Low),
         (T::ResponseCodes, F::Response(Some(Side::Internal), Resp::HttpRefresh), K::Warning, P::Low),
+        (T::ResponseCodes, F::Response(Some(Side::Internal), Resp::ScriptRedirect), K::Warning, P::Low),
         (T::ResponseCodes, F::Response(Some(Side::Internal), Resp::RedirectChain), K::Warning, P::Medium),
         (T::ResponseCodes, F::Response(Some(Side::Internal), Resp::RedirectLoop), K::Issue, P::High),
         (T::ResponseCodes, F::Response(Some(Side::Internal), Resp::ClientError), K::Issue, P::High),

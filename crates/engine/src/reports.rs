@@ -382,7 +382,7 @@ pub fn crawl_path(d: &CrawlData, url: &str) -> Table {
     // What a redirect leads to is at the depth of the URL that redirected.
     let above = |l: &LinkRecord| {
         let (Some(from), Some(to)) = (d.crawled(&l.from), d.crawled(&l.to)) else { return false };
-        let redirects = matches!(l.kind, LinkKind::Redirect | LinkKind::MetaRefresh | LinkKind::HttpRefresh);
+        let redirects = l.kind.redirects();
         from.crawl_depth + u32::from(!redirects) == to.crawl_depth
     };
     let orphan = d.crawled(url).is_some_and(|r| r.crawl_depth > 0) && !to(url).any(above);

@@ -1175,7 +1175,7 @@ impl CrawlConfig {
             K::MobileAlternate => (self.crawl_mobile_alternate, self.store_mobile_alternate),
             K::Uncrawlable => (false, self.store_uncrawlable),
             // The browser loads only the kinds of file that are crawled.
-            K::Redirect | K::Sitemap | K::Misc => (true, true),
+            K::Redirect | K::ScriptRedirect | K::Sitemap | K::Misc => (true, true),
         }
     }
 

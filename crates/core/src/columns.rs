@@ -1231,6 +1231,9 @@ fn redirect(r: &PageRecord) -> Option<(&'static str, String)> {
         let kind = if r.status == "HSTS Policy" { "HSTS Redirect" } else { LinkKind::Redirect.label() };
         return Some((kind, to.clone()));
     }
+    if let Some(to) = &r.script_redirect {
+        return Some((LinkKind::ScriptRedirect.label(), to.clone()));
+    }
     let to = |value: &str| urls::resolve(&r.base()?, refresh_target(value)?).map(String::from);
     let header = r.http_refresh().and_then(to).map(|u| (LinkKind::HttpRefresh.label(), u));
     header.or_else(|| r.meta_refresh.as_deref().and_then(to).map(|u| (LinkKind::MetaRefresh.label(), u)))

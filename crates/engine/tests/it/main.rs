@@ -1124,6 +1124,51 @@ fn a_rendered_page_tells_background_images_and_images_of_the_wrong_size() {
 
 #[test]
 #[ignore = "needs Chrome or Chromium"]
+fn a_page_whose_script_sends_the_browser_on_is_a_redirect() {
+    use crawlcraft_core::tabs::Resp;
+    use crawlcraft_core::{FilterId, LinkKind, TabId, tabs};
+    let base = serve_with(|path| {
+        match path {
+        "/" => r#"<html><head><title>home</title></head><body><a href="/moved">a</a><a href="/later">b</a><a href="/refresh">c</a><a href="/again">d</a></body></html>"#.into(),
+        "/moved" => r#"<html><head><title>old</title><script>location.replace('/new')</script></head><body><a href="/unseen">x</a></body></html>"#.into(),
+        "/later" => r#"<html><head><title>later</title></head><body><script>setTimeout(() => { location.href = '/new' }, 300)</script></body></html>"#.into(),
+        "/refresh" => r#"<html><head><title>refresh</title><meta http-equiv="refresh" content="0; url=/new"></head></html>"#.into(),
+        // Loads itself once more, and an iframe goes elsewhere.
+        "/again" => r#"<html><head><title>again</title><script>if (!sessionStorage.seen) { sessionStorage.seen = 1; location.reload() }</script></head>
+            <body><iframe src="/frame"></iframe></body></html>"#
+            .into(),
+        "/frame" => "<html><body><script>location.href = '/new'</script></body></html>".into(),
+        _ => "<html><head><title>new</title></head><body>new</body></html>".into(),
+    }
+    });
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.render.mode = crawlcraft_core::Rendering::JavaScript;
+    (c.render.screenshots, c.render.wait, c.render.ajax_timeout_secs) = (false, crawlcraft_core::RenderWait::FixedTimeout, 1.0);
+    c.crawl_iframes = false;
+    c.store_iframes = false;
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    wait_until(CRAWL_LIMIT, || crawl_over(&mut s));
+    let a = s.analysis();
+    s.with_data(|d| {
+        let shown = |f: FilterId| -> std::collections::HashSet<&str> {
+            let wanted = |r: &&crawlcraft_core::PageRecord| tabs::matches(TabId::ResponseCodes, f, r, &a, &Default::default());
+            d.records.iter().filter(wanted).map(|r| r.address.trim_start_matches(&base)).collect()
+        };
+        assert_eq!(shown(FilterId::Response(None, Resp::ScriptRedirect)), std::collections::HashSet::from(["/moved", "/later"]));
+        assert_eq!(shown(FilterId::Response(None, Resp::MetaRefresh)), std::collections::HashSet::from(["/refresh"]));
+        let moved = d.get(&format!("{base}/moved")).expect("crawled");
+        assert_eq!((moved.titles.as_slice(), moved.status_code, moved.indexability_status.as_str()), (["old".to_string()].as_slice(), 200, "Redirected"));
+        let links: Vec<_> = d.links.iter().filter(|l| l.from == moved.address).map(|l| (l.kind, l.to.trim_start_matches(&base))).collect();
+        assert_eq!(links, [(LinkKind::ScriptRedirect, "/new")]);
+        assert_eq!(d.get(&format!("{base}/new")).expect("followed").crawl_depth, moved.crawl_depth);
+        assert_eq!(d.get(&format!("{base}/again")).expect("crawled").titles, ["again"]);
+    });
+}
+
+#[test]
+#[ignore = "needs Chrome or Chromium"]
 fn a_page_is_rendered_without_the_files_robots_txt_and_exclude_keep_out() {
     let base = serve_with(|path| {
         match path {

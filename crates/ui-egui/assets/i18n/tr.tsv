@@ -2564,9 +2564,9 @@ Remove needless wrappers, shorten long lists and load parts only when they come 
 The text of these pages stays invisible until its font has loaded.	Bu sayfaların metni, yazı tipi yüklenene kadar görünmüyor.
 Add font-display: swap or optional to the @font-face rules.	@font-face kurallarına font-display: swap ya da optional ekleyin.
 These pages have no Open Graph tags. When someone shares them, the network has to guess the title, text and picture.	Bu sayfalarda Open Graph etiketi yok. Paylaşıldıklarında ağ başlığı, metni ve görseli tahmin etmek zorunda kalır.
-Add og:title, og:type, og:url and og:image, and a description if you like.	og:title, og:type, og:url ve og:image ekleyin, isterseniz açıklama da.
+Add og:url, og:title, og:description and og:image.	og:url, og:title, og:description ve og:image ekleyin.
 These pages have some Open Graph tags but not all that are needed for a full preview.	Bu sayfalarda bazı Open Graph etiketleri var ama tam önizleme için gerekenlerin hepsi yok.
-Add the missing ones of og:title, og:type, og:url and og:image.	og:title, og:type, og:url ve og:image etiketlerinden eksik olanları ekleyin.
+Add the missing or empty ones of og:url, og:title, og:description and og:image.	og:url, og:title, og:description ve og:image etiketlerinden eksik veya boş olanları doldurun.
 These pages share their og:title with another page, so shared links look the same.	Bu sayfaların og:title değeri başka bir sayfayla aynı; paylaşılan bağlantılar birbirine benzer.
 Give each page its own title for sharing.	Her sayfaya paylaşım için kendi başlığını verin.
 These pages share their og:description with another page.	Bu sayfaların og:description değeri başka bir sayfayla aynı.
@@ -2586,7 +2586,7 @@ Move them into the head. An element before them may have closed the head early.	
 These pages have no X card tags. X then uses the Open Graph tags, if there are any.	Bu sayfalarda X kartı etiketi yok. X, varsa Open Graph etiketlerini kullanır.
 Add twitter:card to choose the kind of preview. Title, text and picture can come from Open Graph.	Önizleme türünü seçmek için twitter:card ekleyin. Başlık, metin ve görsel Open Graph'tan gelebilir.
 These pages have some X card tags but not all that the card needs.	Bu sayfalarda bazı X kartı etiketleri var ama kartın gerektirdiklerinin hepsi yok.
-Add the missing ones of twitter:card, twitter:title, twitter:description and twitter:image.	twitter:card, twitter:title, twitter:description ve twitter:image etiketlerinden eksik olanları ekleyin.
+Add twitter:card and all four Open Graph tags, or fill in all six card tags: card, site, creator, title, description and image.	twitter:card ile dört Open Graph etiketinin hepsini ekleyin veya altı kart etiketini de doldurun: card, site, creator, title, description ve image.
 These pages share their X card title with another page.	Bu sayfaların X kartı başlığı başka bir sayfayla aynı.
 Give each page its own title, or leave the tag out so that X takes the Open Graph title.	Her sayfaya kendi başlığını verin ya da X'in Open Graph başlığını alması için etiketi kaldırın.
 These pages share their X card description with another page.	Bu sayfaların X kartı açıklaması başka bir sayfayla aynı.

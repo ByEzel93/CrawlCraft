@@ -663,6 +663,11 @@ pub struct PageAudit {
     pub ajax_meta_fragment: bool,
 }
 
+/// The Open Graph tags the Social filters look at.
+pub const OG_TAGS: [&str; 4] = ["og:url", "og:title", "og:description", "og:image"];
+/// The X Card tags the Social filters look at.
+pub const X_TAGS: [&str; 6] = ["twitter:card", "twitter:site", "twitter:creator", "twitter:title", "twitter:description", "twitter:image"];
+
 impl PageAudit {
     /// The first value of an Open Graph or card tag.
     pub fn tag<'a>(tags: &'a [(String, String)], name: &str) -> Option<&'a str> {

@@ -171,8 +171,8 @@ pagespeed:PageSpeed(ForcedReflow)	https://developer.chrome.com/docs/performance/
 pagespeed:PageSpeed(DuplicatedJavaScript)	https://developer.chrome.com/docs/performance/insights/duplicated-javascript	These pages load the same JavaScript library more than once, in different files.	Share one copy between your bundles and bring its users to the same version.
 pagespeed:PageSpeed(DomSize)	https://developer.chrome.com/docs/performance/insights/dom-size	These pages have a very large number of elements. Every change then costs the browser more time and memory.	Remove needless wrappers, shorten long lists and load parts only when they come into view.
 pagespeed:PageSpeed(FontDisplay)	https://developer.chrome.com/docs/performance/insights/font-display	The text of these pages stays invisible until its font has loaded.	Add font-display: swap or optional to the @font-face rules.
-social:MissingOg	https://ogp.me/	These pages have no Open Graph tags. When someone shares them, the network has to guess the title, text and picture.	Add og:title, og:type, og:url and og:image, and a description if you like.
-social:IncompleteOg	https://ogp.me/	These pages have some Open Graph tags but not all that are needed for a full preview.	Add the missing ones of og:title, og:type, og:url and og:image.
+social:MissingOg	https://ogp.me/	These pages have no Open Graph tags. When someone shares them, the network has to guess the title, text and picture.	Add og:url, og:title, og:description and og:image.
+social:IncompleteOg	https://ogp.me/	These pages have some Open Graph tags but not all that are needed for a full preview.	Add the missing or empty ones of og:url, og:title, og:description and og:image.
 social:DuplicateOgTitle	https://ogp.me/	These pages share their og:title with another page, so shared links look the same.	Give each page its own title for sharing.
 social:DuplicateOgDescription	https://ogp.me/	These pages share their og:description with another page.	Describe each page in its own words, or leave the tag out.
 social:MultipleOg	https://ogp.me/	An Open Graph tag that should be there once appears more than once on these pages. Networks may take either.	Keep one of each. Check whether a theme and a plugin both add them.
@@ -182,7 +182,7 @@ social:RelativeOgImage	https://ogp.me/	The og:image of these pages is a relative
 social:OgImageOver5Mb	https://ogp.me/	The og:image of these pages is larger than 5 MB. Networks may leave such a picture out.	Compress the picture. 1200 by 630 pixels is enough for most networks.
 social:OgOutsideHead	https://ogp.me/	The Open Graph tags of these pages aren't inside the head, so networks may not read them.	Move them into the head. An element before them may have closed the head early.
 social:MissingX		These pages have no X card tags. X then uses the Open Graph tags, if there are any.	Add twitter:card to choose the kind of preview. Title, text and picture can come from Open Graph.
-social:IncompleteX		These pages have some X card tags but not all that the card needs.	Add the missing ones of twitter:card, twitter:title, twitter:description and twitter:image.
+social:IncompleteX		These pages have some X card tags but not all that the card needs.	Add twitter:card and all four Open Graph tags, or fill in all six card tags: card, site, creator, title, description and image.
 social:DuplicateXTitle		These pages share their X card title with another page.	Give each page its own title, or leave the tag out so that X takes the Open Graph title.
 social:DuplicateXDescription		These pages share their X card description with another page.	Describe each page in its own words, or leave the tag out.
 social:MultipleX		An X card tag appears more than once on these pages, so it isn't clear which one counts.	Keep one of each.

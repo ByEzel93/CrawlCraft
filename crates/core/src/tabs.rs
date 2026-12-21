@@ -2115,41 +2115,46 @@ fn amp(f: FilterId, r: &PageRecord, x: &PageFlags) -> bool {
 }
 
 fn social(f: FilterId, r: &PageRecord, a: &Analysis) -> bool {
+    use crate::page::{OG_TAGS, PageAudit, X_TAGS};
     use FilterId as F;
     let au = &r.audit;
-    let tag = |tags: &[(String, String)], n: &str| crate::page::PageAudit::tag(tags, n).map(str::to_string);
-    let repeated = |tags: &[(String, String)]| {
-        let mut seen = std::collections::HashSet::new();
-        tags.iter().any(|(n, _)| !seen.insert(n.as_str()))
-    };
-    let relative = |v: Option<String>| v.is_some_and(|v| !v.trim().is_empty() && url::Url::parse(v.trim()).is_err());
+    let tag = |tags: &[(String, String)], n: &str| PageAudit::tag(tags, n).map(str::to_string);
+    let missing = |tags: &[(String, String)], known: &[&str]| !tags.iter().any(|(n, _)| known.contains(&n.as_str()));
+    // A tag without content counts as missing, but not when it's all the page has.
+    let filled = |tags: &[(String, String)], n: &str| tags.iter().any(|(t, v)| t == n && !v.trim().is_empty());
+    let complete = |tags: &[(String, String)], known: &[&str]| known.iter().all(|n| filled(tags, n));
+    let repeated = |tags: &[(String, String)], known: &[&str]| known.iter().any(|n| tags.iter().filter(|(t, _)| t == n).count() > 1);
+    let relative = |tags: &[(String, String)], n: &str| tags.iter().any(|(t, v)| t == n && !v.trim().is_empty() && url::Url::parse(v.trim()).is_err());
     let dup = |map: &HashMap<String, usize>, v: Option<String>| v.is_some_and(|v| !v.is_empty() && map.get(&v).copied().unwrap_or(0) > 1);
     match f {
-        F::MissingOg => au.og.is_empty(),
-        // The four properties every Open Graph object needs.
-        F::IncompleteOg => !au.og.is_empty() && ["og:title", "og:type", "og:image", "og:url"].iter().any(|n| tag(&au.og, n).is_none()),
+        F::MissingOg => missing(&au.og, &OG_TAGS),
+        F::IncompleteOg => !missing(&au.og, &OG_TAGS) && !complete(&au.og, &OG_TAGS),
         F::DuplicateOgTitle => dup(&a.og_titles, tag(&au.og, "og:title")),
         F::DuplicateOgDescription => dup(&a.og_descriptions, tag(&au.og, "og:description")),
-        F::MultipleOg => repeated(&au.og),
-        F::NonCanonicalOgUrl => tag(&au.og, "og:url").is_some_and(|u| {
-            let canonical = r.canonicals.first().unwrap_or(&r.address);
-            u.trim().trim_end_matches('/') != canonical.trim_end_matches('/')
+        F::MultipleOg => repeated(&au.og, &OG_TAGS),
+        // A page without a canonical has nothing to compare with.
+        F::NonCanonicalOgUrl => r.canonicals.first().is_some_and(|canonical| {
+            let base = url::Url::parse(&r.address).ok();
+            let named = au.og.iter().filter(|(n, _)| n == "og:url").find_map(|(_, v)| crate::urls::resolve(base.as_ref()?, v));
+            named.is_some_and(|u| crate::urls::key(&u) != *canonical)
         }),
-        F::RelativeOgImage => relative(tag(&au.og, "og:image")),
+        F::RelativeOgImage => relative(&au.og, "og:image"),
         F::NonOkOgImage => a.flags_of(&r.address).og_image_non_200,
         F::OgImageOver5Mb => a.flags_of(&r.address).og_image_over_5mb,
         F::NonOkXImage => a.flags_of(&r.address).x_image_non_200,
         F::XImageOver5Mb => a.flags_of(&r.address).x_image_over_5mb,
         F::OgOutsideHead => au.og_outside_head,
-        F::MissingX => au.x_cards.is_empty(),
+        F::MissingX => missing(&au.x_cards, &X_TAGS),
+        // X falls back on the Open Graph tags, so a card type and those are enough.
         F::IncompleteX => {
-            !au.x_cards.is_empty() && ["twitter:card", "twitter:title", "twitter:description", "twitter:image"].iter().any(|n| tag(&au.x_cards, n).is_none())
+            let enough = filled(&au.x_cards, "twitter:card") && complete(&au.og, &OG_TAGS);
+            !missing(&au.x_cards, &X_TAGS) && !complete(&au.x_cards, &X_TAGS) && !enough
         }
         F::DuplicateXTitle => dup(&a.x_titles, tag(&au.x_cards, "twitter:title")),
         F::DuplicateXDescription => dup(&a.x_descriptions, tag(&au.x_cards, "twitter:description")),
-        F::MultipleX => repeated(&au.x_cards),
+        F::MultipleX => repeated(&au.x_cards, &X_TAGS),
         F::XUsingProperty => au.x_cards_by_property,
-        F::RelativeXImage => relative(tag(&au.x_cards, "twitter:image")),
+        F::RelativeXImage => relative(&au.x_cards, "twitter:image"),
         F::XOutsideHead => au.x_cards_outside_head,
         _ => false,
     }
@@ -2455,6 +2460,35 @@ mod tests {
         let mut gone = hidden.clone();
         gone.audit.soft_404 = true;
         assert!(matches(TabId::Content, FilterId::Soft404, &gone, &asked, &t), "a soft 404 is reported all the same");
+    }
+
+    #[test]
+    fn social_filters_look_at_the_basic_tags_with_content() {
+        use FilterId as F;
+        let shows = |filter: FilterId, tags: &str| {
+            let s = crate::html::scan(&format!("<html><head>{tags}</head><body></body></html>"));
+            let mut r = page("https://a.test/", "A");
+            (r.audit.og, r.audit.x_cards, r.audit.x_cards_by_property) = (s.og, s.x_cards, s.x_cards_by_property);
+            r.canonicals = s.canonicals;
+            social(filter, &r, &Analysis::default())
+        };
+        let meta = |by: &str, tags: &[(&str, &str)]| tags.iter().map(|(n, v)| format!("<meta {by}=\"{n}\" content=\"{v}\">")).collect::<String>();
+        let og = [("og:url", "https://a.test/"), ("og:title", "T"), ("og:description", "D"), ("og:image", "https://a.test/i.png")];
+        let whole = meta("property", &og);
+        assert!(!shows(F::MissingOg, &whole) && !shows(F::IncompleteOg, &whole));
+        assert!(!shows(F::IncompleteOg, &meta("name", &og)), "name= counts as well");
+        assert!(shows(F::MissingOg, &meta("property", &[("og:type", "website")])), "none of the basic four");
+        let empty_title = whole.replace("\"T\"", "\"\"");
+        assert!(shows(F::IncompleteOg, &empty_title) && !shows(F::MissingOg, &empty_title));
+        assert!(!shows(F::MultipleOg, &(whole.clone() + &meta("property", &[("og:locale:alternate", "tr"), ("og:locale:alternate", "de")]))));
+
+        let card = meta("name", &[("twitter:card", "summary_large_image")]);
+        assert!(shows(F::IncompleteX, &card));
+        assert!(!shows(F::IncompleteX, &(card + &whole)), "Open Graph fills in for the other card tags");
+
+        assert!(!shows(F::NonCanonicalOgUrl, &whole.replace("https://a.test/\"", "https://b.test/\"")), "no canonical to compare with");
+        let canonical = |to: &str| format!("{whole}<link rel=\"canonical\" href=\"{to}\">");
+        assert!(!shows(F::NonCanonicalOgUrl, &canonical("https://a.test/")) && shows(F::NonCanonicalOgUrl, &canonical("https://a.test/b")));
     }
 
     #[test]

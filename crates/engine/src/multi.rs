@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
+use crawlcraft_core::a11y::RULES;
 use crawlcraft_core::{Analysis, FilterId, TabId, Thresholds};
 use serde::{Deserialize, Serialize};
 
@@ -70,6 +71,12 @@ pub fn is_report(id: &str) -> bool {
 
 /// The name a tab's filter is kept by.
 pub fn tab_id(tab: TabId, filter: FilterId) -> String {
+    // An accessibility rule by its id: its number changes when others are added.
+    if let FilterId::A11yRule(i) = filter
+        && let Some(rule) = RULES.get(usize::from(i))
+    {
+        return format!("{}:{}", tab.id(), rule.id);
+    }
     format!("{}:{filter:?}", tab.id())
 }
 
@@ -79,7 +86,8 @@ pub fn tab_of(id: &str, a: &Analysis, th: &Thresholds) -> Option<(TabId, FilterI
     let (tab, name) = id.split_once(':').unwrap_or((id, "All"));
     let tab = TabId::from_id(tab).filter(|t| t.supported())?;
     let filters = tab.filters_in(a);
-    let by_id = filters.iter().find(|f| tab_id(tab, **f) == format!("{}:{name}", tab.id()));
+    // 0.1.9 and before kept an accessibility rule by its number.
+    let by_id = filters.iter().find(|f| tab_id(tab, **f) == format!("{}:{name}", tab.id()) || format!("{f:?}") == name);
     by_id.or_else(|| filters.iter().find(|f| f.label_in(tab, th, a).eq_ignore_ascii_case(name.trim()))).map(|f| (tab, *f))
 }
 

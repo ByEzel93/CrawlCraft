@@ -69,6 +69,7 @@ Layout, by layer:
 
 - `crates/core`: L0. URLs, the HTML scanner, page records, tabs, filters and their thresholds. No I/O.
 - `crates/engine`: L1. The crawl session (frontier, workers, robots.txt), analysis (duplicates, issues), CSV export and the command registry (`commands.rs`). Every action is a command id.
+- `crates/mcp`: the tools AI agents use over MCP (Model Context Protocol), each an engine command or a read of the crawl.
 - `crates/ui-egui`: L2. The egui shell: theme tokens (`theme.rs`), translations (`i18n.rs`, English is the key), panels. Panels dispatch command ids; they never change the session directly.
 - `apps/crawlcraft` (desktop) and `apps/crawlcraft-cli` (headless crawl and CSV export).
 

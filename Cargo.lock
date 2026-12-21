@@ -1131,10 +1131,9 @@ name = "crawlcraft-cli"
 version = "0.1.9"
 dependencies = [
  "clap",
- "craft-mcp",
- "craft-mcp-server",
  "crawlcraft-core",
  "crawlcraft-engine",
+ "crawlcraft-mcp",
  "serde_json",
 ]
 
@@ -1176,6 +1175,17 @@ dependencies = [
  "url",
  "webpki-root-certs",
  "x509-parser",
+]
+
+[[package]]
+name = "crawlcraft-mcp"
+version = "0.1.9"
+dependencies = [
+ "craft-mcp",
+ "craft-mcp-server",
+ "crawlcraft-core",
+ "crawlcraft-engine",
+ "serde_json",
 ]
 
 [[package]]

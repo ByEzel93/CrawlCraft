@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use crawlcraft_core::{ProxySettings, SystemSettings};
 use crawlcraft_engine::export_name;
+use crawlcraft_engine::sheet::Format;
 use serde::{Deserialize, Serialize};
 
 use crate::theme::Theme;
@@ -60,6 +61,8 @@ pub struct AppSettings {
     pub ipv4_only: bool,
     /// The export file name, with tokens (see [`export_name::TOKENS`]); the extension is added.
     pub export_name: String,
+    /// The kind of file a table is exported to.
+    pub export_format: Format,
     /// The browser to render with; empty finds an installed one.
     pub browser: String,
     /// Never start a browser.
@@ -153,6 +156,7 @@ impl Default for AppSettings {
             proxy_password: String::new(),
             ipv4_only: true,
             export_name: export_name::DEFAULT.into(),
+            export_format: Format::Csv,
             browser: String::new(),
             no_browser: false,
             trusted_certificates: Vec::new(),

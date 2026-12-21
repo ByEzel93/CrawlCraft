@@ -2,8 +2,6 @@
 //! content, summaries), written as CSV. The window and `crawlcraft-cli` share them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::Write;
-use std::path::Path;
 
 use crawlcraft_core::a11y::{self, Outcome};
 use crawlcraft_core::columns::{Many, Part};
@@ -16,11 +14,12 @@ use crawlcraft_core::{Analysis, AnalysisOptions, CrawlConfig, Duplicate, FilterI
 
 use crate::LinkRow;
 use crate::chains::{self, Follow, Pick};
-use crate::export::{BOM, field, shown};
+use crate::export::shown;
 use crate::issues::{self, Priority};
 use crate::multi::tab_id;
 use crate::overview::FilterCounts;
-use crate::session::{CrawlData, replace_file};
+use crate::session::CrawlData;
+use crate::sheet::{self, Dest};
 
 /// One report of the Reports menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -549,23 +548,9 @@ pub fn build(report: Report, d: &CrawlData, a: &Analysis, config: &CrawlConfig, 
     }
 }
 
-/// Writes a table to `path`; returns how many rows.
-pub fn csv(t: &Table, path: &Path) -> std::io::Result<usize> {
-    csv_rows(&t.headers, t.rows.iter(), path)
-}
-
-/// [`csv`] of rows made one at a time, so a long export needn't fit in memory.
-pub(crate) fn csv_rows<H: AsRef<str>, R: AsRef<[String]>>(headers: &[H], rows: impl Iterator<Item = R>, path: &Path) -> std::io::Result<usize> {
-    replace_file(path, |f| {
-        f.write_all(BOM)?;
-        writeln!(f, "{}", headers.iter().map(|h| field(h.as_ref())).collect::<Vec<_>>().join(","))?;
-        let mut n = 0;
-        for r in rows {
-            writeln!(f, "{}", r.as_ref().iter().map(|c| field(c)).collect::<Vec<_>>().join(","))?;
-            n += 1;
-        }
-        Ok(n)
-    })
+/// Writes a table; returns how many rows.
+pub(crate) fn write(t: &Table, to: Dest<'_>) -> std::io::Result<usize> {
+    sheet::write(to, &t.headers, t.rows.iter())
 }
 
 fn status_text(r: Option<&PageRecord>) -> (String, String) {
@@ -1147,16 +1132,6 @@ mod tests {
 
     fn table(report: Report, d: &CrawlData) -> Table {
         build(report, d, &Analysis::default(), &CrawlConfig::default(), &FilterCounts::default())
-    }
-
-    #[test]
-    fn a_csv_file_opens_with_a_byte_order_mark_so_spreadsheets_read_it_as_utf8() {
-        let path = std::env::temp_dir().join(format!("crawlcraft-bom-{}.csv", std::process::id()));
-        csv_rows(&["Title"], std::iter::once(vec!["Şehir rehberi".to_string()]), &path).expect("write");
-        let bytes = std::fs::read(&path).expect("read");
-        let _ = std::fs::remove_file(&path);
-        assert!(bytes.starts_with(BOM), "{bytes:?}");
-        assert_eq!(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').lines().collect::<Vec<_>>(), ["Title", "Şehir rehberi"]);
     }
 
     #[test]

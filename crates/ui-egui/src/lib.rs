@@ -629,6 +629,11 @@ impl Shell {
 
     /// Where an export of `report` goes (a folder when `ext` is empty): the Downloads folder, named as Settings › Export File
     /// Name says.
+    pub fn table_path(&self, report: &str) -> std::path::PathBuf {
+        self.export_path(report, self.app.export_format.extension())
+    }
+
+    /// Where an export that isn't a table is written.
     pub fn export_path(&self, report: &str, ext: &str) -> std::path::PathBuf {
         let parts = export_name::NameParts { report, crawl: &self.session.names() };
         menu::downloads().join(export_name::file_name(&self.app.export_name, &parts, ext))

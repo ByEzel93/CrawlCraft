@@ -12,6 +12,7 @@ use crawlcraft_core::{FilterId, Scope, TabId};
 use crawlcraft_engine::bulk::Bulk;
 use crawlcraft_engine::multi::MultiExport;
 use crawlcraft_engine::reports::Report;
+use crawlcraft_engine::sheet::Format;
 use crawlcraft_engine::{COMMANDS, Command, Session, issues, spelling};
 
 #[derive(Parser)]
@@ -212,6 +213,9 @@ struct CrawlArgs {
     /// CRAWLCRAFT_MOZ_TOKEN.
     #[arg(long)]
     moz: bool,
+    /// Write the tables as Excel workbooks (`xlsx`) instead of CSV files. `--multi` keeps the format its file names.
+    #[arg(long, value_name = "FORMAT", default_value = "csv", value_parser = table_format)]
+    format: Format,
     /// Also write every URL's links: `all_inlinks.csv`, `all_outlinks.csv`, `all_images.csv` and
     /// `all_resources.csv`.
     #[arg(long)]
@@ -296,6 +300,7 @@ fn main() -> ExitCode {
                 majestic,
                 ahrefs,
                 moz,
+                format,
                 links,
                 reports,
                 bulk,
@@ -394,6 +399,7 @@ fn main() -> ExitCode {
                 majestic,
                 ahrefs,
                 moz,
+                format,
                 links,
                 reports,
                 bulk,
@@ -532,11 +538,16 @@ struct Options {
     majestic: bool,
     ahrefs: bool,
     moz: bool,
+    format: Format,
     links: bool,
     reports: Vec<Report>,
     bulk: Vec<Bulk>,
     multi: Option<MultiExport>,
     save: Option<PathBuf>,
+}
+
+fn table_format(name: &str) -> Result<Format, String> {
+    Format::ALL.into_iter().find(|f| f.extension() == name).ok_or_else(|| "choose csv or xlsx".into())
 }
 
 /// The Multi-Export in `file`, checked before the crawl starts.
@@ -713,6 +724,7 @@ fn google_services(c: &mut crawlcraft_core::CrawlConfig, analytics: Option<&Stri
 fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, String> {
     let mut s = Session::default();
     let o_links = o.links;
+    let (format, ending) = (o.format, o.format.extension());
     let o_reports = o.reports.clone();
     let o_bulk = o.bulk.clone();
     let o_multi = o.multi.clone();
@@ -793,13 +805,13 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
     let complete = report_stops(&mut s);
     std::fs::create_dir_all(output).map_err(|e| format!("Couldn't create {}: {e}", output.display()))?;
     for tab in TabId::ALL.into_iter().filter(|t| t.supported()) {
-        let path = output.join(format!("{}_all.csv", tab.id()));
+        let path = output.join(format!("{}_all.{ending}", tab.id()));
         eprintln!("{}", s.dispatch(Command::ExportCsv { tab, filter: FilterId::All, path })?);
     }
     if o_links {
         let urls: Vec<String> = s.with_data(|d| d.records.iter().map(|r| r.address.clone()).collect());
         for table in crawlcraft_engine::LinkTable::ALL {
-            let path = output.join(format!("all_{}.csv", table.id()));
+            let path = output.join(format!("all_{}.{ending}", table.id()));
             eprintln!("{}", s.dispatch(Command::ExportLinks { table, urls: urls.clone(), view: Default::default(), path })?);
         }
     }
@@ -810,17 +822,17 @@ fn crawl(source: Source, output: &std::path::Path, o: Options) -> Result<bool, S
         eprintln!("The PageSpeed reports are left out: --pagespeed wasn't used");
     }
     for report in o_reports.into_iter().filter(|r| !(left_out && r.needs_pagespeed())) {
-        eprintln!("{}", s.dispatch(Command::ExportReport(report, output.join(format!("{}.csv", report.id()))))?);
+        eprintln!("{}", s.dispatch(Command::ExportReport(report, output.join(format!("{}.{ending}", report.id()))))?);
     }
     for bulk in o_bulk {
-        let name = if bulk.is_folder() { bulk.id() } else { format!("{}.csv", bulk.id()) };
-        eprintln!("{}", s.dispatch(Command::ExportBulk(bulk, output.join(name)))?);
+        let name = if bulk.is_folder() { bulk.id() } else { format!("{}.{ending}", bulk.id()) };
+        eprintln!("{}", s.dispatch(Command::ExportBulk(bulk, output.join(name), format))?);
     }
     if let Some(m) = o_multi {
         eprintln!("{}", s.dispatch(Command::ExportMulti(Box::new(m)))?);
     }
     if s.mode() == crawlcraft_engine::CrawlMode::List {
-        eprintln!("{}", s.dispatch(Command::ExportList(output.join("list_export.csv")))?);
+        eprintln!("{}", s.dispatch(Command::ExportList(output.join(format!("list_export.{ending}"))))?);
     }
     if let Some(path) = o_save {
         eprintln!("{}", s.dispatch(Command::SaveCrawl(path))?);

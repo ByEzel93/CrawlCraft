@@ -107,7 +107,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     child.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let has = counts.get(TabId::Internal, FilterId::All) > 0;
     if light_button(&mut child, &tr("Export"), 94.5, Glyph::Upload, has).on_hover_text(tr("Export the issues found to a CSV file in Downloads")).clicked() {
-        shell.run(Command::ExportIssues(shell.export_path("issues_overview", "csv")));
+        shell.run(Command::ExportIssues(shell.table_path("issues_overview")));
     }
     child.add_space(6.0);
     for (every, label) in [(false, "Found in Crawl"), (true, "All Issues")] {

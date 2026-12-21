@@ -164,7 +164,7 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     let ready = !urls.is_empty() && !shell.ngrams.grams.shown.is_empty();
     let tip = if urls.is_empty() { "No URL selected" } else { "Export the rows shown to a CSV file in Downloads" };
     if widgets::light_button(ui, &tr("Export"), 94.5, Glyph::Upload, ready).on_hover_text(tr(tip)).clicked() {
-        let (table, path) = (shell.ngrams.grams.export(&HEADERS), shell.export_path("ngrams", "csv"));
+        let (table, path) = (shell.ngrams.grams.export(&HEADERS), shell.table_path("ngrams"));
         shell.run(Command::ExportTable { table, path });
     }
     ui.add_space(6.0);
@@ -282,7 +282,7 @@ fn side(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     ui.painter().rect_filled(bar, 0.0, Theme::c().background);
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(egui::vec2(6.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
     if widgets::light_button(&mut row, &tr("Export"), 94.5, Glyph::Upload, !s.pages.shown.is_empty()).clicked() {
-        let (table, path) = (s.pages.export(&PAGE_HEADERS), shell.export_path("ngram_urls", "csv"));
+        let (table, path) = (s.pages.export(&PAGE_HEADERS), shell.table_path("ngram_urls"));
         shell.run(Command::ExportTable { table, path });
     }
     row.add_space(6.0);

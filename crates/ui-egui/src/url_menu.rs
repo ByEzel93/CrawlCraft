@@ -120,7 +120,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, cell: &str) {
         exports(shell, ui, &urls);
         if ui.button(tr("Crawl Path")).clicked() {
             let table = shell.session.with_data(|d| reports::crawl_path(d, url));
-            let path = shell.export_path("crawl_path", "csv");
+            let path = shell.table_path("crawl_path");
             shell.run(Command::ExportTable { table, path });
         }
     });

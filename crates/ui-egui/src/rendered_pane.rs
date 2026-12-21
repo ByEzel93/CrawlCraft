@@ -64,7 +64,7 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
         && let Some(url) = one
     {
         let table = if all { DetailTable::AllResources } else { DetailTable::BlockedResources };
-        let path = shell.export_path(table.id(), "csv");
+        let path = shell.table_path(table.id());
         shell.run(Command::ExportDetails { table, urls: vec![url], path });
     }
 }

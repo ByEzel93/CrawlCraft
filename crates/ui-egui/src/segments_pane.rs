@@ -85,7 +85,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         .on_hover_text(tr("Export this table to a CSV file in Downloads"))
         .clicked()
     {
-        let path = shell.export_path(&format!("segments_{}", view.id()), "csv");
+        let path = shell.table_path(&format!("segments_{}", view.id()));
         shell.run(crawlcraft_engine::Command::ExportSegments(view, path));
     }
     if light_button(&mut child, &tr("Configure"), 110.0, Glyph::Sliders, true).clicked() {

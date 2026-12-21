@@ -31,7 +31,7 @@ CrawlCraft crawls a website the way a search engine does and shows what needs fi
 </tr>
 <tr>
 <td width="25%" valign="top"><img src="docs/images/icons/extract.svg" width="48" alt=""><br><br><b>Extract your data</b><br>Search and extract with text, regex, CSS and XPath rules.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/export.svg" width="48" alt=""><br><br><b>Export and report</b><br>CSV files, reports, XML sitemaps and Markdown.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/export.svg" width="48" alt=""><br><br><b>Export and report</b><br>CSV and Excel files, reports, XML sitemaps and Markdown.</td>
 <td width="25%" valign="top"><img src="docs/images/icons/automate.svg" width="48" alt=""><br><br><b>Automate it</b><br>Run it from the command line, or let an AI assistant crawl over MCP.</td>
 <td width="25%" valign="top"><img src="docs/images/icons/private.svg" width="48" alt=""><br><br><b>Keep it private</b><br>It runs on your computer, and passwords stay in memory.</td>
 </tr>
@@ -117,7 +117,7 @@ cargo run --release -p crawlcraft
 | Layer | Crate | Job |
 |---|---|---|
 | L0 | `core` | URLs, the HTML scanner, page records, tabs and filters with their thresholds, the crawl configuration and URL rules. No I/O. |
-| L1 | `engine` | The crawl session (frontier, workers, robots.txt, rendering), analysis (duplicates, issues), CSV export and the command registry. |
+| L1 | `engine` | The crawl session (frontier, workers, robots.txt, rendering), analysis (duplicates, issues), CSV and Excel export and the command registry. |
 | L2 | `ui-egui` | The front end: theme tokens, translations (English is the key), panels. Panels dispatch command ids and never change the session directly. |
 | Apps | `crawlcraft`, `crawlcraft-cli` | The desktop app (with the native macOS menu bar), and the headless crawler. |
 

@@ -244,6 +244,7 @@ fn act(shell: &mut Shell, action: Action, ctx: &Context) {
             task.name = tr("New Task");
             task.library = shell.app.library_folder().map(|d| d.display().to_string()).unwrap_or_default();
             task.exports.pattern = shell.app.export_name.clone();
+            task.exports.format = shell.app.export_format;
             shell.scheduling.editor = Some(Editor::new(task));
         }
         (Action::Duplicate, Some(mut task)) => {

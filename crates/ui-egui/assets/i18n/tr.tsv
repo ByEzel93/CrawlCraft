@@ -4101,3 +4101,9 @@ This isn't an HTML page	Bu bir HTML sayfası değil
 Sitemap XML	Site Haritası XML
 Sitemap Hreflang	Site Haritası Hreflang
 Stop the crawl to open {0}	{0} dosyasını açmak için taramayı durdurun
+File format	Dosya biçimi
+For tables; pages, sitemaps and pictures keep their own.	Tablolar için; sayfalar, site haritaları ve resimler kendi biçiminde kalır.
+CSV	CSV
+Excel (.xlsx)	Excel (.xlsx)
+One Workbook	Tek Çalışma Kitabı
+Every table is a sheet of the same Excel file.	Her tablo aynı Excel dosyasında bir sayfa olur.

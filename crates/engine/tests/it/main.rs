@@ -9,6 +9,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 
+use crawlcraft_engine::sheet::Format;
 use crawlcraft_engine::{Command, CrawlMode, Session};
 
 /// Serves pages that all link to `/linked`; returns the base URL.
@@ -2223,7 +2224,7 @@ fn a_bulk_export_lists_only_the_links_its_filter_is_about() {
     std::fs::create_dir_all(&dir).expect("dir");
     let mut export = |id: &str| {
         let path = dir.join(format!("{id}.csv"));
-        s.dispatch(Command::ExportBulk(Bulk::from_id(id).expect(id), path.clone())).expect(id);
+        s.dispatch(Command::ExportBulk(Bulk::from_id(id).expect(id), path.clone(), Format::Csv)).expect(id);
         std::fs::read_to_string(path).expect("csv").replace(&base, "")
     };
     let nofollow = export("links.internal_nofollow_outlinks");
@@ -2237,11 +2238,11 @@ fn a_bulk_export_lists_only_the_links_its_filter_is_about() {
 
     let folder = dir.join("text");
     let text = Bulk::Pages(PageFile::Text);
-    s.dispatch(Command::ExportBulk(text, folder.clone())).expect("text");
+    s.dispatch(Command::ExportBulk(text, folder.clone(), Format::Csv)).expect("text");
     let host = base.trim_start_matches("http://").replace(':', "_");
     let home = std::fs::read_to_string(folder.join("original").join(host).join("index.html.txt")).expect("home");
     assert!(home.contains("Hello there") && !home.contains('<'), "{home}");
-    assert!(s.dispatch(Command::ExportBulk(text, folder)).is_err(), "a folder that holds files isn't written over");
+    assert!(s.dispatch(Command::ExportBulk(text, folder, Format::Csv)).is_err(), "a folder that holds files isn't written over");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2282,6 +2283,22 @@ fn a_multi_export_writes_everything_chosen_to_one_folder() {
     m.overwrite = true;
     s.multi_export(&m).expect("export again");
     assert_eq!(names(&stamped), expected);
+
+    // As Excel files, then as the sheets of one; an export of all issues makes a sheet for each.
+    m.folder = dir.join("excel").display().to_string();
+    (m.sitemap, m.save_crawl, m.format) = (false, false, Format::Xlsx);
+    s.multi_export(&m).expect("Excel files");
+    assert_eq!(names(&dir.join("excel")), ["internal_all.xlsx", "links_all_outlinks.xlsx", "web_page_text"].map(|n| format!("127_0_0_1_{n}")));
+    m.folder = dir.join("one").display().to_string();
+    m.one_workbook = true;
+    m.bulk.push("issues.all".into());
+    s.multi_export(&m).expect("one workbook");
+    assert_eq!(names(&dir.join("one")), ["crawlcraft_exports.xlsx", "web_page_text"].map(|n| format!("127_0_0_1_{n}")));
+    let mut book = zip::ZipArchive::new(std::fs::File::open(dir.join("one/127_0_0_1_crawlcraft_exports.xlsx")).expect("open")).expect("a workbook");
+    let sheets = std::io::read_to_string(book.by_name("xl/workbook.xml").expect("its sheets")).expect("text");
+    for name in ["1 - internal_all", "2 - links_all_outlinks", "3 - issues_overview"] {
+        assert!(sheets.contains(&format!("name=\"{name}\"")), "{name}: {sheets}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2557,7 +2574,7 @@ fn pages_alike_in_meaning_are_found_once_the_crawl_ends() {
     let listed = s.with_data(|d| reports::similar(d, &a.options, &[format!("{base}/")]));
     assert_eq!(listed.rows.iter().map(|r| r[1].clone()).collect::<Vec<_>>(), [format!("{base}/b")]);
     let path = std::env::temp_dir().join(format!("crawlcraft-similar-{}.csv", std::process::id()));
-    s.dispatch(Command::ExportBulk(Bulk::SemanticallySimilar, path.clone())).expect("export");
+    s.dispatch(Command::ExportBulk(Bulk::SemanticallySimilar, path.clone(), Format::Csv)).expect("export");
     let written = std::fs::read_to_string(&path).expect("written");
     let _ = std::fs::remove_file(&path);
     assert_eq!(written.lines().count(), 3, "{written}");
@@ -2939,7 +2956,7 @@ fn url_inspection_is_asked_about_each_page_until_the_allowance_ends() {
     c.apis.google.endpoint = Some(serve_google(host.clone(), std::sync::Arc::default()));
     let file = std::env::temp_dir().join(format!("crawlcraft-inspected-{}.csv", std::process::id()));
     let export = |s: &mut Session, bulk| {
-        s.dispatch(Command::ExportBulk(bulk, file.clone()))?;
+        s.dispatch(Command::ExportBulk(bulk, file.clone(), Format::Csv))?;
         let text = std::fs::read_to_string(&file).expect("read").replace(&base, "");
         let _ = std::fs::remove_file(&file);
         Ok::<_, String>(text)

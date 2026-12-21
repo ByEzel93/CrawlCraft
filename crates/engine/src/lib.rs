@@ -45,6 +45,7 @@ pub mod search_console;
 pub mod segments;
 pub mod semantic_search;
 pub mod session;
+pub mod sheet;
 mod site_numbers;
 pub mod site_structure;
 pub mod sitemap_export;

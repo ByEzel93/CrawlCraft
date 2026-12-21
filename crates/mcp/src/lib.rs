@@ -16,6 +16,7 @@ use crawlcraft_engine::bulk::Bulk;
 use crawlcraft_engine::multi::MultiExport;
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::segments::View;
+use crawlcraft_engine::sheet::Format;
 use crawlcraft_engine::{Command, LinkTable, LinkView, Session, SpiderState, export, issues, proofing, spelling};
 use serde_json::{Value, json};
 
@@ -376,7 +377,7 @@ impl Tools for Crawler {
             tool(
                 "export_csv",
                 "Export a tab",
-                "Write a tab and filter's rows to a CSV file.",
+                "Write a tab and filter's rows to a CSV file, or to an Excel workbook when `path` ends in .xlsx. The other tools that export a table do the same.",
                 object(json!({"tab": tab_prop(), "filter": filter_prop(), "path": path_prop(Access::Write)}), &["tab", "path"]),
                 Effect::Files,
             ),
@@ -453,6 +454,8 @@ impl Tools for Crawler {
                         "save_crawl": {"type": "boolean"},
                         "overwrite": {"type": "boolean"},
                         "skip_empty": {"type": "boolean"},
+                        "format": {"type": "string", "enum": ["csv", "xlsx"]},
+                        "one_workbook": {"type": "boolean", "description": "With xlsx: every table is a sheet of one file."},
                         "pattern": string("The files' names; the tokens {date}, {datetime}, {domain}, {crawlname} and {report} are filled in. {report}, the default, must be in it."),
                     }),
                     &["path"],
@@ -1004,7 +1007,7 @@ impl Crawler {
                 let id = str_arg(args, "export").unwrap_or_default();
                 let bulk = Bulk::from_id(id).ok_or_else(|| format!("There is no bulk export `{id}` (see `bulk_exports`)"))?;
                 let path = self.path(args, Access::Write)?;
-                command(&mut self.session, Command::ExportBulk(bulk, path))
+                command(&mut self.session, Command::ExportBulk(bulk, path, Format::Csv))
             }
             "multi_export" => {
                 let path = self.path(args, Access::Write)?;

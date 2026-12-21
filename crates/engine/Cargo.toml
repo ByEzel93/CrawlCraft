@@ -24,6 +24,7 @@ base64 = { workspace = true }
 md-5 = { workspace = true }
 sha2 = { workspace = true }
 serde_json = { workspace = true }
+rust_xlsxwriter = { workspace = true }
 serde = { workspace = true }
 # Pages in legacy charsets (Windows-1252, Shift_JIS, and others) are decoded by their WHATWG labels (MIT OR Apache-2.0); already in the tree through craft-font-catalog.
 encoding_rs = "0.8.44"
@@ -38,4 +39,6 @@ x509-parser = { version = "0.18.1", default-features = false }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 
 [dev-dependencies]
+# Reads the Excel files the tests write; the version rust_xlsxwriter uses (MIT).
+zip = { version = "9.0", default-features = false, features = ["deflate"] }
 rcgen = "0.14.12"

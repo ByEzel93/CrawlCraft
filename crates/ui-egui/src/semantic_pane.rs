@@ -334,7 +334,7 @@ fn controls(shell: &mut Shell, ui: &mut Ui, prompt: &str) {
     let export = light_button(&mut row, &tr("Export"), 94.5, Glyph::Upload, any);
     if export.on_hover_text(tr("Export this table to a CSV file in Downloads")).clicked() {
         let hits = shell.semantic.list(view).hits.clone();
-        let path = shell.export_path(view.id(), "csv");
+        let path = shell.table_path(view.id());
         shell.run(Command::ExportMeaning(view, hits, path));
     }
     if let Some(n) = count {

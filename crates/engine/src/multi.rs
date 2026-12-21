@@ -1,8 +1,9 @@
 //! Multi-Export: several tabs, bulk exports and reports, the sitemaps and the crawl itself, written
 //! to one folder in one go.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crawlcraft_core::a11y::RULES;
 use crawlcraft_core::{Analysis, FilterId, TabId, Thresholds};
@@ -12,6 +13,7 @@ use crate::bulk::Bulk;
 use crate::export_name::{self, CrawlNames, NameParts};
 use crate::reports::Report;
 use crate::session::Session;
+use crate::sheet::{Book, Dest, Format};
 
 /// What to export, and where to. Exports are kept by id, so a list saved by another version opens.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +35,10 @@ pub struct MultiExport {
     pub pattern: String,
     /// Leaves out exports without a row.
     pub skip_empty: bool,
+    /// The kind of file each table goes to.
+    pub format: Format,
+    /// With Excel: every table is a sheet of one workbook.
+    pub one_workbook: bool,
 }
 
 impl Default for MultiExport {
@@ -48,6 +54,8 @@ impl Default for MultiExport {
             overwrite: false,
             pattern: export_name::DEFAULT.into(),
             skip_empty: false,
+            format: Format::Csv,
+            one_workbook: false,
         }
     }
 }
@@ -55,6 +63,9 @@ impl Default for MultiExport {
 /// The Reports menu's overviews, which aren't a [`Report`].
 pub const CRAWL_OVERVIEW: &str = "crawl_overview";
 pub const ISSUES_OVERVIEW: &str = "issues_overview";
+
+/// What the one workbook is called, in place of a report's name.
+pub const WORKBOOK: &str = "crawlcraft_exports";
 
 fn report_step(id: &str) -> Option<Step> {
     match id {
@@ -156,29 +167,35 @@ enum Step {
 }
 
 impl Step {
-    /// The export's own name and its file's extension (none for a folder).
-    fn file(&self) -> (String, &'static str) {
+    /// The export's own name and its file's extension: none for a folder, that of `tables` for a table.
+    fn file(&self, tables: Format) -> (String, &'static str) {
+        let table = tables.extension();
         match self {
             Step::Sitemap(images) => (if *images { "images_sitemap" } else { "sitemap" }.into(), "xml"),
-            Step::Tab(_, _, name) => (name.clone(), "csv"),
-            Step::Bulk(b) => (b.id().replace('.', "_"), if b.is_folder() { "" } else { "csv" }),
-            Step::Report(r) => (r.id().into(), "csv"),
-            Step::CrawlOverview => (CRAWL_OVERVIEW.into(), "csv"),
-            Step::IssuesOverview => (ISSUES_OVERVIEW.into(), "csv"),
+            Step::Tab(_, _, name) => (name.clone(), table),
+            Step::Bulk(b) => (b.id().replace('.', "_"), if b.is_folder() { "" } else { table }),
+            Step::Report(r) => (r.id().into(), table),
+            Step::CrawlOverview => (CRAWL_OVERVIEW.into(), table),
+            Step::IssuesOverview => (ISSUES_OVERVIEW.into(), table),
             Step::Crawl => ("crawl".into(), crate::saved::EXTENSION),
         }
     }
 
-    /// Writes it to `path`; returns how many rows, files or URLs.
-    fn write(&self, s: &mut Session, path: &Path, overwrite: bool) -> Result<usize, String> {
+    /// Whether it is made of tables, and not of pages, sitemaps or the crawl.
+    fn is_tables(&self) -> bool {
+        !matches!(self, Step::Sitemap(_) | Step::Crawl | Step::Bulk(Bulk::Pages(_)))
+    }
+
+    /// Writes it; returns how many rows, files or URLs.
+    fn write(&self, s: &mut Session, to: Dest<'_>, overwrite: bool) -> Result<usize, String> {
         match self {
-            Step::Sitemap(images) => s.write_sitemap(*images, path).map(|w| w.pages),
-            Step::Tab(tab, filter, _) => s.write_tab(*tab, *filter, path),
-            Step::Bulk(b) => s.write_bulk(*b, path, overwrite),
-            Step::Report(r) => s.write_report(*r, path),
-            Step::CrawlOverview => s.write_crawl_overview(path),
-            Step::IssuesOverview => s.write_issues_overview(path),
-            Step::Crawl => s.save_crawl(path),
+            Step::Sitemap(images) => s.write_sitemap(*images, to.path).map(|w| w.pages),
+            Step::Tab(tab, filter, _) => s.write_tab(*tab, *filter, to),
+            Step::Bulk(b) => s.write_bulk(*b, to, overwrite),
+            Step::Report(r) => s.write_report(*r, to),
+            Step::CrawlOverview => s.write_crawl_overview(to),
+            Step::IssuesOverview => s.write_issues_overview(to),
+            Step::Crawl => s.save_crawl(to.path),
         }
     }
 }
@@ -191,6 +208,9 @@ pub struct Run {
     pattern: String,
     overwrite: bool,
     skip_empty: bool,
+    format: Format,
+    /// The workbook all tables go to, written after the last export.
+    book: Option<RefCell<Book>>,
     crawl: CrawlNames,
     pub total: usize,
     pub written: usize,
@@ -221,6 +241,8 @@ impl Run {
             pattern: m.pattern.clone(),
             overwrite: m.overwrite,
             skip_empty: m.skip_empty,
+            format: m.format,
+            book: (m.one_workbook && m.format == Format::Xlsx).then(|| RefCell::new(Book::new(m.skip_empty))),
             crawl: s.names(),
             written: 0,
             empty: 0,
@@ -236,10 +258,14 @@ impl Run {
     /// Writes the next export; false when there is none left.
     pub fn step(&mut self, s: &mut Session) -> bool {
         let Some(step) = self.steps.pop_front() else { return false };
-        let (report, ext) = step.file();
-        let parts = NameParts { report: &report, crawl: &self.crawl };
-        let path = self.folder.join(export_name::file_name(&self.pattern, &parts, ext));
-        match step.write(s, &path, self.overwrite) {
+        let (report, ext) = step.file(self.format);
+        let path = self.path(&report, ext);
+        // A sheet is named after the export alone.
+        let sheet = PathBuf::from(format!("{report}.{ext}"));
+        let book = self.book.as_ref().filter(|_| step.is_tables());
+        let to = Dest { path: if book.is_some() { &sheet } else { &path }, format: self.format, book };
+        match step.write(s, to, self.overwrite) {
+            Ok(0) if self.skip_empty && to.book.is_some() => self.empty += 1,
             Ok(0) if self.skip_empty => {
                 self.empty += 1;
                 // What was just written holds headings at most. A folder goes only when nothing is in it.
@@ -248,7 +274,19 @@ impl Run {
             Ok(_) => self.written += 1,
             Err(e) => self.failed.push((report, e)),
         }
+        if self.steps.is_empty()
+            && let Some(book) = &self.book
+        {
+            let path = self.path(WORKBOOK, Format::Xlsx.extension());
+            if let Err(e) = book.borrow_mut().save(&path) {
+                self.failed.push((WORKBOOK.into(), format!("Couldn't write {}: {e}", path.display())));
+            }
+        }
         true
+    }
+
+    fn path(&self, report: &str, ext: &str) -> PathBuf {
+        self.folder.join(export_name::file_name(&self.pattern, &NameParts { report, crawl: &self.crawl }, ext))
     }
 
     /// What came of it, in a sentence.

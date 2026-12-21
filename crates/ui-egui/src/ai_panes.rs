@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use crawlcraft_core::CrawlConfig;
-use crawlcraft_core::ai::{Answer, Connection, Content, Extra, Kind, Prompt, Provider, Query, Target};
+use crawlcraft_core::ai::{Answer, Connection, Content, Extra, Kind, MAX_PROMPTS, Prompt, Provider, Query, Target};
+use crawlcraft_core::presets::{Preset, free_name};
 use crawlcraft_core::snippets::SnippetKind;
 use crawlcraft_engine::ai::{Trial, connected, models, not_ready, try_prompt};
 use egui::{RichText, TextEdit, Ui};
@@ -15,11 +16,15 @@ use crate::api_account::Connecting;
 use crate::config_pages::section;
 use crate::custom_window::combo;
 use crate::i18n::{problem, tr, tr_args};
+use crate::library::{Done, Library};
 use crate::pages_dialog::{Note, divider, field, note, number, switch};
 use crate::theme::Theme;
 use crate::widgets::Glyph;
 
 type Names = Result<Vec<String>, String>;
+
+/// Where the person's own prompt presets are kept, in the settings folder.
+const PRESETS: &str = "ai_presets.json";
 
 /// What the page keeps while the dialog is open.
 #[derive(Default)]
@@ -40,6 +45,12 @@ pub struct State {
     not_opened: Option<String>,
     listing: Option<(Provider, Receiver<Names>)>,
     models: BTreeMap<Provider, Names>,
+    /// The library window, while it is open.
+    library: Option<Library<Prompt>>,
+    /// The prompt being saved as a preset: its position, the preset's name and comments.
+    saving: Option<(usize, String, String)>,
+    /// How saving the last preset went.
+    saved: Option<(String, bool)>,
 }
 
 impl State {
@@ -170,12 +181,24 @@ fn prompts_part(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
             remove = list(ui, st, c, p, &known);
         }
         ui.add_space(4.0);
-        if ui.button(tr("+ Add Prompt")).clicked() {
-            let name = (1..).map(|n| format!("{} {n}", tr("Prompt"))).find(|n| !c.ai.prompts.iter().any(|x| x.name == *n)).unwrap_or_default();
-            c.ai.prompts.push(Prompt::new(name, p));
-            st.open = Some(c.ai.prompts.len() - 1);
+        let room = c.ai.prompts.len() < MAX_PROMPTS;
+        ui.horizontal(|ui| {
+            if ui.add_enabled(room, egui::Button::new(tr("+ Add Prompt"))).clicked() {
+                let name = (1..).map(|n| format!("{} {n}", tr("Prompt"))).find(|n| !c.ai.prompts.iter().any(|x| x.name == *n)).unwrap_or_default();
+                c.ai.prompts.push(Prompt::new(name, p));
+                st.open = Some(c.ai.prompts.len() - 1);
+            }
+            if ui.button(tr("Add from Library")).on_hover_text(tr("Add a prompt the program comes with, or one you saved")).clicked() {
+                st.library = Some(Library::open(PRESETS));
+            }
+        });
+        if let Some((text, bad)) = &st.saved {
+            let kind = if *bad { Note::Error } else { Note::Info };
+            note(ui, kind, text, |_| {});
         }
     });
+    library(ui.ctx(), st, c, p);
+    save_preset(ui.ctx(), st, c);
     if let Some(i) = remove {
         c.ai.prompts.remove(i);
         (st.open, st.trying, st.tried) = (None, None, None);
@@ -204,7 +227,7 @@ fn prompts_part(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
 fn list(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider, known: &[Target]) -> Option<usize> {
     let mut remove = None;
     let gap = 6.0;
-    let fixed = NAME + TYPE + MODEL + RUNS_ON + CONTENT + 3.0 * BUTTON + 8.0 * gap;
+    let fixed = NAME + TYPE + MODEL + RUNS_ON + CONTENT + 4.0 * BUTTON + 9.0 * gap;
     let width = (ui.available_width() - fixed).max(TEXT_MIN);
     ui.spacing_mut().item_spacing.x = gap;
     ui.horizontal(|ui| {
@@ -242,6 +265,9 @@ fn list(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider, known: &[
                 if glyph_button(ui, Glyph::Gear, open, &tr("Edit and Test")).clicked() {
                     st.open = if open { None } else { Some(i) };
                 }
+                if glyph_button(ui, Glyph::Save, false, &tr("Save this prompt as a preset")).clicked() {
+                    (st.saving, st.saved) = (Some((i, x.name.clone(), String::new())), None);
+                }
                 if glyph_button(ui, Glyph::Cross, false, &tr("Remove")).clicked() {
                     remove = Some(i);
                 }
@@ -252,6 +278,67 @@ fn list(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider, known: &[
         }
     }
     remove
+}
+
+/// The library window: the presets the provider comes with and the person's own.
+fn library(ctx: &egui::Context, st: &mut State, c: &mut CrawlConfig, p: Provider) {
+    let Some(lib) = st.library.as_mut() else { return };
+    let system: Vec<Preset<Prompt>> = crawlcraft_core::ai::system_presets(p)
+        .into_iter()
+        .map(|(name, comments, mut item)| {
+            item.name = tr(name);
+            Preset { name: name.into(), comments: comments.into(), item }
+        })
+        .collect();
+    let full = (c.ai.prompts.len() >= MAX_PROMPTS).then(|| tr_args("At most {0} prompts", &[&MAX_PROMPTS.to_string()]));
+    let runs_on = |x: &Prompt| tr(x.content.label());
+    let fits = |x: &Prompt| x.provider == p;
+    let kind = crate::library::Kind { title: &tr("Add from Library"), system: &system, fits: &fits, column: ("Runs On", &runs_on), full };
+    match lib.show(ctx, &kind) {
+        Some(Done::Insert(mut x)) => {
+            x.name = free_name(&x.name, c.ai.prompts.iter().map(|y| y.name.as_str()));
+            x.set(p, x.kind);
+            x.provider = p;
+            c.ai.prompts.push(x);
+            (st.open, st.library) = (Some(c.ai.prompts.len() - 1), None);
+        }
+        Some(Done::Close) => st.library = None,
+        None => {}
+    }
+}
+
+/// Asks for the name and comments of a prompt being saved as a preset.
+fn save_preset(ctx: &egui::Context, st: &mut State, c: &CrawlConfig) {
+    let Some((i, name, comments)) = st.saving.as_mut() else { return };
+    let mut done = None;
+    egui::Modal::new(egui::Id::unique("ai_save_preset")).show(ctx, |ui| {
+        ui.set_width(420.0);
+        ui.label(RichText::new(tr("Create Preset")).strong());
+        ui.add_space(6.0);
+        for (label, value, hint) in [("Name", &mut *name, "New prompt"), ("Comments", &mut *comments, "Enter Comments")] {
+            let label = tr(label);
+            field(ui, &label, "", |ui| {
+                let edit = ui.add(TextEdit::singleline(value).hint_text(tr(hint)).desired_width(280.0));
+                edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &label));
+            });
+        }
+        ui.add_space(8.0);
+        done = crate::widgets::ok_cancel(ui, !name.trim().is_empty());
+    });
+    match done {
+        Some(true) => {
+            if let Some(item) = c.ai.prompts.get(*i).cloned() {
+                let preset = Preset { name: name.trim().to_string(), comments: comments.trim().to_string(), item };
+                st.saved = Some(match crate::library::add(PRESETS, preset) {
+                    Ok(name) => (tr_args("Saved the preset {0}. Add from Library lists it under User.", &[&name]), false),
+                    Err(e) => (tr_args("Save Preset Failed: {0}", &[&e]), true),
+                });
+            }
+            st.saving = None;
+        }
+        Some(false) => st.saving = None,
+        None => {}
+    }
 }
 
 /// A small square button with a picture; its name is its tooltip.

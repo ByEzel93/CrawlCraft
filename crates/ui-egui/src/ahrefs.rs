@@ -3,12 +3,13 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::api_account::{Connecting, key, parts};
-use crate::config_pages::section;
-use crate::google_account::{explain, muted};
+use crate::config_pages::{section, section_about};
+use crate::google_account::muted;
 use crate::google_search_console::country;
 use crate::i18n::{tr, tr_args};
 use crate::metric_tree::MetricTree;
-use crate::pages_dialog::{divider, field};
+use crate::pages_dialog::{divider, fact, field};
+use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::ahrefs::{AhrefsConfig, Group, Level, Volume};
 use crawlcraft_engine::ahrefs::{KEY_VARIABLE, Units, check, not_ready};
@@ -34,11 +35,7 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
     match st.part {
         1 => metrics(ui, &mut c.ahrefs, units.as_ref()),
         2 => options(ui, &mut c.ahrefs, &mut st.typed),
-        _ => section(ui, "Account", None, |ui| {
-            explain(
-                ui,
-                "Ahrefs is asked about each internal HTML page and PDF as it's crawled. Its metrics show in the Link Metrics tab. It takes an Ahrefs subscription with API access.",
-            );
+        _ => section_about(ui, "", "Each internal HTML page and PDF is asked about as it's crawled. It takes an Ahrefs subscription with API access.", |ui| {
             key(ui, &mut c.apis.ahrefs_key.0, "Ahrefs", GET_A_KEY, KEY_VARIABLE);
             let (missing, config, keep) = (not_ready(c), c.clone(), st.units.clone());
             st.connecting.show(ui, &mut c.ahrefs.enabled, missing, false, move || {
@@ -56,9 +53,7 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
                     ("API Units Left (Workspace)", (u.workspace_limit - u.workspace_used).max(0).to_string()),
                 ];
                 for (label, value) in rows {
-                    field(ui, &tr(label), "", |ui| {
-                        ui.label(value);
-                    });
+                    fact(ui, &tr(label), value);
                 }
             }
         }),
@@ -67,7 +62,7 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
 
 /// The metrics to show as a tree of their levels, and what a page costs.
 fn metrics(ui: &mut Ui, c: &mut AhrefsConfig, units: Option<&Units>) {
-    section(ui, "Metrics", None, |ui| {
+    section(ui, "", None, |ui| {
         let groups = Level::ALL.map(Level::label);
         let tree = MetricTree {
             id: "ahrefs_metrics",
@@ -79,7 +74,8 @@ fn metrics(ui: &mut Ui, c: &mut AhrefsConfig, units: Option<&Units>) {
             chosen: &mut c.metrics,
         };
         tree.show(ui);
-        divider(ui);
+    });
+    section(ui, "Cost", None, |ui| {
         let (best, worst) = c.targets();
         ui.label(muted(tr_args("Targets a URL: {0} at best, {1} at worst", &[&best.to_string(), &worst.to_string()])));
         if let Some(u) = units {
@@ -94,11 +90,11 @@ fn metrics(ui: &mut Ui, c: &mut AhrefsConfig, units: Option<&Units>) {
 
 /// The country the search numbers are of, and how volumes are counted.
 fn options(ui: &mut Ui, c: &mut AhrefsConfig, typed: &mut String) {
-    section(ui, "Options", None, |ui| {
-        explain(ui, "The search numbers (traffic, keywords and their value) can be of one country, and of the last month or the average of the last twelve.");
+    let about = "The search numbers (traffic, keywords and their value) can be of one country, and of the last month or the average of the last twelve.";
+    section_about(ui, "", about, |ui| {
         field(ui, &tr("Country Filter"), "", |ui| country(ui, "ahrefs_country", &mut c.country, typed, |c| c.two));
         field(ui, &tr("Volume Mode"), "", |ui| {
-            crate::custom_window::combo(ui, "cfg_ahrefs_volume", &mut c.volume, &Volume::ALL, Volume::label, 160.0);
+            crate::custom_window::combo(ui, "cfg_ahrefs_volume", &mut c.volume, &Volume::ALL, Volume::label, Theme::FIELD);
         });
     });
 }

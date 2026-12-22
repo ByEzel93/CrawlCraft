@@ -8,7 +8,7 @@ use egui::{RichText, TextEdit, Ui};
 use crate::Shell;
 use crate::config_pages::section;
 use crate::i18n::{message, tr, tr_args};
-use crate::pages_dialog::{NamedList, field, switch};
+use crate::pages_dialog::{NamedList, detail, field, switch};
 use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::config::{CustomRobots, custom_robots_problem};
@@ -71,20 +71,23 @@ pub fn custom(shell: &mut Shell, ui: &mut Ui) {
         });
     }
     let bad = custom_robots_problem(&c.custom_robots).map(|p| p.0);
-    section(ui, "Sites", None, |ui| {
+    section(ui, "", None, |ui| {
         if c.custom_robots.is_empty() {
-            ui.label(RichText::new(tr("No sites yet. Each site without a file here is crawled by its own robots.txt.")).color(Theme::c().text_muted));
+            crate::pages_dialog::empty(
+                ui,
+                crate::page_icons::Icon::Shield,
+                &tr("No sites yet. Each site without a file here is crawled by its own robots.txt."),
+            );
         }
         NamedList { max: MAX_SITES, bad, name: |s: &mut CustomRobots| &mut s.site, indent: 10.0, delete_all: false }.show(
             ui,
             &mut c.custom_robots,
             &mut shell.config_ui.row,
-            |painter, r, s| {
-                let at = r.right_center() - egui::vec2(10.0, 0.0);
-                let state = tr(if s.on { "On" } else { "Off" });
-                painter.text(at, egui::Align2::RIGHT_CENTER, state, Theme::font(Theme::FONT), Theme::c().text_muted);
+            |painter, r, s| detail(painter, r, &tr(if s.on { "On" } else { "Off" })),
+            |ui, sites| {
+                crate::pages_dialog::add_button(ui, sites.len() < MAX_SITES, sites.is_empty())
+                    .then(|| CustomRobots { site: "https://".into(), ..CustomRobots::default() })
             },
-            |ui, _| ui.button(tr("+ Add")).clicked().then(|| CustomRobots { site: "https://".into(), ..CustomRobots::default() }),
         );
     });
     receive(shell, ui.ctx());
@@ -126,7 +129,7 @@ fn editor(ui: &mut Ui, s: &mut CustomRobots, state: &mut Editing) -> Option<Stri
     let mut download = None;
     section(ui, "robots.txt", None, |ui| {
         field(ui, &tr("Website URL"), "", |ui| {
-            let site = ui.add(TextEdit::singleline(&mut s.site).desired_width(Theme::URL_FIELD).hint_text("https://www.example.com"));
+            let site = ui.add(TextEdit::singleline(&mut s.site).desired_width(f32::INFINITY).hint_text("https://www.example.com"));
             site.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Website URL")));
         });
         switch(ui, &mut s.on, &tr("Use This File"), &tr("Read in place of the site's own robots.txt. An empty file blocks nothing."));
@@ -171,7 +174,7 @@ fn editor(ui: &mut Ui, s: &mut CustomRobots, state: &mut Editing) -> Option<Stri
 fn test(ui: &mut Ui, s: &CustomRobots, path: &mut String, agent: &str) {
     section(ui, "Test", None, |ui| {
         field(ui, &tr("Path"), &tr("A path of the site, or a whole URL."), |ui| {
-            let edit = ui.add(TextEdit::singleline(path).desired_width(Theme::URL_FIELD).hint_text("/private/page"));
+            let edit = ui.add(TextEdit::singleline(path).desired_width(f32::INFINITY).hint_text("/private/page"));
             edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Path")));
         });
         let typed = path.trim();

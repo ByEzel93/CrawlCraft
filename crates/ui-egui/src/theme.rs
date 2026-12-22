@@ -116,6 +116,10 @@ impl Theme {
     pub const TAB_LINE: f32 = 2.5;
     /// The width of a URL or user-agent field in a settings row.
     pub const URL_FIELD: f32 = 340.0;
+    /// The room of a drop-down or text field at the right of a card's row: the same for all, so their edges line up.
+    pub const FIELD: f32 = 280.0;
+    /// A button at the end of a line of a list: a drawing with no box.
+    pub const ROW_ICON: f32 = 24.0;
     pub const FONT_PAGE_TITLE: f32 = 20.0;
     /// Help lines under a setting.
     pub const FONT_SMALL: f32 = 11.5;

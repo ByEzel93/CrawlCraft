@@ -1777,6 +1777,31 @@ pub fn icon_button_if(ui: &mut Ui, enabled: bool, g: Glyph, name: &str) -> Respo
     resp.on_hover_text(name)
 }
 
+/// A button that opens a list of several things to tick: it looks as a drop-down does.
+pub fn menu_button(ui: &mut Ui, shown: &str, width: f32) -> Response {
+    let text = egui::Button::new((shown, egui::Atom::grow())).truncate();
+    // The text ends before the arrow.
+    let padding = ui.spacing().button_padding.x;
+    let resp = ui.add_sized([width, Theme::CONTROL_HEIGHT], text);
+    let c = pos2(resp.rect.right() - padding - 5.0, resp.rect.center().y);
+    let arrow = vec![c + vec2(-5.0, -3.0), c + vec2(5.0, -3.0), c + vec2(0.0, 3.0)];
+    let color = ui.style().interact(&resp).fg_stroke.color;
+    ui.painter().add(egui::Shape::convex_polygon(arrow, color, Stroke::NONE));
+    resp
+}
+
+/// [`icon_button_if`] without a box, for the end of a row where a line of boxes would be louder than the row itself.
+pub fn row_icon(ui: &mut Ui, enabled: bool, g: Glyph, name: &str) -> Response {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(Theme::ROW_ICON, Theme::CONTROL_HEIGHT), sense);
+    if enabled && (resp.hovered() || resp.has_focus()) {
+        ui.painter().rect_filled(rect, Theme::radius(), Theme::c().control_hover);
+    }
+    glyph(ui.painter(), g, rect.center(), if enabled { Theme::c().icon } else { Theme::c().border });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+    resp.on_hover_text(name)
+}
+
 /// A rounded search field with a magnifying glass and a grey prompt; its border takes the accent
 /// while it has the focus.
 pub fn search_field(ui: &mut Ui, text: &mut String, width: f32, id: &str, hint: &str) -> Response {

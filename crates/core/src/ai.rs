@@ -680,6 +680,15 @@ impl AiConfig {
     pub fn prompts_of(&self, p: Provider) -> impl Iterator<Item = &Prompt> {
         self.prompts.iter().filter(move |x| x.provider == p)
     }
+
+    /// Puts back the prompts of one provider after an edit of their list. Those of the others keep their places, as the
+    /// columns do; one more comes last.
+    pub fn set_prompts_of(&mut self, p: Provider, own: Vec<Prompt>) {
+        let mut own = own.into_iter();
+        let old = std::mem::take(&mut self.prompts);
+        self.prompts = old.into_iter().filter_map(|x| if x.provider == p { own.next() } else { Some(x) }).collect();
+        self.prompts.extend(own);
+    }
 }
 
 /// The presets a provider comes with: (name, comments, prompt). Their prompts are our own words.
@@ -982,6 +991,21 @@ mod tests {
         let p = Prompt { kind: Kind::Moderation, ..Prompt::default() };
         let c = Connection { limit_content: true, content_start: 4, content_max: 5, ..Connection::default() };
         assert_eq!(sent(&p, &c).expect("a message"), "shoes");
+    }
+
+    #[test]
+    fn the_prompts_of_a_provider_are_put_back_between_those_of_others() {
+        let prompt = |name: &str, p: Provider| Prompt::new(name.into(), p);
+        let after = |own: &[&str]| {
+            let prompts = vec![prompt("a", Provider::OpenAi), prompt("other", Provider::Gemini), prompt("b", Provider::OpenAi)];
+            let mut ai = AiConfig { prompts, ..AiConfig::default() };
+            ai.set_prompts_of(Provider::OpenAi, own.iter().map(|n| prompt(n, Provider::OpenAi)).collect());
+            ai.prompts.into_iter().map(|x| x.name).collect::<Vec<_>>()
+        };
+        assert_eq!(after(&["a", "b"]), ["a", "other", "b"], "nothing changed");
+        assert_eq!(after(&["b", "a"]), ["b", "other", "a"]);
+        assert_eq!(after(&["b"]), ["b", "other"]);
+        assert_eq!(after(&["a", "b", "c"]), ["a", "other", "b", "c"]);
     }
 
     #[test]

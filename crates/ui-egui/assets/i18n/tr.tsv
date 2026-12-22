@@ -4319,3 +4319,15 @@ The change in percent of the previous crawl's URLs	Önceki taramanın URL sayıs
 No Scheduled Tasks	Zamanlanmış görev yok
 No matching tasks	Eşleşen görev yok
 More	Diğer
+Condition	Koşul
+Search in	Aranacak Yer
+Result	Sonuç
+Website	Web Sitesi
+Stored	Saklanan
+URL/Host	URL/Sunucu
+Such as {0}	Örneğin {0}
+No parameters	Parametre yok
+No positions configured	Yapılandırılmış konum yok
+Cost	Maliyet
+Each internal HTML page and PDF is asked about as it's crawled. It takes a Majestic subscription with API access.	Her dahili HTML sayfası ve PDF tarandıkça sorulur. API erişimi olan bir Majestic aboneliği gerekir.
+Each internal HTML page and PDF is asked about as it's crawled. It takes an Ahrefs subscription with API access.	Her dahili HTML sayfası ve PDF tarandıkça sorulur. API erişimi olan bir Ahrefs aboneliği gerekir.

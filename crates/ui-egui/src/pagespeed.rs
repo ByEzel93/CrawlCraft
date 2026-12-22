@@ -1,10 +1,10 @@
 //! PageSpeed's settings page (Configuration › API Access › PageSpeed).
 
 use crate::api_account::{Connecting, key, parts};
-use crate::config_pages::section;
+use crate::config_pages::{section, section_about};
 use crate::i18n::tr;
 use crate::metric_tree::MetricTree;
-use crate::pages_dialog::{divider, field, number};
+use crate::pages_dialog::{field, number};
 use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::pagespeed::{METRICS, Metric, PageSpeedConfig, Strategy};
@@ -24,16 +24,18 @@ pub struct State {
 pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
     parts(ui, "pagespeed_parts", &[tr("Account"), tr("Metrics"), tr("Advanced")], &mut st.part);
     match st.part {
-        0 => section(ui, "Account", None, |ui| {
-            let text = tr("Google tests each internal HTML page as it's crawled, so their addresses are sent to Google. A test takes up to a minute.");
-            ui.add(egui::Label::new(egui::RichText::new(text).color(Theme::c().text_muted)).wrap());
-            ui.add_space(6.0);
-            key(ui, &mut c.apis.pagespeed_key.0, "Google", GET_A_KEY, KEY_VARIABLE);
-            let (missing, config) = (not_ready(c), c.clone());
-            st.connecting.show(ui, &mut c.pagespeed.enabled, missing, false, move || check(&config));
-        }),
+        0 => section_about(
+            ui,
+            "",
+            "Google tests each internal HTML page as it's crawled, so their addresses are sent to Google. A test takes up to a minute.",
+            |ui| {
+                key(ui, &mut c.apis.pagespeed_key.0, "Google", GET_A_KEY, KEY_VARIABLE);
+                let (missing, config) = (not_ready(c), c.clone());
+                st.connecting.show(ui, &mut c.pagespeed.enabled, missing, false, move || check(&config));
+            },
+        ),
         1 => metrics(ui, &mut c.pagespeed),
-        _ => section(ui, "Advanced", None, |ui| {
+        _ => section(ui, "", None, |ui| {
             number(ui, &tr("Max Requests a Minute"), &mut c.pagespeed.per_minute, 1..=240);
         }),
     }
@@ -41,11 +43,12 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
 
 /// The device, and the measurements to show as a tree of their groups.
 fn metrics(ui: &mut Ui, c: &mut PageSpeedConfig) {
-    section(ui, "Metrics", None, |ui| {
+    section(ui, "", None, |ui| {
         field(ui, &tr("Device"), &tr("Mobile tests with a slower phone and network, as Google ranks pages."), |ui| {
-            crate::custom_window::combo(ui, "cfg_pagespeed_device", &mut c.strategy, &Strategy::ALL, Strategy::label, 160.0);
+            crate::custom_window::combo(ui, "cfg_pagespeed_device", &mut c.strategy, &Strategy::ALL, Strategy::label, Theme::FIELD);
         });
-        divider(ui);
+    });
+    section(ui, "", None, |ui| {
         let mut groups: Vec<&str> = METRICS.iter().map(|m| m.group).collect();
         groups.dedup();
         let tree = MetricTree {

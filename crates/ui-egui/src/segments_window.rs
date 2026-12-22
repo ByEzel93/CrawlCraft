@@ -4,7 +4,7 @@
 use egui::{Color32, RichText, Ui, vec2};
 
 use crate::Shell;
-use crate::config_pages::section;
+use crate::config_pages::{section, section_about};
 use crate::config_window;
 use crate::i18n::{problem as explain, tr, tr_args};
 use crate::pages_dialog::{NamedList, field};
@@ -66,14 +66,13 @@ pub fn colour([r, g, b]: [u8; 3]) -> Color32 {
 fn editor(ui: &mut Ui, s: &mut Segment, fields: &Fields, search: &mut String) {
     section(ui, "", None, |ui| {
         field(ui, &tr("Segment Name"), "", |ui| {
-            ui.add(egui::TextEdit::singleline(&mut s.name).desired_width(220.0));
+            ui.add(egui::TextEdit::singleline(&mut s.name).desired_width(f32::INFINITY));
         });
         field(ui, &tr("Colour"), &tr("Marks the segment in lists and graphs."), |ui| {
             ui.color_edit_button_srgb(&mut s.colour);
         });
     });
-    section(ui, "Rules", None, |ui| {
-        ui.label(RichText::new(tr("A URL is in the segment when every rule of one group holds.")).color(Theme::c().text_muted));
+    section_about(ui, "Rules", "A URL is in the segment when every rule of one group holds.", |ui| {
         rule_editor::show(ui, &mut s.groups, fields, &Rule::default(), search);
     });
 }

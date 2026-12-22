@@ -1,9 +1,11 @@
 //! The Custom Search and Custom Extraction pages of the configuration dialog.
 
-use egui::{RichText, Stroke, TextEdit, Ui, vec2};
+use egui::{RichText, TextEdit, Ui, vec2};
 
+use crate::config_pages::section;
 use crate::i18n::{tr, tr_args};
-use crate::pages_dialog::NamedList;
+use crate::pages_dialog::{NamedList, detail, field, switch};
+use crate::row_list;
 use crate::theme::Theme;
 use crate::visual_window::{self, VisualExtractor};
 use crate::widgets::{Glyph, icon_button};
@@ -52,23 +54,12 @@ pub(crate) fn combo<T: Copy + PartialEq>(
     });
 }
 
-/// The card of one search or extractor. A click in it picks it, for the buttons under the list, and
-/// `problem` is what is wrong with it.
-fn card(ui: &mut Ui, i: usize, row: &mut Option<usize>, problem: Option<(usize, &str)>, add: impl FnOnce(&mut Ui)) {
-    let fill = if *row == Some(i) { Theme::selection_on(Theme::c().surface) } else { Theme::c().surface };
-    let frame = egui::Frame::new().fill(fill).stroke(Stroke::new(1.0, Theme::c().border)).corner_radius(Theme::radius()).inner_margin(8.0);
-    let shown = frame.show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-        add(ui);
-        if let Some((_, why)) = problem.filter(|(at, _)| *at == i) {
-            ui.label(RichText::new(tr(why)).color(Theme::c().danger));
-        }
-    });
-    if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(shown.response.rect) {
-        *row = Some(i);
+/// What is wrong with the picked entry, under its settings.
+fn wrong(ui: &mut Ui, problem: Problem, row: Option<usize>) {
+    if let Some((_, why)) = problem.filter(|(at, _)| Some(*at) == row) {
+        ui.add_space(4.0);
+        ui.label(RichText::new(tr(why)).color(Theme::c().danger));
     }
-    ui.add_space(6.0);
 }
 
 /// A text field with a name for screen readers.
@@ -92,38 +83,63 @@ fn mode(ui: &mut Ui, id: usize, s: &mut CustomSearch) {
 }
 
 fn kind(ui: &mut Ui, id: usize, s: &mut CustomSearch) {
-    combo(ui, ("kind", id), &mut s.regex, &[false, true], |regex| if regex { "Regex" } else { "Text" }, 70.0);
+    combo(ui, ("kind", id), &mut s.regex, &[false, true], kind_name, 70.0);
 }
 
-const SEARCHES: NamedList<CustomSearch> = NamedList { max: MAX_CUSTOM, bad: None, name: |s| &mut s.name, indent: 0.0, delete_all: true };
-pub(crate) const EXTRACTORS: NamedList<Extractor> = NamedList { max: MAX_CUSTOM, bad: None, name: |e| &mut e.name, indent: 0.0, delete_all: true };
+const SEARCHES: NamedList<CustomSearch> = NamedList { max: MAX_CUSTOM, bad: None, name: |s| &mut s.name, indent: 10.0, delete_all: true };
+pub(crate) const EXTRACTORS: NamedList<Extractor> = NamedList { max: MAX_CUSTOM, bad: None, name: |e| &mut e.name, indent: 10.0, delete_all: true };
+
+/// The help of a name, of a search or an extractor.
+const NAMED: &str = "The heading of its column, and the name of its filter.";
 
 /// Configuration › Custom › Custom Search.
 pub fn searches(ui: &mut Ui, list: &mut Vec<CustomSearch>, row: &mut Option<usize>, bulk: &mut Option<Bulk>, kept: &mut Kept<CustomSearch, Problem>) {
-    if list.is_empty() {
-        crate::pages_dialog::empty(ui, crate::page_icons::Icon::Document, &tr("No Custom Searches Configured"));
-    }
     let problem = kept.get(list.as_slice(), searches_problem);
-    for (i, s) in list.iter_mut().enumerate() {
-        card(ui, i, row, problem, |ui| {
-            ui.horizontal(|ui| {
-                text(ui, &mut s.name, "Enter name", NAME).on_hover_text(tr("The heading of its column, and the name of its filter."));
-                mode(ui, i, s);
-                kind(ui, i, s);
-                text(ui, &mut s.query, "Enter search query", f32::INFINITY);
-            });
-            ui.horizontal(|ui| search_choices(ui, i, s));
+    section(ui, "", None, |ui| {
+        if list.is_empty() {
+            crate::pages_dialog::empty(ui, crate::page_icons::Icon::Document, &tr("No Custom Searches Configured"));
+        }
+        NamedList { bad: problem.map(|p| p.0), ..SEARCHES }.show(
+            ui,
+            list,
+            row,
+            |painter, r, s| detail(painter, r, &format!("{} · {}", tr(s.mode.label()), s.query)),
+            |ui, list| {
+                let room = list.len() < MAX_CUSTOM;
+                let new = crate::pages_dialog::add_button(ui, room, list.is_empty());
+                if ui.add_enabled(room, egui::Button::new(tr("Bulk Add"))).clicked() {
+                    *bulk = Some(Bulk::default());
+                }
+                new.then(|| CustomSearch { name: format!("{} {}", tr("Search"), list.len() + 1), ..CustomSearch::default() })
+            },
+        );
+    });
+    if let Some(i) = *row
+        && let Some(s) = list.get_mut(i)
+    {
+        section(ui, "", None, |ui| {
+            ui.push_id(i, |ui| search(ui, s));
+            wrong(ui, problem, *row);
         });
     }
-    SEARCHES.buttons(ui, list, row, |ui, list| {
-        let room = list.len() < MAX_CUSTOM;
-        let new = crate::pages_dialog::add_button(ui, room, list.is_empty());
-        if ui.add_enabled(room, egui::Button::new(tr("Bulk Add"))).clicked() {
-            *bulk = Some(Bulk::default());
-        }
-        new.then(|| CustomSearch { name: format!("{} {}", tr("Search"), list.len() + 1), ..CustomSearch::default() })
-    });
     bulk_add(ui.ctx(), list, bulk);
+}
+
+/// The settings of the picked search.
+fn search(ui: &mut Ui, s: &mut CustomSearch) {
+    field(ui, &tr("Name"), &tr(NAMED), |ui| _ = row_list::text(ui, &mut s.name, "Name", "Enter name"));
+    field(ui, &tr("Condition"), "", |ui| combo(ui, "mode", &mut s.mode, &SearchMode::ALL, SearchMode::label, Theme::FIELD));
+    field(ui, &tr("Type"), "", |ui| combo(ui, "kind", &mut s.regex, &[false, true], kind_name, Theme::FIELD));
+    field(ui, &tr("Search"), "", |ui| _ = row_list::text(ui, &mut s.query, "Search", "Enter search query"));
+    field(ui, &tr("Search in"), "", |ui| combo(ui, "in", &mut s.search_in, &SearchIn::ALL, SearchIn::label, Theme::FIELD));
+    if s.search_in == SearchIn::XPath {
+        field(ui, "XPath", "", |ui| _ = row_list::text(ui, &mut s.xpath, "Enter XPath", "Enter XPath"));
+    }
+    ui.add_enabled_ui(!s.regex, |ui| switch(ui, &mut s.case_sensitive, &tr("Case Sensitive"), ""));
+}
+
+fn kind_name(regex: bool) -> &'static str {
+    if regex { "Regex" } else { "Text" }
 }
 
 /// The Bulk Add form: a search for each line, all with the same choices.
@@ -191,42 +207,33 @@ fn bulk_add(ctx: &egui::Context, list: &mut Vec<CustomSearch>, bulk: &mut Option
 /// Configuration › Custom › Custom Extraction.
 pub fn extractors(ui: &mut Ui, c: &mut CrawlConfig, row: &mut Option<usize>, kept: &mut Kept<Extractor, Problem>, visual: &mut Option<Box<VisualExtractor>>) {
     let list = &mut c.extractors;
-    if list.is_empty() {
-        crate::pages_dialog::empty(ui, crate::page_icons::Icon::Sliders, &tr("No Custom Extractors Configured"));
-    }
     let problem = kept.get(list.as_slice(), extractors_problem);
+    section(ui, "", None, |ui| {
+        if list.is_empty() {
+            crate::pages_dialog::empty(ui, crate::page_icons::Icon::Sliders, &tr("No Custom Extractors Configured"));
+        }
+        NamedList { bad: problem.map(|p| p.0), ..EXTRACTORS }.show(
+            ui,
+            list,
+            row,
+            |painter, r, e| detail(painter, r, &format!("{} · {}", tr(e.by.label()), e.expr)),
+            |ui, list| {
+                let new = crate::pages_dialog::add_button(ui, list.len() < MAX_CUSTOM, list.is_empty());
+                new.then(|| new_extractor(list.len()))
+            },
+        );
+    });
     let mut pointed = None;
-    for (i, e) in list.iter_mut().enumerate() {
-        card(ui, i, row, problem, |ui| {
-            ui.horizontal(|ui| {
-                ui.set_min_height(Theme::CONTROL_HEIGHT);
-                text(ui, &mut e.name, "Enter name", NAME).on_hover_text(tr("The heading of its column, and the name of its filter."));
-                combo(ui, ("by", i), &mut e.by, &ExtractBy::ALL, ExtractBy::label, 90.0);
-                let (hint, example) = match e.by {
-                    ExtractBy::XPath => ("Enter XPath", "//h1, //a/@href"),
-                    ExtractBy::Css => ("Enter CSS Path", "div.price > span"),
-                    ExtractBy::Regex => ("Enter Regular Expression", "\"price\":\"(.*?)\""),
-                };
-                text(ui, &mut e.expr, hint, ui.available_width() - 40.0).on_hover_text(example);
-                let button = ui.add_enabled_ui(visual_window::can_edit(e), |ui| icon_button(ui, Glyph::Globe, &tr("Choose it on a page"))).inner;
-                if button.clicked() {
-                    pointed = Some(i);
-                }
-            });
-            if e.by != ExtractBy::Regex {
-                ui.horizontal(|ui| {
-                    combo(ui, ("what", i), &mut e.what, &ExtractWhat::ALL, ExtractWhat::label, 170.0);
-                    if e.by == ExtractBy::Css {
-                        text(ui, &mut e.attribute, "Attribute (optional)", 150.0).on_hover_text("href");
-                    }
-                });
+    if let Some(i) = *row
+        && let Some(e) = list.get_mut(i)
+    {
+        section(ui, "", None, |ui| {
+            if ui.push_id(i, |ui| extractor(ui, e)).inner {
+                pointed = Some(i);
             }
+            wrong(ui, problem, *row);
         });
     }
-    EXTRACTORS.buttons(ui, list, row, |ui, list| {
-        let new = crate::pages_dialog::add_button(ui, list.len() < MAX_CUSTOM, list.is_empty());
-        new.then(|| new_extractor(list.len()))
-    });
     if let Some(at) = pointed {
         *visual = Some(Box::new(VisualExtractor::new(list, at)));
     }
@@ -234,6 +241,32 @@ pub fn extractors(ui: &mut Ui, c: &mut CrawlConfig, row: &mut Option<usize>, kep
         let config = c.clone();
         visual_window::show(ui.ctx(), &config, visual, &mut c.extractors, row);
     }
+}
+
+/// The settings of the picked extractor; returns whether to choose what it reads on a page.
+fn extractor(ui: &mut Ui, e: &mut Extractor) -> bool {
+    let mut point = false;
+    field(ui, &tr("Name"), &tr(NAMED), |ui| _ = row_list::text(ui, &mut e.name, "Name", "Enter name"));
+    field(ui, &tr("Type"), "", |ui| combo(ui, "by", &mut e.by, &ExtractBy::ALL, ExtractBy::label, Theme::FIELD));
+    let (hint, example) = match e.by {
+        ExtractBy::XPath => ("Enter XPath", "//h1, //a/@href"),
+        ExtractBy::Css => ("Enter CSS Path", "div.price > span"),
+        ExtractBy::Regex => ("Enter Regular Expression", "\"price\":\"(.*?)\""),
+    };
+    field(ui, &tr("Expression"), &tr_args("Such as {0}", &[example]), |ui| {
+        let button = ui.add_enabled_ui(visual_window::can_edit(e), |ui| icon_button(ui, Glyph::Globe, &tr("Choose it on a page"))).inner;
+        point = button.clicked();
+        row_list::text(ui, &mut e.expr, hint, hint);
+    });
+    if e.by != ExtractBy::Regex {
+        field(ui, &tr("Result"), "", |ui| combo(ui, "what", &mut e.what, &ExtractWhat::ALL, ExtractWhat::label, Theme::FIELD));
+        if e.by == ExtractBy::Css {
+            field(ui, &tr("Attribute (optional)"), &tr_args("Such as {0}", &["href"]), |ui| {
+                row_list::text(ui, &mut e.attribute, "Attribute (optional)", "");
+            });
+        }
+    }
+    point
 }
 
 /// An empty extractor to add after `count` others.

@@ -7,19 +7,22 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::ai::{Answer, Connection, Content, Extra, Kind, MAX_PROMPTS, Prompt, Provider, Query, Target};
 use crawlcraft_core::presets::{Preset, free_name};
+use crawlcraft_core::segments::Segment;
 use crawlcraft_core::snippets::SnippetKind;
 use crawlcraft_engine::ai::{Trial, connected, models, not_ready, try_prompt};
 use egui::{RichText, TextEdit, Ui};
 
 use crate::Shell;
 use crate::api_account::Connecting;
-use crate::config_pages::section;
+use crate::config_pages::{section, section_about};
 use crate::custom_window::combo;
 use crate::i18n::{problem, tr, tr_args};
 use crate::library::Shelf;
-use crate::pages_dialog::{Note, divider, field, note, number, switch};
+use crate::page_icons::Icon;
+use crate::pages_dialog::{NamedList, Note, add_button, detail, empty, field, note, number, switch};
+use crate::row_list::{self, RowList};
 use crate::theme::Theme;
-use crate::widgets::Glyph;
+use crate::widgets::{Glyph, icon_button, row_icon};
 
 type Names = Result<Vec<String>, String>;
 
@@ -32,7 +35,7 @@ pub struct State {
     provider: Option<Provider>,
     /// The part in view: account, prompts or advanced.
     part: usize,
-    /// The prompt whose settings are open under the list, by its position.
+    /// The prompt whose settings are under the list, by its position among the provider's.
     open: Option<usize>,
     connecting: BTreeMap<Provider, Connecting>,
     url: String,
@@ -53,7 +56,8 @@ impl State {
     /// Opens the page at a provider.
     pub fn show(&mut self, p: Provider) {
         self.provider = Some(p);
-        self.open = None;
+        // Prompts go by their positions, which are of the other provider's list.
+        (self.open, self.trying, self.tried) = (None, None, None);
     }
 
     /// Asks a provider for its models.
@@ -92,10 +96,10 @@ impl State {
     }
 }
 
-fn text(ui: &mut Ui, value: &mut String, width: f32, name: &str, hint: &str) -> egui::Response {
-    let edit = ui.add(TextEdit::singleline(value).desired_width(width).hint_text(hint));
-    edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(name)));
-    edit
+/// A setting that is typed.
+fn typed(ui: &mut Ui, name: &str, help: &str, value: &mut String, hint: &str) {
+    let help = if help.is_empty() { String::new() } else { tr(help) };
+    field(ui, &tr(name), &help, |ui| _ = row_list::text(ui, value, name, hint));
 }
 
 fn muted(ui: &mut Ui, text: &str) {
@@ -127,18 +131,14 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
 }
 
 fn account(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
-    section(ui, "", None, |ui| {
-        muted(
-            ui,
-            &match p {
-                Provider::Ollama => tr("Runs your prompts on the internal pages, PDFs and images they are for as they're crawled, on your own computer."),
-                _ => tr_args(
-                    "Runs your prompts on the internal pages, PDFs and images they are for as they're crawled. The content they name is sent to {0}, which may charge for it.",
-                    &[p.label()],
-                ),
-            },
-        );
-        ui.add_space(6.0);
+    let about = match p {
+        Provider::Ollama => tr("Runs your prompts on the internal pages, PDFs and images they are for as they're crawled, on your own computer."),
+        _ => tr_args(
+            "Runs your prompts on the internal pages, PDFs and images they are for as they're crawled. The content they name is sent to {0}, which may charge for it.",
+            &[p.label()],
+        ),
+    };
+    section_about(ui, "", &about, |ui| {
         if let Some(variable) = p.key_variable() {
             crate::api_account::key(ui, &mut c.apis.ai_keys.entry(p).or_default().0, p.label(), p.sign_up(), variable);
         } else if ui.link(tr("Get Ollama")).clicked() {
@@ -152,123 +152,92 @@ fn account(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
     });
 }
 
-/// The columns of the list of prompts: name, type, model, type of URLs, prompt, content.
-const HEADS: [&str; 6] = ["Name", "Type", "Model", "Runs On", "Prompt", "Content"];
 /// The choice of provider at the end of the strip.
 const PROVIDER: f32 = 150.0;
-const NAME: f32 = 86.0;
-const TYPE: f32 = 84.0;
-const MODEL: f32 = 92.0;
-const RUNS_ON: f32 = 72.0;
-const TEXT_MIN: f32 = 96.0;
-const CONTENT: f32 = 84.0;
-const BUTTON: f32 = 24.0;
 
 fn prompts_part(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
-    if !connected(c, p) && c.ai.prompts_of(p).next().is_some() {
+    let mut own: Vec<Prompt> = c.ai.prompts_of(p).cloned().collect();
+    if !own.is_empty() && !connected(c, p) {
         note(ui, Note::Warning, &tr("Not connected: these prompts don't run during a crawl."), |_| {});
     }
-    let snippets = c.snippets.iter().filter(|s| s.kind == SnippetKind::Extraction).count();
-    let known = Target::all(c.extractors.len(), snippets);
-    let mut remove = None;
-    section(ui, "", None, |ui| {
-        if c.ai.prompts_of(p).next().is_none() {
-            muted(ui, &tr("No prompts yet. Each one becomes a column of the AI tab."));
-        } else {
-            remove = list(ui, st, c, p, &known);
-        }
-        ui.add_space(4.0);
-        let room = c.ai.prompts.len() < MAX_PROMPTS;
-        ui.horizontal(|ui| {
-            if ui.add_enabled(room, egui::Button::new(tr("+ Add Prompt"))).clicked() {
-                let name = (1..).map(|n| format!("{} {n}", tr("Prompt"))).find(|n| !c.ai.prompts.iter().any(|x| x.name == *n)).unwrap_or_default();
-                c.ai.prompts.push(Prompt::new(name, p));
-                st.open = Some(c.ai.prompts.len() - 1);
-            }
-            st.library.button(ui, PRESETS, &tr("Add a prompt the program comes with, or one you saved"));
-        });
-        st.library.outcome(ui);
-    });
+    let names = |list: &[Prompt]| list.iter().map(|x| x.name.clone()).collect::<Vec<_>>();
+    let before = names(&own);
+    list(ui, st, c, p, &mut own);
+    if names(&own) != before {
+        // What a try found was about a prompt at another position.
+        (st.trying, st.tried) = (None, None);
+    }
+    if let Some(i) = st.open
+        && let Some(x) = own.get_mut(i)
+    {
+        ui.push_id(("ai_prompt", i), |ui| editor(ui, st, c, x, i));
+    }
+    c.ai.set_prompts_of(p, own);
     library(ui.ctx(), st, c, p);
-    if let Some(i) = remove {
-        c.ai.prompts.remove(i);
-        (st.open, st.trying, st.tried) = (None, None, None);
-    }
-    let Some(i) = st.open.filter(|i| c.ai.prompts.get(*i).is_some_and(|x| x.provider == p)) else { return };
-    let segments: Vec<String> = c.segments.iter().map(|s| s.name.trim().to_string()).collect();
-    let Some(mut x) = c.ai.prompts.get(i).cloned() else { return };
-    section(ui, &x.name.clone(), None, |ui| {
-        ui.push_id(("ai_prompt", i), |ui| {
-            what_to_send(ui, &mut x, &known);
-            segment(ui, &mut x, &segments);
-            parameters(ui, &mut x.extra);
-            if x.kind == Kind::Embeddings {
-                search_terms(ui, &mut x.query);
-            }
-            divider(ui);
-            trial(ui, st, c, &x, i);
-        });
-    });
-    if let Some(slot) = c.ai.prompts.get_mut(i) {
-        *slot = x;
-    }
 }
 
-/// One line a prompt, as a table; returns the prompt to remove.
-fn list(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider, known: &[Target]) -> Option<usize> {
-    let mut remove = None;
-    let gap = 6.0;
-    let fixed = NAME + TYPE + MODEL + RUNS_ON + CONTENT + 4.0 * BUTTON + 9.0 * gap;
-    let width = (ui.available_width() - fixed).max(TEXT_MIN);
-    ui.spacing_mut().item_spacing.x = gap;
-    ui.horizontal(|ui| {
-        for (head, w) in HEADS.into_iter().zip([NAME, TYPE, MODEL + gap + BUTTON, RUNS_ON, width, CONTENT]) {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 18.0), egui::Sense::hover());
-            ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, tr(head), Theme::bold(Theme::FONT_SMALL), Theme::c().text_muted);
+/// The provider's prompts by name, each with what it is, and the buttons that add, order and remove them.
+fn list(ui: &mut Ui, st: &mut State, c: &CrawlConfig, p: Provider, own: &mut Vec<Prompt>) {
+    let others = c.ai.prompts.len() - own.len();
+    let bad = crawlcraft_core::ai::problem(c).and_then(|(i, _)| c.ai.prompts.iter().take(i + 1).filter(|x| x.provider == p).count().checked_sub(1));
+    let max = MAX_PROMPTS.saturating_sub(others);
+    section(ui, "", None, |ui| {
+        if own.is_empty() {
+            empty(ui, Icon::Lines, &tr("No prompts yet. Each one becomes a column of the AI tab."));
         }
+        let State { open, library, .. } = st;
+        let picked = open.unwrap_or_default();
+        let prompts = NamedList { max, bad, name: |x: &mut Prompt| &mut x.name, indent: 10.0, delete_all: false };
+        prompts.show(
+            ui,
+            own,
+            open,
+            |painter, r, x| detail(painter, r, &format!("{} · {} · {}", tr(x.kind.label()), x.model, tr(x.content.label()))),
+            |ui, own| {
+                let new = add_button(ui, own.len() < max, own.is_empty());
+                library.button(ui, PRESETS, &tr("Add a prompt the program comes with, or one you saved"));
+                if let Some(x) = own.get(picked)
+                    && row_icon(ui, true, Glyph::Save, &tr("Save this prompt as a preset")).clicked()
+                {
+                    library.save(&x.name, x.clone());
+                }
+                new.then(|| Prompt::new(tr("Prompt"), p))
+            },
+        );
+        library.outcome(ui);
     });
-    for i in 0..c.ai.prompts.len() {
-        let Some(current) = c.ai.prompts.get(i) else { continue };
-        if current.provider != p {
-            continue;
-        }
-        let mut x = current.clone();
-        ui.push_id(("ai_row", i), |ui| {
-            ui.horizontal(|ui| {
-                text(ui, &mut x.name, NAME, "Name", &tr("Enter name"));
-                let mut kind = x.kind;
-                let types = ui.allocate_ui(egui::vec2(TYPE, BUTTON), |ui| {
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                    ui.add_enabled_ui(p.kinds().len() > 1, |ui| combo(ui, "kind", &mut kind, p.kinds(), Kind::label, TYPE));
-                });
-                types.response.on_hover_text(tr(kind_help(kind)));
-                x.set(p, kind);
-                text(ui, &mut x.model, MODEL, "Model", "");
-                models_list(ui, st, c, &mut x);
-                let mut content = x.content;
-                let types = ui.allocate_ui(egui::vec2(RUNS_ON, BUTTON), |ui| combo(ui, "content", &mut content, &Content::ALL, Content::label, RUNS_ON));
-                types.response.on_hover_text(tr("The type of URLs to run the prompt on."));
-                x.run_on(content);
-                let hint = if x.kind == Kind::Embeddings { "Prefix (optional)" } else { "What to do with the content" };
-                ui.add_enabled_ui(x.kind.instructed() || x.kind == Kind::Embeddings, |ui| text(ui, &mut x.text, width, hint, &tr(hint)));
-                ui.add_enabled_ui(!x.advanced, |ui| targets(ui, &mut x, known, CONTENT));
-                let open = st.open == Some(i);
-                if glyph_button(ui, Glyph::Gear, open, &tr("Edit and Test")).clicked() {
-                    st.open = if open { None } else { Some(i) };
-                }
-                if glyph_button(ui, Glyph::Save, false, &tr("Save this prompt as a preset")).clicked() {
-                    st.library.save(&x.name, x.clone());
-                }
-                if glyph_button(ui, Glyph::Cross, false, &tr("Remove")).clicked() {
-                    remove = Some(i);
-                }
-            });
+}
+
+/// The settings of the picked prompt: what it is, what it sends, and a place to try it.
+fn editor(ui: &mut Ui, st: &mut State, c: &CrawlConfig, x: &mut Prompt, i: usize) {
+    let snippets = c.snippets.iter().filter(|s| s.kind == SnippetKind::Extraction).count();
+    let known = Target::all(c.extractors.len(), snippets);
+    let p = x.provider;
+    section(ui, "General", None, |ui| {
+        typed(ui, "Name", "", &mut x.name, "Enter name");
+        let mut kind = x.kind;
+        field(ui, &tr("Type"), &tr(kind_help(kind)), |ui| {
+            ui.add_enabled_ui(p.kinds().len() > 1, |ui| combo(ui, "kind", &mut kind, p.kinds(), Kind::label, Theme::FIELD));
         });
-        if let Some(slot) = c.ai.prompts.get_mut(i) {
-            *slot = x;
-        }
+        x.set(p, kind);
+        field(ui, &tr("Model"), "", |ui| {
+            models_list(ui, st, c, x);
+            row_list::text(ui, &mut x.model, "Model", "");
+        });
+        let mut content = x.content;
+        field(ui, &tr("Runs On"), &tr("The type of URLs to run the prompt on."), |ui| {
+            combo(ui, "content", &mut content, &Content::ALL, Content::label, Theme::FIELD);
+        });
+        x.run_on(content);
+        segment(ui, x, &c.segments);
+    });
+    section(ui, if x.kind.instructed() { "Prompt" } else { "Content" }, None, |ui| what_to_send(ui, x, &known));
+    let about = "Added to the request under the names the provider's API gives them.";
+    section_about(ui, "Extra Parameters", about, |ui| extras(ui, &mut x.extra));
+    if x.kind == Kind::Embeddings {
+        search_terms(ui, &mut x.query);
     }
-    remove
+    section(ui, "Test", None, |ui| trial(ui, st, c, x, i));
 }
 
 /// The library window: the presets the provider comes with and the person's own.
@@ -289,22 +258,13 @@ fn library(ctx: &egui::Context, st: &mut State, c: &mut CrawlConfig, p: Provider
         x.set(p, x.kind);
         x.provider = p;
         c.ai.prompts.push(x);
-        st.open = Some(c.ai.prompts.len() - 1);
+        st.open = c.ai.prompts_of(p).count().checked_sub(1);
     }
-}
-
-/// A small square button with a picture; its name is its tooltip.
-fn glyph_button(ui: &mut Ui, g: Glyph, on: bool, name: &str) -> egui::Response {
-    let (fill, color) = if on { (Theme::accent(), Theme::c().text_on_accent) } else { (Theme::c().control, Theme::c().icon) };
-    let button = ui.add(egui::Button::new("").fill(fill).min_size(egui::vec2(BUTTON, BUTTON)));
-    crate::widgets::glyph(ui.painter(), g, button.rect.center(), color);
-    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-    button.on_hover_text(name)
 }
 
 /// A button that lists the provider's models under it.
 fn models_list(ui: &mut Ui, st: &mut State, c: &CrawlConfig, x: &mut Prompt) {
-    let list = glyph_button(ui, Glyph::List, false, &tr("List the Models"));
+    let list = icon_button(ui, Glyph::List, &tr("List the Models"));
     if list.clicked() && !st.models.get(&x.provider).is_some_and(Result::is_ok) && st.listing.is_none() {
         st.list(c, x.provider);
     }
@@ -328,10 +288,10 @@ fn models_list(ui: &mut Ui, st: &mut State, c: &CrawlConfig, x: &mut Prompt) {
 }
 
 /// The parts of the page to send, as a list to tick.
-fn targets(ui: &mut Ui, x: &mut Prompt, known: &[Target], width: f32) {
+fn targets(ui: &mut Ui, x: &mut Prompt, known: &[Target]) {
     let chosen: Vec<String> = x.targets.iter().map(|t| tr(&t.label())).collect();
     let shown = if chosen.is_empty() { tr("None") } else { chosen.join(", ") };
-    let button = ui.add_sized([width, BUTTON], egui::Button::new(RichText::new(&shown)).truncate()).on_hover_text(shown);
+    let button = crate::widgets::menu_button(ui, &shown, Theme::FIELD).on_hover_text(shown);
     let known: Vec<Target> = known.iter().copied().filter(|t| x.can_send(*t)).collect();
     let items: Vec<(String, bool)> = known.iter().map(|t| (tr(&t.label()), x.targets.contains(t))).collect();
     if let Some(t) = crate::widgets::check_menu(&button, &items).and_then(|i| known.get(i)) {
@@ -356,106 +316,84 @@ fn kind_help(k: Kind) -> &'static str {
 /// The instructions and the parts of the page that go with them.
 fn what_to_send(ui: &mut Ui, x: &mut Prompt, known: &[Target]) {
     if x.kind.instructed() {
-        ui.label(tr("Prompt"));
         let edit = ui
             .add(TextEdit::multiline(&mut x.text).desired_rows(4).desired_width(f32::INFINITY).lock_focus(false).hint_text(tr("What to do with the content")));
         edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Prompt")));
+        ui.add_space(4.0);
         switch(ui, &mut x.advanced, &tr("Place the Content in the Prompt"), &tr("Write its names in braces where they belong, such as {page_title}."));
         if x.advanced {
-            let insert = ui.button(tr("Insert..."));
-            let known: Vec<Target> = known.iter().copied().filter(|t| x.can_send(*t)).collect();
-            crate::widgets::dropdown(&insert, |ui| {
-                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                    for t in known {
-                        if crate::widgets::dropdown_item(ui, false, &tr(&t.label()), None).clicked() {
-                            x.text.push_str(&format!("{{{}}}", t.id()));
-                        }
-                    }
-                });
-            });
+            field(ui, &tr("Content"), "", |ui| insert(ui, x, known));
             return;
         }
     } else if x.kind == Kind::Embeddings {
-        field(ui, &tr("Prefix"), &tr("Written in front of the content, for models that expect it. Optional."), |ui| {
-            text(ui, &mut x.text, 260.0, "Prefix", "");
-        });
+        typed(ui, "Prefix", "Written in front of the content, for models that expect it. Optional.", &mut x.text, "");
     }
-    divider(ui);
-    field(ui, &tr("Content"), &tr("What is sent of each URL."), |ui| targets(ui, x, known, 200.0));
+    field(ui, &tr("Content"), &tr("What is sent of each URL."), |ui| targets(ui, x, known));
 }
 
-fn segment(ui: &mut Ui, x: &mut Prompt, segments: &[String]) {
-    if segments.is_empty() && x.segment.is_empty() {
-        return;
-    }
-    divider(ui);
-    field(ui, &tr("Segment"), &tr("Run it only on pages in one segment."), |ui| {
-        let shown = if x.segment.is_empty() { tr("All Pages") } else { x.segment.clone() };
-        egui::ComboBox::from_id_salt("segment").selected_text(shown).width(200.0).show_ui(ui, |ui| {
-            if crate::widgets::dropdown_item(ui, x.segment.is_empty(), &tr("All Pages"), None).clicked() {
-                x.segment.clear();
-            }
-            for s in segments {
-                if crate::widgets::dropdown_item(ui, *s == x.segment, s, None).clicked() {
-                    x.segment.clone_from(s);
+/// A button that lists the parts of a page and writes the name of one at the prompt's end.
+fn insert(ui: &mut Ui, x: &mut Prompt, known: &[Target]) {
+    let insert = ui.button(tr("Insert..."));
+    let known: Vec<Target> = known.iter().copied().filter(|t| x.can_send(*t)).collect();
+    crate::widgets::dropdown(&insert, |ui| {
+        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+            for t in known {
+                if crate::widgets::dropdown_item(ui, false, &tr(&t.label()), None).clicked() {
+                    x.text.push_str(&format!("{{{}}}", t.id()));
                 }
             }
         });
     });
 }
 
-/// Fields added to the request as they are.
-fn parameters(ui: &mut Ui, list: &mut Vec<Extra>) {
-    divider(ui);
-    egui::CollapsingHeader::new(tr("Extra Parameters")).id_salt("extra").default_open(!list.is_empty()).show(ui, |ui| {
-        muted(ui, &tr("Added to the request under the names the provider's API gives them."));
-        extras(ui, list);
+fn segment(ui: &mut Ui, x: &mut Prompt, segments: &[Segment]) {
+    if segments.is_empty() && x.segment.is_empty() {
+        return;
+    }
+    field(ui, &tr("Segment"), &tr("Run it only on pages in one segment."), |ui| {
+        let shown = if x.segment.is_empty() { tr("All Pages") } else { x.segment.clone() };
+        egui::ComboBox::from_id_salt("segment").selected_text(shown).width(Theme::FIELD).show_ui(ui, |ui| {
+            if crate::widgets::dropdown_item(ui, x.segment.is_empty(), &tr("All Pages"), None).clicked() {
+                x.segment.clear();
+            }
+            for s in segments.iter().map(|s| s.name.trim()) {
+                if crate::widgets::dropdown_item(ui, s == x.segment, s, None).clicked() {
+                    x.segment = s.to_string();
+                }
+            }
+        });
     });
 }
 
 /// How the terms of a Semantic Search are sent, where that differs from the content.
 fn search_terms(ui: &mut Ui, q: &mut Query) {
-    divider(ui);
-    let used = !q.prefix.is_empty() || !q.extra.is_empty();
-    egui::CollapsingHeader::new(tr("Search Query")).id_salt("query").default_open(used).show(ui, |ui| {
-        muted(ui, &tr("For models that embed a search term in another way than the content. Left empty, terms are sent like the content."));
-        field(ui, &tr("Query Prefix"), &tr("Written in front of a Semantic Search term. Optional."), |ui| {
-            text(ui, &mut q.prefix, 260.0, "Query Prefix", "");
-        });
+    let about = "For models that embed a search term in another way than the content. Left empty, terms are sent like the content.";
+    section_about(ui, "Search Query", about, |ui| {
+        typed(ui, "Query Prefix", "Written in front of a Semantic Search term. Optional.", &mut q.prefix, "");
         muted(ui, &tr("These parameters take the place of those above with the same name."));
         extras(ui, &mut q.extra);
     });
 }
 
-/// One line a parameter, and a button for another.
+/// Fields added to the request as they are.
 fn extras(ui: &mut Ui, list: &mut Vec<Extra>) {
-    let mut remove = None;
-    for (i, e) in list.iter_mut().enumerate() {
-        ui.push_id(i, |ui| {
-            ui.horizontal(|ui| {
-                text(ui, &mut e.name, 160.0, "Name", &tr("Name"));
-                text(ui, &mut e.value, 160.0, "Value", &tr("Value"));
-                let mut kind = u8::from(e.text);
-                combo(ui, "type", &mut kind, &[0, 1], |k| if k == 1 { "Text" } else { "Number" }, 90.0);
-                e.text = kind == 1;
-                if ui.button(tr("Remove")).clicked() {
-                    remove = Some(i);
-                }
-            });
-        });
-    }
-    if let Some(i) = remove {
-        list.remove(i);
-    }
-    if ui.button(tr("+ Add")).clicked() {
-        list.push(Extra::default());
-    }
+    let rows = RowList { columns: &[("Name", 1.0), ("Value", 1.0), ("Type", 0.6)], empty: "No parameters", ordered: false, copied: false };
+    let cell = |ui: &mut Ui, column: usize, e: &mut Extra| match column {
+        0 => _ = row_list::text(ui, &mut e.name, "Name", "Name"),
+        1 => _ = row_list::text(ui, &mut e.value, "Value", "Value"),
+        _ => {
+            let room = ui.available_width();
+            combo(ui, "type", &mut e.text, &[false, true], |text| if text { "Text" } else { "Number" }, room);
+        }
+    };
+    ui.push_id("extra", |ui| rows.show(ui, list, cell, |_| None, |list| Some((list.len(), Extra::default())), |_, _| {}));
 }
 
 /// Runs the prompt on one page, before any crawl.
 fn trial(ui: &mut Ui, st: &mut State, c: &CrawlConfig, x: &Prompt, i: usize) {
     ui.horizontal(|ui| {
-        let edit = text(ui, &mut st.url, Theme::URL_FIELD, "Enter a URL to try it on", &tr("Enter a URL to try it on"));
+        let edit = ui.add(TextEdit::singleline(&mut st.url).desired_width(Theme::URL_FIELD).hint_text(tr("Enter a URL to try it on")));
+        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Enter a URL to try it on")));
         let entered = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let ready = st.trying.is_none() && !st.url.trim().is_empty();
         if (ui.add_enabled(ready, egui::Button::new(tr("Test"))).clicked() || entered) && ready {
@@ -509,53 +447,42 @@ fn trial(ui: &mut Ui, st: &mut State, c: &CrawlConfig, x: &Prompt, i: usize) {
 
 fn advanced(ui: &mut Ui, c: &mut CrawlConfig, p: Provider) {
     let a = c.ai.of_mut(p);
-    section(ui, "", None, |ui| {
-        ui.label(tr("System Prompt"));
-        let edit = ui.add(
-            TextEdit::multiline(&mut a.system_prompt)
-                .desired_rows(2)
-                .desired_width(f32::INFINITY)
-                .lock_focus(false)
-                .hint_text(tr("Goes with every prompt that is answered in words")),
-        );
+    section_about(ui, "System Prompt", "Goes with every prompt that is answered in words", |ui| {
+        let edit = ui.add(TextEdit::multiline(&mut a.system_prompt).desired_rows(3).desired_width(f32::INFINITY).lock_focus(false));
         edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("System Prompt")));
-        divider(ui);
+    });
+    section(ui, "Content", None, |ui| {
         switch(ui, &mut a.limit_content, &tr("Limit Page Content"), &tr("Send only a part of the page text and the HTML, for models that can't take it all."));
         ui.add_enabled_ui(a.limit_content, |ui| {
             number(ui, &tr("Characters to Skip"), &mut a.content_start, 0..=10_000_000);
             number(ui, &tr("Most Characters to Send"), &mut a.content_max, 1..=10_000_000);
         });
-        divider(ui);
         switch(ui, &mut a.allow_missing, &tr("Send Prompts With Content Missing"), &tr("Otherwise a page that lacks what a prompt names is left out."));
         if a.allow_missing {
-            field(ui, &tr("Write Instead"), "", |ui| {
-                text(ui, &mut a.missing_text, 260.0, "Write Instead", "");
-            });
+            typed(ui, "Write Instead", "", &mut a.missing_text, "");
         }
-        divider(ui);
-        pace(ui, a, p);
-        server(ui, a, p);
     });
+    section(ui, "Requests", None, |ui| pace(ui, a, p));
+    section_about(ui, "Server", "Another address that answers as the provider does. The API key is sent there.", |ui| server(ui, a, p));
+    if p == Provider::OpenAi {
+        let about = "Sent instead of the API key. Those with a key or password aren't saved with a profile or a crawl.";
+        section_about(ui, "HTTP Headers", about, |ui| crate::config_more::header_rows(ui, &mut a.headers));
+    }
 }
 
 fn pace(ui: &mut Ui, a: &mut Connection, p: Provider) {
     number(ui, &tr("Request Timeout (secs)"), &mut a.timeout_secs, 1..=3600);
-    divider(ui);
     number(ui, &tr("Max Requests a Minute"), &mut a.per_minute, 1..=10_000);
     if matches!(p, Provider::OpenAi | Provider::Anthropic) {
         switch(ui, &mut a.auto_pace, &tr("Adjust the Pace on Its Own"), &tr("Goes as fast as the provider's answers say your account may."));
     }
     if p == Provider::Anthropic {
-        divider(ui);
         number(ui, &tr("Longest Answer (Tokens)"), &mut a.max_tokens, 1..=128_000);
     }
-    divider(ui);
 }
 
 fn server(ui: &mut Ui, a: &mut Connection, p: Provider) {
-    field(ui, &tr("Server"), &tr("Another address that answers as the provider does. The API key is sent there."), |ui| {
-        text(ui, &mut a.server, 300.0, "Server", p.server());
-    });
+    typed(ui, "Address", "", &mut a.server, p.server());
     let paths: &mut [(&str, &mut String, &str)] = match p {
         Provider::OpenAi => &mut [
             ("Text Path", &mut a.paths.text, "/v1/chat/completions"),
@@ -569,31 +496,6 @@ fn server(ui: &mut Ui, a: &mut Connection, p: Provider) {
         _ => return,
     };
     for (label, path, own) in paths.iter_mut() {
-        field(ui, &tr(label), "", |ui| {
-            text(ui, path, 300.0, label, own);
-        });
-    }
-    if p == Provider::OpenAi {
-        divider(ui);
-        ui.label(tr("HTTP Headers"));
-        muted(ui, &tr("Sent instead of the API key. Those with a key or password aren't saved with a profile or a crawl."));
-        let mut remove = None;
-        for (i, (name, value)) in a.headers.iter_mut().enumerate() {
-            ui.push_id(("header", i), |ui| {
-                ui.horizontal(|ui| {
-                    text(ui, name, 200.0, "Header Name", &tr("Header Name"));
-                    text(ui, value, 260.0, "Header Value", &tr("Header Value"));
-                    if ui.button(tr("Remove")).clicked() {
-                        remove = Some(i);
-                    }
-                });
-            });
-        }
-        if let Some(i) = remove {
-            a.headers.remove(i);
-        }
-        if ui.button(tr("+ Add")).clicked() {
-            a.headers.push(Default::default());
-        }
+        typed(ui, label, "", path, own);
     }
 }

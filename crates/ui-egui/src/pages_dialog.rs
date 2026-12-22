@@ -7,7 +7,7 @@ use egui::{Align2, Color32, Margin, Rect, RichText, Sense, Ui, pos2, vec2};
 use crate::i18n::tr;
 use crate::page_icons::Icon;
 use crate::theme::Theme;
-use crate::widgets::{Glyph, icon_button, icon_button_if};
+use crate::widgets::{Glyph, row_icon};
 
 /// The footer lies in the window's lower corners, so it is as round as they are.
 const FOOTER_CORNERS: egui::CornerRadius = egui::CornerRadius { nw: 0, ne: 0, sw: Theme::DIALOG_RADIUS, se: Theme::DIALOG_RADIUS };
@@ -99,9 +99,7 @@ pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
     let arrow = Rect::from_min_max(pos2(rect.right() - 26.0, rect.top()), rect.max);
     let end = if row.group.is_some() { arrow.left() } else { rect.right() - 6.0 };
     if let Some(open) = row.group {
-        let (m, s) = (arrow.center(), egui::Stroke::new(1.4, c.text_muted));
-        let points = if open { [vec2(-3.5, -1.8), vec2(0.0, 1.8), vec2(3.5, -1.8)] } else { [vec2(-1.8, -3.5), vec2(1.8, 0.0), vec2(-1.8, 3.5)] };
-        p.add(egui::Shape::line(points.map(|v| m + v).to_vec(), s));
+        fold_arrow(p, arrow.center(), open);
     }
     let text_right = end - if row.error || row.changed { 20.0 } else { 0.0 };
     let font = if row.chosen { Theme::bold(Theme::FONT) } else { Theme::font(Theme::FONT) };
@@ -125,6 +123,12 @@ pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
     RowClick { chosen: resp.clicked() && !toggled, toggled }
 }
 
+/// The arrow of something that opens: it points down while it is open, and right while it is folded.
+pub fn fold_arrow(p: &egui::Painter, at: egui::Pos2, open: bool) {
+    let points = if open { [vec2(-3.5, -1.8), vec2(0.0, 1.8), vec2(3.5, -1.8)] } else { [vec2(-1.8, -3.5), vec2(1.8, 0.0), vec2(-1.8, 3.5)] };
+    p.add(egui::Shape::line(points.map(|v| at + v).to_vec(), egui::Stroke::new(1.4, Theme::c().text_muted)));
+}
+
 /// The page's header: where it sits (the group, if any) in small type, its title, and one line on
 /// what it is for.
 pub fn header(ui: &mut Ui, group: Option<&str>, title: &str, description: &str) {
@@ -144,42 +148,102 @@ pub fn header(ui: &mut Ui, group: Option<&str>, title: &str, description: &str) 
 
 /// A white card holding related settings, with its title above it; `width` fixes its width.
 pub fn card<R>(ui: &mut Ui, title: &str, width: Option<f32>, add: impl FnOnce(&mut Ui) -> R) -> R {
+    card_about(ui, title, "", width, add)
+}
+
+/// [`card`] with a line under its title on what it is for.
+pub fn card_about<R>(ui: &mut Ui, title: &str, about: &str, width: Option<f32>, add: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()
         .outer_margin(Margin { left: 0, right: 8, top: 0, bottom: 14 })
         .show(ui, |ui| {
             ui.vertical(|ui| {
                 if !title.is_empty() {
                     ui.label(RichText::new(tr(title)).font(Theme::bold(Theme::FONT)).color(Theme::c().text));
+                }
+                if !about.is_empty() {
+                    ui.scope(|ui| {
+                        ui.set_max_width(ui.available_width().min(Theme::CARD_MAX_WIDTH));
+                        ui.add(egui::Label::new(RichText::new(tr(about)).color(Theme::c().text_muted)).wrap());
+                    });
+                }
+                if !title.is_empty() || !about.is_empty() {
                     ui.add_space(6.0);
                 }
-                egui::Frame::new()
-                    .fill(Theme::c().card)
-                    .stroke(egui::Stroke::new(1.0, Theme::c().card_border))
-                    .corner_radius(Theme::CARD_RADIUS)
-                    .inner_margin(Margin::same(Theme::CARD_PAD))
-                    .show(ui, |ui| {
-                        // Every card on a page is as wide as the page, up to a width that keeps
-                        // its rows easy to follow; `width` asks for a narrower one.
-                        let full = ui.available_width().min(Theme::CARD_MAX_WIDTH);
-                        let w = width.map_or(full, |w| w.min(full));
-                        ui.set_min_width(w);
-                        ui.set_max_width(w);
-                        // Controls stack top to bottom, whatever layout the card sits in.
-                        ui.with_layout(egui::Layout::top_down(egui::Align::Min), add).inner
-                    })
-                    .inner
+                frame(ui, width, add)
             })
             .inner
         })
         .inner
 }
 
-/// One setting in a card: its name and a line of help on the left, its control on the right.
+/// The box of a card. Its rows bring their own space, which counts as the card's at its top and its end, so that a
+/// card of rows and one of anything else have the same margin.
+fn frame<R>(ui: &mut Ui, width: Option<f32>, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut card = egui::Frame::new()
+        .fill(Theme::c().card)
+        .stroke(egui::Stroke::new(1.0, Theme::c().card_border))
+        .corner_radius(Theme::CARD_RADIUS)
+        .inner_margin(Margin::same(Theme::CARD_PAD))
+        .begin(ui);
+    let inside = &mut card.content_ui;
+    // Every card on a page is as wide as the page, up to a width that keeps its rows easy to follow; `width` asks for a
+    // narrower one.
+    let full = inside.available_width().min(Theme::CARD_MAX_WIDTH);
+    let w = width.map_or(full, |w| w.min(full));
+    inside.set_min_width(w);
+    inside.set_max_width(w);
+    let top = inside.cursor().min;
+    inside.data_mut(|d| d.insert_temp(card_top(), top));
+    // Controls stack top to bottom, whatever layout the card sits in.
+    let shown = inside.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+        let out = add(ui);
+        (out, after_row(ui))
+    });
+    let (out, ends_in_row) = shown.inner;
+    if let Some(gap) = ends_in_row {
+        card.frame.inner_margin.bottom -= (Theme::ROW_PAD + gap) as i8;
+    }
+    card.end(ui);
+    out
+}
+
+/// Where the card being drawn starts.
+fn card_top() -> egui::Id {
+    egui::Id::unique("pages_dialog_card_top")
+}
+
+/// Where the last [`row`] ended.
+fn last_row() -> egui::Id {
+    egui::Id::unique("pages_dialog_last_row")
+}
+
+/// Marks the place reached as the end of a row, for one that has more under it than [`row`] drew.
+pub fn end_row(ui: &Ui) {
+    let end = ui.cursor().min;
+    ui.data_mut(|d| d.insert_temp(last_row(), end));
+}
+
+/// When nothing came after the last row, how far under its end the next thing goes: rows drawn in a part of their own,
+/// such as one that can be off, end a little higher than the card around them.
+fn after_row(ui: &Ui) -> Option<f32> {
+    let (end, here) = (ui.data(|d| d.get_temp::<egui::Pos2>(last_row()))?, ui.cursor().min);
+    let gap = here.y - end.y;
+    (end.x == here.x && (-0.5..=ui.spacing().item_spacing.y + 0.5).contains(&gap)).then_some(gap.max(0.0))
+}
+
+/// One setting in a card: its name and a line of help on the left, its control on the right in [`Theme::FIELD`] of room.
+/// A control that takes all there is, is as wide as those over and under it.
 pub fn setting(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut Ui)) {
+    setting_with(ui, label, help, Theme::FIELD, control);
+}
+
+/// [`setting`] whose control takes `room`: a small one leaves more to the text.
+fn setting_with(ui: &mut Ui, label: &str, help: &str, room: f32, control: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
-        let text_width = (ui.available_width() * 0.62).max(180.0);
+        let text_width = (ui.available_width() - room - ui.spacing().item_spacing.x).max(140.0);
         ui.vertical(|ui| {
-            ui.set_max_width(text_width);
+            ui.set_min_width(text_width);
+            ui.set_max_width(text_width - 16.0);
             if help.is_empty() {
                 // A one-line name sits level with the middle of its control.
                 let text = ui.text_style_height(&egui::TextStyle::Body);
@@ -198,7 +262,7 @@ pub fn setting(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut U
 pub fn switch(ui: &mut Ui, on: &mut bool, label: &str, help: &str) -> egui::Response {
     let mut resp = None;
     row(ui, |ui| {
-        setting(ui, label, help, |ui| resp = Some(crate::widgets::toggle(ui, on, label)));
+        setting_with(ui, label, help, Theme::TOGGLE[0], |ui| resp = Some(crate::widgets::toggle(ui, on, label)));
     });
     resp.unwrap_or_else(|| ui.label(""))
 }
@@ -206,20 +270,21 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str, help: &str) -> egui::Resp
 /// A row of a card: the same height and padding whatever it holds, with a thin line between it
 /// and the row right above it.
 pub fn row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let last = egui::Id::unique("pages_dialog_last_row");
     let here = ui.cursor().min;
-    if ui.data(|d| d.get_temp(last)) == Some(here) {
+    if let Some(gap) = after_row(ui) {
+        ui.add_space(-gap);
         hairline(ui);
     }
-    ui.add_space(Theme::ROW_PAD);
+    if ui.data(|d| d.get_temp(card_top())) != Some(here) {
+        ui.add_space(Theme::ROW_PAD);
+    }
     ui.allocate_ui_with_layout(vec2(ui.available_width(), 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-        ui.set_min_height(Theme::TOGGLE[1]);
+        ui.set_min_height(Theme::CONTROL_HEIGHT);
         add(ui);
     });
     // The space egui left under the row is part of the row's own.
     ui.add_space((Theme::ROW_PAD - ui.spacing().item_spacing.y).max(0.0));
-    let end = ui.cursor().min;
-    ui.data_mut(|d| d.insert_temp(last, end));
+    end_row(ui);
 }
 
 /// One cell of a [`table_row`]: a setting to change, or a fixed state with the reason on hover.
@@ -287,7 +352,7 @@ pub fn number<T: egui::emath::Numeric>(ui: &mut Ui, label: &str, v: &mut T, rang
 pub fn number_with<T: egui::emath::Numeric>(ui: &mut Ui, label: &str, help: &str, v: &mut T, range: std::ops::RangeInclusive<T>) -> egui::Response {
     let mut resp = None;
     row(ui, |ui| {
-        setting(ui, label, help, |ui| {
+        setting_with(ui, label, help, Theme::NUMBER_FIELD, |ui| {
             let field = spin(ui, v, range);
             let (enabled, value) = (ui.is_enabled(), v.to_f64());
             field.widget_info(|| egui::WidgetInfo { label: Some(label.to_string()), ..egui::WidgetInfo::drag_value(enabled, value) });
@@ -327,6 +392,19 @@ pub fn entry(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut Ui)
     });
 }
 
+/// Help on the [`entry`]s over it, under their controls.
+pub fn help_under(ui: &mut Ui, help: &str) {
+    help_line(ui, Theme::ENTRY_LABEL, help);
+}
+
+/// Anything else under the controls of the [`entry`]s over it.
+pub fn under(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.add_space(Theme::ENTRY_LABEL + ui.spacing().item_spacing.x);
+        add(ui);
+    });
+}
+
 /// Help in small type, `indent` from the left. It wraps at the card's width: a label in a row would
 /// otherwise stay on one line and widen the card and the dialog around it.
 fn help_line(ui: &mut Ui, indent: f32, help: &str) {
@@ -349,6 +427,11 @@ pub fn choice(ui: &mut Ui, selected: bool, label: &str, help: &str) -> egui::Res
         help_line(ui, Theme::CFG_INDENT - ui.spacing().item_spacing.x, help);
     }
     resp
+}
+
+/// Something a page tells and can't be changed, such as an allowance: its name on the left, the value on the right.
+pub fn fact(ui: &mut Ui, label: &str, value: impl Into<String>) {
+    field(ui, label, "", |ui| _ = ui.label(value.into()));
 }
 
 /// The thin line between two settings in a card.
@@ -381,14 +464,20 @@ pub fn note(ui: &mut Ui, kind: Note, text: &str, add: impl FnOnce(&mut Ui)) {
         Note::Success => (Theme::c().note_success, "✔"),
         Note::Error => (Theme::c().note_error, "✖"),
     };
-    egui::Frame::new().fill(fill).corner_radius(Theme::CARD_RADIUS).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(mark).color(Theme::c().text));
-            ui.label(RichText::new(text).color(Theme::c().text));
-            add(ui);
+    egui::Frame::new()
+        .fill(fill)
+        .corner_radius(Theme::CARD_RADIUS)
+        .inner_margin(Margin::symmetric(12, 10))
+        .outer_margin(Margin { right: 8, ..Margin::ZERO })
+        .show(ui, |ui| {
+            // As wide as the cards under it.
+            ui.set_width(ui.available_width().min(Theme::CARD_MAX_WIDTH + 2.0 * (f32::from(Theme::CARD_PAD) + 1.0 - 12.0)));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(mark).color(Theme::c().text));
+                ui.label(RichText::new(text).color(Theme::c().text));
+                add(ui);
+            });
         });
-    });
     ui.add_space(14.0);
 }
 
@@ -452,6 +541,19 @@ pub fn centred<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
+/// What a row of a [`NamedList`] says at its right end about its item: cut off where the name's half starts.
+pub fn detail(p: &egui::Painter, row: Rect, text: &str) {
+    let shown = cut(p, text, row.width() * 0.5, Theme::c().text_muted);
+    p.galley(pos2(row.right() - 10.0 - shown.size().x, row.center().y - shown.size().y / 2.0), shown, Theme::c().text_muted);
+}
+
+/// One line of text, cut off at `width`.
+fn cut(p: &egui::Painter, text: &str, width: f32, color: Color32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), Theme::font(Theme::FONT), color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    p.layout_job(job)
+}
+
 /// A list of things with a name, one of them picked, and the buttons that add, copy, remove and
 /// order them.
 pub struct NamedList<T> {
@@ -491,7 +593,8 @@ impl<T: Clone> NamedList<T> {
             let name = (self.name)(item).trim();
             let name = if name.is_empty() { tr("(no name)") } else { name.to_string() };
             let text = if self.bad == Some(i) { Theme::c().danger } else { Theme::c().text };
-            painter.text(r.left_center() + egui::vec2(self.indent, 0.0), egui::Align2::LEFT_CENTER, &name, Theme::font(Theme::FONT), text);
+            let shown = cut(&painter, &name, r.width() * 0.45, text);
+            painter.galley(r.left_center() + egui::vec2(self.indent, -shown.size().y / 2.0), shown, text);
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, on, &name));
             if resp.clicked() {
                 picked = Some(i);
@@ -529,7 +632,7 @@ impl<T: Clone> NamedList<T> {
             let n = items.len();
             let at = picked.filter(|i| *i < n);
             ui.add_space(6.0);
-            if icon_button_if(ui, n < self.max && at.is_some(), Glyph::Copy, &tr("Make a Copy")).clicked()
+            if row_icon(ui, n < self.max && at.is_some(), Glyph::Copy, &tr("Make a Copy")).clicked()
                 && let Some(i) = at
                 && let Some(mut copy) = items.get(i).cloned()
             {
@@ -537,25 +640,25 @@ impl<T: Clone> NamedList<T> {
                 items.insert(i + 1, copy);
                 picked = Some(i + 1);
             }
-            if icon_button_if(ui, at.is_some(), Glyph::Bin, &tr("Remove")).clicked()
+            if row_icon(ui, at.is_some(), Glyph::Bin, &tr("Remove")).clicked()
                 && let Some(i) = at
             {
                 items.remove(i);
                 picked = items.len().checked_sub(1).map(|last| i.min(last));
             }
-            if icon_button_if(ui, at.is_some_and(|i| i > 0), Glyph::ArrowUp, &tr("Move Up")).clicked()
+            if row_icon(ui, at.is_some_and(|i| i > 0), Glyph::ArrowUp, &tr("Move Up")).clicked()
                 && let Some(i) = at
             {
                 items.swap(i, i - 1);
                 picked = Some(i - 1);
             }
-            if icon_button_if(ui, at.is_some_and(|i| i + 1 < n), Glyph::ArrowDown, &tr("Move Down")).clicked()
+            if row_icon(ui, at.is_some_and(|i| i + 1 < n), Glyph::ArrowDown, &tr("Move Down")).clicked()
                 && let Some(i) = at
             {
                 items.swap(i, i + 1);
                 picked = Some(i + 1);
             }
-            let more = icon_button(ui, Glyph::More, &tr("More"));
+            let more = row_icon(ui, true, Glyph::More, &tr("More"));
             let (mut sort, mut delete_all) = (false, false);
             crate::widgets::dropdown(&more, |ui| {
                 sort = ui.add_enabled(n > 1, egui::Button::new(tr("Sort by Name")).frame(false)).clicked();

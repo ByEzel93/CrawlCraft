@@ -3,10 +3,10 @@
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use egui::{RichText, TextEdit, Ui};
+use egui::{RichText, Ui};
 
 use crate::Shell;
-use crate::config_pages::{lines, section};
+use crate::config_pages::{lines, section, section_about};
 use crate::crawls::size;
 use crate::i18n::{message, tr, tr_args};
 use crate::pages_dialog::{Note, choice, divider, field, note, row, switch};
@@ -106,7 +106,7 @@ fn language(ui: &mut Ui, c: &mut SpellingConfig, languages: &[Language]) {
         }
         divider(ui);
         field(ui, &tr("Language"), "", |ui| {
-            egui::ComboBox::from_id_salt("cfg_spelling_language").selected_text(name_of(languages, &c.language)).width(220.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("cfg_spelling_language").selected_text(name_of(languages, &c.language)).width(Theme::FIELD).show_ui(ui, |ui| {
                 for l in languages.iter().filter(|l| l.installed) {
                     if crate::widgets::dropdown_item(ui, c.language == l.tag, &l.name, Some(&l.tag)).clicked() {
                         c.language = l.tag.clone();
@@ -119,13 +119,10 @@ fn language(ui: &mut Ui, c: &mut SpellingConfig, languages: &[Language]) {
 
 fn downloads(ui: &mut Ui, st: &mut State, languages: &[Language]) {
     let muted = |text: String| RichText::new(text).size(Theme::FONT_SMALL).color(Theme::c().text_muted);
-    section(ui, "Dictionaries", None, |ui| {
-        let help =
-            tr("English comes with CrawlCraft. Others are downloaded from GitHub when you choose them, each under its own licence, and stay on this computer.");
-        ui.add(egui::Label::new(RichText::new(help).color(Theme::c().text_muted)).wrap());
-        ui.add_space(6.0);
-        let search = ui.add(TextEdit::singleline(&mut st.search).desired_width(f32::INFINITY).hint_text(format!("🔍 {}", tr("Search..."))));
-        search.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Search...")));
+    let about = "English comes with CrawlCraft. Others are downloaded from GitHub when you choose them, each under its own licence, and stay on this computer.";
+    section_about(ui, "Dictionaries", about, |ui| {
+        let room = ui.available_width();
+        crate::widgets::search_field(ui, &mut st.search, room, "cfg_spelling_search", &tr("Search..."));
         if let Some(e) = &st.error {
             ui.add_space(4.0);
             ui.colored_label(Theme::c().danger, format!("{} {}", tr("The language couldn't be downloaded:"), message(e)));

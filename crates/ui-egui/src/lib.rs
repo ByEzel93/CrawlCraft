@@ -57,6 +57,7 @@ pub mod proofing_panes;
 pub mod recent;
 pub mod rendered_pane;
 pub mod robots_window;
+pub mod row_list;
 pub mod rule_editor;
 pub mod saved_file;
 pub mod scheduling;

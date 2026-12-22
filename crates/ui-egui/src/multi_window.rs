@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use crawlcraft_engine::crawl_overview::Column;
 use crawlcraft_engine::export_name::{self, CrawlNames, NameParts};
-use crawlcraft_engine::multi::{MultiExport, Run, tab_id};
+use crawlcraft_engine::multi::{BULK, MultiExport, OVERVIEW, REPORT, Run, TAB, tab_id};
 use crawlcraft_engine::sheet::Format;
 use egui::{RichText, Ui};
 use serde::{Deserialize, Serialize};
@@ -370,6 +370,16 @@ pub(crate) fn overview_picks(shell: &mut Shell) -> Vec<Pick> {
     let mut picks: Vec<Pick> =
         Column::groups().into_iter().map(|(name, columns)| Pick::Group(tr(name), columns.into_iter().filter_map(one).collect())).collect();
     picks.extend(tab_picks(shell));
+    picks
+}
+
+/// The exports chosen in `m` that an e-mail can bring, in groups like the pages they are chosen on.
+pub(crate) fn attachable_picks(shell: &mut Shell, m: &MultiExport) -> Vec<Pick> {
+    let ids = m.attachable();
+    let kinds = [("Tabs", TAB, tab_picks(shell)), ("Bulk Export", BULK, menu::bulk_picks(shell)), ("Reports", REPORT, menu::report_picks())];
+    let mut picks: Vec<Pick> = kinds.into_iter().map(|(name, kind, all)| Pick::Group(tr(name), Pick::only(all, kind, &ids))).collect();
+    picks.retain(|p| matches!(p, Pick::Group(_, inside) if !inside.is_empty()));
+    picks.extend(ids.contains(&OVERVIEW.to_string()).then(|| Pick::One(tr("Custom Crawl Overview"), OVERVIEW.into())));
     picks
 }
 

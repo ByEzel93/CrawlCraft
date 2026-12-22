@@ -1752,6 +1752,11 @@ files and the wording).
 - The e-mail says whether the crawl finished or was stopped and lists the crawl's name (the start URL's
   host), mode, start URL, internal HTML, internal indexable and non-indexable, URLs crawled, the duration
   and the counts of issues, warnings and opportunities (jar), as plain text and HTML.
+- It can bring exports of the crawl, in one zip file: a scheduled task's Notifications page offers those chosen on
+  its Exports pages that are CSV tables, and `--email-attachments` names those of the command line (jar). A
+  segment's files and a folder's CSV files go with their export (ours). A zip over 20 MB isn't attached; the e-mail
+  goes without it and says so (jar). It gives the number of files and the zip's size (jar).
+- A crawl that was paused is said to be paused, not stopped (jar).
 - The settings are kept in `email.json` in the settings folder, which the command line and scheduled
   crawls read too. The password is never saved: the window keeps it until it quits, and the command
   line and scheduled crawls read `CRAWLCRAFT_SMTP_PASSWORD` (ours; the original keeps it, encrypted).
@@ -2196,8 +2201,8 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
 - Configure Task has the pages General (name, project, description, Auto Compare Crawls, date and time with the
   interval, Enabled), Spider (headless mode, crawler mode, list source, crawl seed, crawl config, auth config),
   APIs (a switch each), Exports with Tabs, Bulk Export and Reports under it, and Notifications. Exports and
-  Notifications are for headless tasks only; their addresses get the e-mail about the crawl. Not in ours yet:
-  Auto Compare Crawls, auth configs, and the exports attached to the e-mail.
+  Notifications are for headless tasks only; their addresses get the e-mail about the crawl, with
+  the CSV exports ticked there. Not in ours yet: Auto Compare Crawls and auth configs.
 - Scheduling History lists each run's status, task, project, start, end, duration and message ("No reason
   given" for an error without one), newest first, with the counts of crawls, successes, errors and running ones
   and when it was last read. Refresh reads it again; Clear All empties it after asking.

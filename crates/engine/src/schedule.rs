@@ -156,6 +156,8 @@ pub struct Task {
     pub library: String,
     /// Who is sent an e-mail when a headless run is done, with commas between them; nobody when empty.
     pub emails: String,
+    /// The exports that e-mail brings, by kind and id as [`MultiExport::attachable`] names them.
+    pub attachments: Vec<String>,
     /// The program its system entry starts; empty when that isn't known.
     pub program: PathBuf,
 }
@@ -179,6 +181,7 @@ impl Default for Task {
             exports: MultiExport::default(),
             library: String::new(),
             emails: String::new(),
+            attachments: Vec::new(),
             program: PathBuf::new(),
         }
     }
@@ -582,13 +585,25 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
     if paused == Some(Pause::Only) {
         return Ok(Done { left, paused });
     }
-    if task.exports_wanted()
-        && let Err(why) = s.multi_export(&task.exports)
-    {
-        left.push(why);
+    let mut written = Vec::new();
+    if task.exports_wanted() {
+        match s.multi_export_run(&task.exports) {
+            Ok(run) => {
+                left.extend(run.failed.iter().map(|(name, why)| format!("{name}: {why}")));
+                written = run.files;
+            }
+            Err(why) => left.push(why),
+        }
     }
     if task.emails_wanted() {
-        let mail = crate::mail::Summary::of(&mut s).mail(str::to_string);
+        let mut about = crate::mail::Summary::of(&mut s);
+        // An export no longer among those chosen isn't sent.
+        let chosen: Vec<String> = task.exports.attachable().into_iter().filter(|id| task.attachments.contains(id)).collect();
+        match crate::mail::Reports::pack(&written, &chosen) {
+            Ok(reports) => about.reports = reports,
+            Err(why) => left.push(format!("E-mail: {why}")),
+        }
+        let mail = about.mail(str::to_string);
         if let Err(why) = crate::mail::Settings::load().and_then(|m| m.send("", &task.emails, &mail)) {
             left.push(format!("E-mail: {why}"));
         }

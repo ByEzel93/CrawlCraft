@@ -478,6 +478,15 @@ impl Pick {
         }
     }
 
+    /// Those of `picks` whose id, with `kind` before it, is in `ids`; they keep that longer id.
+    pub(crate) fn only(picks: Vec<Pick>, kind: &str, ids: &[String]) -> Vec<Pick> {
+        let kept = |p: Pick| match p {
+            Pick::One(label, id) => Some(format!("{kind}{id}")).filter(|id| ids.contains(id)).map(|id| Pick::One(label, id)),
+            Pick::Group(label, inside) => Some(Pick::only(inside, kind, ids)).filter(|p| !p.is_empty()).map(|p| Pick::Group(label, p)),
+        };
+        picks.into_iter().filter_map(kept).collect()
+    }
+
     /// Whether its label, or one in it, has `needle` (lower case).
     pub(crate) fn holds(&self, needle: &str) -> bool {
         let (label, inside): (_, &[Pick]) = match self {

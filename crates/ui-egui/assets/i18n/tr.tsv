@@ -4261,3 +4261,9 @@ This crawl has exports or an e-mail to make when it is done. Make them now, from
 Paused on request, so nothing was exported or e-mailed. File › Crawls can resume the crawl	İstek üzerine duraklatıldı; dışa aktarma ve e-posta yapılmadı. Dosya › Taramalar'dan sürdürülebilir
 Paused on request. What could be exported or e-mailed has what was crawled so far. File › Crawls can resume the crawl	İstek üzerine duraklatıldı. Dışa aktarılabilen ve e-postayla gönderilebilenler şimdiye kadar tarananları içerir. Dosya › Taramalar'dan sürdürülebilir
 This crawl is running without a window. Pause it first, in File › Crawls	Bu tarama arka planda çalışıyor. Önce Dosya › Taramalar'dan duraklatın
+Crawl Paused: {0}	Tarama Duraklatıldı: {0}
+Your crawl was paused before it finished, and can be resumed. What follows is about the part that was crawled.	Taramanız bitmeden duraklatıldı ve sürdürülebilir. Aşağıdakiler taranan kısımla ilgilidir.
+Files attached, in one zip file: {0} ({1} KB)	Tek zip dosyasında eklenen dosyalar: {0} ({1} KB)
+The {0} reports aren't attached: packed they are over {1} MB, more than many mail servers take. They are in the export folder.	{0} rapor eklenmedi: sıkıştırılmış halleri {1} MB'ı aşıyor, çoğu posta sunucusu bunu kabul etmez. Raporlar dışa aktarma klasöründe.
+The e-mail can bring reports. Choose a folder and CSV exports for this task first; they can be ticked here then.	E-posta rapor da getirebilir. Önce bu görev için bir klasör ve CSV dışa aktarımları seçin; sonra burada işaretlenebilirler.
+Reports to attach to the e-mail, in one zip file:	E-postaya tek zip dosyasında eklenecek raporlar:

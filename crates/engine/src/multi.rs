@@ -109,7 +109,34 @@ pub fn tab_of(id: &str, a: &Analysis, th: &Thresholds) -> Option<(TabId, FilterI
     by_id.or_else(|| filters.iter().find(|f| f.label_in(tab, th, a).eq_ignore_ascii_case(name.trim()))).map(|f| (tab, *f))
 }
 
+/// How a chosen export is named among all of them: its kind and its id.
+pub const TAB: &str = "tab/";
+pub const BULK: &str = "bulk/";
+pub const REPORT: &str = "report/";
+/// The Custom Crawl Overview, which has columns and no id.
+pub const OVERVIEW: &str = "overview";
+
+/// An export that was written: its name among all, and its file or folder.
+pub type Written = (String, PathBuf);
+
 impl MultiExport {
+    /// The chosen exports an e-mail can bring, by kind and id: those that are CSV tables.
+    pub fn attachable(&self) -> Vec<String> {
+        if self.format != Format::Csv {
+            return Vec::new();
+        }
+        let of = |kind: &str, ids: &[String]| ids.iter().map(|id| format!("{kind}{id}")).collect::<Vec<_>>();
+        let bulk: Vec<String> = self.bulk_once().filter(|id| Bulk::from_id(id).is_none_or(|b| !b.is_files())).cloned().collect();
+        let overview = (!self.overview_columns.is_empty()).then(|| OVERVIEW.to_string());
+        [of(TAB, &self.tabs), of(BULK, &bulk), of(REPORT, &self.reports)].concat().into_iter().chain(overview).collect()
+    }
+
+    /// The bulk exports to write: that of all issues holds those of each kind.
+    fn bulk_once(&self) -> impl Iterator<Item = &String> {
+        let every_issue = self.bulk.iter().any(|id| Bulk::from_id(id) == Some(Bulk::Issues(None)));
+        self.bulk.iter().filter(move |id| !(every_issue && matches!(Bulk::from_id(id), Some(Bulk::Issues(Some(_))))))
+    }
+
     /// Whether nothing is chosen.
     pub fn is_empty(&self) -> bool {
         let lists = [&self.tabs, &self.bulk, &self.reports, &self.overview_columns];
@@ -132,43 +159,41 @@ impl MultiExport {
         e
     }
 
-    /// Everything chosen, in the order it is written, and the ids this version doesn't know.
-    fn steps(&self, a: &Analysis, th: &Thresholds) -> (VecDeque<Step>, Vec<String>) {
+    /// Everything chosen, by kind and id in the order it is written, and the ids this version doesn't know.
+    fn steps(&self, a: &Analysis, th: &Thresholds) -> (VecDeque<(String, Step)>, Vec<String>) {
         let (mut steps, mut unknown) = (VecDeque::new(), Vec::new());
-        steps.extend(self.sitemap.then_some(Step::Sitemap(false)));
-        steps.extend(self.images_sitemap.then_some(Step::Sitemap(true)));
-        let mut add = |id: &str, step: Option<Step>| match step {
-            Some(s) => steps.push_back(s),
+        let other = |step: Step| (String::new(), step);
+        steps.extend(self.sitemap.then_some(other(Step::Sitemap(false))));
+        steps.extend(self.images_sitemap.then_some(other(Step::Sitemap(true))));
+        let mut add = |kind: &str, id: &str, step: Option<Step>| match step {
+            Some(s) => steps.push_back((format!("{kind}{id}"), s)),
             None => unknown.push(id.to_string()),
         };
         // Every tab once for the whole crawl, then once for each segment.
         for (pick, segment) in segment_files(a) {
             for id in &self.tabs {
                 match tab_of(id, a, th) {
-                    Some((tab, filter)) => add(id, Some(Step::Tab(tab, filter, pick, format!("{}{segment}", tab_file(tab, filter, th, a))))),
-                    None if pick == Pick::All => add(id, None),
+                    Some((tab, filter)) => add(TAB, id, Some(Step::Tab(tab, filter, pick, format!("{}{segment}", tab_file(tab, filter, th, a))))),
+                    None if pick == Pick::All => add(TAB, id, None),
                     None => {}
                 }
             }
         }
-        // The export of all issues holds those of each kind.
-        let every_issue = self.bulk.iter().any(|id| Bulk::from_id(id) == Some(Bulk::Issues(None)));
-        let repeated = |id: &str| every_issue && matches!(Bulk::from_id(id), Some(Bulk::Issues(Some(_))));
-        for id in self.bulk.iter().filter(|id| !repeated(id)) {
-            add(id, Bulk::from_id(id).map(Step::Bulk));
+        for id in self.bulk_once() {
+            add(BULK, id, Bulk::from_id(id).map(Step::Bulk));
         }
         for id in &self.reports {
-            add(id, report_step(id));
+            add(REPORT, id, report_step(id));
         }
         let mut columns = Vec::new();
         for id in &self.overview_columns {
             match Column::from_id(id, a, th) {
                 Some(c) => columns.push(c),
-                None => add(id, None),
+                None => add(OVERVIEW, id, None),
             }
         }
-        steps.extend((!columns.is_empty()).then_some(Step::CustomOverview(columns)));
-        steps.extend(self.save_crawl.then_some(Step::Crawl));
+        steps.extend((!columns.is_empty()).then(|| (OVERVIEW.to_string(), Step::CustomOverview(columns))));
+        steps.extend(self.save_crawl.then(|| other(Step::Crawl)));
         (steps, unknown)
     }
 }
@@ -255,7 +280,7 @@ impl Step {
 
 /// A Multi-Export under way. Each [`Run::step`] writes one export, so a window can show progress.
 pub struct Run {
-    steps: VecDeque<Step>,
+    steps: VecDeque<(String, Step)>,
     /// Where the exports go.
     pub folder: PathBuf,
     pattern: String,
@@ -267,6 +292,8 @@ pub struct Run {
     crawl: CrawlNames,
     pub total: usize,
     pub written: usize,
+    /// The files and folders of what was written.
+    pub files: Vec<Written>,
     /// Exports without a row, left out.
     pub empty: usize,
     /// What couldn't be written, each with the reason.
@@ -298,6 +325,7 @@ impl Run {
             book: (m.one_workbook && m.format == Format::Xlsx).then(|| RefCell::new(Book::new(m.skip_empty))),
             crawl: s.names(),
             written: 0,
+            files: Vec::new(),
             empty: 0,
             failed,
         })
@@ -310,7 +338,7 @@ impl Run {
 
     /// Writes the next export; false when there is none left.
     pub fn step(&mut self, s: &mut Session) -> bool {
-        let Some(step) = self.steps.pop_front() else { return false };
+        let Some((id, step)) = self.steps.pop_front() else { return false };
         let (report, ext) = step.file(self.format);
         let path = self.path(&report, ext);
         // A sheet is named after the export alone.
@@ -325,7 +353,12 @@ impl Run {
                 // What was just written holds headings at most. A folder goes only when nothing is in it.
                 let _ = if path.is_dir() { std::fs::remove_dir(&path) } else { std::fs::remove_file(&path) };
             }
-            Ok(_) => self.written += 1,
+            Ok(_) => {
+                self.written += 1;
+                if to.book.is_none() {
+                    self.files.push((id, path));
+                }
+            }
             Err(e) => self.failed.push((report, e)),
         }
         if self.steps.is_empty()
@@ -359,8 +392,13 @@ impl Run {
 impl Session {
     /// Runs the whole of `m`. It fails only when nothing could be written.
     pub fn multi_export(&mut self, m: &MultiExport) -> Result<String, String> {
+        self.multi_export_run(m).map(|run| run.summary())
+    }
+
+    /// As [`Session::multi_export`], for who needs to know what was written and what couldn't be.
+    pub fn multi_export_run(&mut self, m: &MultiExport) -> Result<Run, String> {
         let mut run = Run::new(self, m)?;
         while run.step(self) {}
-        if run.written == 0 && !run.failed.is_empty() { Err(run.summary()) } else { Ok(run.summary()) }
+        if run.written == 0 && !run.failed.is_empty() { Err(run.summary()) } else { Ok(run) }
     }
 }

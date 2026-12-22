@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{CrawlConfig, UrlRewrite};
+use crate::extraction::Item;
 use crate::html::{SIGNED_WORDS, shared};
 use crate::page::PageRecord;
 use crate::tabs::Analysis;
@@ -100,9 +101,31 @@ impl Check {
         self.label().to_lowercase().replace(' ', "-")
     }
 
+    /// The switch under Extraction it can't be judged without. Content has the texts' signatures too.
+    fn item(self) -> Option<Item> {
+        match self {
+            Check::Indexability => Some(Item::Indexability),
+            Check::PageTitles => Some(Item::PageTitle),
+            Check::MetaDescription => Some(Item::MetaDescription),
+            Check::H1 => Some(Item::H1),
+            Check::WordCount => Some(Item::WordCount),
+            _ => None,
+        }
+    }
+
     /// Whether a crawl with these settings kept what the check needs. A crawl that didn't would
     /// show every page as changed.
     pub fn known_with(self, c: &CrawlConfig) -> bool {
+        self.item().is_none_or(|i| c.extracts(i)) && self.links_known_with(c)
+    }
+
+    /// Whether it is known about one page: the page says itself what it was crawled without, as
+    /// the settings may have been changed since.
+    fn known_about(self, s: Seen<'_>) -> bool {
+        self.item().is_none_or(|i| s.page.has(i)) && self.links_known_with(s.config)
+    }
+
+    fn links_known_with(self, c: &CrawlConfig) -> bool {
         match self {
             Check::Inlinks | Check::UniqueInlinks | Check::InternalOutlinks | Check::UniqueInternalOutlinks => c.store_internal,
             Check::ExternalOutlinks | Check::UniqueExternalOutlinks => c.store_external,
@@ -144,13 +167,15 @@ impl Check {
     /// Whether the page changed in it. `content_change` is the least difference in the text, in
     /// percent, that counts.
     pub fn changed(self, current: Seen<'_>, previous: Seen<'_>, content_change: u8) -> bool {
-        if !self.known_with(current.config) || !self.known_with(previous.config) {
+        if !self.known_about(current) || !self.known_about(previous) {
             return false;
         }
         match self {
             Check::Content => {
+                // The same signature with other words around it is a change only at 0 percent.
                 let (a, b) = (current.page, previous.page);
-                a.hash != b.hash && similarity(a, b).is_some_and(|s| 100.0 - s >= f32::from(content_change))
+                let hashed = a.hash != 0 && b.hash != 0;
+                similarity(a, b).is_some_and(|s| (if hashed { a.hash != b.hash } else { s < 100.0 }) && 100.0 - s >= f32::from(content_change))
             }
             _ => match (self.number(current), self.number(previous)) {
                 (Some(a), Some(b)) => a != b,
@@ -160,18 +185,19 @@ impl Check {
     }
 }
 
-/// How much of two pages' text is the same, in percent; unknown when either had none to read.
+/// How much of two pages' text is the same, in percent, when that is known.
 pub fn similarity(a: &PageRecord, b: &PageRecord) -> Option<f32> {
     if a.hash != 0 && a.hash == b.hash {
         return Some(100.0);
     }
     let (x, y) = (&a.audit.minhash, &b.audit.minhash);
-    match shared(x, y) {
-        Some(same) => Some(same as f32 * 100.0 / x.len() as f32),
-        // A page of a few words has no signature: next to any other text nothing is left of it. One
-        // that has words and no signature was saved by a CrawlCraft that didn't keep it.
-        None => [a, b].iter().all(|r| !r.audit.minhash.is_empty() || r.word_count < SIGNED_WORDS).then_some(0.0),
+    if let Some(same) = shared(x, y) {
+        return Some(same as f32 * 100.0 / x.len() as f32);
     }
+    // A page of a few words has no signature: next to a longer text nothing is left of it. Two such
+    // pages can't be told apart, and one that has words was saved before signatures were kept.
+    let short = |r: &PageRecord| r.audit.minhash.is_empty() && r.has(Item::WordCount) && r.word_count < SIGNED_WORDS;
+    (short(a) != short(b) && x.is_empty() != y.is_empty()).then_some(0.0)
 }
 
 /// The difference between two counts in percent of the earlier one. From nothing to something is 100.
@@ -180,5 +206,51 @@ pub fn percent(current: usize, previous: usize) -> f64 {
         (0, 0) => 0.0,
         (_, 0) => 100.0,
         (c, p) => (c as f64 - p as f64) * 100.0 / p as f64,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::html::MINHASH_LEN;
+
+    fn page(hash: u64, signature: Vec<u32>, words: usize) -> PageRecord {
+        let mut r = PageRecord::new("https://a.test/".into(), true, 0);
+        (r.hash, r.audit.minhash, r.word_count) = (hash, signature, words);
+        r
+    }
+
+    fn changed(check: Check, a: &PageRecord, b: &PageRecord) -> bool {
+        let (analysis, config) = (Analysis::default(), CrawlConfig::default());
+        let seen = |page| Seen { page, analysis: &analysis, config: &config };
+        check.changed(seen(a), seen(b), 10)
+    }
+
+    #[test]
+    fn content_changes_by_its_words_and_not_by_what_was_not_kept() {
+        let (text, other) = (vec![1; MINHASH_LEN], vec![2; MINHASH_LEN]);
+        let mut touched = text.clone();
+        touched.iter_mut().take(1).for_each(|v| *v = 9);
+        let c = |a: &PageRecord, b: &PageRecord| changed(Check::Content, a, b);
+        assert!(c(&page(1, text.clone(), 50), &page(2, other.clone(), 50)));
+        assert!(!c(&page(1, text.clone(), 50), &page(2, touched, 50)), "a word here and there is less than 10%");
+        assert!(c(&page(0, text.clone(), 50), &page(0, other, 50)), "without a hash the signatures still tell");
+        assert!(!c(&page(0, text.clone(), 50), &page(0, text.clone(), 50)));
+        assert!(c(&page(1, Vec::new(), 2), &page(2, text.clone(), 50)), "nearly all of the text is gone");
+        assert!(!c(&page(1, Vec::new(), 2), &page(2, Vec::new(), 2)), "two tiny texts can't be told apart");
+        assert!(!c(&page(1, Vec::new(), 50), &page(2, text, 50)), "a signature that wasn't kept is no change");
+    }
+
+    #[test]
+    fn what_a_crawl_did_not_extract_has_not_changed() {
+        let mut full = page(1, Vec::new(), 50);
+        (full.titles, full.h1) = (vec!["Title".into()], vec!["Heading".into()]);
+        let mut without = full.clone();
+        without.leave_out(&[Item::PageTitle, Item::WordCount].into());
+        without.h1.clear();
+        assert!(!changed(Check::PageTitles, &full, &without) && !changed(Check::WordCount, &full, &without));
+        assert!(changed(Check::H1, &full, &without), "a heading that was looked for and is gone is a change");
+        let config = CrawlConfig { not_extracted: [Item::PageTitle].into(), ..CrawlConfig::default() };
+        assert!(!Check::PageTitles.known_with(&config) && Check::H1.known_with(&config));
     }
 }

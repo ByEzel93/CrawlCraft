@@ -264,14 +264,12 @@ impl Comparison {
     }
 
     /// Writes the comparison's tables to `folder`: every filter's numbers, the URLs that moved, and
-    /// what changed on the pages when that was looked at.
+    /// what changed on the pages. That one is written with no rows too, so that an earlier
+    /// comparison's isn't left beside the others.
     pub fn write(&self, folder: &Path, format: Format) -> Result<Vec<PathBuf>, String> {
         std::fs::create_dir_all(folder).map_err(|e| format!("Couldn't create {}: {e}", folder.display()))?;
         let to = Dest { path: folder, format, book: None, add: None };
-        let mut tables = vec![("comparison_overview", self.overview()), ("comparison_urls", self.moves())];
-        if !self.options.checks.is_empty() {
-            tables.push(("change_detection", self.changes()));
-        }
+        let tables = [("comparison_overview", self.overview()), ("comparison_urls", self.moves()), ("change_detection", self.changes())];
         let mut written = Vec::new();
         for (name, t) in tables {
             let path = to.table(name);

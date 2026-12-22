@@ -2238,12 +2238,14 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   the last one read counts).
 - Change detection looks at the internal HTML pages that are in both crawls, in what is chosen; nothing is chosen at
   first (jar). Texts are compared exactly, and only the first title, description and H1. Indexability is its status, not
-  only yes or no. Structured data is the number of different types. Links and structured data need to have been stored
-  in both crawls, or nothing counts as changed (jar); the command says so (ours).
+  only yes or no. Structured data is the number of different types. What is compared needs to have been stored in both
+  crawls, or nothing counts as changed (jar; for titles, descriptions, H1 and Indexability ours); the command says so (ours).
 - Content changed when the text isn't the same and at least 10% of it is different (jar), by the signature near
-  duplicates are found with. Texts under five words have none: next to any other text they are wholly different (ours).
+  duplicates are found with. Texts under five words have none: next to a longer text they are wholly different, and two of them
+  never count as changed (ours).
 - Ignoring non-indexable pages keeps only those indexable in both crawls (jar).
-- `crawlcraft-cli compare` writes `comparison_overview`, `comparison_urls` (every move) and `change_detection` (ours).
+- `crawlcraft-cli compare` writes `comparison_overview`, `comparison_urls` (every move) and `change_detection`, the last
+  with no rows when nothing was looked for (ours).
 - Not in ours yet (#527): the window's Compare mode, a content area of its own for the content check, and the
   comparison as a crawl of the library.
 

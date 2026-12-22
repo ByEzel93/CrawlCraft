@@ -331,8 +331,8 @@ and writes one CSV per supported tab, then prints the issues.
   Bulk Add makes a search of each line, named after its text or numbered under one name (jar).
 - Searches and extractors need different names and something to look for; at most 100 of each (jar).
   An AI prompt that reads an extractor or a JavaScript extraction follows it when the list changes.
-- Custom Extraction: XPath, CSSPath (optional attribute) or Regex (first group, else the
-  whole match); HTML element, inner HTML, text or function value. Up to 10 values per page,
+- Custom Extraction: XPath, CSSPath (optional attribute) or Regex (the groups that matched, joined
+  with nothing in between, or the whole match when there is no group; jar); HTML element, inner HTML, text or function value. Up to 10 values per page,
   one column each ("Name 1", "Name 2"…). The globe button of an XPath or CSSPath
   extractor opens the visual extractor.
 - Visual Custom Extraction: a page is opened in a browser without a window, with the user-agent, headers, logins and

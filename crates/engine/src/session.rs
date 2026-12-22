@@ -2043,7 +2043,7 @@ fn tree_checks(r: &mut PageRecord, text: &str, base: &Url, config: &CrawlConfig)
     r.audit.ajax_meta_fragment = dom
         .by_tag("meta")
         .any(|n| dom.attr(n, "name").is_some_and(|v| v.eq_ignore_ascii_case("fragment")) && dom.attr(n, "content").is_some_and(|c| c.trim() == "!"));
-    r.audit.search_hits = custom::search(text, &dom, &config.custom_searches);
+    r.audit.search_hits = custom::search(text, &dom, &config.content_area, &config.custom_searches);
     r.audit.extracted = config.extractors.iter().map(|e| custom::extract(text, &dom, e).unwrap_or_default()).collect();
 }
 

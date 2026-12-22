@@ -448,6 +448,8 @@ pub struct ApiAccess {
     pub ai_keys: std::collections::BTreeMap<crate::ai::Provider, Secret>,
     pub google: GoogleAccess,
     pub chatgpt: ChatGptAccess,
+    /// Programs that stand in for the providers' own tools (the tests' own). A profile can't name any.
+    pub tools: std::collections::BTreeMap<crate::ai::Provider, std::path::PathBuf>,
 }
 
 /// A pass to a service a person signed in to, and what a new one is asked for with.

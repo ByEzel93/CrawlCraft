@@ -83,6 +83,7 @@ mod test_hand;
 pub mod theme;
 pub mod throttle_panes;
 pub mod tick_rows;
+mod tool_account;
 pub mod toolbar;
 mod try_url;
 pub mod update_window;

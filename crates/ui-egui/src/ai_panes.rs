@@ -10,6 +10,7 @@ use crawlcraft_core::presets::{Preset, free_name};
 use crawlcraft_core::segments::Segment;
 use crawlcraft_core::snippets::SnippetKind;
 use crawlcraft_engine::ai::{Trial, connected, models, not_ready, try_prompt};
+use crawlcraft_engine::plan_tools::tool;
 use egui::{RichText, TextEdit, Ui};
 
 use crate::Shell;
@@ -39,6 +40,7 @@ pub struct State {
     open: Option<usize>,
     connecting: BTreeMap<Provider, Connecting>,
     chatgpt: crate::chatgpt_account::State,
+    tools: crate::tool_account::State,
     url: String,
     /// The prompt being tried, by its position, and how that went.
     trying: Option<(usize, Receiver<Result<Trial, String>>)>,
@@ -131,27 +133,38 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
     }
 }
 
-/// Whether OpenAI answers for a key or with the person's ChatGPT plan.
-fn way_in(ui: &mut Ui, c: &mut CrawlConfig) {
+/// Whether a provider answers for a key or with the person's subscription.
+fn way_in(ui: &mut Ui, c: &mut CrawlConfig, p: Provider) {
     section(ui, "Connect With", None, |ui| {
-        let plan = c.ai.openai.use_plan;
-        if choice(ui, !plan, &tr("API Key"), &tr("Runs every type of prompt, also in scheduled crawls. OpenAI bills what you use.")).clicked() {
-            c.ai.openai.use_plan = false;
-        }
-        let help = "Sign in with your ChatGPT account; no key is needed. Runs prompts of the type Text, not in scheduled crawls or the command line.";
-        if choice(ui, plan, &tr("ChatGPT Plan"), &tr(help)).clicked() {
-            c.ai.openai.use_plan = true;
+        let plan = c.ai.on_plan(p);
+        let a = c.ai.of_mut(p);
+        let by_key = choice(ui, !plan, &tr("API Key"), &tr("Runs every type of prompt, also in scheduled crawls. You pay for what you use.")).clicked();
+        let (name, help) = match tool(p) {
+            None => (
+                tr("ChatGPT Plan"),
+                tr("Sign in with your ChatGPT account; no key is needed. Runs prompts of the type Text, not in scheduled crawls or the command line."),
+            ),
+            Some(t) => {
+                let help = "For subscribers: runs the {0} that is installed on this computer and signed in to your account; no key is needed. Runs prompts of the type Text, also in scheduled crawls.";
+                (t.name.to_string(), tr_args(help, &[t.name]))
+            }
+        };
+        let by_plan = choice(ui, plan, &name, &help).clicked();
+        if (by_key && plan) || (by_plan && !plan) {
+            // The other way hasn't been tried yet.
+            (a.use_plan, a.enabled) = (by_plan, false);
         }
     });
 }
 
 fn account(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
-    if p == Provider::OpenAi {
-        way_in(ui, c);
+    if p != Provider::Ollama {
+        way_in(ui, c, p);
     }
     let about = match p {
-        _ if c.ai.on_plan(p) => tr(
-            "Runs your prompts on the internal pages, PDFs and images they are for as they're crawled. The content they name is sent to OpenAI and counts towards your plan's limits.",
+        _ if c.ai.on_plan(p) => tr_args(
+            "Runs your prompts on the internal pages, PDFs and images they are for as they're crawled. The content they name is sent to {0} and counts towards your plan's limits.",
+            &[p.label()],
         ),
         Provider::Ollama => tr("Runs your prompts on the internal pages, PDFs and images they are for as they're crawled, on your own computer."),
         _ => tr_args(
@@ -160,7 +173,11 @@ fn account(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
         ),
     };
     section_about(ui, "", &about, |ui| {
-        if c.ai.on_plan(p) {
+        if let Some(t) = tool(p).filter(|_| c.ai.on_plan(p)) {
+            if !crate::tool_account::show(ui, &mut st.tools, c, p, t) {
+                return;
+            }
+        } else if c.ai.on_plan(p) {
             crate::chatgpt_account::show(ui, &mut st.chatgpt, c);
             // Signing in connects; until then there is nothing to switch on.
             if c.apis.chatgpt.account.is_none() {
@@ -273,8 +290,11 @@ fn editor(ui: &mut Ui, st: &mut State, c: &CrawlConfig, x: &mut Prompt, i: usize
         segment(ui, x, &c.segments);
     });
     section(ui, if x.kind.instructed() { "Prompt" } else { "Content" }, None, |ui| what_to_send(ui, x, &known));
-    let about = "Added to the request under the names the provider's API gives them.";
-    section_about(ui, "Extra Parameters", about, |ui| extras(ui, &mut x.extra));
+    // A tool has no place for them.
+    if tool(p).is_none() || !c.ai.on_plan(p) {
+        let about = "Added to the request under the names the provider's API gives them.";
+        section_about(ui, "Extra Parameters", about, |ui| extras(ui, &mut x.extra));
+    }
     if x.kind == Kind::Embeddings {
         search_terms(ui, &mut x.query);
     }
@@ -506,7 +526,7 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig, p: Provider) {
     });
     section(ui, "Requests", None, |ui| pace(ui, a, p, plan));
     if plan {
-        // Its requests go to OpenAI alone, with the account's pass.
+        // OpenAI's own server alone gets the account's pass, and a tool knows where to go.
         return;
     }
     section_about(ui, "Server", "Another address that answers as the provider does. The API key is sent there.", |ui| server(ui, a, p));
@@ -518,6 +538,9 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig, p: Provider) {
 
 fn pace(ui: &mut Ui, a: &mut Connection, p: Provider, plan: bool) {
     number(ui, &tr("Request Timeout (secs)"), &mut a.timeout_secs, 1..=3600);
+    if plan && tool(p).is_some() {
+        return;
+    }
     number(ui, &tr("Max Requests a Minute"), &mut a.per_minute, 1..=10_000);
     if matches!(p, Provider::OpenAi | Provider::Anthropic) && !plan {
         switch(ui, &mut a.auto_pace, &tr("Adjust the Pace on Its Own"), &tr("Goes as fast as the provider's answers say your account may."));

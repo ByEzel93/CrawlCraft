@@ -12,8 +12,8 @@ use serde_json::Value;
 
 use crate::session::{Shared, SpiderState, lock};
 
-/// Requests under way at once.
-const AT_ONCE: usize = 10;
+/// Requests under way at once, unless the API says otherwise.
+pub(crate) const AT_ONCE: usize = 10;
 /// How often one thing is asked before its failure is reported.
 const TRIES: u8 = 3;
 
@@ -135,6 +135,11 @@ impl<J> Queue<J> {
         self.waiting.extend(jobs);
     }
 
+    /// Tells when the crawl was stopped.
+    pub(crate) fn stopped(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.cancel)
+    }
+
     pub(crate) fn waiting(&self) -> impl Iterator<Item = &J> {
         self.waiting.iter()
     }
@@ -188,6 +193,10 @@ pub(crate) trait Api: Send + Sync + 'static {
     fn words(why: &Self::Failure) -> String;
     /// The time between the starts of two requests.
     fn gap(&self) -> Duration;
+    /// Requests under way at once.
+    fn at_once(&self) -> usize {
+        AT_ONCE
+    }
     /// Most jobs one request asks about; 1 when the API takes one at a time.
     fn batch(&self) -> usize {
         1
@@ -446,7 +455,7 @@ pub(crate) fn man<A: Api>(shared: &Arc<Mutex<Shared>>, api: A) {
     if q.cancel.load(Ordering::Relaxed) {
         q.cancel = Arc::default();
     }
-    for _ in 0..AT_ONCE {
+    for _ in 0..api.at_once() {
         let (shared, cancel, api) = (shared.clone(), q.cancel.clone(), api.clone());
         std::thread::spawn(move || work(&shared, &cancel, &*api, crew));
     }

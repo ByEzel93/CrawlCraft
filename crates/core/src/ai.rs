@@ -586,7 +586,7 @@ fn by_id(id: &str) -> Option<Target> {
 pub struct Connection {
     /// Ask about every page as it's crawled.
     pub enabled: bool,
-    /// Answered with the person's ChatGPT plan instead of a key (OpenAI), by this model.
+    /// Answered with the person's subscription instead of a key, by this model.
     pub use_plan: bool,
     pub plan_model: String,
     pub server: String,
@@ -682,14 +682,23 @@ impl AiConfig {
         }
     }
 
-    /// Whether the prompts of `p` are answered with the person's plan instead of a key.
+    /// Whether the prompts of `p` are answered with the person's subscription instead of a key.
     pub fn on_plan(&self, p: Provider) -> bool {
-        p == Provider::OpenAi && self.openai.use_plan
+        p != Provider::Ollama && self.of(p).use_plan
     }
 
-    /// The model that answers `x`: a plan has its own.
+    /// The model a subscription answers with; empty for the one its tool would take.
+    pub fn plan_model(&self, p: Provider) -> &str {
+        match self.of(p).plan_model.trim() {
+            // The smallest: many pages use up a subscription fast.
+            "" if p == Provider::Anthropic => "haiku",
+            model => model,
+        }
+    }
+
+    /// The model that answers `x`: a subscription has its own.
     pub fn model_of<'a>(&'a self, x: &'a Prompt) -> &'a str {
-        if self.on_plan(x.provider) { self.openai.plan_model.trim() } else { x.model.trim() }
+        if self.on_plan(x.provider) { self.plan_model(x.provider) } else { x.model.trim() }
     }
 
     pub fn prompts_of(&self, p: Provider) -> impl Iterator<Item = &Prompt> {
@@ -784,8 +793,14 @@ pub fn system_presets(p: Provider) -> Vec<(&'static str, &'static str, Prompt)> 
 /// Most prompts in all: each is a column.
 pub const MAX_PROMPTS: usize = 100;
 
-/// Said of a prompt a ChatGPT plan can't answer.
-pub const ONLY_TEXT: &str = "A ChatGPT plan only runs prompts of the type Text; the others need an API key";
+/// Why a subscription can't answer `x`; none when it can.
+pub fn plan_refuses(x: &Prompt) -> Option<&'static str> {
+    match x.kind {
+        Kind::Text if x.provider == Provider::Gemini && x.sends_image() => Some("A Gemini subscription can't be sent images; that needs an API key"),
+        Kind::Text => None,
+        _ => Some("A subscription only runs prompts of the type Text; the others need an API key"),
+    }
+}
 
 /// What is wrong with the prompts, if anything: (its position, why).
 pub fn problem(c: &crate::CrawlConfig) -> Option<(usize, String)> {
@@ -805,8 +820,8 @@ pub fn problem(c: &crate::CrawlConfig) -> Option<(usize, String)> {
             "Another prompt has this name".into()
         } else if !p.provider.kinds().contains(&p.kind) {
             "The provider has no such models".into()
-        } else if c.ai.on_plan(p.provider) && p.kind != Kind::Text {
-            ONLY_TEXT.into()
+        } else if let Some(why) = plan_refuses(p).filter(|_| c.ai.on_plan(p.provider)) {
+            why.into()
         } else if p.model.trim().is_empty() || p.model.contains(|c: char| c.is_whitespace() || matches!(c, '?' | '#' | '%')) {
             "Enter a model's name".into()
         } else if p.kind.instructed() && p.text.trim().is_empty() {

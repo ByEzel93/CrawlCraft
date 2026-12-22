@@ -2,13 +2,13 @@
 //! speak its language), Gemini, Anthropic or Ollama.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use crawlcraft_core::ai::{Answer, Connection, Kind, ONLY_TEXT, Prompt, Provider};
+use crawlcraft_core::ai::{Answer, Connection, Kind, Prompt, Provider, plan_refuses};
 use crawlcraft_core::config::{ChatGptAccess, ContentArea};
 use crawlcraft_core::json::Field;
 use crawlcraft_core::{CrawlConfig, PageRecord, image_size, segments};
@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use crate::chatgpt;
 use crate::commands::Command;
 use crate::fetch::{self, Fetched};
+use crate::plan_tools::{self, Runner};
 use crate::requests::{self, Api, Progress, Queue, google_error};
 use crate::session::{Session, Shared, lock};
 
@@ -92,7 +93,7 @@ pub fn key(config: &CrawlConfig, p: Provider) -> Option<String> {
 /// Why `p` can't be asked; none when it can.
 pub fn not_ready(config: &CrawlConfig, p: Provider) -> Option<String> {
     if config.ai.on_plan(p) {
-        return chatgpt::not_ready(config);
+        return if p == Provider::OpenAi { chatgpt::not_ready(config) } else { plan_tools::not_ready(config, p) };
     }
     let elsewhere = !config.ai.of(p).server.trim().is_empty();
     let needs_key = p.key_variable().is_some() && !elsewhere && config.ai.of(p).headers.is_empty();
@@ -122,13 +123,25 @@ struct Picture {
     base64: String,
 }
 
+/// What answers with the person's subscription.
+enum Plan {
+    ChatGpt(ChatGptAccess),
+    Tool(Runner),
+}
+
+impl Plan {
+    fn new(config: &CrawlConfig, p: Provider) -> Option<Plan> {
+        config.ai.on_plan(p).then(|| Runner::new(config, p).map_or_else(|| Plan::ChatGpt(config.apis.chatgpt.clone()), Plan::Tool))
+    }
+}
+
 /// A connection to one provider.
 struct Asker {
     agent: Result<fetch::Client, String>,
     provider: Provider,
     key: Option<String>,
-    /// The ChatGPT account whose plan answers instead of the key.
-    plan: Option<ChatGptAccess>,
+    /// Answers instead of the key.
+    plan: Option<Plan>,
     not_ready: Option<String>,
     settings: Connection,
     prompts: Vec<Prompt>,
@@ -152,7 +165,7 @@ impl Asker {
             agent: fetch::agent(&own),
             provider,
             key: key(config, provider),
-            plan: config.ai.on_plan(provider).then(|| config.apis.chatgpt.clone()),
+            plan: Plan::new(config, provider),
             not_ready: not_ready(config, provider),
             pace: AtomicU32::new(settings.per_minute),
             settings,
@@ -195,15 +208,15 @@ impl Asker {
     }
 
     /// Runs a prompt on `url`, with its picture when the prompt sends it.
-    fn send(&self, p: &Prompt, url: &str, message: &str) -> Verdict {
+    fn send(&self, p: &Prompt, url: &str, message: &str, cancel: &AtomicBool) -> Verdict {
         match p.sends_image().then(|| self.picture(url)).transpose() {
-            Ok(picture) => self.run(p, message, picture.as_ref()),
+            Ok(picture) => self.run(p, message, picture.as_ref(), cancel),
             Err(why) => Verdict::Failed(why),
         }
     }
 
-    /// Where a prompt goes, and the request's body; a plan has one place for all. The prompt's extra parameters go in at the place the third value
-    /// points to.
+    /// Where a prompt goes, and the request's body with the prompt's extra parameters in it; a ChatGPT plan has one
+    /// place for all.
     fn request(&self, p: &Prompt, message: &str, picture: Option<&Picture>) -> (String, Value) {
         let model = p.model.trim();
         let system = Some(self.settings.system_prompt.trim()).filter(|s| !s.is_empty());
@@ -314,16 +327,19 @@ impl Asker {
         (url, body)
     }
 
-    fn run(&self, p: &Prompt, message: &str, picture: Option<&Picture>) -> Verdict {
-        if self.plan.is_some() && p.kind != Kind::Text {
-            return Verdict::Failed(ONLY_TEXT.into());
+    fn run(&self, p: &Prompt, message: &str, picture: Option<&Picture>, cancel: &AtomicBool) -> Verdict {
+        if let Some(why) = plan_refuses(p).filter(|_| self.plan.is_some()) {
+            return Verdict::Failed(why.into());
+        }
+        if let Some(Plan::Tool(tool)) = &self.plan {
+            return tool.ask(message, picture.map(|x| (x.media_type, x.base64.as_str())), cancel);
         }
         let (url, body) = self.request(p, message, picture);
         let agent = match &self.agent {
             Ok(agent) => agent,
             Err(why) => return Verdict::Halt(why.clone()),
         };
-        if let Some(plan) = &self.plan {
+        if let Some(Plan::ChatGpt(plan)) = &self.plan {
             return match chatgpt::ask(agent, plan, "v1/responses", Some(&body)) {
                 Ok(f) => chatgpt::verdict(&f, pause(&f, &Value::Null)),
                 Err(trouble) => trouble.verdict(),
@@ -392,7 +408,10 @@ impl Api for Asker {
         let Some(page) = page else { return Verdict::Failed("The page was removed".into()) };
         let Some(p) = self.prompts.iter().find(|p| p.name == *name) else { return Verdict::Failed("The prompt was removed".into()) };
         match p.message(&page, &self.settings, &self.area) {
-            Ok(message) => self.send(p, url, &message),
+            Ok(message) => {
+                let stopped = self.queue(&mut lock(shared)).stopped();
+                self.send(p, url, &message, &stopped)
+            }
             Err(why) => Verdict::Failed(why),
         }
     }
@@ -407,7 +426,15 @@ impl Api for Asker {
         why.clone()
     }
 
+    fn at_once(&self) -> usize {
+        if matches!(self.plan, Some(Plan::Tool(_))) { plan_tools::AT_ONCE } else { requests::AT_ONCE }
+    }
+
     fn gap(&self) -> Duration {
+        // The runs at once are what holds a tool back.
+        if matches!(self.plan, Some(Plan::Tool(_))) {
+            return Duration::ZERO;
+        }
         requests::gap(self.pace.load(Ordering::Relaxed))
     }
 }
@@ -602,7 +629,7 @@ pub(crate) fn join_crawl(shared: &Arc<Mutex<Shared>>, config: &CrawlConfig) {
 /// The names of the models a provider offers. Blocks until it answers.
 pub fn models(config: &CrawlConfig, p: Provider) -> Result<Vec<String>, String> {
     if config.ai.on_plan(p) {
-        return Ok(chatgpt::models(config)?.into_iter().map(|m| m.id).collect());
+        return if p == Provider::OpenAi { Ok(chatgpt::models(config)?.into_iter().map(|m| m.id).collect()) } else { plan_tools::models(config, p) };
     }
     let asker = Asker::new(config, p);
     asker.ready()?;
@@ -642,7 +669,7 @@ pub fn try_prompt(config: &CrawlConfig, prompt: &Prompt, url: &str) -> Result<Tr
         return Err(format!("The prompt runs on another type of URLs: {}", prompt.content.label()));
     }
     let sent = prompt.message(&page, &asker.settings, &asker.area)?;
-    let answer = match asker.send(prompt, &page.address, &sent) {
+    let answer = match asker.send(prompt, &page.address, &sent, &AtomicBool::new(false)) {
         Verdict::Done(a) => a,
         Verdict::Failed(why) | Verdict::Later(why, _) | Verdict::Halt(why) => Answer::Failed(why),
     };
@@ -655,7 +682,7 @@ pub(crate) fn embed_term(config: &CrawlConfig, prompt: &str, term: &str) -> Resu
     let (prompt, text) = prompt.ok_or("Choose an embedding prompt")?.for_term(term);
     let asker = Asker::new(config, prompt.provider);
     asker.ready()?;
-    match asker.run(&prompt, &text, None) {
+    match asker.run(&prompt, &text, None, &AtomicBool::new(false)) {
         Verdict::Done(Answer::Embedding(numbers)) => Ok(numbers),
         Verdict::Done(Answer::Failed(why)) | Verdict::Failed(why) | Verdict::Later(why, _) | Verdict::Halt(why) => Err(why),
         Verdict::Done(Answer::Text(_) | Answer::File(_)) => Err("The answer holds no embedding".into()),

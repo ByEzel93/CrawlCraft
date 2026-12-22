@@ -2864,7 +2864,7 @@ fn serve_chatgpt(asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String
 
 #[test]
 fn a_chatgpt_plan_answers_prompts_in_place_of_a_key() {
-    use crawlcraft_core::ai::{Answer, Kind, ONLY_TEXT, Prompt, Provider, Target};
+    use crawlcraft_core::ai::{Answer, Kind, Prompt, Provider, Target, plan_refuses};
     use crawlcraft_core::config::Secret;
     use crawlcraft_engine::{ai, chatgpt};
     let base = serve_with(|path| match path {
@@ -2927,11 +2927,100 @@ fn a_chatgpt_plan_answers_prompts_in_place_of_a_key() {
     assert!(matches!(over, Answer::Failed(why) if why.contains("limit of the ChatGPT plan")));
     let mut place = title;
     place.set(Provider::OpenAi, Kind::Embeddings);
-    assert_eq!(ai::try_prompt(&c, &place, &format!("{base}/")).map(|t| t.answer), Ok(Answer::Failed(ONLY_TEXT.into())));
+    assert_eq!(ai::try_prompt(&c, &place, &format!("{base}/")).map(|t| t.answer), Ok(Answer::Failed(plan_refuses(&place).expect("a reason").into())));
 
     chatgpt::sign_out(&c, &account).expect("signed out");
     assert!(asked.lock().expect("asked").iter().any(|l| l.contains("/revoke ") && l.contains("token=renew") && l.contains("client_id=mine")));
     assert!(chatgpt::models(&c).is_err(), "the pass is gone here too");
+}
+
+/// Programs that stand in for Claude Code and Antigravity CLI. Each writes down how it was started and repeats its prompt;
+/// one about "Reach" uses a tool, then waits.
+#[cfg(unix)]
+fn stand_in_tools(dir: &std::path::Path) -> std::collections::BTreeMap<crawlcraft_core::ai::Provider, std::path::PathBuf> {
+    use crawlcraft_core::ai::Provider;
+    use std::os::unix::fs::PermissionsExt;
+    let claude = r#"#!/bin/sh
+echo "$* key=$CRAWLCRAFT_OPENAI_KEY files=$(ls)" >> "$0.log"
+[ "$1" = auth ] && exit 0
+said=$(sed 's/.*"text":"//; s/".*//' | tr -d '\n')
+printf '{"type":"result","is_error":false,"stop_reason":"end_turn","result":"Claude %s"}\n' "$said"
+"#;
+    let agy = r#"#!/bin/sh
+echo "$*" >> "$0.log"
+[ "$1" = conversations ] && exit 0
+[ "$1" = models ] && printf 'Fetching...\nsmall\tSmall\nlarge\tLarge\n' && exit 0
+said=$(sed 's/.*"content":"//; s/".*//' | tr -d '\n')
+echo '{"event":"init","conversation_id":"c-1","init":{}}'
+case "$said" in *Reach*)
+  echo '{"event":"step_update","step_update":{"step_type":"tool","tool_name":"search_web","state":"ACTIVE"}}'
+  exec sleep 60 ;;
+esac
+printf '{"event":"result","result":{"status":"SUCCESS","response":"Gemini %s"}}\n' "$said"
+"#;
+    [(Provider::Anthropic, "claude", claude), (Provider::Gemini, "agy", agy)]
+        .into_iter()
+        .map(|(p, name, text)| {
+            let file = dir.join(name);
+            std::fs::write(&file, text).expect("program");
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("allowed to run");
+            (p, file)
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_subscription_answers_through_its_providers_own_tool() {
+    use crawlcraft_core::ai::{Answer, Content, Prompt, Provider, Target, plan_refuses};
+    use crawlcraft_engine::ai;
+    let base = serve_with(|_| "<html><head><title>Home</title></head><body>x</body></html>".into());
+    let dir = crawlcraft_engine::private_temp::folder("stand-ins").expect("folder");
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.apis.tools = stand_in_tools(&dir);
+    let prompt = |provider: Provider, text: &str| Prompt {
+        name: provider.label().into(),
+        provider,
+        text: text.into(),
+        targets: vec![Target::Title],
+        ..Prompt::default()
+    };
+    c.ai.prompts = vec![prompt(Provider::Anthropic, "Say"), prompt(Provider::Gemini, "Say")];
+    for p in [Provider::Anthropic, Provider::Gemini] {
+        let a = c.ai.of_mut(p);
+        (a.enabled, a.use_plan) = (true, true);
+        assert_eq!(ai::not_ready(&c, p), None, "no key is needed");
+    }
+    c.ai.gemini.plan_model = "small".into();
+    assert_eq!(ai::models(&c, Provider::Gemini), Ok(vec!["small".to_string(), "large".to_string()]));
+    assert!(ai::models(&c, Provider::Anthropic).is_ok_and(|m| m.first().is_some_and(|m| m == c.ai.plan_model(Provider::Anthropic))));
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let of = |p: Provider| s.with_data(|d| d.get(&format!("{base}/")).and_then(|r| r.ai.get(p.label()).cloned()));
+    let said = |who: &str| Some(Answer::Text(format!("{who} Say\n\nHome")));
+    assert_eq!((of(Provider::Anthropic), of(Provider::Gemini)), (said("Claude"), said("Gemini")));
+
+    let log = |name: &str| std::fs::read_to_string(dir.join(format!("{name}.log"))).expect("log");
+    let claude = log("claude");
+    let run = claude.lines().find(|l| l.starts_with("-p ")).expect("a run");
+    assert!(run.contains("--tools  --strict-mcp-config") && run.contains("--safe-mode") && run.contains("--model haiku"), "{run}");
+    assert!(run.ends_with("files=system.txt"), "nothing of the person's is where it starts: {run}");
+    assert!(log("agy").contains("--model small") && log("agy").contains("conversations clean -y c-1"), "no page stays in its history");
+
+    let begun = std::time::Instant::now();
+    let reach = ai::try_prompt(&c, &prompt(Provider::Gemini, "Reach"), &format!("{base}/")).expect("a trial").answer;
+    assert!(matches!(reach, Answer::Failed(why) if why.contains("more than answer")));
+    assert!(begun.elapsed().as_secs() < 30, "it is ended at once");
+    let mut alt = prompt(Provider::Gemini, "Describe");
+    alt.run_on(Content::Image);
+    assert!(plan_refuses(&alt).is_some(), "Antigravity takes words alone");
+    alt.provider = Provider::Anthropic;
+    assert_eq!(plan_refuses(&alt), None);
+    c.apis.tools.insert(Provider::Gemini, dir.join("gone"));
+    assert!(ai::not_ready(&c, Provider::Gemini).is_some_and(|why| why.contains("isn't installed")));
+    std::fs::remove_dir_all(dir).expect("removed");
 }
 
 #[test]

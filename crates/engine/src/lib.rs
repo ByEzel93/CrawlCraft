@@ -38,6 +38,7 @@ mod oauth;
 pub mod overview;
 pub mod pagespeed;
 pub mod pdf;
+pub mod plan_tools;
 pub mod private_temp;
 pub mod proofing;
 pub mod render;

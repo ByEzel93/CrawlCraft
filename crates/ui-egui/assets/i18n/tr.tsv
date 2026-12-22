@@ -4343,9 +4343,9 @@ Sources and Licences	Kaynaklar ve Lisanslar
 © 2026 The CrawlCraft contributors	© 2026 CrawlCraft katkıcıları
 Connect With	Bağlanma Yolu
 ChatGPT Plan	ChatGPT Planı
-Runs every type of prompt, also in scheduled crawls. OpenAI bills what you use.	Her türden istemi çalıştırır, zamanlanmış taramalarda da. Kullandığınız kadarını OpenAI faturalar.
+Runs every type of prompt, also in scheduled crawls. You pay for what you use.	Her türden istemi çalıştırır, zamanlanmış taramalarda da. Kullandığınız kadar ödersiniz.
 Sign in with your ChatGPT account; no key is needed. Runs prompts of the type Text, not in scheduled crawls or the command line.	ChatGPT hesabınızla oturum açın, anahtar gerekmez. Metin türündeki istemleri çalıştırır; zamanlanmış taramalarda ve komut satırında çalışmaz.
-Runs your prompts on the internal pages, PDFs and images they are for as they're crawled. The content they name is sent to OpenAI and counts towards your plan's limits.	İstemlerinizi, ait oldukları dahili sayfa, PDF ve görsellerde tarama sırasında çalıştırır. Adını verdikleri içerik OpenAI'ye gönderilir ve planınızın sınırlarından düşer.
+Runs your prompts on the internal pages, PDFs and images they are for as they're crawled. The content they name is sent to {0} and counts towards your plan's limits.	İstemlerinizi, ait oldukları dahili sayfa, PDF ve görsellerde tarama sırasında çalıştırır. Adını verdikleri içerik {0} hizmetine gönderilir ve planınızın sınırlarından düşer.
 Continue with ChatGPT	ChatGPT ile Devam Et
 Use another account	Başka hesap kullanın
 Answers all of OpenAI's prompts. Every page takes some of your ChatGPT plan, so try a prompt on a few pages first.	OpenAI istemlerinin hepsini bu model yanıtlar. Her sayfa ChatGPT planınızdan biraz harcar; bir istemi önce birkaç sayfada deneyin.
@@ -4363,4 +4363,18 @@ This ChatGPT account can't use its plan in other apps	Bu ChatGPT hesabı planın
 The answer broke off	Yanıt yarıda kesildi
 This is another ChatGPT account than the one CrawlCraft was registered for	Bu, CrawlCraft'ın kayıtlı olduğu ChatGPT hesabı değil
 The ChatGPT plan offers no models	ChatGPT planı hiç model sunmuyor
-A ChatGPT plan only runs prompts of the type Text; the others need an API key	ChatGPT planı yalnızca Metin türündeki istemleri çalıştırır; diğerleri için API anahtarı gerekir
+A subscription only runs prompts of the type Text; the others need an API key	Abonelik yalnızca Metin türündeki istemleri çalıştırır; diğerleri için API anahtarı gerekir
+For subscribers: runs the {0} that is installed on this computer and signed in to your account; no key is needed. Runs prompts of the type Text, also in scheduled crawls.	Aboneler için: bu bilgisayarda kurulu ve hesabınızla oturumu açık olan {0} aracını çalıştırır, anahtar gerekmez. Metin türündeki istemleri çalıştırır, zamanlanmış taramalarda da.
+Not Installed	Kurulu Değil
+Get {0}	{0} İndir
+Install it and sign in to it with your own account. {0} never sees that sign-in.	Kurup kendi hesabınızla oturum açın. {0} bu oturumu hiç görmez.
+The Tool's Own Choice	Aracın Kendi Seçimi
+Answers all of {0}'s prompts. Every page counts towards your subscription's limits, so try a prompt on a few pages first.	{0} istemlerinin hepsini bu model yanıtlar. Her sayfa aboneliğinizin sınırından düşer; bir istemi önce birkaç sayfada deneyin.
+A Gemini subscription can't be sent images; that needs an API key	Gemini aboneliğine görsel gönderilemez; bunun için API anahtarı gerekir
+Claude Code isn't installed on this computer	Claude Code bu bilgisayarda kurulu değil
+Claude Code isn't signed in. Type this in a terminal, then try again	Claude Code oturumu açık değil. Terminale şunu yazın, sonra yeniden deneyin
+Antigravity CLI isn't installed on this computer	Antigravity CLI bu bilgisayarda kurulu değil
+Antigravity CLI isn't signed in. Type this in a terminal, then try again	Antigravity CLI oturumu açık değil. Terminale şunu yazın, sonra yeniden deneyin
+The tool didn't answer in time	Araç zamanında yanıt vermedi
+The tool ended without an answer	Araç yanıt vermeden kapandı
+The tool wanted to do more than answer, so it was stopped	Araç yanıt vermekten fazlasını yapmak istediği için durduruldu

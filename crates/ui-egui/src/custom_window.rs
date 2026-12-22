@@ -101,8 +101,7 @@ pub(crate) const EXTRACTORS: NamedList<Extractor> = NamedList { max: MAX_CUSTOM,
 /// Configuration › Custom › Custom Search.
 pub fn searches(ui: &mut Ui, list: &mut Vec<CustomSearch>, row: &mut Option<usize>, bulk: &mut Option<Bulk>, kept: &mut Kept<CustomSearch, Problem>) {
     if list.is_empty() {
-        ui.weak(tr("No Custom Searches Configured"));
-        ui.add_space(6.0);
+        crate::pages_dialog::empty(ui, crate::page_icons::Icon::Document, &tr("No Custom Searches Configured"));
     }
     let problem = kept.get(list.as_slice(), searches_problem);
     for (i, s) in list.iter_mut().enumerate() {
@@ -118,7 +117,7 @@ pub fn searches(ui: &mut Ui, list: &mut Vec<CustomSearch>, row: &mut Option<usiz
     }
     SEARCHES.buttons(ui, list, row, |ui, list| {
         let room = list.len() < MAX_CUSTOM;
-        let new = ui.add_enabled(room, egui::Button::new(tr("+ Add"))).clicked();
+        let new = crate::pages_dialog::add_button(ui, room, list.is_empty());
         if ui.add_enabled(room, egui::Button::new(tr("Bulk Add"))).clicked() {
             *bulk = Some(Bulk::default());
         }
@@ -193,8 +192,7 @@ fn bulk_add(ctx: &egui::Context, list: &mut Vec<CustomSearch>, bulk: &mut Option
 pub fn extractors(ui: &mut Ui, c: &mut CrawlConfig, row: &mut Option<usize>, kept: &mut Kept<Extractor, Problem>, visual: &mut Option<Box<VisualExtractor>>) {
     let list = &mut c.extractors;
     if list.is_empty() {
-        ui.weak(tr("No Custom Extractors Configured"));
-        ui.add_space(6.0);
+        crate::pages_dialog::empty(ui, crate::page_icons::Icon::Sliders, &tr("No Custom Extractors Configured"));
     }
     let problem = kept.get(list.as_slice(), extractors_problem);
     let mut pointed = None;
@@ -226,7 +224,7 @@ pub fn extractors(ui: &mut Ui, c: &mut CrawlConfig, row: &mut Option<usize>, kep
         });
     }
     EXTRACTORS.buttons(ui, list, row, |ui, list| {
-        let new = ui.add_enabled(list.len() < MAX_CUSTOM, egui::Button::new(tr("+ Add"))).clicked();
+        let new = crate::pages_dialog::add_button(ui, list.len() < MAX_CUSTOM, list.is_empty());
         new.then(|| new_extractor(list.len()))
     });
     if let Some(at) = pointed {

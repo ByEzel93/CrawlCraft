@@ -528,7 +528,7 @@ fn footer(ui: &mut Ui, e: &mut Editor) -> Option<bool> {
 fn list(ui: &mut Ui, e: &mut Editor) {
     ui.add_space(12.0);
     for p in TaskPage::ALL {
-        let row = PageRow { label: &tr(p.label()), depth: p.depth(), chosen: e.page == p, error: false, changed: false, group: None };
+        let row = PageRow { label: &tr(p.label()), icon: None, depth: p.depth(), chosen: e.page == p, error: false, changed: false, group: None };
         if page_row(ui, &row).chosen && e.page != p {
             e.page = p;
             e.search.clear();

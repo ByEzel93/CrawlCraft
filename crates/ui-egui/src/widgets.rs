@@ -358,8 +358,16 @@ pub fn announce(text: &Response, urgent: bool) {
 
 /// A dialog's main button: white text on the accent.
 pub fn primary_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> Response {
-    let b = egui::Button::new(egui::RichText::new(text).color(Theme::c().text_on_accent)).fill(Theme::accent()).min_size(vec2(Theme::DIALOG_BUTTON, 0.0));
-    ui.add_enabled(enabled, b)
+    ui.scope(|ui| {
+        let w = &mut ui.style_mut().visuals.widgets;
+        for (state, darker) in [(&mut w.inactive, 0.0), (&mut w.hovered, 0.08), (&mut w.active, 0.16)] {
+            state.weak_bg_fill = Theme::accent().lerp_to_gamma(Color32::BLACK, darker);
+            state.bg_stroke = Stroke::new(1.0, state.weak_bg_fill);
+        }
+        let text = egui::RichText::new(text).font(Theme::bold(Theme::FONT)).color(Theme::c().text_on_accent);
+        ui.add_enabled(enabled, egui::Button::new(text).min_size(vec2(Theme::DIALOG_BUTTON, 0.0)))
+    })
+    .inner
 }
 
 /// A switch for a setting that is on or off; clicking it, or Space when focused, flips it.
@@ -379,6 +387,7 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
     p.rect_filled(rect, h / 2.0, fill);
     let r = h / 2.0 - 2.0;
     let x = egui::lerp((rect.left() + r + 2.0)..=(rect.right() - r - 2.0), t);
+    p.circle_filled(pos2(x, rect.center().y + 0.5), r + 0.5, Color32::from_black_alpha(30));
     p.circle_filled(pos2(x, rect.center().y), r, Color32::WHITE);
     if resp.has_focus() {
         p.rect_stroke(rect.expand(2.0), h / 2.0 + 2.0, Stroke::new(1.5, Theme::accent()), StrokeKind::Outside);
@@ -494,7 +503,7 @@ pub fn dialog<'a>(title: impl Into<String>, ctx: &egui::Context) -> Dialog<'a> {
         .pivot(Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
         .collapsible(false)
-        .frame(egui::Frame::window(&ctx.global_style()).inner_margin(0));
+        .frame(Theme::dialog_frame());
     Dialog { window, title, id, open: None, margin: egui::Margin::symmetric(Theme::DIALOG_PAD, Theme::DIALOG_PAD - 4), resizable: true }
 }
 
@@ -563,10 +572,13 @@ impl<'a> Dialog<'a> {
         }
         let mut close = false;
         let shown = window.show(ctx, |ui| {
+            Theme::dialog_style(ui.style_mut());
             // Room for the bar first; it is drawn once the contents say how wide the window is.
             let top = ui.cursor().min;
             let title_width = ui.fonts_mut(|f| f.layout_no_wrap(title.clone(), Theme::bold(Theme::FONT), Color32::WHITE).size().x);
             ui.allocate_exact_size(vec2(title_width + 2.0 * (Theme::DIALOG_CLOSE + 16.0), Theme::DIALOG_TITLE_HEIGHT), Sense::hover());
+            // The contents start right under the bar.
+            ui.add_space(-ui.spacing().item_spacing.y);
             let inner = egui::Frame::NONE.inner_margin(margin).show(ui, add).inner;
             let width = if resizable { ui.max_rect().width() } else { ui.min_rect().width() };
             let bar = Rect::from_min_size(top, vec2(width, Theme::DIALOG_TITLE_HEIGHT));
@@ -589,8 +601,8 @@ impl<'a> Dialog<'a> {
 fn title_bar(ui: &mut Ui, bar: Rect, title: &str, id: egui::Id, pos_key: egui::Id) -> bool {
     let drag = ui.interact(bar, id.with("title_bar"), Sense::drag());
     let p = ui.painter();
-    let r = ui.visuals().window_corner_radius;
-    p.rect_filled(bar, CornerRadius { nw: r.nw, ne: r.ne, sw: 0, se: 0 }, Theme::c().dialog_sidebar);
+    let r = Theme::DIALOG_RADIUS;
+    p.rect_filled(bar, CornerRadius { nw: r, ne: r, sw: 0, se: 0 }, Theme::c().dialog_page);
     p.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, Theme::c().card_border));
     p.text(bar.center(), Align2::CENTER_CENTER, title, Theme::bold(Theme::FONT), Theme::c().text);
     if drag.dragged() {
@@ -1521,6 +1533,12 @@ pub enum Glyph {
     Save,
     Up,
     Down,
+    /// A dustbin (remove).
+    Bin,
+    /// Three dots (more to do).
+    More,
+    ArrowUp,
+    ArrowDown,
     /// Two arrows, one each way.
     Exchange,
 }
@@ -1541,6 +1559,20 @@ pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
             p.rect_stroke(Rect::from_min_max(pos2(l + 2.5, b - 5.0), pos2(r - 2.5, b)), 0.0, s, StrokeKind::Middle);
         }
         Glyph::Up => triangle_up(p, c, 5.0, color),
+        Glyph::Bin => {
+            p.line_segment([c + vec2(-6.0, -4.0), c + vec2(6.0, -4.0)], s);
+            p.line_segment([c + vec2(-2.0, -6.0), c + vec2(2.0, -6.0)], s);
+            p.add(egui::Shape::line(vec![c + vec2(-4.5, -4.0), c + vec2(-3.8, 6.0), c + vec2(3.8, 6.0), c + vec2(4.5, -4.0)], s));
+            for x in [-1.4, 1.4] {
+                p.line_segment([c + vec2(x, -1.5), c + vec2(x, 3.5)], s);
+            }
+        }
+        Glyph::More => (-1..=1).for_each(|k| _ = p.circle_filled(c + vec2(4.5 * k as f32, 0.0), 1.5, color)),
+        Glyph::ArrowUp | Glyph::ArrowDown => {
+            let way = if g == Glyph::ArrowUp { -1.0 } else { 1.0 };
+            p.line_segment([c - vec2(0.0, 5.5 * way), c + vec2(0.0, 5.5 * way)], s);
+            p.add(egui::Shape::line(vec![c + vec2(-4.0, 1.5 * way), c + vec2(0.0, 5.5 * way), c + vec2(4.0, 1.5 * way)], s));
+        }
         Glyph::Exchange => {
             for way in [1.0, -1.0] {
                 let (y, tip) = (c.y - 3.5 * way, c.x + 7.0 * way);
@@ -1718,10 +1750,10 @@ pub fn light_button(ui: &mut Ui, label: &str, width: f32, g: Glyph, enabled: boo
     let (rect, resp) = ui.allocate_exact_size(vec2(width, Theme::CONTROL_HEIGHT), sense);
     let fill = if !enabled {
         Theme::c().control_disabled
-    } else if resp.hovered() {
-        Theme::c().control_hover
     } else {
-        Theme::c().control
+        // As the other buttons round it are: a dialog's are lighter than the window's.
+        let w = &ui.visuals().widgets;
+        if resp.hovered() { w.hovered.weak_bg_fill } else { w.inactive.weak_bg_fill }
     };
     let text = if enabled { Theme::c().text } else { Theme::c().text_disabled };
     let border = if enabled { Theme::c().control_border } else { Theme::c().border_faint };
@@ -1735,8 +1767,13 @@ pub fn light_button(ui: &mut Ui, label: &str, width: f32, g: Glyph, enabled: boo
 
 /// A button with a glyph only; `name` is its tip, and what screen readers call it.
 pub fn icon_button(ui: &mut Ui, g: Glyph, name: &str) -> Response {
-    let resp = light_button(ui, "", 30.0, g, true);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    icon_button_if(ui, true, g, name)
+}
+
+/// [`icon_button`] that can be off.
+pub fn icon_button_if(ui: &mut Ui, enabled: bool, g: Glyph, name: &str) -> Response {
+    let resp = light_button(ui, "", 30.0, g, enabled);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
     resp.on_hover_text(name)
 }
 

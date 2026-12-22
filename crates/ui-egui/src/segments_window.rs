@@ -38,9 +38,9 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
 /// The segments, and what can be done with them; `bad` is the position of the one with a problem.
 fn list(shell: &mut Shell, ui: &mut Ui, bad: Option<usize>) {
     let segments = &mut shell.config_draft.segments;
-    section(ui, "Segments", None, |ui| {
+    section(ui, "", None, |ui| {
         if segments.is_empty() {
-            ui.label(RichText::new(tr("No segments yet.")).color(Theme::c().text_muted));
+            crate::pages_dialog::empty(ui, crate::page_icons::Icon::Pie, &tr("No segments yet."));
         }
         NamedList { max: MAX_SEGMENTS, bad, name: |s: &mut Segment| &mut s.name, indent: 30.0, delete_all: false }.show(
             ui,
@@ -49,7 +49,7 @@ fn list(shell: &mut Shell, ui: &mut Ui, bad: Option<usize>) {
             |painter, r, s| _ = painter.rect_filled(swatch(r.left_center() + vec2(14.0, 0.0)), 3.0, colour(s.colour)),
             |ui, segments| {
                 let n = segments.len();
-                ui.add_enabled(n < MAX_SEGMENTS, egui::Button::new(tr("+ Add"))).clicked().then(|| Segment::new(tr("New Segment"), n))
+                crate::pages_dialog::add_button(ui, n < MAX_SEGMENTS, segments.is_empty()).then(|| Segment::new(tr("New Segment"), n))
             },
         );
     });

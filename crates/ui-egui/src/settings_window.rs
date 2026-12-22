@@ -29,6 +29,22 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
+    fn icon(self) -> crate::page_icons::Icon {
+        use crate::page_icons::Icon;
+        match self {
+            SettingsPage::UserInterface => Icon::Sliders,
+            SettingsPage::Language => Icon::Globe,
+            SettingsPage::Network => Icon::Waves,
+            SettingsPage::ExportFilename => Icon::Document,
+            SettingsPage::StorageMode => Icon::Cabinet,
+            SettingsPage::CrawlRetention => Icon::Clock,
+            SettingsPage::EmbeddedBrowser => Icon::Window,
+            SettingsPage::TrustedCertificates => Icon::Shield,
+            SettingsPage::Notifications => Icon::Bell,
+            SettingsPage::McpServer => Icon::Plug,
+        }
+    }
+
     /// The dialog's list order.
     pub const ALL: [SettingsPage; 10] = [
         SettingsPage::UserInterface,
@@ -221,6 +237,7 @@ fn list(ui: &mut Ui, shell: &mut Shell) {
         let label = tr(p.label());
         let row = pages_dialog::PageRow {
             label: &label,
+            icon: Some(p.icon()),
             depth: 0,
             chosen: shell.settings.page == p,
             error: page_errors(&shell.settings.draft, p),

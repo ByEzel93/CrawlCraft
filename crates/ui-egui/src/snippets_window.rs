@@ -48,7 +48,7 @@ fn list(shell: &mut Shell, ui: &mut Ui) {
     let bad = problem(snippets).map(|p| p.0);
     section(ui, "Snippets", None, |ui| {
         if snippets.is_empty() {
-            ui.label(RichText::new(tr("No snippets yet. Add an empty one, or add one from the library.")).color(Theme::c().text_muted));
+            crate::pages_dialog::empty(ui, crate::page_icons::Icon::Lines, &tr("No snippets yet. Add an empty one, or add one from the library."));
         }
         NamedList { max: MAX_SNIPPETS, bad, name: |s: &mut Snippet| &mut s.name, indent: 10.0, delete_all: false }.show(
             ui,
@@ -60,7 +60,7 @@ fn list(shell: &mut Shell, ui: &mut Ui) {
             },
             |ui, snippets| {
                 let room = snippets.len() < MAX_SNIPPETS;
-                let new = ui.add_enabled(room, egui::Button::new(tr("+ Add"))).clicked().then(|| Snippet { name: tr("New Snippet"), ..Snippet::default() });
+                let new = crate::pages_dialog::add_button(ui, room, snippets.is_empty()).then(|| Snippet { name: tr("New Snippet"), ..Snippet::default() });
                 library.button(ui, PRESETS, &tr("Add a snippet the program comes with, or one you saved"));
                 new
             },

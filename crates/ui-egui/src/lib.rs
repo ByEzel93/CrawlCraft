@@ -48,6 +48,7 @@ pub mod multi_window;
 pub mod ngram_pane;
 pub mod notify;
 pub mod overview;
+pub mod page_icons;
 pub mod pages_dialog;
 pub mod pagespeed;
 mod pagespeed_pane;

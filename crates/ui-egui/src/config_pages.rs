@@ -33,7 +33,7 @@ fn group(shell: &mut Shell, ui: &mut Ui, p: Page) {
             }
             let link = ui.add(egui::Label::new(egui::RichText::new(tr(k.label())).color(Theme::accent())).sense(egui::Sense::click()));
             if link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                shell.config_ui.page = k;
+                crate::config_window::go(&mut shell.config_ui, k);
             }
             ui.label(egui::RichText::new(tr(k.intro())).size(Theme::FONT_SMALL).color(Theme::c().text_muted));
         }

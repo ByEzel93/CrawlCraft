@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use crate::Shell;
 use crate::i18n::{search_matches, tr};
+use crate::page_icons::Icon;
 use crate::pages_dialog;
 use crate::rule_editor;
 use crawlcraft_core::CrawlConfig;
@@ -140,6 +141,28 @@ impl Page {
             P::Segments => "Segments",
             P::CrawlAnalysis => "Crawl Analysis",
         }
+    }
+
+    /// The drawing before a page at the top of the tree.
+    fn icon(self) -> Option<Icon> {
+        Some(match self {
+            P::Spider => Icon::Nodes,
+            P::Content => Icon::Document,
+            P::Robots => Icon::Shield,
+            P::UrlRewriting => Icon::Rewrite,
+            P::Cdns => Icon::Server,
+            P::Include => Icon::Plus,
+            P::Exclude => Icon::Minus,
+            P::Speed => Icon::Gauge,
+            P::UserAgent => Icon::Person,
+            P::HttpHeader => Icon::Lines,
+            P::Custom => Icon::Sliders,
+            P::ApiAccess => Icon::Plug,
+            P::Authentication => Icon::Lock,
+            P::Segments => Icon::Pie,
+            P::CrawlAnalysis => Icon::Bars,
+            _ => return None,
+        })
     }
 
     /// A stable id for menu actions (`config.page.crawl`).
@@ -372,7 +395,8 @@ pub struct State {
     pub opened_with: CrawlConfig,
     pub page: Page,
     pub search: String,
-    pub collapsed: HashSet<Page>,
+    /// The groups whose pages the list shows.
+    pub unfolded: HashSet<Page>,
     /// Test fields on the Include, Exclude and URL Rewriting pages.
     pub test_include: String,
     pub test_exclude: String,
@@ -481,9 +505,7 @@ pub fn open(shell: &mut Shell, page: Page) {
     shell.config_ui.moz = Default::default();
     shell.config_ui.robots = Default::default();
     shell.config_ui.spelling = Default::default();
-    if let Some(parent) = page.parent() {
-        shell.config_ui.collapsed.remove(&parent);
-    }
+    unfold(&mut shell.config_ui.unfolded, page);
     shell.show_config = true;
 }
 
@@ -631,7 +653,7 @@ fn tree(shell: &mut Shell, ui: &mut Ui, values: &DraftValues) {
         if !matches(*top) && shown.is_empty() {
             continue;
         }
-        let open = !query.is_empty() || !shell.config_ui.collapsed.contains(top);
+        let open = !query.is_empty() || shell.config_ui.unfolded.contains(top);
         rows.push((*top, 0, (!kids.is_empty()).then_some(open)));
         if open {
             rows.extend((if query.is_empty() { kids.to_vec() } else { shown }).into_iter().map(|k| (k, 1, None)));
@@ -644,6 +666,7 @@ fn tree(shell: &mut Shell, ui: &mut Ui, values: &DraftValues) {
             let label = tr(p.label());
             let row = pages_dialog::PageRow {
                 label: &label,
+                icon: p.icon(),
                 depth,
                 chosen: shell.config_ui.page == p,
                 error,
@@ -663,20 +686,31 @@ fn tree(shell: &mut Shell, ui: &mut Ui, values: &DraftValues) {
                 }
             }
             if click.toggled {
-                toggle_group(&mut shell.config_ui.collapsed, p);
+                toggle_group(&mut shell.config_ui.unfolded, p);
             }
             if click.chosen {
-                shell.config_ui.page = p;
-                shell.config_ui.row = None;
+                go(&mut shell.config_ui, p);
             }
         }
     });
 }
 
-fn toggle_group(collapsed: &mut HashSet<Page>, p: Page) {
-    if !collapsed.remove(&p) {
-        collapsed.insert(p);
+fn toggle_group(unfolded: &mut HashSet<Page>, p: Page) {
+    if !unfolded.remove(&p) {
+        unfolded.insert(p);
     }
+}
+
+/// Shows the pages of the group `p` is, or is in.
+fn unfold(unfolded: &mut HashSet<Page>, p: Page) {
+    unfolded.insert(p.parent().unwrap_or(p));
+}
+
+/// Shows page `p`.
+pub fn go(state: &mut State, p: Page) {
+    state.page = p;
+    state.row = None;
+    unfold(&mut state.unfolded, p);
 }
 
 /// The page title (with its parent, "Spider › Crawl"), introduction, separator and content.

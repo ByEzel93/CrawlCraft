@@ -4316,3 +4316,6 @@ In both crawls, and no longer in the filter	İki taramada da var, artık filtred
 In the filter before, and not in the current crawl	Önceden filtredeydi, mevcut taramada yok
 How many more URLs the current crawl has than the previous one	Mevcut taramada öncekinden kaç URL fazla olduğu
 The change in percent of the previous crawl's URLs	Önceki taramanın URL sayısına göre yüzde değişim
+No Scheduled Tasks	Zamanlanmış görev yok
+No matching tasks	Eşleşen görev yok
+More	Diğer

@@ -5,8 +5,12 @@
 use egui::{Align2, Color32, Margin, Rect, RichText, Sense, Ui, pos2, vec2};
 
 use crate::i18n::tr;
+use crate::page_icons::Icon;
 use crate::theme::Theme;
-use crate::widgets::{triangle_down, triangle_right};
+use crate::widgets::{Glyph, icon_button, icon_button_if};
+
+/// The footer lies in the window's lower corners, so it is as round as they are.
+const FOOTER_CORNERS: egui::CornerRadius = egui::CornerRadius { nw: 0, ne: 0, sw: Theme::DIALOG_RADIUS, se: Theme::DIALOG_RADIUS };
 
 /// A page dialog's window: centred, with no margin of its own (the panes draw their own).
 pub fn window<'a>(title: impl Into<String>, ctx: &egui::Context) -> crate::widgets::Dialog<'a> {
@@ -24,14 +28,17 @@ pub fn panes<S>(
     page: impl FnOnce(&mut Ui, &mut S),
 ) {
     egui::Panel::bottom(egui::Id::unique((id, "footer")))
-        .frame(egui::Frame::new().fill(Theme::c().dialog_footer).inner_margin(Margin::symmetric(16, 10)))
+        .frame(egui::Frame::new().fill(Theme::c().dialog_page).corner_radius(FOOTER_CORNERS).inner_margin(Margin::symmetric(16, 10)))
         .show_separator_line(true)
         .show(ui, |ui| footer(ui, state));
     egui::Panel::left(egui::Id::unique((id, "list")))
         .frame(egui::Frame::new().fill(Theme::c().dialog_sidebar).inner_margin(Margin::symmetric(10, 0)))
         .default_size(Theme::CFG_TREE_DEFAULT)
         .size_range(Theme::CFG_TREE_MIN..=Theme::CFG_TREE_MAX)
-        .show(ui, |ui| list(ui, state));
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            list(ui, state);
+        });
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(Theme::c().dialog_page).inner_margin(Margin { left: 24, right: 12, top: 0, bottom: 0 }))
         .show(ui, |ui| page(ui, state));
@@ -40,8 +47,8 @@ pub fn panes<S>(
 /// The search field over a page list; returns whether its text changed.
 pub fn search(ui: &mut Ui, text: &mut String) -> bool {
     ui.add_space(12.0);
-    let edit = egui::TextEdit::singleline(text).hint_text(format!("🔍 {}", tr("Search..."))).margin(vec2(8.0, 5.0)).desired_width(f32::INFINITY);
-    let changed = ui.add(edit).changed();
+    let width = ui.available_width();
+    let changed = crate::widgets::search_field(ui, text, width, "page_search", &tr("Search...")).changed();
     ui.add_space(8.0);
     changed
 }
@@ -49,6 +56,7 @@ pub fn search(ui: &mut Ui, text: &mut String) -> bool {
 /// One row of a page list.
 pub struct PageRow<'a> {
     pub label: &'a str,
+    pub icon: Option<Icon>,
     /// How deep in the tree (0 for a top-level page).
     pub depth: usize,
     pub chosen: bool,
@@ -56,7 +64,7 @@ pub struct PageRow<'a> {
     pub error: bool,
     /// The page differs from the defaults.
     pub changed: bool,
-    /// A group: `Some(open)` draws its open/closed triangle.
+    /// A group: `Some(open)` draws its open/closed arrow.
     pub group: Option<bool>,
 }
 
@@ -64,7 +72,7 @@ pub struct PageRow<'a> {
 #[derive(Default)]
 pub struct RowClick {
     pub chosen: bool,
-    /// The group's triangle was clicked.
+    /// The group's arrow was clicked, or its name while it was chosen.
     pub toggled: bool,
 }
 
@@ -79,18 +87,27 @@ pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
     } else if resp.hovered() {
         p.rect_filled(pill, Theme::ROW_RADIUS, Theme::c().page_row_hover);
     }
-    let color = Theme::c().text;
-    let x = rect.left() + 6.0 + 14.0 * row.depth as f32;
-    let arrow = Rect::from_min_size(pos2(x, rect.top()), vec2(14.0, rect.height()));
-    match row.group {
-        Some(true) => triangle_down(p, arrow.center(), 4.0, color),
-        Some(false) => triangle_right(p, arrow.center(), 4.0, color),
-        None => {}
+    let c = Theme::c();
+    // The pages of a group start where its name does, after the room of its icon.
+    let mut x = rect.left() + 10.0 + 14.0 * row.depth as f32;
+    if let Some(icon) = row.icon {
+        icon.paint(p, pos2(x + 8.0, rect.center().y), if row.chosen { c.text } else { c.icon });
+        x += 26.0;
+    } else if row.depth > 0 {
+        x += 12.0;
     }
-    let text_right = rect.right() - if row.error || row.changed { 26.0 } else { 6.0 };
-    let font = if row.group.is_some() || row.chosen { Theme::bold(Theme::FONT) } else { Theme::font(Theme::FONT) };
-    p.with_clip_rect(rect.with_max_x(text_right)).text(pos2(arrow.right() + 4.0, rect.center().y), Align2::LEFT_CENTER, row.label, font, color);
-    let mark = pos2(rect.right() - 14.0, rect.center().y);
+    let arrow = Rect::from_min_max(pos2(rect.right() - 26.0, rect.top()), rect.max);
+    let end = if row.group.is_some() { arrow.left() } else { rect.right() - 6.0 };
+    if let Some(open) = row.group {
+        let (m, s) = (arrow.center(), egui::Stroke::new(1.4, c.text_muted));
+        let points = if open { [vec2(-3.5, -1.8), vec2(0.0, 1.8), vec2(3.5, -1.8)] } else { [vec2(-1.8, -3.5), vec2(1.8, 0.0), vec2(-1.8, 3.5)] };
+        p.add(egui::Shape::line(points.map(|v| m + v).to_vec(), s));
+    }
+    let text_right = end - if row.error || row.changed { 20.0 } else { 0.0 };
+    let font = if row.chosen { Theme::bold(Theme::FONT) } else { Theme::font(Theme::FONT) };
+    let color = if row.chosen || row.depth == 0 { c.text } else { c.text_tab };
+    p.with_clip_rect(rect.with_max_x(text_right)).text(pos2(x, rect.center().y), Align2::LEFT_CENTER, row.label, font, color);
+    let mark = pos2(end - 8.0, rect.center().y);
     if row.error {
         p.circle_filled(mark, 8.0, Theme::c().danger);
         p.text(mark, Align2::CENTER_CENTER, "!", Theme::bold(Theme::FONT), Color32::WHITE);
@@ -104,7 +121,8 @@ pub fn page_row(ui: &mut Ui, row: &PageRow<'_>) -> RowClick {
     };
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, row.chosen, &state));
     let on_arrow = resp.interact_pointer_pos().is_some_and(|q| arrow.expand2(vec2(4.0, 0.0)).contains(q));
-    RowClick { chosen: resp.clicked() && !(row.group.is_some() && on_arrow), toggled: resp.clicked() && row.group.is_some() && on_arrow }
+    let toggled = resp.clicked() && row.group.is_some() && (on_arrow || row.chosen);
+    RowClick { chosen: resp.clicked() && !toggled, toggled }
 }
 
 /// The page's header: where it sits (the group, if any) in small type, its title, and one line on
@@ -159,7 +177,7 @@ pub fn card<R>(ui: &mut Ui, title: &str, width: Option<f32>, add: impl FnOnce(&m
 /// One setting in a card: its name and a line of help on the left, its control on the right.
 pub fn setting(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
-        let text_width = (ui.available_width() * 0.55).max(180.0);
+        let text_width = (ui.available_width() * 0.62).max(180.0);
         ui.vertical(|ui| {
             ui.set_max_width(text_width);
             if help.is_empty() {
@@ -185,14 +203,23 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str, help: &str) -> egui::Resp
     resp.unwrap_or_else(|| ui.label(""))
 }
 
-/// A row of a card: the same height and padding whatever it holds.
+/// A row of a card: the same height and padding whatever it holds, with a thin line between it
+/// and the row right above it.
 pub fn row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let last = egui::Id::unique("pages_dialog_last_row");
+    let here = ui.cursor().min;
+    if ui.data(|d| d.get_temp(last)) == Some(here) {
+        hairline(ui);
+    }
     ui.add_space(Theme::ROW_PAD);
     ui.allocate_ui_with_layout(vec2(ui.available_width(), 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
         ui.set_min_height(Theme::TOGGLE[1]);
         add(ui);
     });
-    ui.add_space(Theme::ROW_PAD);
+    // The space egui left under the row is part of the row's own.
+    ui.add_space((Theme::ROW_PAD - ui.spacing().item_spacing.y).max(0.0));
+    let end = ui.cursor().min;
+    ui.data_mut(|d| d.insert_temp(last, end));
 }
 
 /// One cell of a [`table_row`]: a setting to change, or a fixed state with the reason on hover.
@@ -275,7 +302,7 @@ pub fn spin<T: egui::emath::Numeric>(ui: &mut Ui, v: &mut T, range: std::ops::Ra
     let tip = tr("Range: {0} to {1}").replace("{0}", &range.start().to_f64().to_string()).replace("{1}", &range.end().to_f64().to_string());
     // A pixel is a hundredth of a range as small as a threshold's, and one of anything else.
     let speed = if range.end().to_f64() - range.start().to_f64() <= 1.0 { 0.01 } else { 1.0 };
-    ui.add_sized([Theme::NUMBER_FIELD, 22.0], egui::DragValue::new(v).speed(speed).range(range)).on_hover_text(tip)
+    ui.add_sized([Theme::NUMBER_FIELD, Theme::CONTROL_HEIGHT], egui::DragValue::new(v).speed(speed).range(range)).on_hover_text(tip)
 }
 
 /// A setting whose control is a drop-down or anything else: name on the left, `control` right.
@@ -295,11 +322,21 @@ pub fn entry(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut Ui)
             control(ui);
         });
         if !help.is_empty() {
-            ui.horizontal(|ui| {
-                ui.add_space(Theme::ENTRY_LABEL + ui.spacing().item_spacing.x);
-                ui.add(egui::Label::new(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::c().text_muted)).wrap());
-            });
+            help_line(ui, Theme::ENTRY_LABEL, help);
         }
+    });
+}
+
+/// Help in small type, `indent` from the left. It wraps at the card's width: a label in a row would
+/// otherwise stay on one line and widen the card and the dialog around it.
+fn help_line(ui: &mut Ui, indent: f32, help: &str) {
+    ui.scope(|ui| {
+        // As high as its text, not as a control.
+        ui.spacing_mut().interact_size.y = 0.0;
+        ui.horizontal(|ui| {
+            ui.add_space(indent + ui.spacing().item_spacing.x);
+            ui.add(egui::Label::new(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::c().text_muted)).wrap());
+        });
     });
 }
 
@@ -307,12 +344,9 @@ pub fn entry(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut Ui)
 pub fn choice(ui: &mut Ui, selected: bool, label: &str, help: &str) -> egui::Response {
     let resp = ui.radio(selected, RichText::new(label).color(Theme::c().text));
     if !help.is_empty() {
-        ui.horizontal(|ui| {
-            ui.add_space(Theme::CFG_INDENT);
-            // Wrapped at the card's width: a label in a row would otherwise stay on one line and
-            // widen the card and the dialog around it.
-            ui.add(egui::Label::new(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::c().text_muted)).wrap());
-        });
+        // Close under its name: the button is higher than its text.
+        ui.add_space(-8.0);
+        help_line(ui, Theme::CFG_INDENT - ui.spacing().item_spacing.x, help);
     }
     resp
 }
@@ -320,10 +354,14 @@ pub fn choice(ui: &mut Ui, selected: bool, label: &str, help: &str) -> egui::Res
 /// The thin line between two settings in a card.
 pub fn divider(ui: &mut Ui) {
     ui.add_space(6.0);
-    let y = ui.cursor().top();
-    let r = ui.available_rect_before_wrap();
-    ui.painter().hline(r.left()..=r.right(), y, egui::Stroke::new(1.0, Theme::c().card_divider));
+    hairline(ui);
     ui.add_space(7.0);
+}
+
+/// A thin line across a card, at the place reached.
+fn hairline(ui: &Ui) {
+    let r = ui.available_rect_before_wrap();
+    ui.painter().hline(r.x_range(), ui.cursor().top(), egui::Stroke::new(1.0, Theme::c().card_divider));
 }
 
 /// The kind of a [`note`].
@@ -354,17 +392,15 @@ pub fn note(ui: &mut Ui, kind: Note, text: &str, add: impl FnOnce(&mut Ui)) {
     ui.add_space(14.0);
 }
 
-/// The footer's status line: valid, or how many errors, listed on hover.
+/// The footer's status line: how many errors there are, listed on hover. Nothing when all is well.
 pub fn status<S: AsRef<str>>(ui: &mut Ui, errors: &[S]) {
-    if errors.is_empty() {
-        ui.colored_label(Theme::accent(), format!("✔ {}", tr("Valid configuration")));
-    } else {
+    if !errors.is_empty() {
         let msg = tr("{n} unresolved error(s)").replace("{n}", &errors.len().to_string());
         ui.colored_label(Theme::c().danger, format!("✖ {msg}")).on_hover_text(errors.iter().map(|e| tr(e.as_ref())).collect::<Vec<_>>().join("\n"));
     }
 }
 
-/// The footer: the status line on the left (valid, or how many errors, listed on hover), Cancel
+/// The footer: the status line on the left (how many errors, listed on hover), Cancel
 /// and OK on the right. OK is off while there are errors. Returns (OK, Cancel).
 pub fn footer<S: AsRef<str>>(ui: &mut Ui, errors: &[S]) -> (bool, bool) {
     let mut out = (false, false);
@@ -377,6 +413,43 @@ pub fn footer<S: AsRef<str>>(ui: &mut Ui, errors: &[S]) -> (bool, bool) {
         }
     });
     out
+}
+
+/// What a page shows in place of an empty list: what isn't there yet, in the middle, with a drawing over it.
+pub fn empty(ui: &mut Ui, icon: Icon, text: &str) {
+    ui.add_space(28.0);
+    ui.vertical_centered(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
+        ui.painter().circle_filled(rect.center(), 24.0, Theme::selection_on(Theme::c().dialog_page));
+        icon.paint(ui.painter(), rect.center(), Theme::c().icon);
+        ui.add_space(6.0);
+        ui.label(RichText::new(text).color(Theme::c().text_muted));
+    });
+    ui.add_space(8.0);
+}
+
+/// The button that adds to a list; the page's main one while there is nothing in it.
+pub fn add_button(ui: &mut Ui, room: bool, first: bool) -> bool {
+    let text = tr("+ Add");
+    if first { crate::widgets::primary_button(ui, &text, room).clicked() } else { ui.add_enabled(room, egui::Button::new(text)).clicked() }
+}
+
+/// Buttons in the middle of the page, as under [`empty`].
+pub fn centred<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    // How wide they are is known once they were drawn.
+    let key = ui.scope_id().with(id);
+    let width: Option<f32> = ui.data(|d| d.get_temp(key));
+    ui.horizontal(|ui| {
+        ui.add_space((ui.available_width() - width.unwrap_or_default()).max(0.0) / 2.0);
+        let shown = ui.scope(|ui| ui.horizontal(add).inner);
+        let now = shown.response.rect.width();
+        if width != Some(now) {
+            ui.data_mut(|d| d.insert_temp(key, now));
+            ui.ctx().request_discard("the width of centred buttons");
+        }
+        shown.inner
+    })
+    .inner
 }
 
 /// A list of things with a name, one of them picked, and the buttons that add, copy, remove and
@@ -434,9 +507,19 @@ impl<T: Clone> NamedList<T> {
         row.filter(|i| *i < items.len()).or_else(|| items.len().checked_sub(1).map(|_| 0))
     }
 
-    /// The buttons under the list, for a page that draws the rows itself; see [`Self::show`].
+    /// The buttons under the list, for a page that draws the rows itself; see [`Self::show`]. An
+    /// empty list has only those that add to it.
     pub fn buttons(&self, ui: &mut Ui, items: &mut Vec<T>, row: &mut Option<usize>, add: impl FnOnce(&mut Ui, &[T]) -> Option<T>) {
         let mut picked = Self::picked(items, *row);
+        if items.is_empty() {
+            if let Some(mut new) = centred(ui, "add", |ui| add(ui, items)) {
+                self.rename(items, &mut new);
+                items.push(new);
+                picked = Some(0);
+            }
+            *row = picked;
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             if let Some(mut new) = add(ui, items) {
                 self.rename(items, &mut new);
@@ -445,7 +528,8 @@ impl<T: Clone> NamedList<T> {
             }
             let n = items.len();
             let at = picked.filter(|i| *i < n);
-            if ui.add_enabled(n < self.max && at.is_some(), egui::Button::new(tr("Make a Copy"))).clicked()
+            ui.add_space(6.0);
+            if icon_button_if(ui, n < self.max && at.is_some(), Glyph::Copy, &tr("Make a Copy")).clicked()
                 && let Some(i) = at
                 && let Some(mut copy) = items.get(i).cloned()
             {
@@ -453,30 +537,42 @@ impl<T: Clone> NamedList<T> {
                 items.insert(i + 1, copy);
                 picked = Some(i + 1);
             }
-            if ui.add_enabled(at.is_some(), egui::Button::new(tr("Remove"))).clicked()
+            if icon_button_if(ui, at.is_some(), Glyph::Bin, &tr("Remove")).clicked()
                 && let Some(i) = at
             {
                 items.remove(i);
                 picked = items.len().checked_sub(1).map(|last| i.min(last));
             }
-            if ui.add_enabled(at.is_some_and(|i| i > 0), egui::Button::new(tr("Move Up"))).clicked()
+            if icon_button_if(ui, at.is_some_and(|i| i > 0), Glyph::ArrowUp, &tr("Move Up")).clicked()
                 && let Some(i) = at
             {
                 items.swap(i, i - 1);
                 picked = Some(i - 1);
             }
-            if ui.add_enabled(at.is_some_and(|i| i + 1 < n), egui::Button::new(tr("Move Down"))).clicked()
+            if icon_button_if(ui, at.is_some_and(|i| i + 1 < n), Glyph::ArrowDown, &tr("Move Down")).clicked()
                 && let Some(i) = at
             {
                 items.swap(i, i + 1);
                 picked = Some(i + 1);
             }
-            if ui.add_enabled(n > 1, egui::Button::new(tr("Sort by Name"))).clicked() {
+            let more = icon_button(ui, Glyph::More, &tr("More"));
+            let (mut sort, mut delete_all) = (false, false);
+            crate::widgets::dropdown(&more, |ui| {
+                sort = ui.add_enabled(n > 1, egui::Button::new(tr("Sort by Name")).frame(false)).clicked();
+                if self.delete_all {
+                    let text = RichText::new(tr("Delete All")).color(Theme::c().danger);
+                    delete_all = ui.add(egui::Button::new(text).frame(false)).clicked();
+                }
+                if sort || delete_all {
+                    ui.close();
+                }
+            });
+            if sort {
                 let name = at.and_then(|i| items.get_mut(i)).map(|t| (self.name)(t).clone());
                 items.sort_by_cached_key(|t| (self.name)(&mut t.clone()).to_lowercase());
                 picked = name.and_then(|name| items.iter_mut().position(|t| *(self.name)(t) == name));
             }
-            if self.delete_all && ui.add_enabled(n > 0, egui::Button::new(tr("Delete All"))).clicked() {
+            if delete_all {
                 items.clear();
                 picked = None;
             }

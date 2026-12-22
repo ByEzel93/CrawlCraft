@@ -443,7 +443,7 @@ impl Tools for Crawler {
             tool(
                 "multi_export",
                 "Export several things at once",
-                "Write several tabs, bulk exports and reports, the sitemaps and the crawl to one folder. `tabs` holds entries such as \"internal\" or \"page_titles:Missing\" (a tab's id and a filter's label, as `overview` lists them), `bulk` ids of `bulk_exports`, `reports` ids that `export_report` takes, `crawl_overview` and `issues_overview`. With segments set up, each tab also gets a file for every segment. `overview_columns` makes one row about the crawl with those columns: `site_crawled`, `total_urls_crawled`, `depth_3`, `top_inlinks_1_url`, `response_times_0s_to_1s`, `issues_total` and the like, or a tab's filter as in `tabs`. A new folder named after the time is made in `path` unless `overwrite`.",
+                "Write several tabs, bulk exports and reports, the sitemaps and the crawl to one folder. `tabs` holds entries such as \"internal\" or \"page_titles:Missing\" (a tab's id and a filter's label, as `overview` lists them), `bulk` ids of `bulk_exports`, `reports` ids that `export_report` takes, `crawl_overview` and `issues_overview`. With segments set up, each tab also gets a file for every segment. `overview_columns` makes one row about the crawl with those columns: `site_crawled`, `total_urls_crawled`, `depth_3`, `top_inlinks_1_url`, `response_times_0s_to_1s`, `issues_total` and the like, or a tab's filter as in `tabs`. A new folder named after the time is made in `path` unless `overwrite`, or `append`: then the rows are added to the CSV files there, under those of earlier crawls and with the time the crawl started in front, to compare crawls over time.",
                 object(
                     json!({
                         "path": path_prop(Access::Write),
@@ -455,6 +455,7 @@ impl Tools for Crawler {
                         "images_sitemap": {"type": "boolean"},
                         "save_crawl": {"type": "boolean"},
                         "overwrite": {"type": "boolean"},
+                        "append": {"type": "boolean"},
                         "skip_empty": {"type": "boolean"},
                         "format": {"type": "string", "enum": ["csv", "xlsx"]},
                         "one_workbook": {"type": "boolean", "description": "With xlsx: every table is a sheet of one file."},

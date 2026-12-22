@@ -35,6 +35,9 @@ pub struct MultiExport {
     pub folder: String,
     /// Writes into the folder itself, over files of the same name; a new folder named after the time otherwise.
     pub overwrite: bool,
+    /// Writes into the folder itself too, but adds to the CSV files there: each crawl's rows go under the earlier ones',
+    /// with the time it started in front. Other files are replaced.
+    pub append: bool,
     /// How each file is named (see [`export_name::TOKENS`]).
     pub pattern: String,
     /// Leaves out exports without a row.
@@ -57,6 +60,7 @@ impl Default for MultiExport {
             save_crawl: false,
             folder: String::new(),
             overwrite: false,
+            append: false,
             pattern: export_name::DEFAULT.into(),
             skip_empty: false,
             format: Format::Csv,
@@ -152,6 +156,12 @@ impl MultiExport {
         let pattern = self.pattern.trim();
         if !pattern.is_empty() && !pattern.to_ascii_lowercase().contains(export_name::REPORT) {
             e.push("The file name must hold {report}, or every export would be written to the same file.");
+        }
+        if self.append && self.format != Format::Csv {
+            e.push("Rows can be added to CSV files only.");
+        }
+        if self.append && ["{date}", "{datetime}"].iter().any(|token| pattern.to_ascii_lowercase().contains(token)) {
+            e.push("The file name can't hold {date} or {datetime} when rows are added, as every crawl must write to the same file.");
         }
         if self.is_empty() {
             e.push("Choose something to export.");
@@ -285,6 +295,8 @@ pub struct Run {
     pub folder: PathBuf,
     pattern: String,
     overwrite: bool,
+    /// When the crawl started, to add rows to the files there are.
+    add: Option<String>,
     skip_empty: bool,
     format: Format,
     /// The workbook all tables go to, written after the last export.
@@ -308,22 +320,25 @@ impl Run {
         }
         let now = chrono::Local::now();
         let mut folder = PathBuf::from(m.folder.trim());
-        if !m.overwrite {
+        let in_place = m.overwrite || m.append;
+        if !in_place {
             folder.push(now.format("%Y.%m.%d.%H.%M.%S").to_string());
         }
         std::fs::create_dir_all(&folder).map_err(|e| format!("Couldn't write {}: {e}", folder.display()))?;
         let (steps, unknown) = m.steps(&s.analysis(), &s.config().thresholds);
+        let crawl = s.names();
         let failed: Vec<_> = unknown.into_iter().map(|id| (id, "This version doesn't have this export".to_string())).collect();
         Ok(Run {
             total: steps.len() + failed.len(),
             steps,
             folder,
             pattern: m.pattern.clone(),
-            overwrite: m.overwrite,
+            overwrite: in_place,
+            add: m.append.then(|| crawl.started.format("%Y-%m-%d %H:%M:%S").to_string()),
             skip_empty: m.skip_empty,
             format: m.format,
             book: (m.one_workbook && m.format == Format::Xlsx).then(|| RefCell::new(Book::new(m.skip_empty))),
-            crawl: s.names(),
+            crawl,
             written: 0,
             files: Vec::new(),
             empty: 0,
@@ -344,10 +359,12 @@ impl Run {
         // A sheet is named after the export alone.
         let sheet = PathBuf::from(format!("{report}.{ext}"));
         let book = self.book.as_ref().filter(|_| step.is_tables());
-        let to = Dest { path: if book.is_some() { &sheet } else { &path }, format: self.format, book };
+        let to = Dest { path: if book.is_some() { &sheet } else { &path }, format: self.format, book, add: self.add.as_deref() };
+        // One that only gets no row this time keeps those of the crawls before.
+        let kept = to.add.is_some() && path.is_file();
         // Whichever segment is shown.
         match s.in_segment(step.pick(), |s| step.write(s, to, self.overwrite)) {
-            Ok(0) if self.skip_empty && to.book.is_some() => self.empty += 1,
+            Ok(0) if self.skip_empty && (to.book.is_some() || kept) => self.empty += 1,
             Ok(0) if self.skip_empty => {
                 self.empty += 1;
                 // What was just written holds headings at most. A folder goes only when nothing is in it.

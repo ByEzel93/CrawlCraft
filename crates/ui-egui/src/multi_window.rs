@@ -288,12 +288,17 @@ pub(crate) fn output(ui: &mut Ui, m: &mut MultiExport) {
             edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Folder")));
         });
         divider(ui);
-        if choice(ui, !m.overwrite, &tr("A new folder each time"), &tr("Made in this folder and named after the date and time.")).clicked() {
-            m.overwrite = false;
+        if choice(ui, !m.overwrite && !m.append, &tr("A new folder each time"), &tr("Made in this folder and named after the date and time.")).clicked() {
+            (m.overwrite, m.append) = (false, false);
         }
         ui.add_space(6.0);
-        if choice(ui, m.overwrite, &tr("This folder"), &tr("Files of the same name are replaced.")).clicked() {
-            m.overwrite = true;
+        if choice(ui, m.overwrite && !m.append, &tr("This folder"), &tr("Files of the same name are replaced.")).clicked() {
+            (m.overwrite, m.append) = (true, false);
+        }
+        ui.add_space(6.0);
+        let about = tr("CSV only. Each crawl's rows go under the earlier ones', with the time it started in front. The columns must stay the same.");
+        if choice(ui, m.append, &tr("This folder, adding to its files"), &about).clicked() {
+            (m.overwrite, m.append) = (false, true);
         }
     });
     card(ui, "Files", None, |ui| {

@@ -4267,3 +4267,7 @@ Files attached, in one zip file: {0} ({1} KB)	Tek zip dosyasında eklenen dosyal
 The {0} reports aren't attached: packed they are over {1} MB, more than many mail servers take. They are in the export folder.	{0} rapor eklenmedi: sıkıştırılmış halleri {1} MB'ı aşıyor, çoğu posta sunucusu bunu kabul etmez. Raporlar dışa aktarma klasöründe.
 The e-mail can bring reports. Choose a folder and CSV exports for this task first; they can be ticked here then.	E-posta rapor da getirebilir. Önce bu görev için bir klasör ve CSV dışa aktarımları seçin; sonra burada işaretlenebilirler.
 Reports to attach to the e-mail, in one zip file:	E-postaya tek zip dosyasında eklenecek raporlar:
+This folder, adding to its files	Bu klasör, dosyalarına ekleyerek
+CSV only. Each crawl's rows go under the earlier ones', with the time it started in front. The columns must stay the same.	Yalnızca CSV. Her taramanın satırları öncekilerin altına, başında tarama başlangıç zamanıyla eklenir. Sütunlar aynı kalmalı.
+Rows can be added to CSV files only.	Satırlar yalnızca CSV dosyalarına eklenebilir.
+The file name can't hold {date} or {datetime} when rows are added, as every crawl must write to the same file.	Satır eklenirken dosya adında {date} ya da {datetime} olamaz; her tarama aynı dosyaya yazmalı.

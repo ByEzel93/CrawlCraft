@@ -532,7 +532,7 @@ impl Session {
             }
             Command::ExportBulk(bulk, path, format) => {
                 let format = if bulk.is_folder() { format } else { Format::of(&path) };
-                let n = self.write_bulk(bulk, Dest { path: &path, format, book: None }, false)?;
+                let n = self.write_bulk(bulk, Dest { path: &path, format, book: None, add: None }, false)?;
                 let what = if bulk.is_folder() { "files" } else { "rows" };
                 Ok(format!("{}: exported {n} {what} to {}", bulk.label(&self.config().thresholds).0, path.display()))
             }

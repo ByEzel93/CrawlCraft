@@ -100,6 +100,8 @@ impl Theme {
     pub const CARD_MAX_WIDTH: f32 = 760.0;
     /// Space above and below each row of settings in a card.
     pub const ROW_PAD: f32 = 4.0;
+    /// The column of names before the fields of a card.
+    pub const ENTRY_LABEL: f32 = 130.0;
     /// The width of one column of a small table of switches (Crawl, Store).
     pub const TABLE_CELL: f32 = 72.0;
     /// The width of a number field in a settings row.

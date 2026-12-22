@@ -24,24 +24,37 @@ pub struct TabSpec<'a> {
 /// the selected tab is scrolled into view when it changes. Returns the clicked tab and the rect
 /// left over to the right.
 pub fn tab_strip(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], top: bool, reserve_right: f32) -> (Option<usize>, Rect) {
+    strip(ui, id, tabs, top, reserve_right, true)
+}
+
+/// The tabs inside a dialog's page: the same strip without a band of its own, level with the page's text.
+pub fn page_tabs(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], reserve_right: f32) -> (Option<usize>, Rect) {
+    strip(ui, id, tabs, true, reserve_right, false)
+}
+
+fn strip(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], top: bool, reserve_right: f32, band: bool) -> (Option<usize>, Rect) {
     let width = ui.available_width();
     // top: line(1) gap(2) tabs line(1); bottom: line(1) tabs gap(2) line(1)
     let height = Theme::TAB_HEIGHT + 4.0;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, Theme::c().base);
     let line = Stroke::new(1.0, Theme::c().border);
     let (tab_top, content_line_y, outer_line_y) =
         if top { (rect.top() + 3.0, rect.bottom() - 0.5, rect.top() + 0.5) } else { (rect.top() + 1.0, rect.top() + 0.5, rect.bottom() - 0.5) };
-    painter.line_segment([pos2(rect.left(), outer_line_y), pos2(rect.right(), outer_line_y)], line);
     let limit = rect.right() - reserve_right;
-    painter.line_segment([pos2(rect.left(), content_line_y), pos2(limit.max(rect.left()), content_line_y)], line);
+    if band {
+        painter.rect_filled(rect, 0.0, Theme::c().base);
+        painter.line_segment([pos2(rect.left(), outer_line_y), pos2(rect.right(), outer_line_y)], line);
+    }
+    // Without a band, what stands at the end of the row is over the same line.
+    let line_end = if band { limit.max(rect.left()) } else { rect.right() };
+    painter.line_segment([pos2(rect.left(), content_line_y), pos2(line_end, content_line_y)], line);
     let widths: Vec<f32> = tabs
         .iter()
         .map(|t| (ui.painter().layout_no_wrap(t.label.to_string(), Theme::bold(Theme::FONT_TAB), Theme::c().text_tab).size().x + 2.0 * Theme::TAB_PAD).round())
         .collect();
     let offset = strip_offset(ui, id, rect, limit, &widths, tabs.iter().position(|t| t.selected));
-    let mut x = rect.left() + Theme::TAB_PAD - offset;
+    let mut x = rect.left() + if band { Theme::TAB_PAD } else { 0.0 } - offset;
     let mut clicked = None;
     let radius = Theme::radius();
     for (i, (t, &w)) in tabs.iter().zip(&widths).enumerate() {

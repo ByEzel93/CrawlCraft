@@ -386,6 +386,8 @@ pub struct State {
     pub credential: Option<crate::login_panes::Form>,
     pub login: crate::login_panes::Adding,
     pub confirm_clear: bool,
+    /// The page the tree was last scrolled to.
+    pub in_view: Option<Page>,
     /// The Segments page: the search in a rule's list of fields, and the last test's result.
     pub field_search: String,
     pub segment_test: Option<Result<(usize, usize), String>>,
@@ -648,7 +650,18 @@ fn tree(shell: &mut Shell, ui: &mut Ui, values: &DraftValues) {
                 changed: modified(p, &shell.config_draft, now, default),
                 group,
             };
+            let top = ui.cursor().min;
             let click = pages_dialog::page_row(ui, &row);
+            // The page that opens is shown in the tree, as the tree says where it belongs.
+            if row.chosen && shell.config_ui.in_view != Some(p) {
+                let at = egui::Rect::from_min_max(top, ui.cursor().min).with_max_x(ui.max_rect().right());
+                if ui.clip_rect().y_range().contains(at.top()) && ui.clip_rect().y_range().contains(at.bottom()) {
+                    shell.config_ui.in_view = Some(p);
+                } else {
+                    ui.scroll_to_rect_animation(at, Some(egui::Align::Center), egui::style::ScrollAnimation::none());
+                    ui.ctx().request_repaint();
+                }
+            }
             if click.toggled {
                 toggle_group(&mut shell.config_ui.collapsed, p);
             }
@@ -669,7 +682,7 @@ fn toggle_group(collapsed: &mut HashSet<Page>, p: Page) {
 /// The page title (with its parent, "Spider › Crawl"), introduction, separator and content.
 fn page(shell: &mut Shell, ui: &mut Ui) {
     let p = shell.config_ui.page;
-    pages_dialog::header(ui, p.parent().map(|g| tr(g.label())).as_deref(), &tr(p.label()), &tr(p.intro()));
+    pages_dialog::header(ui, None, &tr(p.label()), &tr(p.intro()));
     let editable = if locked(shell) { p.while_loaded() } else { Editable::All };
     match editable {
         Editable::All => {}

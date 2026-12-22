@@ -283,6 +283,26 @@ pub fn field(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut Ui)
     row(ui, |ui| setting(ui, label, help, control));
 }
 
+/// A setting that is typed or picked: its name in a column of its own, with the control right after it and `help`
+/// under the control.
+pub fn entry(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut Ui)) {
+    row(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.allocate_ui_with_layout(vec2(Theme::ENTRY_LABEL, Theme::CONTROL_HEIGHT), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.set_min_width(Theme::ENTRY_LABEL);
+                ui.add(egui::Label::new(RichText::new(label).color(Theme::c().text)).truncate());
+            });
+            control(ui);
+        });
+        if !help.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(Theme::ENTRY_LABEL + ui.spacing().item_spacing.x);
+                ui.add(egui::Label::new(RichText::new(help).size(Theme::FONT_SMALL).color(Theme::c().text_muted)).wrap());
+            });
+        }
+    });
+}
+
 /// One of a group of choices in a card: a radio button with a line of help under it.
 pub fn choice(ui: &mut Ui, selected: bool, label: &str, help: &str) -> egui::Response {
     let resp = ui.radio(selected, RichText::new(label).color(Theme::c().text));

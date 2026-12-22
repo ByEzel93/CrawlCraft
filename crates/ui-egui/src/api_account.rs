@@ -4,18 +4,27 @@
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use crate::i18n::{problem, tr, tr_args};
-use crate::pages_dialog::{divider, field};
+use crate::pages_dialog::{divider, entry};
 use crate::theme::Theme;
-use crate::widgets::{TabSpec, open_in_browser, primary_button, tab_strip};
+use crate::widgets::{TabSpec, open_in_browser, page_tabs, primary_button};
 use egui::{Label, RichText, TextEdit, Ui};
 
 /// The strip over an API's settings; `shown` is the part in view.
 pub fn parts(ui: &mut Ui, id: &str, labels: &[String], shown: &mut usize) {
+    parts_with(ui, id, labels, shown, 0.0, |_| {});
+}
+
+/// [`parts`] with something at the end of its row, `room` wide.
+pub fn parts_with(ui: &mut Ui, id: &str, labels: &[String], shown: &mut usize, room: f32, end: impl FnOnce(&mut Ui)) {
     let tabs: Vec<TabSpec<'_>> = labels.iter().enumerate().map(|(i, label)| TabSpec { label, selected: i == *shown }).collect();
-    if let (Some(i), _) = tab_strip(ui, id, &tabs, true, 0.0) {
+    let (picked, rest) = page_tabs(ui, id, &tabs, room);
+    if let Some(i) = picked {
         *shown = i;
     }
-    ui.add_space(10.0);
+    if room > 0.0 {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rest).layout(egui::Layout::right_to_left(egui::Align::Center)), end);
+    }
+    ui.add_space(14.0);
 }
 
 /// The key of an API, where to get one and the environment variable that can hold it.
@@ -25,15 +34,24 @@ pub fn key(ui: &mut Ui, key: &mut String, from: &str, page: &str, variable: &str
 
 /// [`key`] under another name, such as an access token.
 pub fn secret(ui: &mut Ui, name: &str, key: &mut String, from: &str, page: &str, variable: &str) {
-    field(ui, &tr(name), &tr("Kept until CrawlCraft quits; it is never saved."), |ui| {
-        let edit = ui.add(TextEdit::singleline(key).password(true).desired_width(260.0));
+    let link = tr_args("Get a key from {0}", &[from]);
+    let help = tr_args("Kept until CrawlCraft quits. Set {0} to use it in scheduled crawls and the command line.", &[variable]);
+    entry(ui, &tr(name), &help, |ui| {
+        let room = crate::widgets::text_width(ui.painter(), &link, &Theme::font(Theme::FONT)) + 2.0 * ui.spacing().item_spacing.x;
+        let edit = ui.add(TextEdit::singleline(key).password(true).desired_width(ui.available_width() - room));
         edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(name)));
-    });
-    ui.horizontal(|ui| {
-        if ui.link(tr_args("Get a key from {0}", &[from])).clicked() {
+        if ui.link(&link).clicked() {
             open_in_browser(ui.ctx(), &[page]);
         }
-        ui.label(RichText::new(tr_args("Or set it in the environment variable {0}.", &[variable])).color(Theme::c().text_muted));
+    });
+}
+
+/// Whether an API is connected, as a pill with a mark, so it isn't told by colour alone.
+fn state(ui: &mut Ui, connected: bool) {
+    let c = Theme::c();
+    let (text, mark, fill) = if connected { ("Connected", "✔", c.note_success) } else { ("Not Connected", "○", c.note_warning) };
+    egui::Frame::new().fill(fill).corner_radius(Theme::CONTROL_HEIGHT / 2.0).inner_margin(egui::Margin::symmetric(10, 4)).show(ui, |ui| {
+        ui.label(RichText::new(format!("{mark} {}", tr(text))).color(c.text));
     });
 }
 
@@ -77,8 +95,7 @@ impl Connecting {
                 ui.spinner();
                 return;
             }
-            let (text, color) = if connected { ("Connected", Theme::MARK_GREEN) } else { ("Not Connected", Theme::c().text_muted) };
-            ui.label(RichText::new(tr(text)).color(color));
+            state(ui, connected);
         });
         if let Some(why) = self.failed.as_ref().filter(|_| !connected && self.answer.is_none()) {
             ui.add(Label::new(RichText::new(problem(why)).color(Theme::c().danger)).wrap());

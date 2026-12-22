@@ -7,7 +7,7 @@ use crate::config_pages::section;
 use crate::google_account::{explain, muted};
 use crate::i18n::{tr, tr_args};
 use crate::metric_tree::MetricTree;
-use crate::pages_dialog::{divider, field};
+use crate::pages_dialog::{divider, entry, field};
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::moz::{Account, Level, Metric, MozConfig};
 use crawlcraft_engine::moz::{KEY_VARIABLE, Units, check, not_ready};
@@ -31,14 +31,14 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
         return metrics(ui, &mut c.moz);
     }
     let units = st.units.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    section(ui, "Account", None, |ui| {
+    section(ui, "", None, |ui| {
         explain(ui, "Moz is asked about the links to each internal HTML page and PDF as it's crawled. Its metrics show in the Link Metrics tab.");
         explain(
             ui,
             "Moz's free API takes a Moz account and allows one request every ten seconds. The paid API is a subscription of its own: choose Paid only with one.",
         );
         secret(ui, "Access Token", &mut c.apis.moz_token.0, "Moz", GET_A_KEY, KEY_VARIABLE);
-        field(ui, &tr("Account Type"), "", |ui| {
+        entry(ui, &tr("Account Type"), "", |ui| {
             crate::custom_window::combo(ui, "cfg_moz_account", &mut c.moz.account, &Account::ALL, Account::label, 160.0);
         });
         let (missing, config, keep) = (not_ready(c), c.clone(), st.units.clone());
@@ -60,7 +60,7 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
 
 /// The metrics to show as a tree of their levels, and what a page costs.
 fn metrics(ui: &mut Ui, c: &mut MozConfig) {
-    section(ui, "Metrics", None, |ui| {
+    section(ui, "", None, |ui| {
         let groups = Level::ALL.map(Level::label);
         let tree = MetricTree {
             id: "moz_metrics",

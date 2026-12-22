@@ -107,19 +107,18 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
     st.receive(ui.ctx());
     // Opens at a provider that is in use.
     let p = *st.provider.get_or_insert_with(|| c.ai.prompts.first().map_or(Provider::OpenAi, |p| p.provider));
-    ui.horizontal(|ui| {
-        for x in Provider::ALL {
-            if crate::widgets::toggle_button(ui, x.label(), x == p).clicked() {
-                st.show(x);
-            }
-        }
-    });
-    ui.add_space(8.0);
     let prompts = match c.ai.prompts_of(p).count() {
         0 => tr("Prompts"),
         n => format!("{} ({n})", tr("Prompts")),
     };
-    crate::api_account::parts(ui, "ai_parts", &[tr("Account"), prompts, tr("Advanced")], &mut st.part);
+    let (mut picked, mut part) = (p, st.part);
+    crate::api_account::parts_with(ui, "ai_parts", &[tr("Account"), prompts, tr("Advanced")], &mut part, PROVIDER, |ui| {
+        combo(ui, "ai_provider", &mut picked, &Provider::ALL, Provider::label, PROVIDER);
+    });
+    st.part = part;
+    if picked != p {
+        st.show(picked);
+    }
     match st.part {
         0 => account(ui, st, c, p),
         1 => prompts_part(ui, st, c, p),
@@ -128,7 +127,7 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
 }
 
 fn account(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
-    section(ui, "Account", None, |ui| {
+    section(ui, "", None, |ui| {
         muted(
             ui,
             &match p {
@@ -155,6 +154,8 @@ fn account(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
 
 /// The columns of the list of prompts: name, type, model, type of URLs, prompt, content.
 const HEADS: [&str; 6] = ["Name", "Type", "Model", "Runs On", "Prompt", "Content"];
+/// The choice of provider at the end of the strip.
+const PROVIDER: f32 = 150.0;
 const NAME: f32 = 86.0;
 const TYPE: f32 = 84.0;
 const MODEL: f32 = 92.0;
@@ -170,7 +171,7 @@ fn prompts_part(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
     let snippets = c.snippets.iter().filter(|s| s.kind == SnippetKind::Extraction).count();
     let known = Target::all(c.extractors.len(), snippets);
     let mut remove = None;
-    section(ui, "Prompts", None, |ui| {
+    section(ui, "", None, |ui| {
         if c.ai.prompts_of(p).next().is_none() {
             muted(ui, &tr("No prompts yet. Each one becomes a column of the AI tab."));
         } else {
@@ -508,7 +509,7 @@ fn trial(ui: &mut Ui, st: &mut State, c: &CrawlConfig, x: &Prompt, i: usize) {
 
 fn advanced(ui: &mut Ui, c: &mut CrawlConfig, p: Provider) {
     let a = c.ai.of_mut(p);
-    section(ui, "Advanced", None, |ui| {
+    section(ui, "", None, |ui| {
         ui.label(tr("System Prompt"));
         let edit = ui.add(
             TextEdit::multiline(&mut a.system_prompt)

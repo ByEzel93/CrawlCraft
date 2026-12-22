@@ -11,7 +11,7 @@ use crawlcraft_core::tabs::matches;
 use crawlcraft_core::{Analysis, CrawlConfig, FilterId, Indexability, PageRecord, TabId, urls};
 
 use crate::reports::Table;
-use crate::session::Session;
+use crate::session::{STARTED_AT, Session};
 use crate::sheet::{self, Dest, Format};
 
 /// One of the two crawls, as it was analysed with its own settings.
@@ -32,7 +32,8 @@ impl Side {
             analysis,
             config: session.config(),
             start: session.start_url(),
-            started: session.started_at(),
+            // A file can hold any text there: only a time decides which crawl is the later one.
+            started: session.started_at().filter(|t| chrono::NaiveDateTime::parse_from_str(t, STARTED_AT).is_ok()),
         }
     }
 

@@ -2,6 +2,7 @@
 //!
 //! - [`urls`]: normalising, resolving and scoping URLs.
 //! - [`a11y`]: accessibility rules read from the HTML.
+//! - [`changes`]: what a page that is in two crawls can have changed in.
 //! - [`columns`]: the main tables' columns, by tab and filter.
 //! - [`custom`]: user-set custom searches and extractors.
 //! - [`dom`]: a forgiving HTML tree with CSS selector and XPath subsets.
@@ -25,6 +26,7 @@ pub mod ahrefs;
 pub mod ai;
 pub mod analytics;
 pub mod archive;
+pub mod changes;
 pub mod clusters;
 pub mod codes;
 pub mod columns;

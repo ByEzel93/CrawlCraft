@@ -2222,6 +2222,31 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   at the running one and named in a message; tasks whose file can't be read are listed, with an offer to delete them.
   An AppImage is entered by its own path, not that of the folder it runs from, which is gone once it quits.
 
+## Comparing two crawls
+
+- Two saved crawls are compared; the one that started later is the current one (jar). `--in-order` takes the first
+  named as the current one instead (ours). A crawl isn't compared with itself (jar). `--project` takes the project's
+  two latest crawls (jar), by when they were saved (ours).
+- For every filter of every tab (jar): the URLs in it now and before, and four kinds of moves. Added: in both crawls,
+  only now in the filter. New: in the filter now, not in the previous crawl. Removed: in both crawls, no longer in the
+  filter. Missing: was in the filter, not in the current crawl. Change is current less previous, Change % is that
+  over previous; from nothing to something it is 100 (jar).
+- Each crawl's filters are judged with its own settings (jar). Custom searches, extractors and snippets are the same
+  filter when their names are (ours).
+- URL mapping changes the previous crawl's URLs with the rules of URL Rewriting before they are looked for (jar). When
+  two of them become one URL, the first counts and the others are left out and named by number (ours; in the original
+  the last one read counts).
+- Change detection looks at the internal HTML pages that are in both crawls, in what is chosen; nothing is chosen at
+  first (jar). Texts are compared exactly, and only the first title, description and H1. Indexability is its status, not
+  only yes or no. Structured data is the number of different types. Links and structured data need to have been stored
+  in both crawls, or nothing counts as changed (jar); the command says so (ours).
+- Content changed when the text isn't the same and at least 10% of it is different (jar), by the signature near
+  duplicates are found with. Texts under five words have none: next to any other text they are wholly different (ours).
+- Ignoring non-indexable pages keeps only those indexable in both crawls (jar).
+- `crawlcraft-cli compare` writes `comparison_overview`, `comparison_urls` (every move) and `change_detection` (ours).
+- Not in ours yet (#527): the window's Compare mode, a content area of its own for the content check, and the
+  comparison as a crawl of the library.
+
 ## MCP server in the window
 
 MCP › Start MCP Server, Stop MCP Server and Configure (studied in the original's mcp package and settings page).

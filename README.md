@@ -110,6 +110,7 @@ JavaScript rendering needs an installed Chrome or Chromium; everything else work
 crawlcraft-cli crawl https://example.com/ --output report
 crawlcraft-cli crawl --list urls.txt --always-follow-redirects
 crawlcraft-cli crawl https://example.com/ --config profile.json --javascript
+crawlcraft-cli compare before.crawlcraft after.crawlcraft --detect all
 ```
 
 `crawlcraft-cli crawl --help` lists every option. Scheduled crawls (File › Scheduling) run the same crawler without the window.

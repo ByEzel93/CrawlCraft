@@ -75,8 +75,11 @@ pub mod spelling_window;
 pub mod status_bar;
 pub mod structured_pane;
 pub mod table_search;
+#[cfg(test)]
+mod test_hand;
 pub mod theme;
 pub mod throttle_panes;
+pub mod tick_rows;
 pub mod toolbar;
 mod try_url;
 pub mod update_window;

@@ -84,3 +84,23 @@ From the address field's place: "Current:" (14 pt) and a 210 pt button, 20 pt, "
 green Compare button, the exchange button (36 pt), 20 pt and the settings button. A button reads "Select Crawl", or
 when the picked crawl was saved with its name under it. The overview's columns are 70 pt (URLs and the four kinds) and
 86 pt (Change, Change %) after names of at least 270 pt; it scrolls sideways when they don't fit. Its heading is 34 pt.
+
+## Dialogs
+
+Ours, not measured: the main window follows the original, its dialogs have a look of their own (#512). They are built from
+the parts in `pages_dialog.rs`, `row_list.rs` and `tick_rows.rs`; the sizes are in `theme.rs`.
+
+- A dialog with pages has a list of them at the left (search, an icon for a top-level page, a dot when a page differs from the
+  defaults, a red "!" when it has something to fix) and a footer with the errors, Cancel and the main button in the accent.
+- A page starts with its title and a line on what it is for. Under it are white cards of up to 760 pt, each with a title
+  above it when there is more than one. What a card is about stands under its title, not in the card.
+- A card holds rows: the name and a line of help at the left, the control at the right in 280 pt (`FIELD`), so that the edges
+  of fields and drop-downs line up. Numbers are 90 pt. A thin line lies between two rows. Accounts have their fields
+  next to the names instead.
+- On and off is a switch. One of several is a drop-down, or radio buttons when each needs explaining. A setting that means
+  nothing without another one isn't shown until that one is on.
+- Things with a name and several settings (searches, extractors, prompts, presets) are a list with an editor under it.
+  Things of one line (rules, headers, logins) are edited in the list itself. Copy, order and remove are icons without a box.
+- Things to tick in groups are a row for each group, with how many are chosen; it opens to two columns.
+- An empty list says so in the middle of the page with an icon, over its main button.
+- A note is a tinted strip as wide as the cards, for what a person has to know; it isn't for repeating the help.

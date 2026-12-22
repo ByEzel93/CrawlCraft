@@ -248,16 +248,9 @@ fn path_limits(ui: &mut Ui, list: &mut Vec<(String, u32)>) {
 
 /// A folder to save to: a field to type it in, and a button to choose it.
 pub fn folder(ui: &mut Ui, name: &str, path: &mut String) {
-    let name = tr(name);
-    crate::pages_dialog::field(ui, &name, "", |ui| {
-        if ui.button(tr("Choose...")).clicked()
-            && let Some(p) = rfd::FileDialog::new().set_title(&name).pick_folder()
-        {
-            *path = p.display().to_string();
-        }
-        let edit = ui.add(egui::TextEdit::singleline(path).desired_width(f32::INFINITY).hint_text(tr("Choose a folder")));
-        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
-    });
+    if let Some(p) = crate::pages_dialog::path_row(ui, &tr(name), "", path, crate::pages_dialog::Browse::Folder, |_| {}) {
+        *path = p;
+    }
 }
 
 /// Archive Website: whether to save each response, and the folder it goes to.

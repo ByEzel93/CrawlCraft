@@ -7,7 +7,7 @@ use egui::{Align2, Color32, Margin, Rect, RichText, Sense, Ui, pos2, vec2};
 use crate::i18n::tr;
 use crate::page_icons::Icon;
 use crate::theme::Theme;
-use crate::widgets::{Glyph, row_icon};
+use crate::widgets::{CellMark, Glyph, row_icon};
 
 /// The footer lies in the window's lower corners, so it is as round as they are.
 const FOOTER_CORNERS: egui::CornerRadius = egui::CornerRadius { nw: 0, ne: 0, sw: Theme::DIALOG_RADIUS, se: Theme::DIALOG_RADIUS };
@@ -146,6 +146,11 @@ pub fn header(ui: &mut Ui, group: Option<&str>, title: &str, description: &str) 
     ui.add_space(16.0);
 }
 
+/// How wide the cards of a page are, from edge to edge.
+pub fn card_width(ui: &Ui) -> f32 {
+    (ui.available_width() - 8.0).min(Theme::CARD_MAX_WIDTH + 2.0 * (f32::from(Theme::CARD_PAD) + 1.0))
+}
+
 /// A white card holding related settings, with its title above it; `width` fixes its width.
 pub fn card<R>(ui: &mut Ui, title: &str, width: Option<f32>, add: impl FnOnce(&mut Ui) -> R) -> R {
     card_about(ui, title, "", width, add)
@@ -238,7 +243,7 @@ pub fn setting(ui: &mut Ui, label: &str, help: &str, control: impl FnOnce(&mut U
 }
 
 /// [`setting`] whose control takes `room`: a small one leaves more to the text.
-fn setting_with(ui: &mut Ui, label: &str, help: &str, room: f32, control: impl FnOnce(&mut Ui)) {
+pub fn setting_with(ui: &mut Ui, label: &str, help: &str, room: f32, control: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         let text_width = (ui.available_width() - room - ui.spacing().item_spacing.x).max(140.0);
         ui.vertical(|ui| {
@@ -434,6 +439,43 @@ pub fn fact(ui: &mut Ui, label: &str, value: impl Into<String>) {
     field(ui, label, "", |ui| _ = ui.label(value.into()));
 }
 
+/// What [`path_row`] looks for.
+#[derive(Clone, Copy, Debug)]
+pub enum Browse<'a> {
+    Folder,
+    /// A file with one of these extensions, called this in the system's window; any file when there are none.
+    File(&'a str, &'a [&'a str]),
+}
+
+/// A row for a folder or a file: its path and a button that chooses another, which is returned. A `shown` that is a
+/// `&str` can be read and copied, not typed in. `extra` puts something between them.
+pub fn path_row(ui: &mut Ui, name: &str, help: &str, shown: &mut dyn egui::TextBuffer, browse: Browse<'_>, extra: impl FnOnce(&mut Ui)) -> Option<String> {
+    let mut picked = None;
+    field(ui, name, help, |ui| {
+        if ui.button(tr("Choose...")).clicked() {
+            let mut window = rfd::FileDialog::new().set_title(name);
+            let now = std::path::Path::new(shown.as_str().trim());
+            let start = if matches!(browse, Browse::Folder) { Some(now) } else { now.parent() };
+            if let Some(start) = start.filter(|p| p.is_dir()) {
+                window = window.set_directory(start);
+            }
+            picked = match browse {
+                Browse::Folder => window.pick_folder(),
+                Browse::File(_, []) => window.pick_file(),
+                Browse::File(kind, extensions) => window.add_filter(tr(kind), extensions).pick_file(),
+            };
+        }
+        extra(ui);
+        let hint = tr(if matches!(browse, Browse::Folder) { "Choose a folder" } else { "Choose a file" });
+        let edit = ui.add(egui::TextEdit::singleline(shown).desired_width(f32::INFINITY).hint_text(hint));
+        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, name));
+        if !shown.as_str().is_empty() {
+            edit.on_hover_text(shown.as_str());
+        }
+    });
+    picked.map(|p| p.display().to_string())
+}
+
 /// The thin line between two settings in a card.
 pub fn divider(ui: &mut Ui) {
     ui.add_space(6.0);
@@ -459,10 +501,10 @@ pub enum Note {
 /// A coloured note across the page; `add` puts controls after the text (a button, say).
 pub fn note(ui: &mut Ui, kind: Note, text: &str, add: impl FnOnce(&mut Ui)) {
     let (fill, mark) = match kind {
-        Note::Info => (Theme::c().note_info, "ℹ"),
-        Note::Warning => (Theme::c().note_warning, "⚠"),
-        Note::Success => (Theme::c().note_success, "✔"),
-        Note::Error => (Theme::c().note_error, "✖"),
+        Note::Info => (Theme::c().note_info, CellMark::Opportunity),
+        Note::Warning => (Theme::c().note_warning, CellMark::Warning),
+        Note::Success => (Theme::c().note_success, CellMark::Current),
+        Note::Error => (Theme::c().note_error, CellMark::Issue),
     };
     egui::Frame::new()
         .fill(fill)
@@ -472,10 +514,15 @@ pub fn note(ui: &mut Ui, kind: Note, text: &str, add: impl FnOnce(&mut Ui)) {
         .show(ui, |ui| {
             // As wide as the cards under it.
             ui.set_width(ui.available_width().min(Theme::CARD_MAX_WIDTH + 2.0 * (f32::from(Theme::CARD_PAD) + 1.0 - 12.0)));
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(mark).color(Theme::c().text));
-                ui.label(RichText::new(text).color(Theme::c().text));
-                add(ui);
+            ui.horizontal_top(|ui| {
+                // Level with the first line; the others start under it.
+                let (at, _) = ui.allocate_exact_size(vec2(CellMark::WIDTH, ui.text_style_height(&egui::TextStyle::Body)), Sense::hover());
+                mark.paint(ui.painter(), at.left_center() + vec2(8.0, 0.0));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().interact_size.y = 0.0;
+                    ui.add(egui::Label::new(RichText::new(text).color(Theme::c().text)).wrap());
+                    add(ui);
+                });
             });
         });
     ui.add_space(14.0);
@@ -485,7 +532,9 @@ pub fn note(ui: &mut Ui, kind: Note, text: &str, add: impl FnOnce(&mut Ui)) {
 pub fn status<S: AsRef<str>>(ui: &mut Ui, errors: &[S]) {
     if !errors.is_empty() {
         let msg = tr("{n} unresolved error(s)").replace("{n}", &errors.len().to_string());
-        ui.colored_label(Theme::c().danger, format!("✖ {msg}")).on_hover_text(errors.iter().map(|e| tr(e.as_ref())).collect::<Vec<_>>().join("\n"));
+        let (at, _) = ui.allocate_exact_size(vec2(CellMark::WIDTH - ui.spacing().item_spacing.x, Theme::CONTROL_HEIGHT), Sense::hover());
+        CellMark::Issue.paint(ui.painter(), at.left_center() + vec2(8.0, 0.0));
+        ui.colored_label(Theme::c().danger, msg).on_hover_text(errors.iter().map(|e| tr(e.as_ref())).collect::<Vec<_>>().join("\n"));
     }
 }
 
@@ -694,5 +743,30 @@ impl<T: Clone> NamedList<T> {
             }
             *name = format!("{base} {i}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_hand::Hand;
+
+    #[test]
+    fn a_list_copies_orders_sorts_and_empties() {
+        let hand = Hand::new();
+        let (mut items, mut row) = (["b", "c", "a"].map(String::from).to_vec(), Some(0));
+        let list = NamedList { max: 4, bad: None, name: |s: &mut String| s, indent: 10.0, delete_all: true };
+        let mut after = |names: &[&str]| {
+            for name in names {
+                hand.click(name, &mut |ui| list.show(ui, &mut items, &mut row, |_, _, _| {}, |_, _| None));
+            }
+            (items.join(","), row)
+        };
+        assert_eq!(after(&["Make a Copy"]), ("b,b 2,c,a".into(), Some(1)), "the copy is the picked one");
+        assert_eq!(after(&["Make a Copy"]), ("b,b 2,c,a".into(), Some(1)), "there is no room for another");
+        assert_eq!(after(&["a", "Move Up"]), ("b,b 2,a,c".into(), Some(2)));
+        assert_eq!(after(&["More", "Sort by Name"]), ("a,b,b 2,c".into(), Some(0)), "the same one stays picked");
+        assert_eq!(after(&["c", "Remove"]), ("a,b,b 2".into(), Some(2)));
+        assert_eq!(after(&["More", "Delete All"]), (String::new(), None));
     }
 }

@@ -7,7 +7,9 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use crate::Shell;
 use crate::app_settings::{AppSettings, ThemeChoice};
 use crate::i18n::{Lang, choose_language, choose_system_language, follows_system, language, problem, search_matches, tr, tr_args};
-use crate::pages_dialog::{self, Note, card, choice, divider, note, setting};
+use crate::page_icons::Icon;
+use crate::pages_dialog::{self, Browse, Note, card, card_about, choice, field, note, number_with, path_row, row, setting, setting_with, switch};
+use crate::row_list;
 use crate::theme::Theme;
 use crawlcraft_engine::certs::{CertInfo, Shown};
 use egui::{Color32, Rect, RichText, Sense, Ui, pos2, vec2};
@@ -270,41 +272,41 @@ fn page(shell: &mut Shell, ui: &mut Ui) {
 fn user_interface(shell: &mut Shell, ui: &mut Ui) {
     let d = &mut shell.settings.draft;
     card(ui, "Appearance", None, |ui| {
-        setting(ui, &tr("Theme"), &tr("Light or dark colours for the whole window. System follows your computer."), |_| {});
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 14.0;
-            for t in ThemeChoice::ALL {
-                if theme_card(ui, t, d.theme == t).clicked() {
-                    d.theme = t;
+        row(ui, |ui| {
+            setting_with(ui, &tr("Theme"), &tr("Light or dark colours for the whole window. System follows your computer."), 0.0, |_| {});
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                for t in ThemeChoice::ALL {
+                    if theme_card(ui, t, d.theme == t).clicked() {
+                        d.theme = t;
+                    }
                 }
-            }
+            });
         });
-        divider(ui);
-        let hue = d.accent_hue.unwrap_or_else(Theme::default_hue);
-        setting(ui, &tr("Accent Colour"), &tr("The colour of buttons, selections and the chosen tab."), |ui| {
-            if ui.add_enabled(d.accent_hue.is_some(), egui::Button::new(tr("Reset to default"))).clicked() {
-                d.accent_hue = None;
-            }
-        });
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            for h in std::iter::once(Theme::default_hue()).chain(ACCENT_PRESETS) {
-                if swatch(ui, h, (h - hue).abs() < 0.5).clicked() {
-                    d.accent_hue = (h != Theme::default_hue()).then_some(h);
+        row(ui, |ui| {
+            let hue = d.accent_hue.unwrap_or_else(Theme::default_hue);
+            setting(ui, &tr("Accent Colour"), &tr("The colour of buttons, selections and the chosen tab."), |ui| {
+                if d.accent_hue.is_some() && ui.link(RichText::new(tr("Reset to default")).color(Theme::c().text_muted)).clicked() {
+                    d.accent_hue = None;
                 }
-            }
-            ui.add_space(12.0);
-            let mut h = hue;
-            hue_slider(ui, &mut h);
-            if (h - hue).abs() > f32::EPSILON {
-                d.accent_hue = Some(h);
-            }
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                for h in std::iter::once(Theme::default_hue()).chain(ACCENT_PRESETS) {
+                    if swatch(ui, h, (h - hue).abs() < 0.5).clicked() {
+                        d.accent_hue = (h != Theme::default_hue()).then_some(h);
+                    }
+                }
+                ui.add_space(12.0);
+                let mut h = hue;
+                hue_slider(ui, &mut h);
+                if (h - hue).abs() > f32::EPSILON {
+                    d.accent_hue = Some(h);
+                }
+            });
         });
-        divider(ui);
-        setting(ui, &tr("Focus mode"), &tr("Show only the tabs that the crawl configuration fills."), |ui| {
-            crate::widgets::toggle(ui, &mut d.focus_mode, &tr("Focus mode"));
-        });
+        switch(ui, &mut d.focus_mode, &tr("Focus mode"), &tr("Show only the tabs that the crawl configuration fills."));
     });
 }
 
@@ -401,8 +403,8 @@ fn language_page(shell: &mut Shell, ui: &mut Ui) {
         LangChoice::Fixed(l) => l.native_name().to_string(),
     };
     card(ui, "", None, |ui| {
-        setting(ui, &tr("Language"), &tr("System follows your computer's language."), |ui| {
-            egui::ComboBox::from_id_salt("settings_language").selected_text(name(current)).width(180.0).show_ui(ui, |ui| {
+        field(ui, &tr("Language"), &tr("System follows your computer's language."), |ui| {
+            egui::ComboBox::from_id_salt("settings_language").selected_text(name(current)).width(Theme::FIELD).show_ui(ui, |ui| {
                 for c in std::iter::once(LangChoice::System).chain(Lang::ALL.into_iter().map(LangChoice::Fixed)) {
                     if crate::widgets::dropdown_item(ui, current == c, &name(c), None).clicked() {
                         shell.settings.language = Some(c);
@@ -415,38 +417,21 @@ fn language_page(shell: &mut Shell, ui: &mut Ui) {
 
 fn network(shell: &mut Shell, ui: &mut Ui) {
     let d = &mut shell.settings.draft;
-    let field = |ui: &mut Ui, text: &mut String, name: &str, hint: &str, password: bool| {
-        let edit = ui.add(egui::TextEdit::singleline(text).hint_text(hint).password(password).desired_width(260.0));
-        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, name));
-    };
     card(ui, "Proxy", None, |ui| {
-        setting(ui, &tr("Use proxy server"), &tr("Send every request through an HTTP proxy."), |ui| {
-            crate::widgets::toggle(ui, &mut d.proxy, &tr("Use proxy server"));
-        });
-        if d.proxy {
-            divider(ui);
-            setting(ui, &tr("Address"), "", |ui| field(ui, &mut d.proxy_host, &tr("Address"), "proxy.example.com", false));
-            divider(ui);
-            setting(ui, &tr("Port"), "", |ui| {
-                let port = ui.add(egui::DragValue::new(&mut d.proxy_port).range(1..=65535));
-                port.widget_info(|| egui::WidgetInfo { label: Some(tr("Port")), ..egui::WidgetInfo::drag_value(true, f64::from(d.proxy_port)) });
-            });
-            divider(ui);
-            setting(ui, &tr("Use proxy credentials"), &tr("The password is kept until CrawlCraft quits; it is never saved."), |ui| {
-                crate::widgets::toggle(ui, &mut d.proxy_credentials, &tr("Use proxy credentials"));
-            });
-            if d.proxy_credentials {
-                divider(ui);
-                setting(ui, &tr("User name"), "", |ui| field(ui, &mut d.proxy_user, &tr("User name"), "", false));
-                divider(ui);
-                setting(ui, &tr("Password"), "", |ui| field(ui, &mut d.proxy_password, &tr("Password"), "", true));
-            }
+        switch(ui, &mut d.proxy, &tr("Use proxy server"), &tr("Send every request through an HTTP proxy."));
+        if !d.proxy {
+            return;
+        }
+        field(ui, &tr("Address"), "", |ui| _ = row_list::text(ui, &mut d.proxy_host, "Address", "proxy.example.com"));
+        pages_dialog::number(ui, &tr("Port"), &mut d.proxy_port, 1..=65535);
+        switch(ui, &mut d.proxy_credentials, &tr("Use proxy credentials"), &tr("The password is kept until CrawlCraft quits; it is never saved."));
+        if d.proxy_credentials {
+            field(ui, &tr("User name"), "", |ui| _ = row_list::text(ui, &mut d.proxy_user, "User name", ""));
+            field(ui, &tr("Password"), "", |ui| _ = row_list::secret(ui, &mut d.proxy_password, "Password"));
         }
     });
     card(ui, "Connection", None, |ui| {
-        setting(ui, &tr("Use IPv4 only"), &tr("Connect over IPv4 even when a site also has an IPv6 address."), |ui| {
-            crate::widgets::toggle(ui, &mut d.ipv4_only, &tr("Use IPv4 only"));
-        });
+        switch(ui, &mut d.ipv4_only, &tr("Use IPv4 only"), &tr("Connect over IPv4 even when a site also has an IPv6 address."));
     });
 }
 
@@ -454,7 +439,6 @@ fn export_name(shell: &mut Shell, ui: &mut Ui) {
     let d = &mut shell.settings.draft;
     card(ui, "", None, |ui| {
         crate::multi_window::format(ui, &mut d.export_format);
-        divider(ui);
         crate::multi_window::pattern(ui, &mut d.export_name, d.export_format);
     });
     note(ui, Note::Info, &tr("Exports are written to the Downloads folder. A file with the same name is replaced."), |_| {});
@@ -464,43 +448,35 @@ fn storage(shell: &mut Shell, ui: &mut Ui) {
     use crate::app_settings::StorageChoice;
     let d = &mut shell.settings.draft;
     card(ui, "", None, |ui| {
-        if choice(
-            ui,
-            d.storage == StorageChoice::Library,
-            &tr("Crawl library"),
-            &tr("Each crawl is saved to the folder below when it stops or pauses, and again when the window closes, so File › Crawls can open it later. Crawls are kept in memory while you work."),
-        )
-        .clicked()
-        {
-            d.storage = StorageChoice::Library;
-        }
-        let on = d.storage == StorageChoice::Library;
-        ui.add_space(6.0);
-        ui.add_enabled_ui(on, |ui| {
-            setting(ui, &tr("Folder"), &tr("A local disk is best; a network or cloud-synced folder can be slow or lose files."), |ui| {
-                if ui.button(tr("Reset")).clicked() {
-                    d.library_dir.clear();
+        let library = tr(
+            "Each crawl is saved to the folder below when it stops or pauses, and again when the window closes, so File › Crawls can open it later. Crawls are kept in memory while you work.",
+        );
+        let memory = tr("Crawls are kept in memory while CrawlCraft is open and are gone when it closes, unless you export them (File › Export...).");
+        row(ui, |ui| {
+            for (i, (c, name, help)) in
+                [(StorageChoice::Library, "Crawl library", library), (StorageChoice::Memory, "Memory only", memory)].into_iter().enumerate()
+            {
+                if i > 0 {
+                    ui.add_space(6.0);
                 }
-                if ui.button(tr("Choose...")).clicked()
-                    && let Some(p) = rfd::FileDialog::new().pick_folder()
-                {
-                    d.library_dir = p.display().to_string();
+                if choice(ui, d.storage == c, &tr(name), &help).clicked() {
+                    d.storage = c;
                 }
-            });
-            ui.add_space(4.0);
-            let shown = d.library_folder().map(|p| p.display().to_string()).unwrap_or_default();
-            ui.add(egui::Label::new(egui::RichText::new(shown).monospace()).truncate());
+            }
         });
-        divider(ui);
-        if choice(
-            ui,
-            d.storage == StorageChoice::Memory,
-            &tr("Memory only"),
-            &tr("Crawls are kept in memory while CrawlCraft is open and are gone when it closes, unless you export them (File › Export...)."),
-        )
-        .clicked()
-        {
-            d.storage = StorageChoice::Memory;
+        if d.storage == StorageChoice::Library {
+            let shown = d.library_folder().map(|p| p.display().to_string()).unwrap_or_default();
+            let help = tr("A local disk is best; a network or cloud-synced folder can be slow or lose files.");
+            let mut reset = false;
+            let picked = path_row(ui, &tr("Folder"), &help, &mut shown.as_str(), Browse::Folder, |ui| {
+                reset = crate::widgets::row_icon(ui, !d.library_dir.is_empty(), crate::widgets::Glyph::Reset, &tr("Reset to default")).clicked();
+            });
+            if reset {
+                d.library_dir.clear();
+            }
+            if let Some(p) = picked {
+                d.library_dir = p;
+            }
         }
     });
     note(
@@ -515,19 +491,12 @@ fn retention(shell: &mut Shell, ui: &mut Ui) {
     use crate::app_settings::RetentionChoice;
     let d = &mut shell.settings.draft;
     card(ui, "", None, |ui| {
-        setting(ui, &tr("Delete crawls automatically after"), &tr("Applies to the crawls already in the library as soon as you press OK."), |ui| {
-            egui::ComboBox::from_id_salt("retention").selected_text(tr(d.retention.label())).width(120.0).show_ui(ui, |ui| {
-                for c in RetentionChoice::ALL {
-                    ui.selectable_value(&mut d.retention, c, tr(c.label()));
-                }
-            });
+        field(ui, &tr("Delete crawls automatically after"), &tr("Applies to the crawls already in the library as soon as you press OK."), |ui| {
+            crate::custom_window::combo(ui, "retention", &mut d.retention, &RetentionChoice::ALL, RetentionChoice::label, Theme::FIELD);
         });
-        divider(ui);
-        ui.add_enabled_ui(d.retention == RetentionChoice::Custom, |ui| {
-            setting(ui, &tr("Custom number of days"), "", |ui| {
-                pages_dialog::spin(ui, &mut d.retention_days, 1..=3650);
-            });
-        });
+        if d.retention == RetentionChoice::Custom {
+            pages_dialog::number(ui, &tr("Custom number of days"), &mut d.retention_days, 1..=3650);
+        }
     });
     note(
         ui,
@@ -546,33 +515,30 @@ fn browser(shell: &mut Shell, ui: &mut Ui) {
             Some(p) => format!("{} {}", tr("Found:"), p.display()),
             None => tr("None found on this computer."),
         };
-        if choice(ui, auto && !off, &tr("Find an installed Chrome or Chromium"), &help).clicked() {
-            d.no_browser = false;
-            d.browser.clear();
-        }
-        divider(ui);
-        if choice(ui, !auto && !off, &tr("Use this browser"), "").clicked() {
-            d.no_browser = false;
-            if auto {
-                // Start from the one found, or a space so the choice holds until a path is typed.
-                d.browser = found.as_ref().map_or_else(|| " ".into(), |p| p.display().to_string());
+        row(ui, |ui| {
+            if choice(ui, auto && !off, &tr("Find an installed Chrome or Chromium"), &help).clicked() {
+                d.no_browser = false;
+                d.browser.clear();
             }
-        }
-        if !d.browser.is_empty() && !d.no_browser {
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.add_space(24.0);
-                ui.add(egui::TextEdit::singleline(&mut d.browser).desired_width(360.0));
-                if ui.button(tr("Browse...")).clicked()
-                    && let Some(p) = rfd::FileDialog::new().pick_file()
-                {
-                    d.browser = p.display().to_string();
+            if choice(ui, !auto && !off, &tr("Use this browser"), "").clicked() {
+                d.no_browser = false;
+                if auto {
+                    // Start from the one found, or a space so the choice holds until a path is typed.
+                    d.browser = found.as_ref().map_or_else(|| " ".into(), |p| p.display().to_string());
                 }
-            });
-        }
-        divider(ui);
-        if choice(ui, off, &tr("Don't use a browser"), &tr("JavaScript rendering and logging in through a browser window aren't available then.")).clicked() {
-            d.no_browser = true;
+            }
+            ui.add_space(6.0);
+            if choice(ui, off, &tr("Don't use a browser"), &tr("JavaScript rendering and logging in through a browser window aren't available then.")).clicked()
+            {
+                d.no_browser = true;
+            }
+        });
+        if !d.browser.is_empty()
+            && !d.no_browser
+            && let Some(p) = path_row(ui, &tr("Program"), "", &mut d.browser, Browse::File("", &[]), |_| {})
+        {
+            d.browser = p;
         }
     });
     note(ui, Note::Info, &tr("The browser is used when Configuration › Spider › Rendering is set to JavaScript."), |_| {});
@@ -584,46 +550,49 @@ fn trusted_certificates(shell: &mut Shell, ui: &mut Ui) {
         note(ui, *kind, text, |_| {});
     }
     let now = chrono::Utc::now();
+    let certs = s.draft.described_certificates();
     let mut remove = None;
-    card(ui, "", None, |ui| {
-        let certs = s.draft.described_certificates();
-        if certs.is_empty() {
-            ui.add_space(12.0);
-            ui.vertical_centered(|ui| ui.label(egui::RichText::new(tr("No trusted certificates added yet.")).color(Theme::c().text_muted)));
-            ui.add_space(12.0);
-        }
-        for (i, c) in certs.iter().enumerate() {
-            if i > 0 {
-                divider(ui);
+    let (mut add, mut clear) = (false, false);
+    if certs.is_empty() {
+        pages_dialog::empty(ui, Icon::Shield, &tr("No trusted certificates added yet."));
+        add = pages_dialog::centred(ui, "add", |ui| crate::widgets::primary_button(ui, &tr("Add Certificate..."), true).clicked());
+        ui.add_space(14.0);
+    } else {
+        card(ui, "", None, |ui| {
+            for (i, c) in certs.iter().enumerate() {
+                let (name, help) = match c {
+                    Ok(c) => (c.subject.clone(), described(c, now)),
+                    Err(e) => (tr("Unreadable certificate"), e.clone()),
+                };
+                row(ui, |ui| {
+                    setting_with(ui, &name, &help, Theme::ROW_ICON, |ui| {
+                        if crate::widgets::row_icon(ui, true, crate::widgets::Glyph::Bin, &tr("Remove")).clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                });
             }
-            let (name, help) = match c {
-                Ok(c) => (c.subject.clone(), described(c, now)),
-                Err(e) => (tr("Unreadable certificate"), e.clone()),
-            };
-            setting(ui, &name, &help, |ui| {
-                if ui.button(tr("Remove")).clicked() {
-                    remove = Some(i);
-                }
+            row(ui, |ui| {
+                ui.horizontal(|ui| {
+                    add = ui.button(tr("Add Certificate...")).clicked();
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        clear = ui.link(RichText::new(tr("Remove All")).color(Theme::c().text_muted)).clicked();
+                    });
+                });
             });
-        }
-    });
+        });
+    }
     if let Some(i) = remove {
         s.draft.trusted_certificates.remove(i);
         s.cert_note = None;
     }
-    ui.horizontal(|ui| {
-        if crate::widgets::primary_button(ui, &tr("Add Certificate..."), true).clicked()
-            && let Some(path) = rfd::FileDialog::new().add_filter(tr("Certificates"), &["pem", "crt", "cer", "der"]).pick_file()
-        {
-            s.cert_note = Some(add_certificates(&mut s.draft, &path));
-        }
-        let any = !s.draft.trusted_certificates.is_empty();
-        if ui.add_enabled(any, egui::Button::new(tr("Remove All"))).clicked() {
-            s.draft.trusted_certificates.clear();
-            s.cert_note = None;
-        }
-    });
-    ui.add_space(14.0);
+    if clear {
+        s.draft.trusted_certificates.clear();
+        s.cert_note = None;
+    }
+    if add && let Some(path) = rfd::FileDialog::new().add_filter(tr("Certificates"), &["pem", "crt", "cer", "der"]).pick_file() {
+        s.cert_note = Some(add_certificates(&mut s.draft, &path));
+    }
     discovery(s, ui);
     note(
         ui,
@@ -652,19 +621,16 @@ fn discovery(s: &mut SettingsState, ui: &mut Ui) {
         }
     }
     let mut add = Vec::new();
-    card(ui, "Discover", None, |ui| {
-        ui.label(
-            egui::RichText::new(tr("Connects to a site and lists the certificates it shows. Add one only if you know who issued it."))
-                .color(Theme::c().text_muted),
-        );
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            let field = ui.add(egui::TextEdit::singleline(&mut d.address).hint_text("https://www.example.com/").desired_width(360.0));
-            let name = tr("Site address");
-            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
-            let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let about = "Connects to a site and lists the certificates it shows. Add one only if you know who issued it.";
+    card_about(ui, "Discover", about, None, |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), Theme::CONTROL_HEIGHT), egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let ready = d.running.is_none() && !d.address.trim().is_empty();
             let clicked = ui.add_enabled(ready, egui::Button::new(tr("Discover"))).clicked();
+            if d.running.is_some() {
+                ui.spinner();
+            }
+            let typed = row_list::text(ui, &mut d.address, "Site address", "https://www.example.com/");
+            let entered = typed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if ready && (clicked || entered) {
                 let (to, from) = channel();
                 let (address, system, ctx) = (d.address.clone(), s.draft.system(), ui.ctx().clone());
@@ -673,9 +639,6 @@ fn discovery(s: &mut SettingsState, ui: &mut Ui) {
                     ctx.request_repaint();
                 });
                 (d.running, d.found) = (Some(from), None);
-            }
-            if d.running.is_some() {
-                ui.spinner();
             }
         });
         match &mut d.found {
@@ -745,11 +708,8 @@ fn notifications(shell: &mut Shell, ui: &mut Ui) {
         None => {}
     }
     card(ui, "Desktop", None, |ui| {
-        setting(ui, &tr("Notify me when a crawl finishes"), &tr("Shown when CrawlCraft isn't the window you're using."), |ui| {
-            crate::widgets::toggle(ui, &mut s.draft.notify_on_finish, &tr("Notify me when a crawl finishes"));
-        });
-        divider(ui);
-        setting(ui, &tr("Try it"), "", |ui| {
+        switch(ui, &mut s.draft.notify_on_finish, &tr("Notify me when a crawl finishes"), &tr("Shown when CrawlCraft isn't the window you're using."));
+        field(ui, &tr("Try it"), "", |ui| {
             if ui.button(tr("Send a Test Notification")).clicked() {
                 let slot = s.test_notification.clone();
                 let ctx = ui.ctx().clone();
@@ -778,55 +738,39 @@ fn email(ui: &mut Ui, s: &mut SettingsState) {
     }
     let d = &mut s.draft;
     card(ui, "E-mail", None, |ui| {
-        ui.label(RichText::new(tr("Sent from:")).color(Theme::c().text));
-        if choice(ui, d.email.method == Method::Off, &tr("No account: send no e-mail"), "").clicked() {
-            d.email.method = Method::Off;
-        }
-        let help = tr("Google and Microsoft accounts can't be used directly yet: use their SMTP servers.");
-        if choice(ui, d.email.method == Method::Smtp, &tr("Use my own SMTP server"), &help).clicked() {
-            d.email.method = Method::Smtp;
-        }
-        ui.add_enabled_ui(d.email.method == Method::Smtp, |ui| {
-            let a = &mut d.email.account;
-            divider(ui);
-            pages_dialog::field(ui, &tr("Username"), &tr("The e-mail address that signs in; e-mails come from it."), |ui| {
-                text_field(ui, &mut a.username, "Username", "me@example.com", false);
-            });
-            pages_dialog::field(
-                ui,
-                &tr("Password"),
-                &tr_args("Kept until CrawlCraft quits. Set {0} to use it in scheduled crawls and the command line.", &[PASSWORD_VARIABLE]),
-                |ui| {
-                    text_field(ui, &mut d.smtp_password, "Password", "", true);
-                },
-            );
-            pages_dialog::field(ui, &tr("Host"), "", |ui| text_field(ui, &mut a.host, "Host", "smtp.example.com", false));
-            pages_dialog::field(ui, &tr("Encryption"), &tr("TLS starts plain and switches to encryption (STARTTLS); SSL is encrypted from the start."), |ui| {
-                crate::custom_window::combo(ui, "smtp_encryption", &mut a.encryption, &Encryption::ALL, Encryption::label, 120.0);
-            });
-            let usual = a.encryption.port();
-            pages_dialog::field(ui, &tr("Port"), &tr_args("0 uses the usual port, {0}.", &[&usual.to_string()]), |ui| {
-                pages_dialog::spin(ui, &mut a.port, 0..=65535);
-            });
+        row(ui, |ui| {
+            if choice(ui, d.email.method == Method::Off, &tr("No account: send no e-mail"), "").clicked() {
+                d.email.method = Method::Off;
+            }
+            ui.add_space(6.0);
+            let help = tr("Google and Microsoft accounts can't be used directly yet: use their SMTP servers.");
+            if choice(ui, d.email.method == Method::Smtp, &tr("Use my own SMTP server"), &help).clicked() {
+                d.email.method = Method::Smtp;
+            }
         });
-        divider(ui);
-        setting(ui, &tr("Send To"), &tr("The addresses e-mails go to, with commas between them."), |ui| {
-            text_field(ui, &mut d.email.to, "Send To", &tr("e.g. me@example.com, colleague@example.com"), false);
+        if d.email.method == Method::Off {
+            return;
+        }
+        let a = &mut d.email.account;
+        field(ui, &tr("Username"), &tr("The e-mail address that signs in; e-mails come from it."), |ui| {
+            row_list::text(ui, &mut a.username, "Username", "me@example.com");
         });
-        divider(ui);
-        let ready = d.email.method == Method::Smtp;
-        setting(
-            ui,
-            &tr("Send an e-mail when a crawl finishes"),
-            &tr("A summary of the crawl: what was crawled, how long it took and the issues found."),
-            |ui| {
-                ui.add_enabled_ui(ready, |ui| crate::widgets::toggle(ui, &mut d.email.on_finish, &tr("Send an e-mail when a crawl finishes")));
-            },
-        );
-        divider(ui);
+        let kept = tr_args("Kept until CrawlCraft quits. Set {0} to use it in scheduled crawls and the command line.", &[PASSWORD_VARIABLE]);
+        field(ui, &tr("Password"), &kept, |ui| _ = row_list::secret(ui, &mut d.smtp_password, "Password"));
+        field(ui, &tr("Host"), "", |ui| _ = row_list::text(ui, &mut a.host, "Host", "smtp.example.com"));
+        field(ui, &tr("Encryption"), &tr("TLS starts plain and switches to encryption (STARTTLS); SSL is encrypted from the start."), |ui| {
+            crate::custom_window::combo(ui, "smtp_encryption", &mut a.encryption, &Encryption::ALL, Encryption::label, Theme::FIELD);
+        });
+        let usual = a.encryption.port();
+        number_with(ui, &tr("Port"), &tr_args("0 uses the usual port, {0}.", &[&usual.to_string()]), &mut a.port, 0..=65535);
+        field(ui, &tr("Send To"), &tr("The addresses e-mails go to, with commas between them."), |ui| {
+            row_list::text(ui, &mut d.email.to, "Send To", "e.g. me@example.com, colleague@example.com");
+        });
+        let help = tr("A summary of the crawl: what was crawled, how long it took and the issues found.");
+        switch(ui, &mut d.email.on_finish, &tr("Send an e-mail when a crawl finishes"), &help);
         let sending = s.test_email.is_some();
-        setting(ui, &tr("Try it"), "", |ui| {
-            let can = ready && !sending && !d.email.to.trim().is_empty();
+        field(ui, &tr("Try it"), "", |ui| {
+            let can = !sending && !d.email.to.trim().is_empty();
             if ui.add_enabled(can, egui::Button::new(tr("Send a Test E-mail"))).clicked() {
                 let (settings, password, to): (Settings, String, String) = (d.email.clone(), d.smtp_password.clone(), d.email.to.clone());
                 let mail = test_mail(tr);
@@ -848,15 +792,10 @@ fn email(ui: &mut Ui, s: &mut SettingsState) {
             None => None,
         };
         if let Some((kind, text)) = said {
+            ui.add_space(6.0);
             note(ui, kind, &text, |_| {});
         }
     });
-}
-
-/// A one-line text field, named for screen readers.
-fn text_field(ui: &mut Ui, value: &mut String, name: &str, hint: &str, password: bool) {
-    let edit = ui.add(egui::TextEdit::singleline(value).hint_text(hint).password(password).desired_width(300.0));
-    edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(name)));
 }
 
 fn mcp_server(shell: &mut Shell, ui: &mut Ui) {
@@ -873,52 +812,42 @@ fn mcp_server(shell: &mut Shell, ui: &mut Ui) {
     let running = shell.mcp.as_ref().map(|m| m.url());
     card(ui, "Server in this window", None, |ui| {
         let state = tr(if running.is_some() { "Running" } else { "Stopped" });
-        setting(ui, &state, &tr("The assistant works on the crawl this window shows."), |ui| {
+        field(ui, &state, &tr("The assistant works on the crawl this window shows."), |ui| {
             if running.is_some() {
                 stop = ui.button(tr("Stop MCP Server")).clicked();
             } else {
                 start = ui.add_enabled(d.errors().is_empty(), egui::Button::new(tr("Start MCP Server"))).clicked();
             }
         });
-        divider(ui);
         let url = running.clone().unwrap_or_else(|| crate::mcp_server::address(d.mcp_port));
-        setting(ui, &tr("Address"), &tr("Give it to the assistant as an HTTP server."), |ui| {
+        field(ui, &tr("Address"), &tr("Give it to the assistant as an HTTP server."), |ui| {
             if ui.button(tr("Copy")).clicked() {
                 ui.ctx().copy_text(url.clone());
             }
-            let shown = ui.add(egui::TextEdit::singleline(&mut url.as_str()).desired_width(230.0));
+            let shown = ui.add(egui::TextEdit::singleline(&mut url.as_str()).desired_width(f32::INFINITY));
             shown.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Address")));
         });
-        divider(ui);
-        pages_dialog::number_with(ui, "Port", &tr("A running server keeps its port and folders until it is started again."), &mut d.mcp_port, 1..=65535);
-        divider(ui);
-        pages_dialog::switch(ui, &mut d.mcp_auto_start, &tr("Start with CrawlCraft"), &tr("The server starts when the window opens."));
+        number_with(ui, &tr("Port"), &tr("A running server keeps its port and folders until it is started again."), &mut d.mcp_port, 1..=65535);
+        switch(ui, &mut d.mcp_auto_start, &tr("Start with CrawlCraft"), &tr("The server starts when the window opens."));
     });
     card(ui, "Files", None, |ui| {
         let folder = |ui: &mut Ui, label: &str, help: &str, value: &mut String| {
-            setting(ui, &tr(label), &tr(help), |ui| {
-                if ui.button(tr("Choose...")).clicked()
-                    && let Some(p) = rfd::FileDialog::new().set_directory(AppSettings::agent_root(value)).pick_folder()
-                {
-                    *value = p.display().to_string();
-                }
-            });
-            ui.add_space(4.0);
-            ui.add(egui::Label::new(egui::RichText::new(AppSettings::agent_root(value).display().to_string()).monospace()).truncate());
+            let shown = AppSettings::agent_root(value).display().to_string();
+            if let Some(p) = path_row(ui, &tr(label), &tr(help), &mut shown.as_str(), Browse::Folder, |_| {}) {
+                *value = p;
+            }
         };
         folder(ui, "Read folder", "The only folder the assistant may open files in (configuration profiles).", &mut d.mcp_read_root);
-        divider(ui);
         folder(ui, "Write folder", "The only folder the assistant may save files to (exports and profiles).", &mut d.mcp_write_root);
-        divider(ui);
-        setting(ui, &tr("Longest reply"), &tr("Bigger replies are refused, and the assistant is told to ask for fewer rows."), |ui| {
-            ui.add(egui::DragValue::new(&mut d.mcp_max_response).range(10_000..=10_000_000).speed(1000.0).suffix(format!(" {}", tr("bytes"))));
+        field(ui, &tr("Longest reply"), &tr("Bigger replies are refused, and the assistant is told to ask for fewer rows."), |ui| {
+            let size = egui::DragValue::new(&mut d.mcp_max_response).range(10_000..=10_000_000).speed(1000.0).suffix(format!(" {}", tr("bytes")));
+            ui.add_sized([Theme::NUMBER_FIELD + 30.0, Theme::CONTROL_HEIGHT], size);
         });
     });
     let (cli, found) = crate::app_settings::cli_path();
     let config = d.mcp_client_config(&cli);
-    card(ui, "Without the window", None, |ui| {
-        ui.label(tr("The assistant starts the command-line tool itself, and its crawls don't show here. Add this to its MCP settings:"));
-        ui.add_space(6.0);
+    let about = "The assistant starts the command-line tool itself, and its crawls don't show here. Add this to its MCP settings:";
+    card_about(ui, "Without the window", about, None, |ui| {
         let mut shown = config.as_str();
         ui.add(egui::TextEdit::multiline(&mut shown).code_editor().desired_width(f32::INFINITY).desired_rows(10));
         ui.add_space(6.0);

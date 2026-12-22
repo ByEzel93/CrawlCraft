@@ -8,6 +8,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use crate::custom_window::combo;
 use crate::i18n::{problem, tr, tr_args};
 use crate::pages_dialog::{divider, entry, field, number, switch};
+use crate::row_list;
 use crate::theme::Theme;
 use crate::widgets::{dropdown_item, open_in_browser, primary_button};
 use crawlcraft_core::CrawlConfig;
@@ -174,8 +175,7 @@ impl SignIn {
 fn client(ui: &mut Ui, g: &mut GoogleAccess) {
     for (label, text, hidden) in [("Client ID", &mut g.client_id, false), ("Client Secret", &mut g.client_secret.0, true)] {
         entry(ui, &tr(label), "", |ui| {
-            let edit = ui.add(TextEdit::singleline(text).password(hidden).desired_width(f32::INFINITY));
-            edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(label)));
+            _ = if hidden { row_list::secret(ui, text, label) } else { row_list::text(ui, text, label, "") };
         });
     }
     let kept = tr("Kept until CrawlCraft quits; it is never saved.");

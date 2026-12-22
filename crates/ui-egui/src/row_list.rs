@@ -146,6 +146,13 @@ pub fn text(ui: &mut Ui, value: &mut String, name: &str, hint: &str) -> egui::Re
     edit
 }
 
+/// [`text`] that shows dots, for a password or a key.
+pub fn secret(ui: &mut Ui, value: &mut String, name: &str) -> egui::Response {
+    let edit = ui.add(TextEdit::singleline(value).password(true).desired_width(f32::INFINITY));
+    edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(name)));
+    edit
+}
+
 /// What is wrong with a regular expression, when it has been typed.
 pub fn pattern_problem(pattern: &str) -> Option<String> {
     let typed = Some(pattern.trim()).filter(|p| !p.is_empty())?;

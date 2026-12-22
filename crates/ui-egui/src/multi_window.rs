@@ -13,8 +13,12 @@ use serde::{Deserialize, Serialize};
 use crate::Shell;
 use crate::i18n::{tr, tr_args};
 use crate::menu::{self, Pick};
-use crate::pages_dialog::{self, NamedList, PageRow, card, choice, divider, field, page_row, setting, switch};
+use crate::page_icons::Icon;
+use crate::pages_dialog::{self, Browse, NamedList, PageRow, card, choice, field, page_row, path_row, row, switch};
+use crate::row_list;
 use crate::theme::Theme;
+use crate::tick_rows::{Fold, Tick, TickRow, inside, tick_columns};
+use crate::widgets::{Glyph, row_icon};
 
 /// What the pages say that the Configure Task dialog has too.
 pub(crate) const TABS_INTRO: &str = "The rows of a tab's filter, with its columns. With segments set up, each also gets a file for every segment.";
@@ -269,87 +273,68 @@ fn page(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
 pub(crate) fn other_files(ui: &mut Ui, m: &mut MultiExport) {
     card(ui, "", None, |ui| {
         switch(ui, &mut m.sitemap, &tr("XML Sitemap"), &tr("With the choices of Sitemaps › XML Sitemap."));
-        divider(ui);
         switch(ui, &mut m.images_sitemap, &tr("Images Sitemap"), &tr("With the choices of Sitemaps › Images Sitemap."));
-        divider(ui);
         switch(ui, &mut m.save_crawl, &tr("Save Crawl"), &tr("The whole crawl, to open in CrawlCraft again."));
     });
 }
 
 pub(crate) fn output(ui: &mut Ui, m: &mut MultiExport) {
-    card(ui, "Folder", None, |ui| {
-        setting(ui, &tr("Folder"), "", |ui| {
-            if ui.button(tr("Choose...")).clicked()
-                && let Some(p) = rfd::FileDialog::new().set_directory(&m.folder).pick_folder()
-            {
-                m.folder = p.display().to_string();
+    card(ui, "", None, |ui| {
+        if let Some(p) = path_row(ui, &tr("Folder"), "", &mut m.folder, Browse::Folder, |_| {}) {
+            m.folder = p;
+        }
+        row(ui, |ui| {
+            if choice(ui, !m.overwrite && !m.append, &tr("A new folder each time"), &tr("Made in this folder and named after the date and time.")).clicked() {
+                (m.overwrite, m.append) = (false, false);
             }
-            let edit = ui.add(egui::TextEdit::singleline(&mut m.folder).desired_width(f32::INFINITY));
-            edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Folder")));
+            ui.add_space(6.0);
+            if choice(ui, m.overwrite && !m.append, &tr("This folder"), &tr("Files of the same name are replaced.")).clicked() {
+                (m.overwrite, m.append) = (true, false);
+            }
+            ui.add_space(6.0);
+            let about = tr("CSV only. Each crawl's rows go under the earlier ones', with the time it started in front. The columns must stay the same.");
+            if choice(ui, m.append, &tr("This folder, adding to its files"), &about).clicked() {
+                (m.overwrite, m.append) = (false, true);
+            }
         });
-        divider(ui);
-        if choice(ui, !m.overwrite && !m.append, &tr("A new folder each time"), &tr("Made in this folder and named after the date and time.")).clicked() {
-            (m.overwrite, m.append) = (false, false);
-        }
-        ui.add_space(6.0);
-        if choice(ui, m.overwrite && !m.append, &tr("This folder"), &tr("Files of the same name are replaced.")).clicked() {
-            (m.overwrite, m.append) = (true, false);
-        }
-        ui.add_space(6.0);
-        let about = tr("CSV only. Each crawl's rows go under the earlier ones', with the time it started in front. The columns must stay the same.");
-        if choice(ui, m.append, &tr("This folder, adding to its files"), &about).clicked() {
-            (m.overwrite, m.append) = (false, true);
-        }
     });
     card(ui, "Files", None, |ui| {
         format(ui, &mut m.format);
-        divider(ui);
-        ui.add_enabled_ui(m.format == Format::Xlsx, |ui| {
+        if m.format == Format::Xlsx {
             switch(ui, &mut m.one_workbook, &tr("One Workbook"), &tr("Every table is a sheet of the same Excel file."));
-        });
-        divider(ui);
+        }
         pattern(ui, &mut m.pattern, m.format);
-        divider(ui);
         switch(ui, &mut m.skip_empty, &tr("Skip Empty Exports"), &tr("No file is made for an export without a row."));
     });
 }
 
 /// The kind of file tables go to.
 pub(crate) fn format(ui: &mut Ui, format: &mut Format) {
-    setting(ui, &tr("File format"), &tr("For tables; pages, sitemaps and pictures keep their own."), |ui| {
-        egui::ComboBox::from_id_salt("export_format").selected_text(tr(format.label())).width(160.0).show_ui(ui, |ui| {
-            for f in Format::ALL {
-                if crate::widgets::dropdown_item(ui, *format == f, &tr(f.label()), None).clicked() {
-                    *format = f;
-                }
-            }
-        });
+    field(ui, &tr("File format"), &tr("For tables; pages, sitemaps and pictures keep their own."), |ui| {
+        crate::custom_window::combo(ui, "export_format", format, &Format::ALL, Format::label, Theme::FIELD);
     });
 }
 
 /// The fields of a file name pattern: the pattern, its tokens and an example.
 pub(crate) fn pattern(ui: &mut Ui, pattern: &mut String, format: Format) {
-    setting(ui, &tr("File name"), &tr("Tokens in braces are filled in when you export."), |ui| {
-        if ui.add_enabled(pattern.trim() != export_name::DEFAULT, egui::Button::new(tr("Reset to default"))).clicked() {
+    field(ui, &tr("File name"), &tr("Tokens in braces are filled in when you export."), |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if row_icon(ui, pattern.trim() != export_name::DEFAULT, Glyph::Reset, &tr("Reset to default")).clicked() {
             *pattern = export_name::DEFAULT.into();
         }
-        let edit = ui.add(egui::TextEdit::singleline(pattern).desired_width(240.0));
-        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("File name")));
+        row_list::text(ui, pattern, "File name", "");
     });
-    divider(ui);
-    setting(ui, &tr("Add token"), "", |ui| {
-        egui::ComboBox::from_id_salt("export_token").selected_text(tr("Add token")).width(160.0).show_ui(ui, |ui| {
+    let parts = NameParts { report: "internal_all", crawl: &CrawlNames::example() };
+    let example = format!("{} {}", tr("Example:"), export_name::file_name(pattern, &parts, format.extension()));
+    field(ui, &tr("Add token"), &example, |ui| {
+        let button = crate::widgets::menu_button(ui, &tr("Add token"), Theme::FIELD);
+        crate::widgets::dropdown(&button, |ui| {
             for (token, label) in export_name::TOKENS {
-                if crate::widgets::dropdown_item(ui, false, &tr(label), None).clicked() {
+                if crate::widgets::dropdown_item(ui, false, &tr(label), Some(token)).clicked() {
                     pattern.push_str(token);
                 }
             }
         });
-    });
-    divider(ui);
-    let parts = NameParts { report: "internal_all", crawl: &CrawlNames::example() };
-    setting(ui, &tr("Example:"), "", |ui| {
-        ui.label(RichText::new(export_name::file_name(pattern, &parts, format.extension())).monospace().color(Theme::c().text));
     });
 }
 
@@ -388,21 +373,26 @@ pub(crate) fn attachable_picks(shell: &mut Shell, m: &MultiExport) -> Vec<Pick> 
     picks
 }
 
-/// A tree of exports to tick, with a search over it.
+/// The exports to tick, in groups that open, with a search over them.
 pub(crate) fn picker(ui: &mut Ui, picks: &[Pick], chosen: &mut Vec<String>, search: &mut String) {
-    ui.horizontal(|ui| {
-        crate::widgets::search_field(ui, search, 280.0, "multi_search", &tr("Search..."));
-        ui.add_space(8.0);
-        ui.label(RichText::new(tr_args("{0} chosen", &[&chosen.len().to_string()])).color(Theme::c().text_muted));
-        if ui.add_enabled(!chosen.is_empty(), egui::Button::new(tr("Clear"))).clicked() {
-            chosen.clear();
-        }
+    let width = pages_dialog::card_width(ui);
+    ui.allocate_ui_with_layout(egui::vec2(width, Theme::CONTROL_HEIGHT), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        crate::widgets::search_field(ui, search, Theme::FIELD, "multi_search", &tr("Search..."));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if !chosen.is_empty() && ui.link(RichText::new(tr("Clear")).color(Theme::c().text_muted)).clicked() {
+                chosen.clear();
+            }
+            ui.label(RichText::new(tr_args("{0} chosen", &[&chosen.len().to_string()])).color(Theme::c().text_muted));
+        });
     });
     ui.add_space(10.0);
     let needle = search.trim().to_lowercase();
+    if !picks.iter().any(|p| p.holds(&needle)) {
+        return pages_dialog::empty(ui, Icon::Lines, &tr("No matches"));
+    }
     let was: BTreeSet<String> = chosen.iter().cloned().collect();
     let mut now = was.clone();
-    card(ui, "", None, |ui| branch(ui, picks, &needle, &mut now));
+    card(ui, "", None, |ui| branch(ui, picks, &needle, None, &mut now));
     if now != was {
         // Those still ticked keep their order; the new ones follow in the tree's.
         chosen.retain(|id| now.contains(id));
@@ -412,30 +402,46 @@ pub(crate) fn picker(ui: &mut Ui, picks: &[Pick], chosen: &mut Vec<String>, sear
     }
 }
 
-/// The branches `needle` (lower case) is in, all when it is empty. A group whose own name matches shows all of it.
-fn branch(ui: &mut Ui, picks: &[Pick], needle: &str, chosen: &mut BTreeSet<String>) {
-    for pick in picks.iter().filter(|p| p.holds(needle)) {
-        match pick {
-            Pick::One(label, id) => {
-                let mut on = chosen.contains(id);
-                if ui.checkbox(&mut on, label.as_str()).changed() {
-                    if on { _ = chosen.insert(id.clone()) } else { _ = chosen.remove(id) }
-                }
+/// Those of `picks` that `needle` (lower case) finds, all when it is empty; `within` is the group they are in.
+fn branch(ui: &mut Ui, picks: &[Pick], needle: &str, within: Option<egui::Id>, chosen: &mut BTreeSet<String>) {
+    let set = |chosen: &mut BTreeSet<String>, id: &String, on: bool| _ = if on { chosen.insert(id.clone()) } else { chosen.remove(id) };
+    let shown: Vec<&Pick> = picks.iter().filter(|p| p.holds(needle)).collect();
+    for run in shown.chunk_by(|a, b| matches!((a, b), (Pick::One(..), Pick::One(..)))) {
+        if let [Pick::Group(label, children)] = run {
+            let mut ids = Vec::new();
+            run.iter().for_each(|p| p.found(needle, &mut ids));
+            let id = within.map_or_else(|| ui.make_persistent_id(label), |id| id.with(label));
+            let row = TickRow {
+                label,
+                chosen: ids.iter().filter(|id| chosen.contains(*id)).count(),
+                total: ids.len(),
+                strong: false,
+                fold: if needle.is_empty() { Fold::Kept(id) } else { Fold::Open },
+            };
+            let said = row.show(ui);
+            if let Some(on) = said.set {
+                ids.iter().for_each(|id| set(chosen, id, on));
             }
-            Pick::Group(label, children) => {
-                let mut ids = Vec::new();
-                pick.ids(&mut ids);
-                let n = ids.iter().filter(|id| chosen.contains(*id)).count();
-                let title = if n > 0 { format!("{label} ({n})") } else { label.clone() };
+            if said.open {
                 let inner = if label.to_lowercase().contains(needle) { "" } else { needle };
-                let open = (!needle.is_empty()).then_some(true);
-                egui::CollapsingHeader::new(title).id_salt(label).open(open).show(ui, |ui| {
-                    let mut all = n == ids.len();
-                    if inner.is_empty() && ids.len() > 1 && ui.checkbox(&mut all, RichText::new(tr("Select All")).color(Theme::c().text_muted)).changed() {
-                        if all { chosen.extend(ids) } else { ids.iter().for_each(|id| _ = chosen.remove(id)) }
-                    }
-                    branch(ui, children, inner, chosen);
-                });
+                inside(ui, |ui| branch(ui, children, inner, Some(id), chosen));
+            }
+            continue;
+        }
+        let ones = || run.iter().filter_map(|p| if let Pick::One(label, id) = p { Some((label, id)) } else { None });
+        if within.is_some() {
+            let ticks = ones().map(|(label, id)| Tick { label: label.clone(), on: chosen.contains(id), enabled: true }).collect();
+            if let Some((i, on)) = tick_columns(ui, ticks)
+                && let Some((_, id)) = ones().nth(i)
+            {
+                set(chosen, id, on);
+            }
+            continue;
+        }
+        for (label, id) in ones() {
+            let row = TickRow { label, chosen: usize::from(chosen.contains(id)), total: 1, strong: false, fold: Fold::Never };
+            if let Some(on) = row.show(ui).set {
+                set(chosen, id, on);
             }
         }
     }
@@ -449,59 +455,60 @@ fn presets(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
             return pages_dialog::note(ui, pages_dialog::Note::Error, &text, |_| {});
         }
     };
-    let (draft, row) = (&mut w.draft, &mut w.row);
-    card(ui, "Presets", None, |ui| {
-        if kept.presets.is_empty() {
-            ui.label(RichText::new(tr("No presets yet.")).color(Theme::c().text_muted));
+    let (draft, picked) = (&mut w.draft, &mut w.row);
+    let list = NamedList { max: MAX_PRESETS, bad: None, name: |p: &mut Preset| &mut p.name, indent: 10.0, delete_all: false };
+    let mut message = None;
+    let add = |ui: &mut Ui, presets: &[Preset]| {
+        let room = presets.len() < MAX_PRESETS;
+        let keep = room && !draft.is_empty();
+        let (text, new) = (tr("+ Save as a Preset"), || Preset { name: tr("New Preset"), export: draft.clone() });
+        let save = if presets.is_empty() { crate::widgets::primary_button(ui, &text, keep) } else { ui.add_enabled(keep, egui::Button::new(text)) };
+        if save.on_disabled_hover_text(tr("Choose something to export.")).clicked() {
+            return Some(new());
         }
-        NamedList { max: MAX_PRESETS, bad: None, name: |p: &mut Preset| &mut p.name, indent: 10.0, delete_all: false }.show(
-            ui,
-            &mut kept.presets,
-            row,
-            |_, _, _| {},
-            |ui, presets| {
-                let add = ui.add_enabled(presets.len() < MAX_PRESETS && !draft.is_empty(), egui::Button::new(tr("+ Save as a Preset")));
-                add.clicked().then(|| Preset { name: tr("New Preset"), export: draft.clone() })
-            },
-        );
-    });
-    if let Some(p) = row.and_then(|i| kept.presets.get_mut(i)) {
+        let open = ui.add_enabled(room, egui::Button::new(tr("Open from a File..."))).clicked().then(read_preset).flatten();
+        match open {
+            Some(Ok(p)) => Some(p),
+            Some(Err(e)) => {
+                message = Some((e, true));
+                None
+            }
+            None => None,
+        }
+    };
+    if kept.presets.is_empty() {
+        pages_dialog::empty(ui, Icon::Cabinet, &tr("No presets yet."));
+        list.buttons(ui, &mut kept.presets, picked, add);
+    } else {
+        card(ui, "", None, |ui| list.show(ui, &mut kept.presets, picked, |_, _, _| {}, add));
+    }
+    if let Some(p) = picked.and_then(|i| kept.presets.get_mut(i)) {
         card(ui, "", None, |ui| {
-            let name = tr("Name");
-            field(ui, &name, "", |ui| {
-                let edit = ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(240.0));
-                edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
-            });
-            divider(ui);
-            ui.horizontal(|ui| {
-                if ui.add_enabled(p.export != *draft, egui::Button::new(tr("Use This Preset"))).clicked() {
-                    *draft = p.export.clone();
-                }
-                if ui.add_enabled(p.export != *draft && !draft.is_empty(), egui::Button::new(tr("Replace with the Current Choices"))).clicked() {
-                    p.export = draft.clone();
-                }
-                if ui.button(tr("Save to a File...")).clicked() {
-                    shell.message = write_preset(p);
-                }
+            field(ui, &tr("Name"), "", |ui| _ = row_list::text(ui, &mut p.name, "Name", ""));
+            row(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add_enabled(p.export != *draft, egui::Button::new(tr("Use This Preset"))).clicked() {
+                        *draft = p.export.clone();
+                    }
+                    if ui.add_enabled(p.export != *draft && !draft.is_empty(), egui::Button::new(tr("Replace with the Current Choices"))).clicked() {
+                        p.export = draft.clone();
+                    }
+                    if ui.button(tr("Save to a File...")).clicked() {
+                        message = write_preset(p);
+                    }
+                });
             });
         });
     }
-    ui.horizontal(|ui| {
-        if ui.button(tr("Open from a File...")).clicked() {
-            match read_preset() {
-                Some(Ok(p)) if kept.presets.len() < MAX_PRESETS => {
-                    kept.presets.push(p);
-                    *row = Some(kept.presets.len() - 1);
-                }
-                Some(Err(e)) => shell.message = Some((e, true)),
-                _ => {}
-            }
-        }
-    });
+    if message.is_some() {
+        shell.message = message;
+    }
     let start = blank(shell, &w.kept);
-    ui.add_space(6.0);
-    if ui.add_enabled(w.draft != start, egui::Button::new(tr("Clear the Current Choices"))).clicked() {
-        w.draft = start;
+    if w.draft != start {
+        ui.add_space(6.0);
+        if ui.link(RichText::new(tr("Clear the Current Choices")).color(Theme::c().text_muted)).clicked() {
+            w.draft = start;
+        }
     }
 }
 
@@ -542,5 +549,38 @@ mod tests {
         assert!(ids(overview_picks(&mut shell)).iter().all(|id| Column::from_id(id, &a, &th).is_some()));
         assert!(ids(menu::bulk_picks(&shell)).iter().all(|id| Bulk::from_id(id).is_some()));
         assert!(ids(menu::report_picks()).iter().all(|id| is_report(id)));
+    }
+
+    fn some_picks() -> Vec<Pick> {
+        let one = |label: &str, id: &str| Pick::One(label.into(), id.into());
+        let links = Pick::Group("Links".into(), vec![one("All", "links"), Pick::Group("Images".into(), vec![one("Missing Alt", "alt")])]);
+        vec![one("Overview", "overview"), Pick::Group("Pages".into(), vec![one("All", "pages"), one("Missing", "missing")]), links]
+    }
+
+    #[test]
+    fn a_search_finds_all_of_a_group_by_its_name_and_else_what_is_called_so() {
+        let found = |needle: &str| {
+            let mut ids = Vec::new();
+            some_picks().iter().for_each(|p| p.found(needle, &mut ids));
+            ids.join(",")
+        };
+        assert_eq!(found(""), "overview,pages,missing,links,alt");
+        assert_eq!([found("pages"), found("missing"), found("images")], ["pages,missing", "missing,alt", "alt"]);
+    }
+
+    #[test]
+    fn a_groups_box_ticks_what_is_shown_of_it() {
+        let hand = crate::test_hand::Hand::new();
+        let (picks, mut chosen, mut search) = (some_picks(), vec!["links".to_string()], "missing".to_string());
+        hand.click("Pages (0/1)", &mut |ui| picker(ui, &picks, &mut chosen, &mut search));
+        assert_eq!(chosen, ["links", "missing"], "not the page the search left out");
+        search.clear();
+        hand.click("Pages (1/2)", &mut |ui| picker(ui, &picks, &mut chosen, &mut search));
+        assert_eq!(chosen, ["links", "missing", "pages"], "the earlier ones keep their places");
+        hand.click("Pages (2/2)", &mut |ui| picker(ui, &picks, &mut chosen, &mut search));
+        assert_eq!(chosen, ["links"]);
+        search = "nothing like it".into();
+        let names = hand.names(&mut |ui| picker(ui, &picks, &mut chosen, &mut search));
+        assert!(!names.iter().any(|n| n.starts_with("Pages")), "{names:?}");
     }
 }

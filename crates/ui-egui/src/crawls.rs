@@ -144,7 +144,8 @@ pub fn run(shell: &mut Shell, make: impl FnOnce(PathBuf) -> Command) -> bool {
 /// Saves the crawl shown to the library if it changed since it was last saved (with library
 /// storage only, and never while it runs).
 pub fn save_if_changed(shell: &mut Shell) {
-    if shell.app.storage != StorageChoice::Library || shell.state() == SpiderState::Active {
+    // A compared crawl is in the library as it is.
+    if shell.compare.on || shell.app.storage != StorageChoice::Library || shell.state() == SpiderState::Active {
         return;
     }
     let generation = data_generation(shell);

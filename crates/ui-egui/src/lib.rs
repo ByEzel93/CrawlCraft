@@ -12,6 +12,7 @@ pub mod cluster_chart;
 pub mod cluster_window;
 pub mod code_view;
 pub mod column_chooser;
+pub mod compare;
 pub mod config_more;
 pub mod config_pages;
 pub mod config_window;
@@ -232,7 +233,7 @@ impl OverviewTab {
 }
 
 /// What the visible rows depend on: data generation, tab, filter, search text and sort.
-type RowKey = (u64, TabId, FilterId, String, Option<(usize, bool)>);
+type RowKey = (u64, TabId, FilterId, String, Option<(usize, bool)>, Option<crawlcraft_engine::crawl_comparison::Shown>);
 
 /// What a lower tab's lines depend on: tab, view generation, URLs, search and sort.
 type DetailRowsKey = (table_search::Place, u64, Vec<String>, String, Option<(usize, bool)>);
@@ -335,6 +336,8 @@ pub struct Shell {
     pub usage: usage::Usage,
     /// Spider (follow links from a URL) or list (crawl an uploaded list).
     pub mode: CrawlMode,
+    /// Compare mode, which takes the place of the other two while it is on.
+    pub compare: compare::Compare,
     /// The last list uploaded in list mode, crawled again by Start.
     pub list_source: Option<list_mode::ListSource>,
     pub list_dialog: Option<list_mode::ListDialog>,
@@ -441,6 +444,7 @@ impl Default for Shell {
             usage: usage::Usage::default(),
             library: crawls::Library::default(),
             mode: CrawlMode::Spider,
+            compare: Default::default(),
             list_source: None,
             list_dialog: None,
             hosts_dialog_closed: false,
@@ -460,6 +464,9 @@ impl Default for Shell {
 impl Shell {
     /// Dispatches an engine command and keeps its message for the status bar.
     pub fn run(&mut self, cmd: Command) {
+        if self.compare.on && !compare::lets(self, &cmd) {
+            return;
+        }
         let is_clear = matches!(
             cmd,
             Command::Clear | Command::Start(_) | Command::StartList(_) | Command::StartSitemapList(_) | Command::OpenCrawl(_) | Command::LibraryOpen { .. }
@@ -538,8 +545,10 @@ impl Shell {
         self.filters.insert(tab, filter);
     }
 
+    /// What the window's crawl is doing. In Compare mode nothing crawls, also when a crawl compared was
+    /// saved while it was paused.
     pub fn state(&self) -> SpiderState {
-        self.session.state()
+        if self.compare.on { SpiderState::Idle } else { self.session.state() }
     }
 
     pub fn scope(&self) -> Scope {
@@ -554,6 +563,11 @@ impl Shell {
         self.session.filter_counts()
     }
 
+    /// How many URLs the main table lists for a filter.
+    pub fn shown_count(&mut self, tab: TabId, filter: FilterId) -> usize {
+        self.compare.count(tab, filter).unwrap_or_else(|| self.counts().get(tab, filter))
+    }
+
     /// Record indexes shown in the main table now.
     pub fn visible_rows(&mut self) -> Arc<Vec<usize>> {
         let tab = self.tab;
@@ -562,7 +576,7 @@ impl Shell {
         let sort = state.and_then(|t| t.sort);
         // The columns differ by filter, so the sort is of a heading, not of a place.
         let heading = state.zip(sort).and_then(|(t, (c, _))| t.headings.get(c).cloned());
-        let key = (self.session.view_generation(), tab, filter, self.search.clone(), sort);
+        let key = (self.session.view_generation(), tab, filter, self.search.clone(), sort, self.compare.shown());
         if self.rows.key.as_ref() == Some(&key) {
             return self.rows.rows.clone();
         }
@@ -578,9 +592,10 @@ impl Shell {
             _ => query.as_ref().is_none_or(|q| q.holds(r, &a, &th)),
         };
         let cols = tab.columns_in(filter, &a);
+        let moved = self.compare.places(tab, filter);
+        let listed = |i: usize, r: &crawlcraft_core::PageRecord| moved.as_ref().map_or_else(|| matches(tab, filter, r, &a, &th), |m| m.contains(&i));
         let rows = self.session.with_data(|d| {
-            let mut v: Vec<usize> =
-                d.records.iter().enumerate().filter(|(_, r)| matches(tab, filter, r, &a, &th)).filter(|(_, r)| wanted(r)).map(|(i, _)| i).collect();
+            let mut v: Vec<usize> = d.records.iter().enumerate().filter(|(i, r)| listed(*i, r)).filter(|(_, r)| wanted(r)).map(|(i, _)| i).collect();
             if let Some((_, asc)) = sort
                 && let Some(col) = cols.iter().copied().find(|c| heading.as_ref().is_some_and(|h| *h == i18n::tr(&c.header_in(&a))))
             {
@@ -589,7 +604,7 @@ impl Shell {
             v
         });
         // Another tab, filter or search: the selection keeps only the rows still shown.
-        let same_view = self.rows.key.as_ref().is_some_and(|k| (k.1, k.2, &k.3) == (key.1, key.2, &key.3));
+        let same_view = self.rows.key.as_ref().is_some_and(|k| (k.1, k.2, &k.3, k.5) == (key.1, key.2, &key.3, key.5));
         if !same_view && !self.selection.is_empty() {
             let sel = &self.selection;
             let kept: HashSet<String> = self
@@ -609,6 +624,10 @@ impl Shell {
         c.system = app.system();
         self.config_draft.system = c.system.clone();
         self.session.set_config(c);
+        if let Some(own) = self.compare.own() {
+            let c = CrawlConfig { system: app.system(), ..own.config() };
+            own.set_config(c);
+        }
         let focus = app.focus_mode && !self.app.focus_mode;
         self.app = app;
         if focus {
@@ -758,6 +777,7 @@ impl Shell {
         if self.app.theme == app_settings::ThemeChoice::System {
             self.apply_theme(ui.ctx(), false);
         }
+        compare::tick(self, ui.ctx());
         let state = self.state();
         // A crawl that ends clears the last command's message: the progress box says it all,
         // as in the original.

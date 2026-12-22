@@ -13,7 +13,12 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let throttling = shell.session.throttling();
     let painter = ui.painter();
     let y = rect.center().y;
-    let mode = format!("{} {}", tr(if shell.mode == crawlcraft_engine::CrawlMode::List { "List Mode:" } else { "Spider Mode:" }), tr(state.label()));
+    let mode = match shell.mode {
+        _ if shell.compare.on => "Compare Mode:",
+        crawlcraft_engine::CrawlMode::List => "List Mode:",
+        crawlcraft_engine::CrawlMode::Spider => "Spider Mode:",
+    };
+    let mode = format!("{} {}", tr(mode), tr(state.label()));
     let mode_rect = painter.text(pos2(rect.left() + 8.0, y), Align2::LEFT_CENTER, &mode, Theme::font(Theme::FONT_SMALL), Theme::c().text_muted);
     live(ui, mode_rect, "status_mode", &mode, false);
     let mut left = rect.left() + 180.0;

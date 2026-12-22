@@ -5,7 +5,7 @@ use std::hash::{BuildHasher as _, RandomState};
 use std::io::Read as _;
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -578,8 +578,13 @@ impl Default for Session {
 
 impl Session {
     pub fn new(config: CrawlConfig) -> Session {
+        // Each session counts its generations from a number of its own, so what a view kept about
+        // one session is never taken for another's.
+        static SESSIONS: AtomicU64 = AtomicU64::new(0);
+        let mut shared = Shared::new(config);
+        shared.data.generation = SESSIONS.fetch_add(1, Ordering::Relaxed) << 32;
         Session {
-            shared: Arc::new(Mutex::new(Shared::new(config))),
+            shared: Arc::new(Mutex::new(shared)),
             workers: Vec::new(),
             over: Arc::default(),
             renderer: Weak::new(),

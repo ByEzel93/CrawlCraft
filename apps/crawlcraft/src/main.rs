@@ -42,6 +42,9 @@ struct Args {
     /// A saved crawl to open, given without `--open`.
     #[arg(conflicts_with_all = ["crawl", "list", "open"])]
     file: Option<PathBuf>,
+    /// Compare two saved crawls (.crawlcraft), the current one and then the previous one, as Mode › Compare does.
+    #[arg(long, num_args = 2, value_names = ["CURRENT", "PREVIOUS"], conflicts_with_all = ["crawl", "list", "open", "file"])]
+    compare: Option<Vec<PathBuf>>,
     /// Open this crawl of the crawl library, by its id.
     #[arg(long, value_name = "ID", conflicts_with_all = ["crawl", "list", "open", "file"])]
     library_crawl: Option<String>,
@@ -276,6 +279,7 @@ fn main() -> eframe::Result<()> {
     let crawl = args.crawl || list.is_some();
     let open = args.open.clone().or_else(|| args.file.clone());
     let library_crawl = args.library_crawl.clone();
+    let compare = args.compare.clone();
     let screenshot = args.screenshot.clone();
     // Screenshot mode makes no update check, not even when asked for.
     let check_updates = args.check_updates && !quiet;
@@ -352,6 +356,9 @@ fn main() -> eframe::Result<()> {
             }
             if let Some(file) = open {
                 shell.run(crawlcraft_engine::Command::OpenCrawl(file));
+            }
+            if let Some([current, previous]) = compare.as_deref() {
+                crawlcraft_ui_egui::compare::open(&mut shell, current.clone(), previous.clone(), &cc.egui_ctx);
             }
             if let Some(id) = library_crawl {
                 crawlcraft_ui_egui::crawls::open(&mut shell, id);

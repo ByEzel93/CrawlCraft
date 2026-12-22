@@ -16,6 +16,7 @@ use crate::widgets::{
 use crawlcraft_core::segments::Pick;
 use crawlcraft_core::url_tree;
 use crawlcraft_core::{FilterId, Side, TabId};
+use crawlcraft_engine::crawl_comparison::Shown;
 use crawlcraft_engine::{Command, Session};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
@@ -105,7 +106,6 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     let th = shell.session.config().thresholds;
     let tab = shell.tab;
     let current = shell.filter();
-    let counts = shell.counts();
     let a = shell.analysis();
     // Filter drop-down.
     // On Response Codes the scope list names the side, so the filter list leaves it out.
@@ -133,7 +133,7 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     let listed = |f: &FilterId| tab != TabId::ResponseCodes || f.response_parts().map(|p| p.0) == side;
     crate::widgets::dropdown(&resp, |ui| {
         for f in tab.filters_in(&a).into_iter().filter(listed) {
-            let count = tab.supported().then(|| counts.get(tab, f).to_string());
+            let count = tab.supported().then(|| shell.shown_count(tab, f).to_string());
             if crate::widgets::dropdown_item(ui, f == current, &name(f), count.as_deref()).clicked() {
                 shell.select(tab, f);
                 ui.close();
@@ -144,7 +144,10 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
         ui.add_space(5.0);
         scope_list(shell, ui, current, &a);
     }
-    if !a.segments.is_empty() {
+    if let Some(shown) = shell.compare.shown() {
+        ui.add_space(5.0);
+        kind_list(shell, ui, shown);
+    } else if !a.segments.is_empty() {
         ui.add_space(5.0);
         segment_list(shell, ui, &a);
     }
@@ -174,11 +177,21 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     ui.add_space(5.0);
     separator(ui, 26.0);
     ui.add_space(5.0);
-    let has_rows = counts.get(tab, current) > 0;
+    let has_rows = shell.shown_count(tab, current) > 0;
     let export = light_button(ui, &tr("Export"), 94.5, Glyph::Upload, has_rows);
     if export.on_hover_text(tr("Export this tab and filter to a CSV file in Downloads")).clicked() {
-        let path = shell.table_path(&format!("{}_{}", tab.id(), current.label_in(tab, &th, &a).to_lowercase().replace([' ', '(', ')', '/'], "_")));
-        shell.run(Command::ExportCsv { tab, filter: current, path });
+        let mut name = format!("{}_{}", tab.id(), current.label_in(tab, &th, &a).to_lowercase().replace([' ', '(', ')', '/'], "_"));
+        if let Some(shown) = shell.compare.shown() {
+            name = format!("{name}_{}", shown.label().to_lowercase());
+        }
+        let path = shell.table_path(&name);
+        if let Some(Shown::Moved(_)) = shell.compare.shown() {
+            let rows = shell.visible_rows();
+            let urls = shell.session.with_data(|d| rows.iter().filter_map(|&i| d.records.get(i)).map(|r| r.address.clone()).collect());
+            shell.run(Command::ExportRows { tab, filter: current, urls, path });
+        } else {
+            shell.run(Command::ExportCsv { tab, filter: current, path });
+        }
     }
     ui.add_space(11.0);
     let w = ui.available_width();
@@ -226,6 +239,20 @@ fn list_button(ui: &mut Ui, mark: Option<egui::Color32>, shown: &str, name: &str
     triangle_down(ui.painter(), pos2(r.right() - 12.0, r.center().y), 4.5, Theme::c().icon);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{name} {shown}")));
     resp
+}
+
+/// The list of kinds in Compare mode: all the filter shows in one of the crawls, or what moved.
+fn kind_list(shell: &mut Shell, ui: &mut Ui, shown: Shown) {
+    let resp = list_button(ui, None, &tr(shown.label()), &tr("Comparison:"));
+    crate::widgets::dropdown(&resp, |ui| {
+        for s in Shown::ALL {
+            let line = crate::widgets::dropdown_item(ui, s == shown, &tr(s.label()), None);
+            if line.on_hover_text(tr(crate::compare::hint(s))).clicked() {
+                crate::compare::turn(shell, s);
+                ui.close();
+            }
+        }
+    });
 }
 
 /// The segment list: the whole crawl, the URLs in no segment, or one segment. The choice counts
@@ -457,6 +484,9 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     // Table status line.
     let line = Rect::from_min_max(pos2(area.left(), frame.bottom()), pos2(area.right(), frame.bottom() + status_h));
     ui.painter().rect_filled(line, 0.0, Theme::c().surface);
+    if let Some(text) = crate::compare::footer(shell) {
+        ui.painter().text(pos2(line.left() + 8.0, line.center().y), Align2::LEFT_CENTER, text, Theme::font(Theme::FONT), Theme::c().text);
+    }
     // The original counts selected rows here, whatever the label says.
     let sel = shell.selection.len().max(usize::from(selected_row.is_some()));
     ui.painter().text(
@@ -465,7 +495,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
         {
             // The share of the tab's URLs the filter shows, as the original adds it.
             // During a crawl the rows can be a moment ahead of the counts.
-            let all = shell.counts().get(shell.tab, crawlcraft_core::FilterId::All).max(rows.len());
+            let all = shell.shown_count(shell.tab, crawlcraft_core::FilterId::All).max(rows.len());
             let pct = if all == 0 { 0.0 } else { rows.len() as f64 * 100.0 / all as f64 };
             format!("{} {}  {} {} ({}%)", tr("Selected Cells:"), sel, tr("Filter Total:"), rows.len(), crate::i18n::decimal(pct, 2))
         },

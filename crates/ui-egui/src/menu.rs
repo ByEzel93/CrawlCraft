@@ -29,8 +29,10 @@ pub enum MenuAction {
     ResetTabs,
     /// View > Focus Mode (ticked when on).
     FocusMode,
-    /// Spider or list mode (SERP, Compare and APIs aren't there yet).
+    /// Spider or list mode (SERP and APIs aren't there yet).
     Mode(CrawlMode),
+    /// Mode › Compare.
+    Compare,
     /// Opens the configuration dialog at a page.
     Config(Page),
     /// Configuration > Crawl Config: the dialog at the page last shown.
@@ -155,6 +157,7 @@ impl MenuAction {
         ];
         v.extend(Page::all().into_iter().map(A::Config));
         v.extend(CrawlMode::ALL.map(A::Mode));
+        v.push(A::Compare);
         v.push(A::Settings(None));
         v.extend(SettingsPage::ALL.map(|p| A::Settings(Some(p))));
         v.extend(HelpLink::ALL.map(A::Link));
@@ -182,6 +185,7 @@ impl MenuAction {
             A::ResetTabs => "view.reset_tabs".into(),
             A::FocusMode => "view.focus_mode".into(),
             A::Mode(m) => format!("mode.{}", m.label().to_ascii_lowercase()),
+            A::Compare => "mode.compare".into(),
             A::Config(p) => format!("config.page.{}", p.id()),
             A::ProfileLoad => "config.profiles.load".into(),
             A::ProfileSaveAs => "config.profiles.save_as".into(),
@@ -553,7 +557,7 @@ pub fn model(shell: &Shell) -> Vec<(String, Vec<Entry>)> {
         (tr("View"), vec![act("Reset Columns for All Tables", A::ResetColumns), act("Reset Tabs", A::ResetTabs), Entry::Check(tr("Focus Mode"), A::FocusMode)]),
         (tr("Mode"), {
             let mut v: Vec<Entry> = CrawlMode::ALL.into_iter().map(|m| Entry::Check(tr(m.label()), A::Mode(m))).collect();
-            v.extend([off("SERP"), off("Compare"), off("APIs")]);
+            v.extend([off("SERP"), Entry::Check(tr("Compare"), A::Compare), off("APIs")]);
             v
         }),
         (tr("Configuration"), config_menu()),
@@ -599,9 +603,25 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
     use MenuAction as A;
     let state = shell.state();
     let has_crawl = || shell.session.with_data(|d| !d.records.is_empty());
+    let changes_the_crawl = matches!(
+        a,
+        A::Config(_)
+            | A::CrawlConfig
+            | A::ProfileLoad
+            | A::ProfileSaveAs
+            | A::ProfileSetDefault
+            | A::ProfileClearDefault
+            | A::Recent(List::Profiles, _)
+            | A::Analyse
+            | A::RequestApiData
+            | A::Export
+    );
+    if shell.compare.on && changes_the_crawl {
+        return false;
+    }
     match a {
         // These change what the crawl goes by, so one under way or paused keeps them off.
-        A::Mode(_) | A::ProfileLoad | A::ProfileClearDefault | A::Recent(List::Profiles, _) => state == SpiderState::Idle,
+        A::Mode(_) | A::Compare | A::ProfileLoad | A::ProfileClearDefault | A::Recent(List::Profiles, _) => state == SpiderState::Idle,
         A::Import | A::Recent(..) | A::LibraryRecent(_) => crate::crawls::may_open(shell),
         A::New | A::Crawls | A::XmlSitemap | A::ImagesSitemap => state != SpiderState::Active,
         // These write what a crawl found, once it stands still.
@@ -619,7 +639,8 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
 /// Whether a ticked entry is on.
 pub fn checked(shell: &Shell, a: MenuAction) -> bool {
     match a {
-        MenuAction::Mode(m) => shell.mode == m,
+        MenuAction::Mode(m) => !shell.compare.on && shell.mode == m,
+        MenuAction::Compare => shell.compare.on,
         MenuAction::AutoUpdates => shell.updates.prefs.auto,
         MenuAction::FocusMode => shell.app.focus_mode,
         _ => false,
@@ -659,6 +680,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         }
         A::FocusMode => shell.set_focus_mode(!shell.app.focus_mode),
         A::Mode(m) => crate::list_mode::set_mode(shell, m),
+        A::Compare => crate::compare::enter(shell),
         A::New => shell.run(Command::Clear),
         A::NewWindow => new_window(shell, &[]),
         A::Config(p) => crate::config_window::open(shell, p),
@@ -667,7 +689,10 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
             crate::config_window::open(shell, page);
         }
         A::Settings(p) => crate::settings_window::open(shell, p),
-        A::Crawls => shell.library.window.open = true,
+        A::Crawls => {
+            shell.library.window.open = true;
+            shell.library.window.picking = None;
+        }
         A::Scheduling => crate::scheduling::open(shell),
         A::McpStart => crate::mcp_server::start(shell, &shell.app.clone(), ctx),
         A::McpStop => crate::mcp_server::stop(shell),

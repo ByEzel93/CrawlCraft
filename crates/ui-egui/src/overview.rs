@@ -9,7 +9,9 @@ use crate::i18n::{search_matches, tr};
 use crate::theme::Theme;
 use crate::widgets::{TabSpec, bold_text, header_background, header_cell, overflow_button, row_rule, search_field, tab_strip, triangle_down, triangle_right};
 use crate::{OverviewTab, Shell};
-use crawlcraft_core::{FilterId, Side, TabId};
+use crawlcraft_core::{FilterId, Side, TabId, changes};
+use crawlcraft_engine::crawl_comparison::{Move, Shown, difference};
+use crawlcraft_engine::{FilterCounts, Progress};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::c().background);
@@ -44,20 +46,106 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     }
 }
 
+/// What a row of the tree stands for in the main table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    Filter(TabId, FilterId),
+    /// A line of the comparison, by its place: each of its numbers is a kind of URLs of its own.
+    Line(usize),
+}
+
 struct TreeRow {
     depth: usize,
     label: String,
-    urls: Option<usize>,
-    percent: Option<f32>,
+    /// What it has in the tree's columns; empty for a group.
+    cells: Vec<String>,
     group: Option<String>,
-    target: Option<(TabId, FilterId)>,
+    target: Option<Target>,
+    selected: bool,
+}
+
+/// A column of the tree after the names.
+struct Column {
+    heading: String,
+    width: f32,
+    /// What the pointer over its heading says (English).
+    hint: Option<&'static str>,
+    /// In Compare mode, the kind of URLs its numbers count.
+    shown: Shown,
+}
+
+/// The tree's columns, and how wide the names are at least.
+fn columns(comparing: bool) -> (f32, Vec<Column>) {
+    let plain = |label: &str| Column { heading: tr(label), width: 120.0, hint: None, shown: Shown::Current };
+    if !comparing {
+        return (0.0, vec![plain("URLs"), plain("% of Total")]);
+    }
+    let kind = |label: &str, shown: Shown| Column { heading: tr(label), width: 70.0, hint: Some(crate::compare::hint(shown)), shown };
+    let change = |label: &str, hint: &'static str| Column { heading: tr(label), width: 86.0, hint: Some(hint), shown: Shown::Current };
+    let two_lines = |c: Column| Column { heading: c.heading.replacen(' ', "\n", 1), ..c };
+    let mut v = vec![
+        two_lines(kind("Current URLs", Shown::Current)),
+        two_lines(kind("Previous URLs", Shown::Previous)),
+        change("Change", "How many more URLs the current crawl has than the previous one"),
+        change("Change %", "The change in percent of the previous crawl's URLs"),
+    ];
+    v.extend(Move::ALL.map(|m| kind(m.label(), Shown::Moved(m))));
+    (270.0, v)
+}
+
+/// A number now and before, with the change between them.
+fn both(now: usize, before: usize) -> Vec<String> {
+    vec![now.to_string(), before.to_string(), difference(now, before).to_string(), percent(changes::percent(now, before) as f32)]
+}
+
+/// The Summary's lines: the name, the number and what it is a share of.
+fn summary(p: &Progress, c: &FilterCounts) -> [(&'static str, usize, usize); 8] {
+    // Indexable and non-indexable are shares of the internal URLs; the rest of the total.
+    [
+        ("Total URLs Encountered", p.total, p.total),
+        ("Total Internal Blocked by robots.txt", c.blocked_internal, p.total),
+        ("Total External Blocked by robots.txt", c.blocked_external, p.total),
+        ("Total URLs Crawled", c.crawled, p.total),
+        ("Total Internal URLs", c.internal, p.total),
+        ("Total External URLs", c.external, p.total),
+        ("Total Internal Indexable URLs", c.internal_indexable, c.internal),
+        ("Total Internal Non-Indexable URLs", c.internal_non_indexable, c.internal),
+    ]
+}
+
+/// The filters of a tab, as rows at depth 0: of the crawl shown, or of both crawls compared.
+fn filter_rows(shell: &mut Shell, tab: TabId) -> Vec<(FilterId, TreeRow)> {
+    let selected = shell.overview_selected;
+    let row = |f: FilterId, label: String, cells: Vec<String>, target: Target, own: Option<FilterId>| {
+        let selected = own.is_some_and(|own| selected == Some((tab, own)));
+        (f, TreeRow { depth: 0, label: tr(&label), cells, group: None, target: Some(target), selected })
+    };
+    if let (Some(c), Some(shown)) = (shell.compare.comparison(), shell.compare.shown()) {
+        let lines = c.lines.iter().enumerate().filter(|(_, l)| l.tab == tab);
+        return lines
+            .filter_map(|(i, l)| {
+                // No numbers, rather than 0, while the filter waits for Crawl Analysis in one of them.
+                let numbers = || both(l.now, l.before).into_iter().chain(l.moves.iter().map(ToString::to_string)).collect();
+                let cells = if c.known(l) { numbers() } else { Vec::new() };
+                Some(row(l.current.or(l.previous)?, l.label.clone(), cells, Target::Line(i), l.filter(shown.previous())))
+            })
+            .collect();
+    }
+    let (counts, a) = (shell.counts(), shell.analysis());
+    let th = shell.session.config().thresholds;
+    let all = counts.get(tab, FilterId::All);
+    let cells = |f: FilterId| {
+        // No count, rather than 0, while the filter waits for Crawl Analysis.
+        if a.waits_for(tab, f).is_some() {
+            return Vec::new();
+        }
+        let n = counts.get(tab, f);
+        vec![n.to_string(), percent(if all == 0 { 0.0 } else { n as f32 * 100.0 / all as f32 })]
+    };
+    tab.filters_in(&a).into_iter().map(|f| row(f, f.label_in(tab, &th, &a), cells(f), Target::Filter(tab, f), Some(f))).collect()
 }
 
 fn overview(shell: &mut Shell, ui: &mut Ui) {
-    let counts = shell.counts();
-    let a = shell.analysis();
-    let th = shell.session.config().thresholds;
-    let progress = shell.session.progress();
     let collapsed_id = ui.scope_id().with("collapsed");
     let mut collapsed: HashSet<String> = ui.data(|d| d.get_temp(collapsed_id)).unwrap_or_default();
     let scroll_to = follow_main_tab(shell, ui, &mut collapsed);
@@ -68,71 +156,46 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
     let needle = shell.overview_search.trim().to_string();
     let closed = if needle.is_empty() { collapsed.clone() } else { HashSet::new() };
     let mut rows: Vec<TreeRow> = Vec::new();
-    let group = |rows: &mut Vec<TreeRow>, depth: usize, label: String, key: &str| {
-        rows.push(TreeRow { depth, label, urls: None, percent: None, group: Some(key.to_string()), target: None });
-        !closed.contains(key)
+    let group = |rows: &mut Vec<TreeRow>, depth: usize, label: String, key: String, target: Option<Target>| {
+        let open = !closed.contains(&key);
+        rows.push(TreeRow { depth, label, cells: Vec::new(), group: Some(key), target, selected: false });
+        open
     };
-    if group(&mut rows, 0, tr("Summary"), "summary") {
-        let total = progress.total.max(1) as f32;
-        let internal = counts.internal.max(1) as f32;
-        // Indexable and non-indexable are shares of the internal URLs; the rest of the total.
-        // The summary shows one decimal, the crawl data two (as the original does).
-        let summary = [
-            ("Total URLs Encountered", progress.total, total),
-            ("Total Internal Blocked by robots.txt", counts.blocked_internal, total),
-            ("Total External Blocked by robots.txt", counts.blocked_external, total),
-            ("Total URLs Crawled", counts.crawled, total),
-            ("Total Internal URLs", counts.internal, total),
-            ("Total External URLs", counts.external, total),
-            ("Total Internal Indexable URLs", counts.internal_indexable, internal),
-            ("Total Internal Non-Indexable URLs", counts.internal_non_indexable, internal),
-        ];
-        for (label, n, base) in summary {
-            rows.push(TreeRow {
-                depth: 1,
-                label: tr(label),
-                urls: Some(n),
-                percent: Some((n as f32 * 1000.0 / base).round() / 10.0),
-                group: None,
-                target: None,
-            });
+    if group(&mut rows, 0, tr("Summary"), "summary".into(), None) {
+        let line = |label: &str, cells| TreeRow { depth: 1, label: tr(label), cells, group: None, target: None, selected: false };
+        if let Some([now, before]) = shell.compare.totals() {
+            let lines = summary(&now.0, &now.1).into_iter().zip(summary(&before.0, &before.1));
+            rows.extend(lines.map(|((label, n, _), (_, old, _))| line(label, both(n, old))));
+        } else {
+            let (progress, counts) = (shell.session.progress(), shell.counts());
+            // The summary shows one decimal, the crawl data two (as the original does).
+            let share = |n: usize, of: usize| (n as f32 * 1000.0 / of.max(1) as f32).round() / 10.0;
+            rows.extend(summary(&progress, &counts).map(|(label, n, of)| line(label, vec![n.to_string(), percent(share(n, of))])));
         }
     }
-    if group(&mut rows, 0, tr("Crawl Data"), "crawl_data") {
+    if group(&mut rows, 0, tr("Crawl Data"), "crawl_data".into(), None) {
         for tab in TabId::ALL.into_iter().filter(|t| t.supported()) {
             let key = format!("tab_{}", tab.id());
-            rows.push(TreeRow { depth: 1, label: tr(tab.title()), urls: None, percent: None, group: Some(key.clone()), target: Some((tab, FilterId::All)) });
-            if closed.contains(&key) {
+            // A tab's heading shows its "All".
+            let open = !closed.contains(&key);
+            let mut filters = if open || shell.compare.on { filter_rows(shell, tab) } else { Vec::new() };
+            let all = filters.first().and_then(|(_, r)| r.target).unwrap_or(Target::Filter(tab, FilterId::All));
+            if !group(&mut rows, 1, tr(tab.title()), key, Some(all)) {
                 continue;
             }
-            let all = counts.get(tab, FilterId::All);
-            let filters = tab.filters_in(&a);
-            let row = |f: FilterId, depth: usize| {
-                let n = counts.get(tab, f);
-                let pct = if all == 0 { 0.0 } else { n as f32 * 100.0 / all as f32 };
-                // No count, rather than 0, while the filter waits for Crawl Analysis.
-                let known = a.waits_for(tab, f).is_none();
-                TreeRow {
-                    depth,
-                    label: tr(&f.label_in(tab, &th, &a)),
-                    urls: known.then_some(n),
-                    percent: known.then_some(pct),
-                    group: None,
-                    target: Some((tab, f)),
-                }
-            };
+            let at = |depth: usize| move |(_, r): (FilterId, TreeRow)| TreeRow { depth, ..r };
             if tab != TabId::ResponseCodes {
-                rows.extend(filters.into_iter().map(|f| row(f, 2)));
+                rows.extend(filters.into_iter().map(at(2)));
                 continue;
             }
             // Response Codes: one group for both sides, then one for internal and one for external URLs.
             for side in [None, Some(Side::Internal), Some(Side::External)] {
                 let key = format!("response_{}", side.map_or("both", Side::label));
                 let label = side.map_or_else(|| tr("Internal & External"), |s| tr(s.label()));
-                let first = filters.iter().copied().find(|f| f.response_parts().is_some_and(|p| p.0 == side));
-                rows.push(TreeRow { depth: 2, label, urls: None, percent: None, group: Some(key.clone()), target: first.map(|f| (tab, f)) });
-                if !closed.contains(&key) {
-                    rows.extend(filters.iter().filter(|f| f.response_parts().is_some_and(|p| p.0 == side)).map(|&f| row(f, 3)));
+                let (mine, rest): (Vec<_>, Vec<_>) = filters.into_iter().partition(|(f, _)| f.response_parts().is_some_and(|p| p.0 == side));
+                filters = rest;
+                if group(&mut rows, 2, label, key, mine.first().and_then(|(_, r)| r.target)) {
+                    rows.extend(mine.into_iter().map(at(3)));
                 }
             }
         }
@@ -249,36 +312,38 @@ fn follow_main_tab(shell: &mut Shell, ui: &Ui, collapsed: &mut HashSet<String>) 
     true
 }
 
+/// Draws the tree. A click on a row, or in Compare mode on one of its numbers, shows its URLs.
 fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<String>, toggle: &mut Option<String>, scroll_to: bool) {
     let rect = ui.available_rect_before_wrap();
     ui.painter().rect_filled(rect, 0.0, Theme::c().tree_row);
     let rh = Theme::ROW_HEIGHT;
     let scroll_w = 15.0;
-    let col_w = 120.0;
-    // Header.
-    let header = Rect::from_min_size(rect.min, vec2(rect.width(), Theme::HEADER_HEIGHT));
-    let pct_r = header.right() - scroll_w;
-    let url_r = pct_r - col_w;
-    let label_r = url_r - col_w;
+    let comparing = shell.compare.comparison().is_some();
+    let (names, columns) = columns(comparing);
+    let numbers: f32 = columns.iter().map(|c| c.width).sum();
+    // The names take the room the numbers leave; the tree scrolls sideways when that isn't enough.
+    let names = names.max(rect.width() - scroll_w - numbers);
+    let width = names + numbers;
+    // Two lines of heading need some more height.
+    let header = Rect::from_min_size(rect.min, vec2(rect.width(), if comparing { 34.0 } else { Theme::HEADER_HEIGHT }));
     header_background(ui.painter(), header);
-    header_cell(ui.painter(), Rect::from_x_y_ranges(label_r..=url_r, header.y_range()), &tr("URLs"), true, false, false);
-    header_cell(ui.painter(), Rect::from_x_y_ranges(url_r..=pct_r, header.y_range()), &tr("% of Total"), true, false, false);
     let body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
     child.spacing_mut().item_spacing = vec2(0.0, 0.0);
     child.spacing_mut().scroll.bar_width = 10.0;
-    egui::ScrollArea::vertical().id_salt("overview_tree").auto_shrink([false, false]).show(&mut child, |ui| {
+    let scrolled = egui::ScrollArea::new([comparing, true]).id_salt("overview_tree").auto_shrink([false, false]).show(&mut child, |ui| {
         for row in rows {
-            let (r, resp) = ui.allocate_exact_size(vec2(body.width() - scroll_w, rh), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(width, rh), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TreeItem, true, &row.label));
             if let Some(g) = &row.group {
                 let open = !collapsed.contains(g);
                 ui.ctx().accesskit_node_builder(resp.id, |n| n.set_expanded(open));
             }
             // A tab's heading row isn't highlighted: its "All" row stands for it.
-            let selected = row.group.is_none() && row.target.is_some() && row.target == shell.overview_selected;
+            let selected = row.selected;
             if selected && scroll_to {
-                resp.scroll_to_me(Some(egui::Align::Center));
+                // Up or down only: sideways the names would go out of view.
+                ui.scroll_to_rect(Rect::from_x_y_ranges(ui.clip_rect().x_range(), r.y_range()), Some(egui::Align::Center));
             }
             let p = ui.painter();
             let fill = if selected {
@@ -304,25 +369,54 @@ fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<St
                     *toggle = Some(g.clone());
                 }
             }
-            p.with_clip_rect(r.with_max_x(label_r - 4.0)).text(pos2(label_x, r.center().y), Align2::LEFT_CENTER, &row.label, Theme::font(Theme::FONT), color);
-            if let Some(n) = row.urls {
-                p.text(pos2(url_r - Theme::CELL_PAD, r.center().y), Align2::RIGHT_CENTER, n.to_string(), Theme::font(Theme::FONT), color);
-            }
-            if let Some(pc) = row.percent {
-                p.text(pos2(pct_r - Theme::CELL_PAD, r.center().y), Align2::RIGHT_CENTER, percent(pc), Theme::font(Theme::FONT), color);
+            p.with_clip_rect(r.with_max_x(r.left() + names - 4.0).intersect(p.clip_rect())).text(
+                pos2(label_x, r.center().y),
+                Align2::LEFT_CENTER,
+                &row.label,
+                Theme::font(Theme::FONT),
+                color,
+            );
+            let clicked = resp.clicked().then(|| resp.interact_pointer_pos()).flatten();
+            let mut shown = Shown::Current;
+            let mut left = r.left() + names;
+            for (i, c) in columns.iter().enumerate() {
+                let right = left + c.width;
+                if let Some(text) = row.cells.get(i) {
+                    p.text(pos2(right - Theme::CELL_PAD, r.center().y), Align2::RIGHT_CENTER, text, Theme::font(Theme::FONT), color);
+                }
+                if clicked.is_some_and(|at| (left..right).contains(&at.x)) {
+                    shown = c.shown;
+                }
+                left = right;
             }
             if row.group.is_some() && resp.double_clicked() {
                 if let Some(g) = &row.group {
                     *toggle = Some(g.clone());
                 }
             } else if resp.clicked()
-                && let Some((tab, f)) = row.target
+                && let Some(target) = row.target
             {
-                shell.overview_selected = Some((tab, f));
-                shell.select(tab, f);
+                match target {
+                    Target::Filter(tab, f) => {
+                        shell.overview_selected = Some((tab, f));
+                        shell.select(tab, f);
+                    }
+                    Target::Line(line) => crate::compare::show(shell, line, shown),
+                }
             }
         }
     });
+    // The headings follow the numbers sideways.
+    let headings = ui.painter().with_clip_rect(header.with_max_x(header.right() - scroll_w).intersect(ui.clip_rect()));
+    let mut left = header.left() + names - scrolled.state.clamped_offset().x;
+    for (i, c) in columns.iter().enumerate() {
+        let cell = Rect::from_x_y_ranges(left..=left + c.width, header.y_range());
+        header_cell(&headings, cell, &c.heading, true, false, false);
+        if let Some(hint) = c.hint {
+            ui.interact(cell.intersect(header), ui.scope_id().with(("overview_heading", i)), Sense::hover()).on_hover_text(tr(hint));
+        }
+        left = cell.right();
+    }
     ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Theme::c().border_faint), egui::StrokeKind::Inside);
 }
 
@@ -573,8 +667,8 @@ mod tests {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let rows = [
-            TreeRow { depth: 0, label: "Crawl Data".into(), urls: None, percent: None, group: Some("data".into()), target: None },
-            TreeRow { depth: 1, label: "Titles".into(), urls: Some(3), percent: None, group: None, target: None },
+            TreeRow { depth: 0, label: "Crawl Data".into(), cells: Vec::new(), group: Some("data".into()), target: None, selected: false },
+            TreeRow { depth: 1, label: "Titles".into(), cells: vec!["3".into()], group: None, target: None, selected: false },
         ];
         let collapsed = HashSet::from(["data".to_string()]);
         let mut shell = crate::Shell::default();

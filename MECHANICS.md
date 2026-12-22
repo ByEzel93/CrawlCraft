@@ -2246,8 +2246,19 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
 - Ignoring non-indexable pages keeps only those indexable in both crawls (jar).
 - `crawlcraft-cli compare` writes `comparison_overview`, `comparison_urls` (every move) and `change_detection`, the last
   with no rows when nothing was looked for (ours).
-- Not in ours yet (#527): the window's Compare mode, a content area of its own for the content check, and the
-  comparison as a crawl of the library.
+- A filter that waits for Crawl Analysis in either crawl has no numbers (ours).
+- Mode › Compare: the top bar picks the two crawls from the library, one at a time or both at once (jar); of two the
+  later saved is the current one (ours). Exchange only swaps the picks, and Compare then runs (jar). It runs beside the
+  window (ours).
+- The overview has the columns above, and a click on a number lists its URLs. The list beside a tab's filters does the
+  same: Current, Previous, Added, New, Removed, Missing. Current, Added and New show the page as the current crawl has
+  it, the other three as the previous one has it, with "Showing" under the table (jar).
+- Nothing of the two crawls can be changed there, their settings included (jar). Exports write what is shown, so those
+  of the menus are of the crawl shown; the original asks for which (ours).
+- Leaving the mode, or opening or starting a crawl, brings the window's own settings back. An agent of the MCP server
+  meanwhile has the window's own, empty session, not the two crawls (ours).
+- Not in ours yet (#527): change detection and URL mapping in the window, the lower tabs for either crawl, the site
+  structure of both, a content area of its own for the content check, and the comparison as a crawl of the library.
 
 ## MCP server in the window
 

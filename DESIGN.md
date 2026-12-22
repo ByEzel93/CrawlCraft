@@ -77,3 +77,10 @@ In list mode the address field and scope drop-down give way to Upload (93 pt, #2
 drop-down triangle) at x 431.5 and Export (102 pt, #3b3b3b while disabled, up-arrow glyph) 10.5 pt after it. Start
 follows 36 pt later and is 95.5 pt wide; Clear, the progress box and the product name are as in spider mode. The
 status bar reads "List Mode: Idle".
+
+## Compare mode bar
+
+From the address field's place: "Current:" (14 pt) and a 210 pt button, 20 pt, "Previous:" and its button, 20 pt, the
+green Compare button, the exchange button (36 pt), 20 pt and the settings button. A button reads "Select Crawl", or
+when the picked crawl was saved with its name under it. The overview's columns are 70 pt (URLs and the four kinds) and
+86 pt (Change, Change %) after names of at least 270 pt; it scrolls sideways when they don't fit. Its heading is 34 pt.

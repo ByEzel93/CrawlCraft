@@ -1508,6 +1508,8 @@ pub enum Glyph {
     Save,
     Up,
     Down,
+    /// Two arrows, one each way.
+    Exchange,
 }
 
 pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
@@ -1526,6 +1528,14 @@ pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
             p.rect_stroke(Rect::from_min_max(pos2(l + 2.5, b - 5.0), pos2(r - 2.5, b)), 0.0, s, StrokeKind::Middle);
         }
         Glyph::Up => triangle_up(p, c, 5.0, color),
+        Glyph::Exchange => {
+            for way in [1.0, -1.0] {
+                let (y, tip) = (c.y - 3.5 * way, c.x + 7.0 * way);
+                p.line_segment([pos2(c.x - 7.0 * way, y), pos2(tip, y)], s);
+                p.line_segment([pos2(tip - 3.5 * way, y - 3.0), pos2(tip, y)], s);
+                p.line_segment([pos2(tip - 3.5 * way, y + 3.0), pos2(tip, y)], s);
+            }
+        }
         Glyph::Down => triangle_down(p, c, 5.0, color),
         Glyph::Plus | Glyph::Minus => {
             p.rect_stroke(Rect::from_center_size(c, vec2(12.0, 12.0)), 1.5, s, StrokeKind::Middle);
@@ -1853,12 +1863,12 @@ pub fn header_cell(p: &egui::Painter, rect: Rect, label: &str, numeric: bool, so
     let clip = p.with_clip_rect(inner);
     // The arrow is on the side away from the text.
     let room = inner.width() - if arrow { 14.0 } else { 0.0 };
-    let label = elide(&clip, label.to_string(), room.max(0.0));
-    if numeric {
-        clip.text(pos2(inner.right(), inner.center().y), Align2::RIGHT_CENTER, label, font, color);
-    } else {
-        clip.text(pos2(inner.left(), inner.center().y), Align2::LEFT_CENTER, label, font, color);
-    }
+    // A heading of several lines says where they break.
+    let label = label.split('\n').map(|l| elide(&clip, l.to_string(), room.max(0.0))).collect::<Vec<_>>().join("\n");
+    let (x, side) = if numeric { (inner.right(), Align2::RIGHT_CENTER) } else { (inner.left(), Align2::LEFT_CENTER) };
+    let halign = side.x();
+    let text = clip.layout_job(egui::text::LayoutJob { halign, ..egui::text::LayoutJob::simple(label, font, color, f32::INFINITY) });
+    clip.galley(pos2(x, inner.center().y - text.size().y / 2.0), text, color);
     let x = rect.right() - 0.5;
     p.line_segment([pos2(x, rect.top() + 7.0), pos2(x, rect.bottom() - 7.0)], Stroke::new(1.0, Theme::c().border_faint));
 }

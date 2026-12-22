@@ -1347,12 +1347,11 @@ impl AnalysisOptions {
         if a.hash != 0 && a.hash == b.hash {
             return Some(Duplicate::Exact);
         }
-        let (x, y) = (&a.audit.minhash, &b.audit.minhash);
-        if !self.duplicates.near || x.len() != crate::html::MINHASH_LEN || y.len() != x.len() {
+        if !self.duplicates.near {
             return None;
         }
-        let same = x.iter().zip(y).filter(|(x, y)| x == y).count();
-        (same >= self.near_needs()).then(|| Duplicate::Near(same as f32 / x.len() as f32))
+        let same = crate::html::shared(&a.audit.minhash, &b.audit.minhash)?;
+        (same >= self.near_needs()).then(|| Duplicate::Near(same as f32 / crate::html::MINHASH_LEN as f32))
     }
 
     /// Whether `r` is left out of the duplicate counts of titles, descriptions, keywords, headings

@@ -14,6 +14,7 @@ pub mod clusters;
 pub mod commands;
 mod comparing;
 mod console;
+pub mod crawl_comparison;
 pub mod crawl_overview;
 pub mod download;
 pub mod export;

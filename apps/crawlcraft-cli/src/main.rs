@@ -4,16 +4,19 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use crawlcraft_core::changes::{Check, CompareOptions};
+use crawlcraft_core::config::UrlRewrite;
 use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, SearchMode, search_pattern};
 use crawlcraft_core::pagespeed::Strategy;
 use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
 use crawlcraft_core::spelling::{is_tag, normal_tag};
 use crawlcraft_core::{FilterId, Scope, TabId};
 use crawlcraft_engine::bulk::Bulk;
+use crawlcraft_engine::crawl_comparison::Comparison;
 use crawlcraft_engine::multi::{BULK, MultiExport, REPORT, TAB};
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::sheet::Format;
-use crawlcraft_engine::{COMMANDS, Command, Session, issues, spelling};
+use crawlcraft_engine::{COMMANDS, Command, Session, issues, library, spelling};
 
 #[derive(Parser)]
 #[command(name = "crawlcraft-cli", version, about = "Crawl a website and export what CrawlCraft finds")]
@@ -33,6 +36,10 @@ enum Google {
 enum Cmd {
     /// Crawl a site and write one CSV per supported tab into a folder.
     Crawl(Box<CrawlArgs>),
+    /// Compare two saved crawls of a site: which URLs came into each filter or left it, and what
+    /// changed on the pages. Writes `comparison_overview`, `comparison_urls` and
+    /// `change_detection` (empty without `--detect`).
+    Compare(CompareArgs),
     /// List the command ids the app registers.
     Commands,
     /// List the languages spelling can be checked in, or download one's dictionary.
@@ -67,6 +74,60 @@ struct McpArgs {
     /// Longest tool reply, in bytes; a longer one is refused with a hint to ask for less.
     #[arg(long, default_value_t = 100_000)]
     max_response_bytes: usize,
+}
+
+#[derive(clap::Args)]
+struct CompareArgs {
+    /// The two crawls: `.crawlcraft` files, or ids of crawls in the library. The one that started
+    /// later is the current one.
+    #[arg(num_args = 2, required_unless_present = "project", conflicts_with = "project")]
+    crawls: Vec<String>,
+    /// Compare the two crawls of this library project that were saved last.
+    #[arg(long, value_name = "NAME")]
+    project: Option<String>,
+    /// The first crawl is the current one, whenever it started (a staging site against the live one).
+    #[arg(long, conflicts_with = "project")]
+    in_order: bool,
+    /// The crawl library's folder, when it isn't the usual one.
+    #[arg(long, value_name = "FOLDER")]
+    library: Option<PathBuf>,
+    /// Folder for the tables (created if missing).
+    #[arg(long, default_value = "crawlcraft-comparison")]
+    output: PathBuf,
+    /// The tables' format: csv or xlsx.
+    #[arg(long, value_parser = table_format, default_value = "csv")]
+    format: Format,
+    /// Look for changes on the pages both crawls have, in these (comma-separated), or `all`:
+    /// indexability, page-titles, meta-description, h1, word-count, crawl-depth, inlinks,
+    /// unique-inlinks, internal-outlinks, unique-internal-outlinks, external-outlinks,
+    /// unique-external-outlinks, structured-data-unique-types, content.
+    #[arg(long, value_name = "CHECKS", value_delimiter = ',', value_parser = checks)]
+    detect: Vec<Checks>,
+    /// Look for changes only on pages that are indexable in both crawls.
+    #[arg(long, requires = "detect")]
+    ignore_non_indexable: bool,
+    /// How much of the text must be different for the content to have changed, in percent.
+    #[arg(long, value_name = "PERCENT", default_value_t = 10, value_parser = clap::value_parser!(u8).range(0..=100))]
+    content_change: u8,
+    /// Rewrite the previous crawl's URLs before looking for them in the current one (repeatable, in
+    /// order): a regex, a space and what replaces it, such as `"https://staging\. https://www."`.
+    #[arg(long = "map", value_name = "REGEX REPLACEMENT", value_parser = mapping)]
+    maps: Vec<(String, String)>,
+}
+
+/// One check, or all of them.
+type Checks = &'static [Check];
+
+fn checks(id: &str) -> Result<Checks, String> {
+    if id == "all" {
+        return Ok(&Check::ALL);
+    }
+    Check::ALL.iter().find(|c| c.id() == id).map(std::slice::from_ref).ok_or_else(|| format!("choose all, {}", Check::ALL.map(Check::id).join(", ")))
+}
+
+fn mapping(text: &str) -> Result<(String, String), String> {
+    let (regex, with) = text.split_once(' ').ok_or("write a regex, a space and its replacement")?;
+    Ok((regex.into(), with.into()))
 }
 
 #[derive(clap::Args)]
@@ -271,6 +332,7 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Cmd::Compare(a) => ended(compare(a)),
         Cmd::Languages(a) => ended(languages(&a)),
         Cmd::Task { file } => match scheduled(&file) {
             Ok(true) => ExitCode::SUCCESS,
@@ -509,6 +571,48 @@ fn certificates(a: &CertificateArgs) -> Result<(), String> {
     if let (Some(path), Some(c)) = (&a.save, shown.authority()) {
         std::fs::write(path, crawlcraft_engine::certs::pem(std::slice::from_ref(c))).map_err(|e| format!("{}: {e}", path.display()))?;
         println!("Saved {} to {}", c.subject, path.display());
+    }
+    Ok(())
+}
+
+fn compare(a: CompareArgs) -> Result<(), String> {
+    let library = || a.library.clone().or_else(library::default_folder).ok_or("There is no folder for the crawl library");
+    let file = |crawl: &String| -> Result<PathBuf, String> {
+        let path = PathBuf::from(crawl);
+        if path.is_file() {
+            return Ok(path);
+        }
+        // Only a plain name can be an id: anything else would be a path out of the library.
+        let saved = if path.components().count() == 1 { library::file(&library()?, crawl) } else { path };
+        if saved.is_file() { Ok(saved) } else { Err(format!("{crawl} is neither a saved crawl nor one in the library")) }
+    };
+    let [one, other] = match (&a.project, a.crawls.as_slice()) {
+        (Some(project), _) => library::latest_two(&library()?, project)?,
+        (None, [one, other]) => [file(one)?, file(other)?],
+        _ => return Err("Name two crawls to compare".into()),
+    };
+    let options = CompareOptions {
+        checks: a.detect.iter().copied().flatten().copied().collect(),
+        ignore_non_indexable: a.ignore_non_indexable,
+        content_change: a.content_change,
+        mapping: UrlRewrite { replace: a.maps.clone(), ..UrlRewrite::default() },
+    };
+    let c = if a.in_order { Comparison::in_order(&one, &other, options)? } else { Comparison::open(&one, &other, options)? };
+    for (name, side) in [("Current", &c.current), ("Previous", &c.previous)] {
+        let started = side.started.as_deref().unwrap_or("at an unknown time");
+        eprintln!("{name}: {} started {started}, {} URLs", side.start.as_deref().unwrap_or("a list"), side.records.len());
+    }
+    if c.merged > 0 {
+        eprintln!("{} URLs of the previous crawl were left out: the mapping gave them the URL of another one", c.merged);
+    }
+    for check in c.unknown() {
+        eprintln!("{} can't be compared: one of the crawls didn't store it", check.label());
+    }
+    if !c.options.checks.is_empty() {
+        eprintln!("Looked for changes on {} pages, found {}", c.looked_at, c.changed.len());
+    }
+    for path in c.write(&a.output, a.format)? {
+        println!("{}", path.display());
     }
     Ok(())
 }

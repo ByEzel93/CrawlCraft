@@ -320,12 +320,20 @@ pub struct AmpMarkup {
 /// Values in a near-duplicate signature.
 pub const MINHASH_LEN: usize = 64;
 
+/// Fewer words than this have no signature.
+pub const SIGNED_WORDS: usize = 5;
+
+/// How many values two signatures share, when both pages have one.
+pub fn shared(x: &[u32], y: &[u32]) -> Option<usize> {
+    (x.len() == MINHASH_LEN && y.len() == MINHASH_LEN).then(|| x.iter().zip(y).filter(|(x, y)| x == y).count())
+}
+
 fn minhash(words: &[&str]) -> Vec<u32> {
-    if words.len() < 5 {
+    if words.len() < SIGNED_WORDS {
         return Vec::new();
     }
     let mut sig = vec![u32::MAX; MINHASH_LEN];
-    for w in words.windows(5) {
+    for w in words.windows(SIGNED_WORDS) {
         let base = fnv1a(w.join(" ").to_lowercase().as_bytes());
         for (k, slot) in sig.iter_mut().enumerate() {
             // One cheap hash per slot: mix the shingle hash with the slot number.

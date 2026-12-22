@@ -3896,3 +3896,113 @@ fn a_headless_run_pauses_on_request_and_is_resumed_with_its_task() {
     assert_eq!(schedule::resume_headless(&folder, &id).outcome, Outcome::Error, "a finished crawl isn't resumed");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_comparison_sorts_urls_by_how_they_moved_and_finds_what_changed() {
+    use crawlcraft_core::changes::{Check, CompareOptions};
+    use crawlcraft_core::config::UrlRewrite;
+    use crawlcraft_core::{FilterId, TabId};
+    use crawlcraft_engine::crawl_comparison::{Comparison, Move, Side};
+    /// `body` is the words of a page; without a title when `title` is empty.
+    fn page(title: &str, head: &str, body: &str) -> String {
+        let title = if title.is_empty() { String::new() } else { format!("<title>{title}</title>") };
+        format!("<html><head>{title}{head}</head><body>{body}</body></html>")
+    }
+    const HIDDEN: &str = r#"<meta name="robots" content="noindex">"#;
+    const TEXT: &str = "one two three four five six seven eight nine ten eleven twelve";
+    let old = serve_with(|path| match path {
+        "/" => page("Home", "", r#"<a href="/fixed">1</a><a href="/broken">2</a><a href="/gone">3</a><a href="/hidden">4</a>"#),
+        "/fixed" => page("", "", TEXT),
+        "/broken" => page("Fine", "", TEXT),
+        "/gone" => page("", "", ""),
+        "/hidden" => page("Before", HIDDEN, ""),
+        _ => String::new(),
+    });
+    let new = serve_with(|path| match path {
+        "/" => page("Home", "", r#"<a href="/fixed">1</a><a href="/broken">2</a><a href="/fresh">3</a><a href="/hidden">4</a>"#),
+        "/fixed" => page("Titled", "", TEXT),
+        "/broken" => page("", "", "nothing of what was written on this page before is left in it now"),
+        "/fresh" => page("", "", ""),
+        "/hidden" => page("After", HIDDEN, ""),
+        _ => String::new(),
+    });
+    let crawl = |base: &str| {
+        let mut s = Session::default();
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        Side::of(&mut s)
+    };
+    let mapping = UrlRewrite { replace: vec![(old.clone(), new.clone())], ..UrlRewrite::default() };
+    let options = CompareOptions { checks: Check::ALL.into(), mapping, ..CompareOptions::default() };
+    let c = Comparison::new(crawl(&new), crawl(&old), options.clone()).expect("compare");
+    let line = c.lines.iter().find(|l| (l.tab, l.current) == (TabId::PageTitles, Some(FilterId::Missing))).expect("the filter");
+    let mut moved: Vec<(Move, &str)> = c.moved(line).into_iter().map(|(how, r)| (how, r.address.rsplit('/').next().unwrap_or(""))).collect();
+    moved.sort_by_key(|(how, _)| Move::ALL.iter().position(|m| m == how));
+    assert_eq!(moved, [(Move::Added, "broken"), (Move::New, "fresh"), (Move::Removed, "fixed"), (Move::Missing, "gone")]);
+    for l in &c.lines {
+        let [added, fresh, removed, missing] = l.moves;
+        assert_eq!(l.now + removed + missing, l.before + added + fresh, "{} {} adds up: {l:?}", l.tab.title(), l.label);
+    }
+    let changed = |c: &Comparison, check: Check| -> Vec<String> {
+        let mut v: Vec<String> = c.changed.iter().filter(|x| x.check == check).map(|x| c.current.records[x.current].address.replace(&new, "")).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(changed(&c, Check::PageTitles), ["/broken", "/fixed", "/hidden"]);
+    assert_eq!(changed(&c, Check::Content), ["/broken"], "the same words are no change");
+    assert!(changed(&c, Check::CrawlDepth).is_empty());
+
+    let c = Comparison::new(crawl(&new), crawl(&old), CompareOptions { ignore_non_indexable: true, ..options.clone() }).expect("compare");
+    assert_eq!(changed(&c, Check::PageTitles), ["/broken", "/fixed"], "a page kept out of search engines doesn't count");
+
+    let c = Comparison::new(crawl(&new), crawl(&old), CompareOptions { mapping: UrlRewrite::default(), ..options.clone() }).expect("compare");
+    assert_eq!((c.looked_at, c.changed.len()), (0, 0), "without the mapping no page is in both");
+    assert!(c.lines.iter().all(|l| l.moves[0] == 0 && l.moves[2] == 0), "so every URL is new or missing");
+
+    // Every page of the old site becomes the new home page: one is it, the others are left out.
+    let mapping = UrlRewrite { replace: vec![(".+".into(), format!("{new}/"))], ..UrlRewrite::default() };
+    let c = Comparison::new(crawl(&new), crawl(&old), CompareOptions { mapping, ..options.clone() }).expect("compare");
+    assert!(c.merged > 0 && c.merged + 1 == c.previous.records.len(), "{} left out", c.merged);
+    assert_eq!(c.looked_at, 1);
+
+    let mapping = UrlRewrite { replace: vec![("(".into(), String::new())], ..UrlRewrite::default() };
+    assert!(Comparison::new(crawl(&new), crawl(&old), CompareOptions { mapping, ..options }).is_err(), "a broken regex is refused");
+}
+
+#[test]
+fn a_comparison_of_a_project_takes_its_two_latest_crawls_and_the_later_one_is_current() {
+    use crawlcraft_core::changes::CompareOptions;
+    use crawlcraft_engine::crawl_comparison::Comparison;
+    use crawlcraft_engine::library;
+    let base = serve();
+    let dir = std::env::temp_dir().join(format!("crawlcraft-compare-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let save = |id: &str, started: &str| {
+        let mut s = Session::default();
+        s.dispatch(Command::StartList(format!("{base}/{id}\n"))).expect("start");
+        s.wait(|_| {});
+        s.save_to_library(&dir, id, false).expect("save");
+        // When it started, written into the file as an earlier run would have.
+        let file = library::file(&dir, id);
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(std::fs::File::open(&file).expect("open")), &mut text).expect("read");
+        let mut saved: serde_json::Value = serde_json::from_str(&text).expect("json");
+        saved["started_at"] = started.into();
+        let mut gz = flate2::write::GzEncoder::new(std::fs::File::create(&file).expect("create"), flate2::Compression::fast());
+        gz.write_all(saved.to_string().as_bytes()).expect("write");
+        gz.finish().expect("finish");
+    };
+    save("early", "2026-01-01 10:00:00");
+    library::new_project(&dir, "Shop", &["early".into()]).expect("project");
+    assert!(library::latest_two(&dir, "Shop").is_err(), "one crawl has nothing to be compared with");
+    save("late", "2026-02-01 10:00:00");
+    save("elsewhere", "2026-03-01 10:00:00");
+    library::move_crawls(&dir, &["late".into()], Some("Shop")).expect("move");
+    let [a, b] = library::latest_two(&dir, "Shop").expect("two");
+    for (one, other) in [(&a, &b), (&b, &a)] {
+        let c = Comparison::open(one, other, CompareOptions::default()).expect("compare");
+        assert!(c.current.records[0].address.ends_with("/late") && c.previous.records[0].address.ends_with("/early"));
+    }
+    assert!(Comparison::open(&a, &a, CompareOptions::default()).is_err(), "a crawl isn't compared with itself");
+    let _ = std::fs::remove_dir_all(&dir);
+}

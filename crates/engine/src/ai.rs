@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use crawlcraft_core::ai::{Answer, Connection, Kind, Prompt, Provider};
-use crawlcraft_core::config::ContentArea;
+use crawlcraft_core::ai::{Answer, Connection, Kind, ONLY_TEXT, Prompt, Provider};
+use crawlcraft_core::config::{ChatGptAccess, ContentArea};
 use crawlcraft_core::json::Field;
 use crawlcraft_core::{CrawlConfig, PageRecord, image_size, segments};
 use serde_json::{Value, json};
 
+use crate::chatgpt;
 use crate::commands::Command;
 use crate::fetch::{self, Fetched};
 use crate::requests::{self, Api, Progress, Queue, google_error};
@@ -29,7 +30,7 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(300);
 const FASTEST: u32 = 4000;
 const NO_PICTURE: &str = "The answer holds no image";
 const NO_SOUND: &str = "The answer holds no sound";
-const CUT_OFF: &str = "The answer was cut off at the most tokens allowed";
+pub(crate) const CUT_OFF: &str = "The answer was cut off at the most tokens allowed";
 
 /// A page and the name of the prompt to run on it.
 pub(crate) type Job = (String, String);
@@ -90,6 +91,9 @@ pub fn key(config: &CrawlConfig, p: Provider) -> Option<String> {
 
 /// Why `p` can't be asked; none when it can.
 pub fn not_ready(config: &CrawlConfig, p: Provider) -> Option<String> {
+    if config.ai.on_plan(p) {
+        return chatgpt::not_ready(config);
+    }
     let elsewhere = !config.ai.of(p).server.trim().is_empty();
     let needs_key = p.key_variable().is_some() && !elsewhere && config.ai.of(p).headers.is_empty();
     (needs_key && key(config, p).is_none()).then(|| format!("No API key is set: {}", p.label()))
@@ -123,6 +127,8 @@ struct Asker {
     agent: Result<fetch::Client, String>,
     provider: Provider,
     key: Option<String>,
+    /// The ChatGPT account whose plan answers instead of the key.
+    plan: Option<ChatGptAccess>,
     not_ready: Option<String>,
     settings: Connection,
     prompts: Vec<Prompt>,
@@ -146,6 +152,7 @@ impl Asker {
             agent: fetch::agent(&own),
             provider,
             key: key(config, provider),
+            plan: config.ai.on_plan(provider).then(|| config.apis.chatgpt.clone()),
             not_ready: not_ready(config, provider),
             pace: AtomicU32::new(settings.per_minute),
             settings,
@@ -195,7 +202,7 @@ impl Asker {
         }
     }
 
-    /// Where a prompt goes, and the request's body. The prompt's extra parameters go in at the place the third value
+    /// Where a prompt goes, and the request's body; a plan has one place for all. The prompt's extra parameters go in at the place the third value
     /// points to.
     fn request(&self, p: &Prompt, message: &str, picture: Option<&Picture>) -> (String, Value) {
         let model = p.model.trim();
@@ -210,6 +217,10 @@ impl Asker {
             None => message.into(),
         };
         let (url, mut body, extras) = match (self.provider, p.kind) {
+            _ if self.plan.is_some() => {
+                let shown = picture.map(|x| (x.media_type, x.base64.as_str()));
+                (String::new(), chatgpt::request(self.settings.plan_model.trim(), system, message, shown), "")
+            }
             (Provider::OpenAi, Kind::Embeddings) => {
                 (self.url("v1/embeddings", &paths.embeddings), json!({"model": model, "input": message, "encoding_format": "float"}), "")
             }
@@ -304,11 +315,20 @@ impl Asker {
     }
 
     fn run(&self, p: &Prompt, message: &str, picture: Option<&Picture>) -> Verdict {
+        if self.plan.is_some() && p.kind != Kind::Text {
+            return Verdict::Failed(ONLY_TEXT.into());
+        }
         let (url, body) = self.request(p, message, picture);
         let agent = match &self.agent {
             Ok(agent) => agent,
             Err(why) => return Verdict::Halt(why.clone()),
         };
+        if let Some(plan) = &self.plan {
+            return match chatgpt::ask(agent, plan, "v1/responses", Some(&body)) {
+                Ok(f) => chatgpt::verdict(&f, pause(&f, &Value::Null)),
+                Err(trouble) => trouble.verdict(),
+            };
+        }
         match fetch::post(agent, &url, MAX_ANSWER, &self.headers(), &body.to_string()) {
             Ok(f) => {
                 self.learn_pace(&f);
@@ -581,6 +601,9 @@ pub(crate) fn join_crawl(shared: &Arc<Mutex<Shared>>, config: &CrawlConfig) {
 
 /// The names of the models a provider offers. Blocks until it answers.
 pub fn models(config: &CrawlConfig, p: Provider) -> Result<Vec<String>, String> {
+    if config.ai.on_plan(p) {
+        return Ok(chatgpt::models(config)?.into_iter().map(|m| m.id).collect());
+    }
     let asker = Asker::new(config, p);
     asker.ready()?;
     asker.models()

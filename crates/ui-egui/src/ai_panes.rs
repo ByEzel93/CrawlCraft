@@ -19,7 +19,7 @@ use crate::custom_window::combo;
 use crate::i18n::{problem, tr, tr_args};
 use crate::library::Shelf;
 use crate::page_icons::Icon;
-use crate::pages_dialog::{NamedList, Note, add_button, detail, empty, field, note, number, switch};
+use crate::pages_dialog::{NamedList, Note, add_button, choice, detail, empty, fact, field, note, number, switch};
 use crate::row_list::{self, RowList};
 use crate::theme::Theme;
 use crate::widgets::{Glyph, icon_button, row_icon};
@@ -38,6 +38,7 @@ pub struct State {
     /// The prompt whose settings are under the list, by its position among the provider's.
     open: Option<usize>,
     connecting: BTreeMap<Provider, Connecting>,
+    chatgpt: crate::chatgpt_account::State,
     url: String,
     /// The prompt being tried, by its position, and how that went.
     trying: Option<(usize, Receiver<Result<Trial, String>>)>,
@@ -130,8 +131,28 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
     }
 }
 
+/// Whether OpenAI answers for a key or with the person's ChatGPT plan.
+fn way_in(ui: &mut Ui, c: &mut CrawlConfig) {
+    section(ui, "Connect With", None, |ui| {
+        let plan = c.ai.openai.use_plan;
+        if choice(ui, !plan, &tr("API Key"), &tr("Runs every type of prompt, also in scheduled crawls. OpenAI bills what you use.")).clicked() {
+            c.ai.openai.use_plan = false;
+        }
+        let help = "Sign in with your ChatGPT account; no key is needed. Runs prompts of the type Text, not in scheduled crawls or the command line.";
+        if choice(ui, plan, &tr("ChatGPT Plan"), &tr(help)).clicked() {
+            c.ai.openai.use_plan = true;
+        }
+    });
+}
+
 fn account(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
+    if p == Provider::OpenAi {
+        way_in(ui, c);
+    }
     let about = match p {
+        _ if c.ai.on_plan(p) => tr(
+            "Runs your prompts on the internal pages, PDFs and images they are for as they're crawled. The content they name is sent to OpenAI and counts towards your plan's limits.",
+        ),
         Provider::Ollama => tr("Runs your prompts on the internal pages, PDFs and images they are for as they're crawled, on your own computer."),
         _ => tr_args(
             "Runs your prompts on the internal pages, PDFs and images they are for as they're crawled. The content they name is sent to {0}, which may charge for it.",
@@ -139,7 +160,13 @@ fn account(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
         ),
     };
     section_about(ui, "", &about, |ui| {
-        if let Some(variable) = p.key_variable() {
+        if c.ai.on_plan(p) {
+            crate::chatgpt_account::show(ui, &mut st.chatgpt, c);
+            // Signing in connects; until then there is nothing to switch on.
+            if c.apis.chatgpt.account.is_none() {
+                return;
+            }
+        } else if let Some(variable) = p.key_variable() {
             crate::api_account::key(ui, &mut c.apis.ai_keys.entry(p).or_default().0, p.label(), p.sign_up(), variable);
         } else if ui.link(tr("Get Ollama")).clicked() {
             crate::widgets::open_in_browser(ui.ctx(), &[p.sign_up()]);
@@ -201,7 +228,7 @@ fn list(ui: &mut Ui, st: &mut State, c: &CrawlConfig, p: Provider, own: &mut Vec
             ui,
             own,
             open,
-            |painter, r, x| detail(painter, r, &format!("{} · {} · {}", tr(x.kind.label()), x.model, tr(x.content.label()))),
+            |painter, r, x| detail(painter, r, &format!("{} · {} · {}", tr(x.kind.label()), c.ai.model_of(x), tr(x.content.label()))),
             |ui, own| {
                 let new = add_button(ui, own.len() < max, own.is_empty());
                 library.button(ui, PRESETS, &tr("Add a prompt the program comes with, or one you saved"));
@@ -229,10 +256,15 @@ fn editor(ui: &mut Ui, st: &mut State, c: &CrawlConfig, x: &mut Prompt, i: usize
             ui.add_enabled_ui(p.kinds().len() > 1, |ui| combo(ui, "kind", &mut kind, p.kinds(), Kind::label, Theme::FIELD));
         });
         x.set(p, kind);
-        field(ui, &tr("Model"), "", |ui| {
-            models_list(ui, st, c, x);
-            row_list::text(ui, &mut x.model, "Model", "");
-        });
+        if c.ai.on_plan(p) {
+            let model = c.ai.model_of(x);
+            fact(ui, &tr("Model"), if model.is_empty() { tr("Chosen under Account") } else { model.to_string() });
+        } else {
+            field(ui, &tr("Model"), "", |ui| {
+                models_list(ui, st, c, x);
+                row_list::text(ui, &mut x.model, "Model", "");
+            });
+        }
         let mut content = x.content;
         field(ui, &tr("Runs On"), &tr("The type of URLs to run the prompt on."), |ui| {
             combo(ui, "content", &mut content, &Content::ALL, Content::label, Theme::FIELD);
@@ -455,6 +487,7 @@ fn trial(ui: &mut Ui, st: &mut State, c: &CrawlConfig, x: &Prompt, i: usize) {
 }
 
 fn advanced(ui: &mut Ui, c: &mut CrawlConfig, p: Provider) {
+    let plan = c.ai.on_plan(p);
     let a = c.ai.of_mut(p);
     section_about(ui, "System Prompt", "Goes with every prompt that is answered in words", |ui| {
         let edit = ui.add(TextEdit::multiline(&mut a.system_prompt).desired_rows(3).desired_width(f32::INFINITY).lock_focus(false));
@@ -471,7 +504,11 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig, p: Provider) {
             typed(ui, "Write Instead", "", &mut a.missing_text, "");
         }
     });
-    section(ui, "Requests", None, |ui| pace(ui, a, p));
+    section(ui, "Requests", None, |ui| pace(ui, a, p, plan));
+    if plan {
+        // Its requests go to OpenAI alone, with the account's pass.
+        return;
+    }
     section_about(ui, "Server", "Another address that answers as the provider does. The API key is sent there.", |ui| server(ui, a, p));
     if p == Provider::OpenAi {
         let about = "Sent instead of the API key. Those with a key or password aren't saved with a profile or a crawl.";
@@ -479,10 +516,10 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig, p: Provider) {
     }
 }
 
-fn pace(ui: &mut Ui, a: &mut Connection, p: Provider) {
+fn pace(ui: &mut Ui, a: &mut Connection, p: Provider, plan: bool) {
     number(ui, &tr("Request Timeout (secs)"), &mut a.timeout_secs, 1..=3600);
     number(ui, &tr("Max Requests a Minute"), &mut a.per_minute, 1..=10_000);
-    if matches!(p, Provider::OpenAi | Provider::Anthropic) {
+    if matches!(p, Provider::OpenAi | Provider::Anthropic) && !plan {
         switch(ui, &mut a.auto_pace, &tr("Adjust the Pace on Its Own"), &tr("Goes as fast as the provider's answers say your account may."));
     }
     if p == Provider::Anthropic {

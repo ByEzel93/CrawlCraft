@@ -447,6 +447,47 @@ pub struct ApiAccess {
     /// The AI providers' keys.
     pub ai_keys: std::collections::BTreeMap<crate::ai::Provider, Secret>,
     pub google: GoogleAccess,
+    pub chatgpt: ChatGptAccess,
+}
+
+/// A pass to a service a person signed in to, and what a new one is asked for with.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pass {
+    pub renewal: Secret,
+    /// The pass in use, and when it ends.
+    pub access: Option<(Secret, std::time::Instant)>,
+}
+
+/// The connection to a person's ChatGPT account, whose plan answers prompts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatGptAccess {
+    pub account: Option<ChatGptAccount>,
+    /// Where OpenAI's services are, when not at OpenAI (the tests' own server).
+    pub endpoint: Option<String>,
+}
+
+/// A signed-in ChatGPT account.
+#[derive(Clone)]
+pub struct ChatGptAccount {
+    /// What this app is called for this account.
+    pub client_id: String,
+    pub email: String,
+    /// Shared by all copies of the settings: each renewal ends the permission before it.
+    pub pass: std::sync::Arc<std::sync::Mutex<Pass>>,
+}
+
+impl PartialEq for ChatGptAccount {
+    fn eq(&self, other: &ChatGptAccount) -> bool {
+        std::sync::Arc::ptr_eq(&self.pass, &other.pass)
+    }
+}
+
+impl Eq for ChatGptAccount {}
+
+impl std::fmt::Debug for ChatGptAccount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ChatGptAccount")
+    }
 }
 
 /// A service of Google's that a person signs in for.
@@ -1362,6 +1403,10 @@ mod tests {
         c.apis.ai_keys.insert(crate::ai::Provider::OpenAi, Secret("swordfish".into()));
         c.apis.google.client_secret = Secret("swordfish".into());
         c.apis.google.permissions.insert(GoogleService::Analytics, Secret("swordfish".into()));
+        let pass = Pass { renewal: Secret("swordfish".into()), access: Some((Secret("swordfish".into()), std::time::Instant::now())) };
+        assert!(!format!("{pass:?}").contains("swordfish"));
+        c.apis.chatgpt.account =
+            Some(ChatGptAccount { client_id: "app".into(), email: "swordfish".into(), pass: std::sync::Arc::new(std::sync::Mutex::new(pass)) });
         c.ai.openai.headers.push(("Authorization".into(), "Bearer swordfish".into()));
         c.http_headers =
             [("Authorization", "Bearer swordfish"), ("X-Api-Key", "swordfish"), ("Accept-Language", "tr")].map(|(k, v)| (k.into(), v.into())).into();

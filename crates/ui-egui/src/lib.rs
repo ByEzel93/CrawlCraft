@@ -9,6 +9,8 @@ pub mod ai_panes;
 pub mod api_account;
 pub mod api_pane;
 pub mod app_settings;
+mod browser_sign_in;
+mod chatgpt_account;
 pub mod cluster_chart;
 pub mod cluster_window;
 pub mod code_view;

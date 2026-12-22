@@ -11,7 +11,8 @@ use crawlcraft_core::url_inspection::{Inspection, most_specific, related};
 use crawlcraft_core::{CrawlConfig, Indexability, PageRecord, TabId};
 use serde_json::json;
 
-use crate::google::{self, Account, Trouble};
+use crate::google::{self, Account};
+use crate::oauth::Trouble;
 use crate::requests::{self, Api, Progress, Queue, Verdict};
 use crate::search_console::{SERVICE, not_ready, sites};
 use crate::session::{Session, Shared, lock};

@@ -586,6 +586,9 @@ fn by_id(id: &str) -> Option<Target> {
 pub struct Connection {
     /// Ask about every page as it's crawled.
     pub enabled: bool,
+    /// Answered with the person's ChatGPT plan instead of a key (OpenAI), by this model.
+    pub use_plan: bool,
+    pub plan_model: String,
     pub server: String,
     pub system_prompt: String,
     /// Send only a part of the page text and the HTML.
@@ -612,6 +615,8 @@ impl Default for Connection {
     fn default() -> Connection {
         Connection {
             enabled: false,
+            use_plan: false,
+            plan_model: String::new(),
             server: String::new(),
             system_prompt: String::new(),
             limit_content: false,
@@ -675,6 +680,16 @@ impl AiConfig {
             Provider::Anthropic => &mut self.anthropic,
             Provider::Ollama => &mut self.ollama,
         }
+    }
+
+    /// Whether the prompts of `p` are answered with the person's plan instead of a key.
+    pub fn on_plan(&self, p: Provider) -> bool {
+        p == Provider::OpenAi && self.openai.use_plan
+    }
+
+    /// The model that answers `x`: a plan has its own.
+    pub fn model_of<'a>(&'a self, x: &'a Prompt) -> &'a str {
+        if self.on_plan(x.provider) { self.openai.plan_model.trim() } else { x.model.trim() }
     }
 
     pub fn prompts_of(&self, p: Provider) -> impl Iterator<Item = &Prompt> {
@@ -769,6 +784,9 @@ pub fn system_presets(p: Provider) -> Vec<(&'static str, &'static str, Prompt)> 
 /// Most prompts in all: each is a column.
 pub const MAX_PROMPTS: usize = 100;
 
+/// Said of a prompt a ChatGPT plan can't answer.
+pub const ONLY_TEXT: &str = "A ChatGPT plan only runs prompts of the type Text; the others need an API key";
+
 /// What is wrong with the prompts, if anything: (its position, why).
 pub fn problem(c: &crate::CrawlConfig) -> Option<(usize, String)> {
     let list = &c.ai.prompts;
@@ -787,6 +805,8 @@ pub fn problem(c: &crate::CrawlConfig) -> Option<(usize, String)> {
             "Another prompt has this name".into()
         } else if !p.provider.kinds().contains(&p.kind) {
             "The provider has no such models".into()
+        } else if c.ai.on_plan(p.provider) && p.kind != Kind::Text {
+            ONLY_TEXT.into()
         } else if p.model.trim().is_empty() || p.model.contains(|c: char| c.is_whitespace() || matches!(c, '?' | '#' | '%')) {
             "Enter a model's name".into()
         } else if p.kind.instructed() && p.text.trim().is_empty() {

@@ -1684,6 +1684,23 @@ and how far it is, its errors (the last one on hover) and whether it is connecte
 that gave up says Stopped and why; Universal Analytics is left out, as Google switched it off; the
 pictures are our own, not the companies' logos.
 
+OpenAI's prompts can also run on the person's ChatGPT plan, for people without an API key (ours; the original has
+keys only). It uses OpenAI's "Sign in with ChatGPT" for open-source apps, as OpenAI documents it:
+
+- Continue with ChatGPT opens the browser. Signing in connects at once, with the first model the plan lists; one
+  chosen before stays while the plan has it. That model answers all of OpenAI's prompts, whatever model they name.
+- Only prompts of the type Text run on a plan, with images where they send them; the settings refuse the others.
+  A server, paths and headers of one's own don't count: the account's pass goes to OpenAI alone.
+- The sign-in is kept in memory until CrawlCraft quits and never written down, so scheduled crawls and the command
+  line can't use it. `chatgpt.json` in the settings folder holds only the names by which OpenAI knows this
+  installation and account, so signing in again registers no second app.
+- Whose account it is counts only when OpenAI signed it for this app and this sign-in. Sign Out ends the sign-in at
+  OpenAI too.
+- At the plan's limit the requests stop and say so. An answer that ends before OpenAI says it is complete is asked
+  for again.
+- Claude and Gemini plans are left out: Anthropic allows its sign-in in other apps only with its approval, and
+  Google forbids it.
+
 Keys are kept in memory only and sent in headers. They can come from `CRAWLCRAFT_OPENAI_KEY`,
 `CRAWLCRAFT_GEMINI_KEY` and `CRAWLCRAFT_ANTHROPIC_KEY`, but then go only to the provider's own server,
 so a profile that names another one doesn't get them.

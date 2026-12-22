@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+use crate::presets::Preset;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -200,35 +201,28 @@ pub fn file_path(name: &str) -> Option<PathBuf> {
 /// The folder snippets' files go in, inside the chosen one.
 pub const FOLDER: &str = "crawlcraft-snippets";
 
-/// Snippets to start from: name, kind, seconds to wait, code.
-pub const EXAMPLES: [(&str, SnippetKind, u16, &str); 6] = [
-    (
-        "Scroll to the End",
-        SnippetKind::Action,
-        6,
-        "// Loads what a page adds while it's scrolled.\nlet left = 10;\nconst timer = setInterval(() => {\n  window.scrollTo(0, document.documentElement.scrollHeight);\n  if (--left === 0) clearInterval(timer);\n}, 500);",
-    ),
-    (
-        "Open Closed Sections",
-        SnippetKind::Action,
-        2,
-        "// Opens accordions and menus, so their links are in the page.\nfor (const d of document.querySelectorAll('details:not([open])')) d.open = true;\nfor (const b of document.querySelectorAll('button[aria-expanded=\"false\"]')) b.click();",
-    ),
-    ("Links on the Page", SnippetKind::Extraction, 1, "return document.querySelectorAll('a[href]').length;"),
-    (
-        "Fonts Used",
-        SnippetKind::Extraction,
-        1,
-        "const fonts = new Set();\nfor (const el of document.querySelectorAll('body *')) {\n  if (el.innerText) fonts.add(getComputedStyle(el).fontFamily.split(',')[0].replace(/[\"']/g, ''));\n}\nreturn [...fonts].sort();",
-    ),
-    ("Data Layer", SnippetKind::Extraction, 1, "// The events a tag manager was given.\nreturn (window.dataLayer || []).map((e) => JSON.stringify(e));"),
-    (
-        "Save the Page's Text",
-        SnippetKind::Extraction,
-        1,
-        "// One text file a page, in the folder chosen for files.\nconst name = location.pathname.replace(/\\W+/g, '-') || 'home';\nreturn crawl.save(name + '.txt', document.body.innerText);",
-    ),
-];
+/// The snippets of the library the program comes with, with English names and comments.
+pub fn system_presets() -> Vec<Preset<Snippet>> {
+    let preset = |(name, comments, kind, wait_secs, code): (&str, &str, SnippetKind, u16, &str)| Preset {
+        name: name.into(),
+        comments: comments.into(),
+        item: Snippet { name: name.into(), kind, wait_secs, code: code.into(), ..Snippet::default() },
+    };
+    [
+        ("Scroll to the End", "Loads what a page adds while it is scrolled", SnippetKind::Action, 6, "let left = 10;\nconst timer = setInterval(() => {\n  window.scrollTo(0, document.documentElement.scrollHeight);\n  if (--left === 0) clearInterval(timer);\n}, 500);"),
+        ("Open Closed Sections", "Opens accordions and menus, so their links are in the page", SnippetKind::Action, 2, "for (const d of document.querySelectorAll('details:not([open])')) d.open = true;\nfor (const b of document.querySelectorAll('button[aria-expanded=\"false\"]')) b.click();"),
+        ("Agree to Cookies", "Presses the button of a cookie notice that covers the page", SnippetKind::Action, 2, "// Add the words your site's button starts with.\nconst agree = /^(i )?(accept|agree|allow|got it|ok|kabul|akzeptieren|accepter|aceptar|accetta)/i;\nfor (const box of document.querySelectorAll('[id*=\"cookie\" i], [class*=\"cookie\" i], [id*=\"consent\" i], [class*=\"consent\" i]')) {\n  const button = [box, ...box.querySelectorAll('button, [role=\"button\"]')].find((b) => b.matches('button, [role=\"button\"]') && agree.test(b.innerText.trim()));\n  if (button) {\n    button.click();\n    break;\n  }\n}"),
+        ("Point at the Menus", "For menus that add their links only when the pointer is over them", SnippetKind::Action, 2, "for (const el of document.querySelectorAll('header *, nav *')) {\n  for (const type of ['mouseenter', 'mouseover']) el.dispatchEvent(new MouseEvent(type, { bubbles: type === 'mouseover' }));\n}"),
+        ("Links on the Page", "How many links the rendered page has", SnippetKind::Extraction, 1, "return document.querySelectorAll('a[href]').length;"),
+        ("Most Used Words", "The 20 words of four letters or more the page uses most, with how often", SnippetKind::Extraction, 1, "const count = new Map();\nfor (const word of document.body.innerText.toLowerCase().match(/\\p{L}{4,}/gu) || []) count.set(word, (count.get(word) || 0) + 1);\nreturn [...count].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([word, n]) => word + ': ' + n);"),
+        ("Fonts Used", "The first font of every text on the page", SnippetKind::Extraction, 1, "const fonts = new Set();\nfor (const el of document.querySelectorAll('body *')) {\n  if (el.innerText) fonts.add(getComputedStyle(el).fontFamily.split(',')[0].replace(/[\"']/g, ''));\n}\nreturn [...fonts].sort();"),
+        ("Data Layer", "The events a tag manager was given", SnippetKind::Extraction, 1, "return (window.dataLayer || []).map((e) => JSON.stringify(e));"),
+        ("Save the Page's Text", "One text file for each page, in the folder chosen for files", SnippetKind::Extraction, 1, "const name = location.pathname.replace(/\\W+/g, '-').replace(/^-|-$/g, '') || 'home';\nreturn crawl.save(name + '.txt', document.body.innerText);"),
+        ("Save the Page's Images", "The page's images, in the folder chosen for files", SnippetKind::Extraction, 1, "const urls = [...document.images].map((i) => i.currentSrc || i.src).filter((u) => u.startsWith('http'));\nreturn crawl.download([...new Set(urls)]);"),
+    ]
+    .map(preset)
+    .to_vec()
+}
 
 #[cfg(test)]
 mod tests {

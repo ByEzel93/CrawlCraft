@@ -392,7 +392,8 @@ pub struct State {
     /// The URL to try a segment on, and whether it was in it.
     pub segment_url: String,
     pub segment_trial: crate::try_url::Trying<Result<bool, String>>,
-    /// The Custom JavaScript page: the URL to try a snippet on, and how that went.
+    /// The Custom JavaScript page: the library, the URL to try a snippet on, and how that went.
+    pub snippet_library: crate::library::Shelf<crawlcraft_core::snippets::Snippet>,
     pub snippet_url: String,
     pub snippet_trial: crate::try_url::Trying<crawlcraft_engine::snippets::Trial>,
     /// Custom Search's Bulk Add form, when open.

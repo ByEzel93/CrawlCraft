@@ -1743,9 +1743,7 @@ Folder for Files	Dosya Klasörü
 What snippets save goes in a folder named {0} there.	Kod parçalarının kaydettikleri oradaki {0} adlı klasöre gider.
 Snippets	Kod Parçaları
 Snippet	Kod Parçası
-No snippets yet. Add an empty one, or start from an example.	Henüz kod parçası yok. Boş bir tane ekleyin ya da bir örnekle başlayın.
 New Snippet	Yeni Kod Parçası
-Add an Example	Örnek Ekle
 Action	Eylem
 Content Types	İçerik Türleri
 An extraction's result is shown in the Custom JavaScript tab. An action changes the page before it's read.	Çıkarmanın sonucu Özel JavaScript sekmesinde görünür. Eylem, sayfayı okunmadan önce değiştirir.
@@ -4271,3 +4269,21 @@ This folder, adding to its files	Bu klasör, dosyalarına ekleyerek
 CSV only. Each crawl's rows go under the earlier ones', with the time it started in front. The columns must stay the same.	Yalnızca CSV. Her taramanın satırları öncekilerin altına, başında tarama başlangıç zamanıyla eklenir. Sütunlar aynı kalmalı.
 Rows can be added to CSV files only.	Satırlar yalnızca CSV dosyalarına eklenebilir.
 The file name can't hold {date} or {datetime} when rows are added, as every crawl must write to the same file.	Satır eklenirken dosya adında {date} ya da {datetime} olamaz; her tarama aynı dosyaya yazmalı.
+No snippets yet. Add an empty one, or add one from the library.	Henüz kod parçası yok. Boş bir tane ekleyin ya da kitaplıktan alın.
+Add a snippet the program comes with, or one you saved	Programla gelen ya da sizin kaydettiğiniz bir kod parçasını ekleyin
+Save to the Library...	Kitaplığa Kaydet...
+At most {0} snippets	En fazla {0} kod parçası
+Agree to Cookies	Çerezleri Kabul Et
+Point at the Menus	Menülerin Üzerine Gel
+Most Used Words	En Çok Kullanılan Sözcükler
+Save the Page's Images	Sayfanın Görsellerini Kaydet
+Loads what a page adds while it is scrolled	Sayfanın kaydırıldıkça eklediği içeriği yükler
+Opens accordions and menus, so their links are in the page	Akordeonları ve menüleri açar; bağlantıları sayfada yer alır
+Presses the button of a cookie notice that covers the page	Sayfayı örten çerez bildiriminin düğmesine basar
+For menus that add their links only when the pointer is over them	Bağlantılarını yalnızca üzerine gelince ekleyen menüler için
+How many links the rendered page has	Oluşturulan sayfadaki bağlantı sayısı
+The 20 words of four letters or more the page uses most, with how often	Sayfada en çok geçen, dört harf ve daha uzun 20 sözcük ve sayıları
+The first font of every text on the page	Sayfadaki her metnin ilk yazı tipi
+The events a tag manager was given	Etiket yöneticisine verilen olaylar
+One text file for each page, in the folder chosen for files	Her sayfa için bir metin dosyası; dosyalar için seçilen klasörde
+The page's images, in the folder chosen for files	Sayfanın görselleri; dosyalar için seçilen klasörde

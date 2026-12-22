@@ -1737,8 +1737,11 @@ rendering, on internal URLs.
   the crawled page can change what a snippet returns. Downloads are http(s), at most 200 a page, laid
   out as the website archive is.
 - The tab lists internal 2xx pages, and other 2xx URLs a snippet ran on; one filter a snippet (jar).
-- Test opens one URL and runs one snippet, saving nothing. Not there yet: a library of the person's own
-  snippets, and a visible browser for tests.
+- Test opens one URL and runs one snippet, saving nothing. Not there yet: a visible browser for tests.
+- The snippet library is the window of the prompt library (see there), with Content Types as its third column (jar).
+  System holds ten snippets of our own; Save to the Library keeps the selected one, with a name and comments, in
+  `snippet_presets.json` in the settings folder. An inserted snippet gets the preset's name. The original's samples that
+  call AI services have their counterpart in Configuration › API Access › AI.
 
 ## E-mail about a crawl
 

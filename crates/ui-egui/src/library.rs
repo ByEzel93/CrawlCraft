@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::i18n::{tr, tr_args};
+use crate::pages_dialog::{Note, note};
 use crate::theme::Theme;
 
 /// A row of the list: a system preset or one of the person's, by its position.
@@ -17,15 +18,18 @@ enum Pick {
 }
 
 /// What the window was closed with.
-pub enum Done<T> {
+enum Done<T> {
     /// The preset to put into the settings.
-    Insert(T),
+    Insert(Preset<T>),
     Close,
 }
 
 /// How a kind of preset is shown.
 pub struct Kind<'a, T> {
-    pub title: &'a str,
+    /// The file with the person's presets, in the settings folder.
+    pub file: &'static str,
+    /// What an empty name field shows (in English).
+    pub hint: &'static str,
     /// The presets the program comes with, by their English names.
     pub system: &'a [Preset<T>],
     /// Which of the person's presets belong in this list.
@@ -36,7 +40,22 @@ pub struct Kind<'a, T> {
     pub full: Option<String>,
 }
 
-pub struct Library<T> {
+/// The library as a settings page uses it: the window while it is open, and saving a preset to it.
+pub struct Shelf<T> {
+    open: Option<Library<T>>,
+    /// The preset being saved.
+    saving: Option<Preset<T>>,
+    /// How saving the last one went.
+    saved: Option<(String, bool)>,
+}
+
+impl<T> Default for Shelf<T> {
+    fn default() -> Shelf<T> {
+        Shelf { open: None, saving: None, saved: None }
+    }
+}
+
+struct Library<T> {
     file: &'static str,
     /// `Err` when the file can't be read: it is then left alone.
     user: Result<Vec<Preset<T>>, String>,
@@ -64,7 +83,7 @@ fn save<T: Serialize>(file: &str, list: &[Preset<T>]) -> Result<(), String> {
 }
 
 /// Adds a preset to the person's library in `file`, with a number after its name when it is taken.
-pub fn add<T: Serialize + DeserializeOwned + Default>(file: &str, mut preset: Preset<T>) -> Result<String, String> {
+fn add<T: Serialize + DeserializeOwned + Default>(file: &str, mut preset: Preset<T>) -> Result<String, String> {
     let mut list = load::<T>(file)?;
     if list.len() >= MAX_PRESETS {
         return Err(tr_args("At most {0} presets", &[&MAX_PRESETS.to_string()]));
@@ -75,8 +94,76 @@ pub fn add<T: Serialize + DeserializeOwned + Default>(file: &str, mut preset: Pr
     save(file, &list).map(|()| name)
 }
 
+impl<T: Clone + Serialize + DeserializeOwned + Default> Shelf<T> {
+    /// The button that opens the window; `about` says what is in it.
+    pub fn button(&mut self, ui: &mut Ui, file: &'static str, about: &str) {
+        if ui.button(tr("Add from Library")).on_hover_text(about).clicked() {
+            self.open = Some(Library::open(file));
+        }
+    }
+
+    /// Asks for the name and comments to save `item` with, starting from `name`.
+    pub fn save(&mut self, name: &str, item: T) {
+        (self.saving, self.saved) = (Some(Preset { name: name.into(), comments: String::new(), item }), None);
+    }
+
+    /// How saving the last preset went.
+    pub fn outcome(&self, ui: &mut Ui) {
+        if let Some((text, bad)) = &self.saved {
+            let kind = if *bad { Note::Error } else { Note::Info };
+            note(ui, kind, text, |_| {});
+        }
+    }
+
+    /// Draws what is open. Returns the preset to insert, once one is chosen.
+    pub fn show(&mut self, ctx: &egui::Context, kind: &Kind<'_, T>) -> Option<Preset<T>> {
+        self.ask(ctx, kind);
+        let done = self.open.as_mut()?.show(ctx, kind)?;
+        self.open = None;
+        match done {
+            Done::Insert(preset) => Some(preset),
+            Done::Close => None,
+        }
+    }
+
+    /// Asks for the name and comments of the preset being saved.
+    fn ask(&mut self, ctx: &egui::Context, kind: &Kind<'_, T>) {
+        let Some(p) = &mut self.saving else { return };
+        let mut done = None;
+        egui::Modal::new(egui::Id::unique(("save_preset", kind.file))).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.label(RichText::new(tr("Create Preset")).strong());
+            ui.add_space(6.0);
+            about(ui, &mut p.name, &mut p.comments, kind.hint, 280.0);
+            ui.add_space(8.0);
+            done = crate::widgets::ok_cancel(ui, !p.name.trim().is_empty());
+        });
+        if done.is_none() {
+            return;
+        }
+        if let Some(p) = self.saving.take().filter(|_| done == Some(true)) {
+            let preset = Preset { name: p.name.trim().to_string(), comments: p.comments.trim().to_string(), item: p.item };
+            self.saved = Some(match add(kind.file, preset) {
+                Ok(name) => (tr_args("Saved the preset {0}. Add from Library lists it under User.", &[&name]), false),
+                Err(e) => (tr_args("Save Preset Failed: {0}", &[&e]), true),
+            });
+        }
+    }
+}
+
+/// The fields of a preset's name and comments.
+fn about(ui: &mut Ui, name: &mut String, comments: &mut String, hint: &str, width: f32) {
+    for (label, value, hint) in [("Name", name, hint), ("Comments", comments, "Enter Comments")] {
+        let label = tr(label);
+        crate::pages_dialog::field(ui, &label, "", |ui| {
+            let edit = ui.add(egui::TextEdit::singleline(value).hint_text(tr(hint)).desired_width(width));
+            edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &label));
+        });
+    }
+}
+
 impl<T: Clone + Serialize + DeserializeOwned + Default> Library<T> {
-    pub fn open(file: &'static str) -> Library<T> {
+    fn open(file: &'static str) -> Library<T> {
         Library { file, user: load(file), search: String::new(), picked: None, editing: None, deleting: None, message: None }
     }
 
@@ -90,16 +177,16 @@ impl<T: Clone + Serialize + DeserializeOwned + Default> Library<T> {
     }
 
     /// Draws the window. Returns what it was closed with, once it is.
-    pub fn show(&mut self, ctx: &egui::Context, kind: &Kind<'_, T>) -> Option<Done<T>> {
+    fn show(&mut self, ctx: &egui::Context, kind: &Kind<'_, T>) -> Option<Done<T>> {
         let mut done = None;
         let modal = egui::Modal::new(egui::Id::unique(("library", self.file))).show(ctx, |ui| {
             ui.set_width(620.0);
-            ui.label(RichText::new(kind.title).strong());
+            ui.label(RichText::new(tr("Add from Library")).strong());
             crate::pages_dialog::search(ui, &mut self.search);
             egui::ScrollArea::vertical().max_height(400.0).auto_shrink([false, true]).show(ui, |ui| self.rows(ui, kind, &mut done));
             ui.add_space(6.0);
             self.buttons(ui, kind);
-            self.edit(ui);
+            self.edit(ui, kind.hint);
             if let Some((text, bad)) = &self.message {
                 let color = if *bad { Theme::c().danger } else { Theme::c().text_muted };
                 crate::widgets::announce(&ui.label(RichText::new(text).color(color)), *bad);
@@ -115,9 +202,9 @@ impl<T: Clone + Serialize + DeserializeOwned + Default> Library<T> {
                         None => insert,
                     };
                     if insert.clicked()
-                        && let Some(item) = chosen
+                        && let Some(preset) = chosen
                     {
-                        done = Some(Done::Insert(item));
+                        done = Some(Done::Insert(preset));
                     }
                     if ui.add(egui::Button::new(tr("Close")).min_size(size)).clicked() {
                         done = Some(Done::Close);
@@ -133,11 +220,11 @@ impl<T: Clone + Serialize + DeserializeOwned + Default> Library<T> {
         done
     }
 
-    /// The picked preset's settings.
-    fn chosen(&self, kind: &Kind<'_, T>) -> Option<T> {
+    /// The picked preset, one of the program's with its name in the person's language.
+    fn chosen(&self, kind: &Kind<'_, T>) -> Option<Preset<T>> {
         match self.picked? {
-            Pick::System(i) => kind.system.get(i).map(|p| p.item.clone()),
-            Pick::User(i) => self.user.as_ref().ok()?.get(i).map(|p| p.item.clone()),
+            Pick::System(i) => kind.system.get(i).map(|p| Preset { name: tr(&p.name), comments: tr(&p.comments), item: p.item.clone() }),
+            Pick::User(i) => self.user.as_ref().ok()?.get(i).cloned(),
         }
     }
 
@@ -250,30 +337,19 @@ impl<T: Clone + Serialize + DeserializeOwned + Default> Library<T> {
     }
 
     fn duplicate(&mut self, kind: &Kind<'_, T>) {
-        let copy = match self.picked {
-            Some(Pick::System(i)) => kind.system.get(i).map(|p| Preset { name: tr(&p.name), comments: tr(&p.comments), item: p.item.clone() }),
-            Some(Pick::User(i)) => self.user.as_ref().ok().and_then(|l| l.get(i)).cloned(),
-            None => None,
-        };
-        let (Some(mut copy), Ok(list)) = (copy, &mut self.user) else { return };
+        let (Some(mut copy), Ok(list)) = (self.chosen(kind), &mut self.user) else { return };
         copy.name = free_name(&copy.name, list.iter().map(|p| p.name.as_str()));
         list.push(copy);
         self.picked = Some(Pick::User(list.len() - 1));
         self.keep();
     }
 
-    fn edit(&mut self, ui: &mut Ui) {
+    fn edit(&mut self, ui: &mut Ui, hint: &str) {
         let Some((i, name, comments)) = &mut self.editing else { return };
         let i = *i;
         let mut done = None;
         crate::pages_dialog::card(ui, "", None, |ui| {
-            for (label, value, hint) in [("Name", &mut *name, "New prompt"), ("Comments", &mut *comments, "Enter Comments")] {
-                let label = tr(label);
-                crate::pages_dialog::field(ui, &label, "", |ui| {
-                    let edit = ui.add(egui::TextEdit::singleline(value).hint_text(tr(hint)).desired_width(360.0));
-                    edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &label));
-                });
-            }
+            about(ui, name, comments, hint, 360.0);
             done = crate::widgets::ok_cancel(ui, !name.trim().is_empty());
         });
         match done {
@@ -335,10 +411,7 @@ impl<T: Clone + Serialize + DeserializeOwned + Default> Library<T> {
 
     fn export(&mut self, kind: &Kind<'_, T>) {
         let list: Vec<Preset<T>> = match self.picked {
-            Some(Pick::System(i)) => {
-                kind.system.get(i).map(|p| Preset { name: tr(&p.name), comments: tr(&p.comments), item: p.item.clone() }).into_iter().collect()
-            }
-            Some(Pick::User(i)) => self.user.as_ref().ok().and_then(|l| l.get(i)).cloned().into_iter().collect(),
+            Some(_) => self.chosen(kind).into_iter().collect(),
             None => self.user.as_ref().map(|l| l.iter().filter(|p| (kind.fits)(&p.item)).cloned().collect()).unwrap_or_default(),
         };
         let name = match list.as_slice() {

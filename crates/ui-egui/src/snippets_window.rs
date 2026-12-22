@@ -6,11 +6,16 @@ use egui::{RichText, TextEdit, Ui};
 use crate::Shell;
 use crate::config_pages::{folder, section};
 use crate::i18n::{message, tr, tr_args};
+use crate::library::Kind;
 use crate::pages_dialog::{NamedList, Note, divider, field, note, number};
 use crate::theme::Theme;
 use crawlcraft_core::Rendering;
-use crawlcraft_core::snippets::{EXAMPLES, FOLDER, MAX_SNIPPETS, MAX_WAIT_SECS, Snippet, SnippetKind, problem};
+use crawlcraft_core::presets::free_name;
+use crawlcraft_core::snippets::{FOLDER, MAX_SNIPPETS, MAX_WAIT_SECS, Snippet, SnippetKind, problem, system_presets};
 use crawlcraft_engine::snippets::{Trial, try_in_background};
+
+/// The person's snippets, in the settings folder.
+const PRESETS: &str = "snippet_presets.json";
 
 pub fn page(shell: &mut Shell, ui: &mut Ui) {
     let c = &mut shell.config_draft;
@@ -39,11 +44,11 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
 }
 
 fn list(shell: &mut Shell, ui: &mut Ui) {
-    let snippets = &mut shell.config_draft.snippets;
+    let (snippets, library) = (&mut shell.config_draft.snippets, &mut shell.config_ui.snippet_library);
     let bad = problem(snippets).map(|p| p.0);
     section(ui, "Snippets", None, |ui| {
         if snippets.is_empty() {
-            ui.label(RichText::new(tr("No snippets yet. Add an empty one, or start from an example.")).color(Theme::c().text_muted));
+            ui.label(RichText::new(tr("No snippets yet. Add an empty one, or add one from the library.")).color(Theme::c().text_muted));
         }
         NamedList { max: MAX_SNIPPETS, bad, name: |s: &mut Snippet| &mut s.name, indent: 10.0, delete_all: false }.show(
             ui,
@@ -55,19 +60,27 @@ fn list(shell: &mut Shell, ui: &mut Ui) {
             },
             |ui, snippets| {
                 let room = snippets.len() < MAX_SNIPPETS;
-                let mut new = ui.add_enabled(room, egui::Button::new(tr("+ Add"))).clicked().then(|| Snippet { name: tr("New Snippet"), ..Snippet::default() });
-                let button = ui.add_enabled(room, egui::Button::new(format!("{} ▾", tr("Add an Example"))));
-                crate::widgets::dropdown(&button, |ui| {
-                    for (name, kind, wait_secs, code) in EXAMPLES {
-                        if crate::widgets::dropdown_item(ui, false, &tr(name), Some(&tr(kind.label()))).clicked() {
-                            new = Some(Snippet { name: tr(name), kind, wait_secs, code: code.into(), ..Snippet::default() });
-                        }
-                    }
-                });
+                let new = ui.add_enabled(room, egui::Button::new(tr("+ Add"))).clicked().then(|| Snippet { name: tr("New Snippet"), ..Snippet::default() });
+                library.button(ui, PRESETS, &tr("Add a snippet the program comes with, or one you saved"));
                 new
             },
         );
+        if let Some(s) = shell.config_ui.row.and_then(|i| snippets.get(i))
+            && ui.add_enabled(!s.code.trim().is_empty(), egui::Button::new(tr("Save to the Library..."))).clicked()
+        {
+            library.save(&s.name, s.clone());
+        }
+        library.outcome(ui);
     });
+    let system = system_presets();
+    let full = (snippets.len() >= MAX_SNIPPETS).then(|| tr_args("At most {0} snippets", &[&MAX_SNIPPETS.to_string()]));
+    let types = |s: &Snippet| s.content_types.split_whitespace().collect::<Vec<_>>().join(", ");
+    let kind = Kind { file: PRESETS, hint: "New Snippet", system: &system, fits: &|_| true, column: ("Content Types", &types), full };
+    if let Some(p) = library.show(ui.ctx(), &kind) {
+        let name = free_name(&p.name, snippets.iter().map(|s| s.name.as_str()));
+        snippets.push(Snippet { name, ..p.item });
+        shell.config_ui.row = Some(snippets.len() - 1);
+    }
 }
 
 fn editor(ui: &mut Ui, s: &mut Snippet) {

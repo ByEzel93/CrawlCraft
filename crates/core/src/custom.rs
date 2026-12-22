@@ -3,6 +3,7 @@
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 
+use crate::config::ContentArea;
 use crate::dom::{Dom, XValue, xpath};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,10 +34,13 @@ pub enum SearchIn {
     Body,
     /// The elements an XPath finds ([`CustomSearch::xpath`]).
     XPath,
+    /// The text of the content area.
+    ContentArea,
 }
 
 impl SearchIn {
-    pub const ALL: [SearchIn; 6] = [SearchIn::Html, SearchIn::PageText, SearchIn::PageTextNoAnchors, SearchIn::Head, SearchIn::Body, SearchIn::XPath];
+    pub const ALL: [SearchIn; 7] =
+        [SearchIn::Html, SearchIn::PageText, SearchIn::PageTextNoAnchors, SearchIn::Head, SearchIn::Body, SearchIn::XPath, SearchIn::ContentArea];
     pub fn label(self) -> &'static str {
         match self {
             SearchIn::Html => "HTML",
@@ -45,6 +49,7 @@ impl SearchIn {
             SearchIn::Head => "HTML Head",
             SearchIn::Body => "HTML Body",
             SearchIn::XPath => "XPath",
+            SearchIn::ContentArea => "Content Area",
         }
     }
 }
@@ -145,7 +150,7 @@ pub fn extractors_problem(list: &[Extractor]) -> Option<(usize, &'static str)> {
         match e.by {
             ExtractBy::XPath if empty.xpath(&e.expr).is_none() => Some("The XPath can't be read"),
             ExtractBy::Css if empty.select(&e.expr).is_none() => Some("The CSS path can't be read"),
-            ExtractBy::Regex if Regex::new(&e.expr).is_err() => Some("Invalid regular expression"),
+            ExtractBy::Regex if pattern(&e.expr, false).is_none() => Some("Invalid regular expression"),
             _ => None,
         }
     })
@@ -171,16 +176,21 @@ fn problem(names: &[&str], other: impl Fn(usize) -> Option<&'static str>) -> Opt
 /// Most values kept per extractor on one page.
 pub const MAX_VALUES: usize = 10;
 
+/// A regular expression as searches and extractors read it: its dot matches line ends too.
+fn pattern(src: &str, ignore_case: bool) -> Option<Regex> {
+    RegexBuilder::new(src).case_insensitive(ignore_case).dot_matches_new_line(true).build().ok()
+}
+
 /// The pattern a search looks for, or `None` when its regex doesn't compile.
 pub fn search_pattern(s: &CustomSearch) -> Option<Regex> {
     let src = if s.regex { s.query.clone() } else { regex::escape(&s.query) };
-    RegexBuilder::new(&src).case_insensitive(!s.case_sensitive && !s.regex).build().ok()
+    pattern(&src, !s.case_sensitive && !s.regex)
 }
 
 /// How many times each search's pattern occurs in the page; for "Does Not Contain", 1 when it
 /// doesn't occur and 0 when it does.
-pub fn search(html: &str, dom: &Dom, searches: &[CustomSearch]) -> Vec<u32> {
-    searches.iter().map(|s| hits(s, || haystack(html, dom, s))).collect()
+pub fn search(html: &str, dom: &Dom, area: &ContentArea, searches: &[CustomSearch]) -> Vec<u32> {
+    searches.iter().map(|s| hits(s, || haystack(html, dom, area, s).replace("\r\n", "\n").replace('\r', "\n"))).collect()
 }
 
 /// As [`search`], in the text of a PDF. It has no HTML, so only searches in Page Text look at it;
@@ -200,7 +210,7 @@ fn hits(s: &CustomSearch, hay: impl FnOnce() -> String) -> u32 {
     }
 }
 
-fn haystack(html: &str, dom: &Dom, search: &CustomSearch) -> String {
+fn haystack(html: &str, dom: &Dom, area: &ContentArea, search: &CustomSearch) -> String {
     let section = |tag: &str| dom.by_tag(tag).map(|n| dom.outer_html(n)).collect::<Vec<_>>().join("\n");
     match search.search_in {
         SearchIn::Html => html.to_string(),
@@ -211,6 +221,7 @@ fn haystack(html: &str, dom: &Dom, search: &CustomSearch) -> String {
             });
             found.collect::<Vec<_>>().join("\n")
         }
+        SearchIn::ContentArea => crate::html::collapse(&crate::spelling::plain_text_of(dom, &area.cleaned())),
         SearchIn::Head => section("head"),
         SearchIn::Body => section("body"),
         SearchIn::PageText => dom.by_tag("body").next().map(|b| dom.text_of(b)).unwrap_or_default(),
@@ -260,7 +271,7 @@ pub fn extract(html: &str, dom: &Dom, e: &Extractor) -> Result<Vec<String>, &'st
                 .collect()
         }
         ExtractBy::Regex => {
-            let re = Regex::new(&e.expr).map_err(|_| "Parsing error")?;
+            let re = pattern(&e.expr, false).ok_or("Parsing error")?;
             re.captures_iter(html)
                 .filter_map(|c| c.get(1).or_else(|| c.get(0)).map(|m| m.as_str().to_string()))
                 .filter(|v| !v.trim().is_empty())
@@ -306,6 +317,7 @@ mod tests {
         let all = search(
             html,
             &dom,
+            &ContentArea::default(),
             &[
                 s(SearchMode::Contains, false, false, SearchIn::Html, "buy now"),
                 s(SearchMode::Contains, false, true, SearchIn::Html, "buy now"),
@@ -320,6 +332,27 @@ mod tests {
         assert_eq!(all[3], 1);
         assert_eq!(all[4], 0);
         assert_eq!(all[5], 1, "only inside the link the XPath finds");
+    }
+
+    #[test]
+    fn a_search_in_the_content_area_follows_its_settings() {
+        let dom = Dom::parse("<body><nav>red shoes</nav><p>Red</p><p>shoes</p><div class=ad>red shoes</div></body>");
+        let s = [CustomSearch { name: "x".into(), query: "red shoes".into(), search_in: SearchIn::ContentArea, ..CustomSearch::default() }];
+        let mut area = ContentArea::default();
+        let all = search("", &dom, &area, &s)[0];
+        area.exclude.classes = vec!["ad".into()];
+        assert_eq!((all, search("", &dom, &area, &s)[0]), (2, 1), "the menu is left out, and the advert once it is excluded");
+    }
+
+    #[test]
+    fn a_match_can_go_on_in_the_next_line() {
+        for html in ["<h1>Red\nshoes</h1>", "<h1>Red\r\nshoes</h1>"] {
+            let dom = Dom::parse(html);
+            let s = |query: &str| CustomSearch { name: "x".into(), query: query.into(), regex: true, ..CustomSearch::default() };
+            assert_eq!(search(html, &dom, &ContentArea::default(), &[s("<h1>.*</h1>"), s(r"Red\nshoes")]), [1, 1]);
+            let e = Extractor { name: "x".into(), by: ExtractBy::Regex, expr: "<h1>(.*)</h1>".into(), ..Extractor::default() };
+            assert_eq!(extract(html, &dom, &e).map(|v| v.len()), Ok(1));
+        }
     }
 
     #[test]

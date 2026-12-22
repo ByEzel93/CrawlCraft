@@ -273,7 +273,11 @@ pub fn extract(html: &str, dom: &Dom, e: &Extractor) -> Result<Vec<String>, &'st
         ExtractBy::Regex => {
             let re = pattern(&e.expr, false).ok_or("Parsing error")?;
             re.captures_iter(html)
-                .filter_map(|c| c.get(1).or_else(|| c.get(0)).map(|m| m.as_str().to_string()))
+                .map(|c| {
+                    // The groups that matched, or the whole match when the expression has none.
+                    let from = usize::from(c.len() > 1);
+                    c.iter().skip(from).flatten().map(|m| m.as_str()).collect::<String>()
+                })
                 .filter(|v| !v.trim().is_empty())
                 .take(MAX_VALUES)
                 .collect()
@@ -381,6 +385,8 @@ mod tests {
         assert_eq!(extract(html, &dom, &ex(ExtractBy::Css, "a", "href", ExtractWhat::Text)).unwrap(), vec!["/x"]);
         assert_eq!(extract(html, &dom, &ex(ExtractBy::XPath, "//span[1]", "", ExtractWhat::Element)).unwrap().len(), 1);
         assert_eq!(extract(html, &dom, &ex(ExtractBy::Regex, r#"price">([^<]+)<"#, "", ExtractWhat::Text)).unwrap(), vec!["9.99", "5"]);
+        assert_eq!(extract(html, &dom, &ex(ExtractBy::Regex, r">(\d+)(?:\.(\d+))?<", "", ExtractWhat::Text)).unwrap(), vec!["999", "5"], "groups join");
+        assert_eq!(extract(html, &dom, &ex(ExtractBy::Regex, r"\d\.\d+", "", ExtractWhat::Text)).unwrap(), vec!["9.99"], "no group");
         assert!(extract(html, &dom, &ex(ExtractBy::XPath, "//span[", "", ExtractWhat::Text)).is_err());
     }
 

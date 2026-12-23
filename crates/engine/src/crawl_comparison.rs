@@ -219,6 +219,14 @@ impl Comparison {
         there.records.get((*places.get(place)?)?)
     }
 
+    /// Every URL of either crawl once, by its address in the current one: its places in the current and
+    /// in the previous crawl.
+    pub fn urls(&self) -> Vec<(String, [Option<usize>; 2])> {
+        let here = self.current.records.iter().zip(&self.before).enumerate().map(|(i, (r, old))| (r.address.clone(), [Some(i), *old]));
+        let gone = self.previous.records.iter().zip(&self.now).enumerate().filter(|(i, (_, new))| new.is_none() && !self.skipped.contains(i));
+        here.chain(gone.map(|(i, (r, _))| (self.mapped(&r.address), [None, Some(i)]))).collect()
+    }
+
     /// Compares the crawls saved in two files. The one that started later is the current one; when
     /// either doesn't say, the first is.
     pub fn open(one: &Path, other: &Path, options: CompareOptions) -> Result<Comparison, String> {

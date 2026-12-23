@@ -2324,8 +2324,11 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   is ours). Links by anchor text aren't offered for these two (ours).
 - View Source compares the rendered HTML when both crawls have it, else the original (ours). Show Differences has the
   previous crawl on the left (ours).
-- Not in ours yet (#527): the site structure of both, a content area of its own for the content check,
-  and the comparison as a crawl of the library.
+- Site Structure has one tree of the URLs of both crawls, by their mapped URLs, and it, Crawl Depth and Response Times are
+  tables of Current, Previous, Change and Change % (jar). A URL only the crawl not shown has can't be selected (ours). The
+  context menu shows a folder in the Internal tab's tree of either crawl (jar); one the mapping renamed isn't offered for the
+  previous crawl (ours). Export writes these tables (ours).
+- Not in ours yet (#527): a content area of its own for the content check, and the comparison as a crawl of the library.
 
 ## MCP server in the window
 

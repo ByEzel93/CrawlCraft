@@ -257,7 +257,7 @@ fn overview(shell: &mut Shell, ui: &mut Ui, body: Rect, stats: Stats, table: boo
     // The summary is a table only.
     if table || stats == Stats::Summary {
         let total = if stats == Stats::Summary { summary_value(shell, Summary::Encountered) } else { rows.iter().map(|r| r.1).sum() };
-        value_table(ui, body, &[String::new(), tr("URLs"), tr("% of Total")], &rows, total);
+        value_table(ui, body, &[String::new(), tr("URLs"), tr("% of Total")], &shares(&rows, total));
     } else {
         let rows: Vec<_> = rows.into_iter().map(|(name, n)| (name, vec![n])).collect();
         columns(ui, body, &rows, &[Theme::c().dash_accent], &[]);
@@ -314,29 +314,35 @@ pub(crate) fn columns(ui: &Ui, body: Rect, rows: &[(String, Vec<usize>)], colour
 /// The height of a row of [`value_table`].
 pub(crate) const VALUE_ROW: f32 = 22.0;
 
-/// Name, count and share of the total, one row each, striped.
-pub(crate) fn value_table(ui: &Ui, body: Rect, heads: &[String; 3], rows: &[(String, usize)], total: usize) {
+/// Each name's count and its share of `total`, as rows of [`value_table`].
+pub(crate) fn shares(rows: &[(String, usize)], total: usize) -> Vec<Vec<String>> {
+    let share = |n: usize| if total == 0 { 0.0 } else { n as f64 * 100.0 / total as f64 };
+    rows.iter().map(|(name, n)| vec![name.clone(), n.to_string(), format!("{}%", decimal(share(*n), 2))]).collect()
+}
+
+/// A name and its numbers, one row each, striped. The numbers sit at the right.
+pub(crate) fn value_table(ui: &Ui, body: Rect, heads: &[String], rows: &[Vec<String>]) {
     let p = ui.painter().with_clip_rect(body.intersect(ui.clip_rect()));
     let row_h = VALUE_ROW;
-    let (c1, c2) = (body.right() - 90.0, body.right() - 4.0);
-    p.text(pos2(body.left() + 4.0, body.top() + row_h / 2.0), Align2::LEFT_CENTER, &heads[0], Theme::bold(Theme::FONT), Theme::c().text);
-    p.text(pos2(c1, body.top() + row_h / 2.0), Align2::RIGHT_CENTER, &heads[1], Theme::bold(Theme::FONT), Theme::c().text);
-    p.text(pos2(c2, body.top() + row_h / 2.0), Align2::RIGHT_CENTER, &heads[2], Theme::bold(Theme::FONT), Theme::c().text);
-    for (i, (label, n)) in rows.iter().enumerate() {
-        let r = Rect::from_min_size(pos2(body.left(), body.top() + row_h * (i as f32 + 1.0)), vec2(body.width(), row_h));
-        if i % 2 == 1 {
-            p.rect_filled(r, 0.0, Theme::c().table_row_alt);
+    let numbers = heads.len().saturating_sub(1);
+    let right = |c: usize| body.right() - 4.0 - 86.0 * (numbers - c.min(numbers)) as f32;
+    let row = |r: Rect, cells: &[String], font: egui::FontId| {
+        for (c, text) in cells.iter().enumerate() {
+            let (x, align, text) = if c == 0 {
+                (r.left() + 4.0, Align2::LEFT_CENTER, crate::widgets::elide_in(&p, text.clone(), right(1) - r.left() - 70.0, &font))
+            } else {
+                (right(c), Align2::RIGHT_CENTER, text.clone())
+            };
+            p.text(pos2(x, r.center().y), align, text, font.clone(), Theme::c().text);
         }
-        let pc = if total == 0 { 0.0 } else { *n as f64 * 100.0 / total as f64 };
-        p.text(
-            pos2(r.left() + 4.0, r.center().y),
-            Align2::LEFT_CENTER,
-            crate::widgets::elide(&p, label.clone(), c1 - r.left() - 70.0),
-            Theme::font(Theme::FONT),
-            Theme::c().text,
-        );
-        p.text(pos2(c1, r.center().y), Align2::RIGHT_CENTER, n.to_string(), Theme::font(Theme::FONT), Theme::c().text);
-        p.text(pos2(c2, r.center().y), Align2::RIGHT_CENTER, format!("{}%", decimal(pc, 2)), Theme::font(Theme::FONT), Theme::c().text);
+    };
+    let line = |i: usize| Rect::from_min_size(pos2(body.left(), body.top() + row_h * i as f32), vec2(body.width(), row_h));
+    row(line(0), heads, Theme::bold(Theme::FONT));
+    for (i, cells) in rows.iter().enumerate() {
+        if i % 2 == 1 {
+            p.rect_filled(line(i + 1), 0.0, Theme::c().table_row_alt);
+        }
+        row(line(i + 1), cells, Theme::font(Theme::FONT));
     }
 }
 

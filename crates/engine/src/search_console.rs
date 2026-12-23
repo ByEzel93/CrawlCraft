@@ -11,7 +11,8 @@ use crawlcraft_core::search_console::{PAGE_ROWS, SearchConsoleConfig, SearchNumb
 use crawlcraft_core::url_inspection::DOMAIN;
 use serde_json::Value;
 
-use crate::google::{self, Account, Trouble};
+use crate::google::{self, Account};
+use crate::oauth::Trouble;
 use crate::requests::{Api, Progress, Queue, Verdict};
 use crate::session::{Session, Shared};
 use crate::site_numbers::{self, SiteApi};

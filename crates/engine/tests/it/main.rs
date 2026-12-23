@@ -2791,6 +2791,238 @@ fn prompts_run_on_every_page_before_the_crawl_ends() {
     assert_eq!((trial.sent.as_str(), trial.answer), ("Say\n\nHome", Answer::Text("SAY\n\nHOME".into())));
 }
 
+/// A stand-in for ChatGPT's sign-in and OpenAI's API. Each permission renews once, the first pass counts for nothing,
+/// and a prompt about "Limit" is over the plan's limit. Every form and request it got is kept.
+fn serve_chatgpt(asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    use aws_lc_rs::rsa::{KeyPair, KeySize};
+    use aws_lc_rs::signature::{KeyPair as _, RSA_PKCS1_SHA256};
+    use base64::Engine as _;
+    use serde_json::json;
+    use std::io::Read;
+    let encode = |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+    let key = KeyPair::generate(KeySize::Rsa2048).expect("key");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        let mut passes = 0;
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let head: Vec<String> = (&mut reader).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
+            let value = |name: &str| head.iter().find_map(|l| l.to_ascii_lowercase().strip_prefix(name).map(|v| v.trim().to_string()));
+            let mut body = vec![0; value("content-length:").and_then(|n| n.parse().ok()).unwrap_or(0)];
+            let _ = reader.read_exact(&mut body);
+            let body = String::from_utf8_lossy(&body).into_owned();
+            let path = head.first().and_then(|l| l.split(' ').nth(1)).unwrap_or_default();
+            asked.lock().expect("asked").push(format!("{path} {body}"));
+            let given = |name: &str| url::form_urlencoded::parse(body.as_bytes()).find(|(k, _)| k == name).map(|(_, v)| v.into_owned()).unwrap_or_default();
+            let (status, answer) = match path {
+                "/auth.openai.com/.well-known/jwks.json" => {
+                    let public = key.public_key();
+                    let (n, e) = (public.modulus(), public.exponent());
+                    let (n, e) = (encode(n.big_endian_without_leading_zero()), encode(e.big_endian_without_leading_zero()));
+                    ("200 OK", json!({"keys": [{"kty": "RSA", "kid": "k", "n": n, "e": e}]}).to_string())
+                }
+                // The code stands for the nonce, as this server doesn't see the page the browser opens.
+                "/auth.openai.com/api/accounts/oauth/token" if given("grant_type") == "authorization_code" => {
+                    let claims = json!({"iss": "https://auth.openai.com", "aud": given("client_id"), "exp": 4_000_000_000_u32, "nonce": given("code"), "sub": "me", "email": "me@a.test"});
+                    let text = format!("{}.{}", encode(br#"{"alg":"RS256","kid":"k"}"#), encode(claims.to_string().as_bytes()));
+                    let mut signature = vec![0; key.public_modulus_len()];
+                    key.sign(&RSA_PKCS1_SHA256, &aws_lc_rs::rand::SystemRandom::new(), text.as_bytes(), &mut signature).expect("sign");
+                    let token = format!("{text}.{}", encode(&signature));
+                    let scope = "openid chatgpt.tokens.use.direct";
+                    ("200 OK", json!({"id_token": token, "access_token": "pass0", "refresh_token": "renew0", "expires_in": 3600, "scope": scope}).to_string())
+                }
+                "/auth.openai.com/api/accounts/oauth/token" if given("refresh_token") == format!("renew{passes}") => {
+                    passes += 1;
+                    let (pass, renew) = (format!("pass{passes}"), format!("renew{passes}"));
+                    ("200 OK", json!({"access_token": pass, "refresh_token": renew, "expires_in": 3600}).to_string())
+                }
+                "/auth.openai.com/api/accounts/oauth/token" => ("400 Bad Request", json!({"error": "refresh_token_reused"}).to_string()),
+                "/auth.openai.com/api/accounts/oauth/revoke" => ("200 OK", String::new()),
+                _ if passes == 0 || value("authorization:") != Some(format!("bearer pass{passes}")) => {
+                    ("401 Unauthorized", json!({"error": {"message": "Expired"}}).to_string())
+                }
+                "/api.openai.com/v1/models" => {
+                    let model = |slug: &str, visibility: &str| json!({"slug": slug, "display_name": slug.to_uppercase(), "visibility": visibility});
+                    ("200 OK", json!({"models": [model("quick", "list"), model("inner", "hide"), model("deep", "list")]}).to_string())
+                }
+                _ if body.contains("Limit") => {
+                    ("429 Too Many Requests", json!({"error": {"code": "subscription_sharing_usage_limit_exceeded", "message": "m"}}).to_string())
+                }
+                _ => {
+                    let asked: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+                    let said = asked["input"][0]["content"][0]["text"].as_str().unwrap_or_default().to_uppercase();
+                    let events = [json!({"type": "response.output_text.delta", "delta": said}), json!({"type": "response.completed"})];
+                    ("200 OK", events.iter().map(|e| format!("event: x\ndata: {e}\n\n")).collect())
+                }
+            };
+            let _ = write!(&stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn a_chatgpt_plan_answers_prompts_in_place_of_a_key() {
+    use crawlcraft_core::ai::{Answer, Kind, Prompt, Provider, Target, plan_refuses};
+    use crawlcraft_core::config::Secret;
+    use crawlcraft_engine::{ai, chatgpt};
+    let base = serve_with(|path| match path {
+        "/" => r#"<html><head><title>Home</title></head><body><a href="/b">b</a></body></html>"#.into(),
+        _ => "<html><head><title>Other</title></head><body>x</body></html>".into(),
+    });
+    let asked = std::sync::Arc::default();
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.apis.chatgpt.endpoint = Some(serve_chatgpt(std::sync::Arc::clone(&asked)));
+    let title = Prompt { name: "Title".into(), text: "Say".into(), targets: vec![Target::Title], ..Prompt::default() };
+    c.ai.prompts = vec![title.clone()];
+    (c.ai.openai.enabled, c.ai.openai.use_plan, c.ai.openai.per_minute) = (true, true, 6000);
+    // Neither a key nor another server has a say in where the account's pass goes.
+    c.apis.ai_keys.insert(Provider::OpenAi, Secret("key".into()));
+    c.ai.openai.server = "http://127.0.0.1:9".into();
+    assert_eq!(ai::not_ready(&c, Provider::OpenAi).as_deref(), Some(chatgpt::NOT_SIGNED_IN));
+
+    let sign_in = |c: &crawlcraft_core::CrawlConfig, known: chatgpt::Registration, issued: &str| {
+        let wait = chatgpt::SignIn::new(c, known).expect("sign in");
+        let url = url::Url::parse(&wait.url).expect("address");
+        let given = |name: &str| url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned()).expect("parameter");
+        let (back, line) = (given("redirect_uri"), format!("state={}&code={}{issued}", given("state"), given("nonce")));
+        let browser = std::thread::spawn(move || {
+            let back = url::Url::parse(&back).expect("address");
+            let mut s = std::net::TcpStream::connect(("127.0.0.1", back.port().expect("port"))).expect("connect");
+            write!(s, "GET {}?{line} HTTP/1.1\r\n\r\n", back.path()).expect("write");
+            let _ = std::io::copy(&mut s, &mut std::io::sink());
+        });
+        let got = wait.wait(c, "Done", &std::sync::atomic::AtomicBool::new(false));
+        browser.join().expect("browser");
+        got
+    };
+    let new = chatgpt::Registration::default().named().expect("name");
+    assert!(sign_in(&c, new.clone(), "").1.is_err(), "nothing was registered");
+    let (kept, got) = sign_in(&c, new.clone(), "&client_id=mine");
+    let got = got.expect("signed in");
+    assert_eq!((kept.host.as_str(), kept.client_id.as_str(), kept.subject.as_str()), (new.host.as_str(), "mine", "me"));
+    assert_eq!((got.account.email.as_str(), got.models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()), ("me@a.test", vec!["quick", "deep"]));
+    assert!(sign_in(&c, kept.clone(), "&client_id=other").1.is_err(), "another app than the one registered");
+
+    let account = got.account;
+    c.apis.chatgpt.account = Some(account.clone());
+    assert!(ai::not_ready(&c, Provider::OpenAi).is_some(), "no model is chosen");
+    c.ai.openai.plan_model = "deep".into();
+    assert_eq!(ai::not_ready(&c, Provider::OpenAi), None);
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let of = |path: &str| s.with_data(|d| d.get(&format!("{base}{path}")).and_then(|r| r.ai.get("Title").cloned()));
+    assert_eq!((of("/"), of("/b")), (Some(Answer::Text("SAY\n\nHOME".into())), Some(Answer::Text("SAY\n\nOTHER".into()))));
+    let log = asked.lock().expect("asked").clone();
+    let sent: Vec<&String> = log.iter().filter(|l| l.starts_with("/api.openai.com/v1/responses")).collect();
+    assert!(!sent.is_empty() && sent.iter().all(|l| l.contains(r#""model":"deep""#) && l.contains(r#""store":false"#)));
+
+    // A copy of the settings shares the permission, which counts only once.
+    assert_eq!(ai::try_prompt(&c.clone(), &title, &format!("{base}/")).map(|t| t.answer), Ok(Answer::Text("SAY\n\nHOME".into())));
+    let limit = Prompt { text: "Limit".into(), ..title.clone() };
+    let over = ai::try_prompt(&c, &limit, &format!("{base}/")).expect("a trial").answer;
+    assert!(matches!(over, Answer::Failed(why) if why.contains("limit of the ChatGPT plan")));
+    let mut place = title;
+    place.set(Provider::OpenAi, Kind::Embeddings);
+    assert_eq!(ai::try_prompt(&c, &place, &format!("{base}/")).map(|t| t.answer), Ok(Answer::Failed(plan_refuses(&place).expect("a reason").into())));
+
+    chatgpt::sign_out(&c, &account).expect("signed out");
+    assert!(asked.lock().expect("asked").iter().any(|l| l.contains("/revoke ") && l.contains("token=renew") && l.contains("client_id=mine")));
+    assert!(chatgpt::models(&c).is_err(), "the pass is gone here too");
+}
+
+/// Programs that stand in for Claude Code and Antigravity CLI. Each writes down how it was started and repeats its prompt;
+/// one about "Reach" uses a tool, then waits.
+#[cfg(unix)]
+fn stand_in_tools(dir: &std::path::Path) -> std::collections::BTreeMap<crawlcraft_core::ai::Provider, std::path::PathBuf> {
+    use crawlcraft_core::ai::Provider;
+    use std::os::unix::fs::PermissionsExt;
+    let claude = r#"#!/bin/sh
+echo "$* key=$CRAWLCRAFT_OPENAI_KEY files=$(ls)" >> "$0.log"
+[ "$1" = auth ] && exit 0
+said=$(sed 's/.*"text":"//; s/".*//' | tr -d '\n')
+printf '{"type":"result","is_error":false,"stop_reason":"end_turn","result":"Claude %s"}\n' "$said"
+"#;
+    let agy = r#"#!/bin/sh
+echo "$*" >> "$0.log"
+[ "$1" = conversations ] && exit 0
+[ "$1" = models ] && printf 'Fetching...\nsmall\tSmall\nlarge\tLarge\n' && exit 0
+said=$(sed 's/.*"content":"//; s/".*//' | tr -d '\n')
+echo '{"event":"init","conversation_id":"c-1","init":{}}'
+case "$said" in *Reach*)
+  echo '{"event":"step_update","step_update":{"step_type":"tool","tool_name":"search_web","state":"ACTIVE"}}'
+  exec sleep 60 ;;
+esac
+printf '{"event":"result","result":{"status":"SUCCESS","response":"Gemini %s"}}\n' "$said"
+"#;
+    [(Provider::Anthropic, "claude", claude), (Provider::Gemini, "agy", agy)]
+        .into_iter()
+        .map(|(p, name, text)| {
+            let file = dir.join(name);
+            std::fs::write(&file, text).expect("program");
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("allowed to run");
+            (p, file)
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_subscription_answers_through_its_providers_own_tool() {
+    use crawlcraft_core::ai::{Answer, Content, Prompt, Provider, Target, plan_refuses};
+    use crawlcraft_engine::ai;
+    let base = serve_with(|_| "<html><head><title>Home</title></head><body>x</body></html>".into());
+    let dir = crawlcraft_engine::private_temp::folder("stand-ins").expect("folder");
+    let mut s = Session::default();
+    let mut c = s.config();
+    c.apis.tools = stand_in_tools(&dir);
+    let prompt = |provider: Provider, text: &str| Prompt {
+        name: provider.label().into(),
+        provider,
+        text: text.into(),
+        targets: vec![Target::Title],
+        ..Prompt::default()
+    };
+    c.ai.prompts = vec![prompt(Provider::Anthropic, "Say"), prompt(Provider::Gemini, "Say")];
+    for p in [Provider::Anthropic, Provider::Gemini] {
+        let a = c.ai.of_mut(p);
+        (a.enabled, a.use_plan) = (true, true);
+        assert_eq!(ai::not_ready(&c, p), None, "no key is needed");
+    }
+    c.ai.gemini.plan_model = "small".into();
+    assert_eq!(ai::models(&c, Provider::Gemini), Ok(vec!["small".to_string(), "large".to_string()]));
+    assert!(ai::models(&c, Provider::Anthropic).is_ok_and(|m| m.first().is_some_and(|m| m == c.ai.plan_model(Provider::Anthropic))));
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let of = |p: Provider| s.with_data(|d| d.get(&format!("{base}/")).and_then(|r| r.ai.get(p.label()).cloned()));
+    let said = |who: &str| Some(Answer::Text(format!("{who} Say\n\nHome")));
+    assert_eq!((of(Provider::Anthropic), of(Provider::Gemini)), (said("Claude"), said("Gemini")));
+
+    let log = |name: &str| std::fs::read_to_string(dir.join(format!("{name}.log"))).expect("log");
+    let claude = log("claude");
+    let run = claude.lines().find(|l| l.starts_with("-p ")).expect("a run");
+    assert!(run.contains("--tools  --strict-mcp-config") && run.contains("--safe-mode") && run.contains("--model haiku"), "{run}");
+    assert!(run.ends_with("files=system.txt"), "nothing of the person's is where it starts: {run}");
+    assert!(log("agy").contains("--model small") && log("agy").contains("conversations clean -y c-1"), "no page stays in its history");
+
+    let begun = std::time::Instant::now();
+    let reach = ai::try_prompt(&c, &prompt(Provider::Gemini, "Reach"), &format!("{base}/")).expect("a trial").answer;
+    assert!(matches!(reach, Answer::Failed(why) if why.contains("more than answer")));
+    assert!(begun.elapsed().as_secs() < 30, "it is ended at once");
+    let mut alt = prompt(Provider::Gemini, "Describe");
+    alt.run_on(Content::Image);
+    assert!(plan_refuses(&alt).is_some(), "Antigravity takes words alone");
+    alt.provider = Provider::Anthropic;
+    assert_eq!(plan_refuses(&alt), None);
+    c.apis.tools.insert(Provider::Gemini, dir.join("gone"));
+    assert!(ai::not_ready(&c, Provider::Gemini).is_some_and(|why| why.contains("isn't installed")));
+    std::fs::remove_dir_all(dir).expect("removed");
+}
+
 #[test]
 fn an_image_prompt_runs_on_images_alone_and_sends_the_picture() {
     use crawlcraft_core::ai::{Answer, Content, Prompt, Provider};

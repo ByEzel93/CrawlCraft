@@ -10,7 +10,8 @@ use crawlcraft_core::config::GoogleService;
 use crawlcraft_core::google::{Matching, Period};
 use crawlcraft_core::json::Field;
 
-use crate::google::{self, Account, Trouble};
+use crate::google::{self, Account};
+use crate::oauth::Trouble;
 use crate::requests::{Api, Progress, Queue, Verdict};
 use crate::session::{Session, Shared};
 use crate::site_numbers::{self, SiteApi};

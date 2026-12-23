@@ -1684,6 +1684,40 @@ and how far it is, its errors (the last one on hover) and whether it is connecte
 that gave up says Stopped and why; Universal Analytics is left out, as Google switched it off; the
 pictures are our own, not the companies' logos.
 
+Prompts can also run on the person's subscription, for people without an API key (ours; the original has keys only).
+Only prompts of the type Text do; the settings refuse the others.
+
+OpenAI's use the person's ChatGPT plan. It uses OpenAI's "Sign in with ChatGPT" for open-source apps, as OpenAI documents it:
+
+- Continue with ChatGPT opens the browser. Signing in connects at once, with the first model the plan lists; one
+  chosen before stays while the plan has it. That model answers all of OpenAI's prompts, whatever model they name.
+- Images go along where a prompt sends them. A server, paths and headers of one's own don't count: the account's pass goes to OpenAI alone.
+- The sign-in is kept in memory until CrawlCraft quits and never written down, so scheduled crawls and the command
+  line can't use it. `chatgpt.json` in the settings folder holds only the names by which OpenAI knows this
+  installation and account, so signing in again registers no second app.
+- Whose account it is counts only when OpenAI signed it for this app and this sign-in. Sign Out ends the sign-in at
+  OpenAI too.
+- At the plan's limit the requests stop and say so. An answer that ends before OpenAI says it is complete is asked
+  for again.
+
+Claude and Gemini run through the provider's own tool for the command line, Claude Code and Antigravity CLI. Both
+makers allow running the unmodified tool that a person installed and signed in to, and forbid using its sign-in in
+another way:
+
+- The tool is looked for on this computer and started as it is. CrawlCraft shows no sign-in of its own, never reads
+  the tool's, and when there is none says what to type in a terminal. A profile can't name a program to start.
+- What a page says may try to give orders, so the tool may only answer. It starts in an empty folder. Claude Code gets
+  no tools, servers, settings or skills. Antigravity can't leave its tools out: files, commands, addresses and servers
+  are denied, and it is ended, and the answer dropped, as soon as it reaches for any tool. A web search may have
+  begun by then.
+- Three runs at once and no pace: each is a program of its own. A run ends at the request timeout or when the crawl
+  is stopped. A signed-out tool or a used-up limit stops that provider's requests.
+- One model answers all of a provider's prompts: Claude Code's `haiku` unless another is picked, for Antigravity its
+  own choice. Extra parameters, the longest answer, a server and headers don't count.
+- Antigravity takes no images and has no place for a system prompt, which goes in front of the prompt instead. It
+  keeps every conversation, so each is deleted once it answered; the person's own `GEMINI.md` applies.
+- The sign-in stays with the tool, so scheduled crawls and the command line can use it too.
+
 Keys are kept in memory only and sent in headers. They can come from `CRAWLCRAFT_OPENAI_KEY`,
 `CRAWLCRAFT_GEMINI_KEY` and `CRAWLCRAFT_ANTHROPIC_KEY`, but then go only to the provider's own server,
 so a profile that names another one doesn't get them.

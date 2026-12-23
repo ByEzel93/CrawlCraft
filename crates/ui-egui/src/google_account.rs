@@ -1,16 +1,15 @@
 //! What the settings pages of Google's services share: the sign-in, what is asked of Google while
 //! the dialog is open, the days and the addresses.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
+use crate::browser_sign_in::{BrowserSignIn, Ready};
 use crate::custom_window::combo;
 use crate::i18n::{problem, tr, tr_args};
 use crate::pages_dialog::{divider, entry, field, number, switch};
 use crate::row_list;
 use crate::theme::Theme;
-use crate::widgets::{dropdown_item, open_in_browser, primary_button};
+use crate::widgets::{dropdown_item, open_in_browser};
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::config::{GoogleAccess, GoogleService, Secret};
 use crawlcraft_core::google::{MOST_ROWS, Matching, Period, Range};
@@ -19,8 +18,10 @@ use egui::{ComboBox, Label, RichText, TextEdit, Ui};
 
 const GET_A_CLIENT: &str = "https://console.cloud.google.com/apis/credentials";
 
-/// Something asked of Google in the background.
+/// Something asked of a service in the background.
+#[derive(Default)]
 pub enum Asked<T> {
+    #[default]
     Not,
     Waiting(Receiver<Result<T, String>>),
     Got(Result<T, String>),
@@ -60,19 +61,6 @@ impl<T: Send + 'static> Asked<T> {
     }
 }
 
-/// A sign-in under way in the browser; given up when the dialog closes.
-struct Browser {
-    answer: Asked<String>,
-    page: String,
-    cancel: Arc<AtomicBool>,
-}
-
-impl Drop for Browser {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
-}
-
 /// Where the sign-in to a service stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Login {
@@ -85,14 +73,12 @@ pub enum Login {
 /// The sign-in to one service.
 pub struct SignIn {
     service: GoogleService,
-    browser: Option<Browser>,
-    /// Why the last one failed.
-    failed: Option<String>,
+    browser: BrowserSignIn<String>,
 }
 
 impl SignIn {
     pub fn to(service: GoogleService) -> SignIn {
-        SignIn { service, browser: None, failed: None }
+        SignIn { service, browser: BrowserSignIn::default() }
     }
 
     /// The button to sign in, or out again.
@@ -117,56 +103,15 @@ impl SignIn {
         Login::In
     }
 
-    /// The button, or how far the sign-in in the browser is.
     fn ask(&mut self, ui: &mut Ui, c: &mut CrawlConfig) {
-        if let Some(b) = &mut self.browser {
-            b.answer.receive(ui.ctx());
-            if let Asked::Got(got) = &b.answer {
-                match got {
-                    Ok(lasting) => {
-                        c.apis.google.permissions.insert(self.service, Secret(lasting.clone()));
-                    }
-                    Err(why) => self.failed = Some(why.clone()),
-                }
-                self.browser = None;
-                ui.ctx().request_repaint();
-            }
-        }
-        let mut cancel = false;
-        ui.horizontal(|ui| match &self.browser {
-            Some(b) => {
-                ui.spinner();
-                ui.label(tr("Waiting for you to sign in in the browser…"));
-                if ui.link(tr("Open it again")).clicked() {
-                    open_in_browser(ui.ctx(), &[&b.page]);
-                }
-                cancel = ui.button(tr("Cancel")).clicked();
-            }
-            None => {
-                if primary_button(ui, &tr("Sign In with Google"), true).clicked() {
-                    self.start(ui, c);
-                }
-                ui.label(muted(tr("Not Signed In")));
-            }
-        });
-        if cancel {
-            self.browser = None;
-        }
-        if let Some(why) = self.failed.as_ref().filter(|_| self.browser.is_none()) {
-            ui.add(Label::new(RichText::new(problem(why)).color(Theme::c().danger)).wrap());
-        }
-    }
-
-    fn start(&mut self, ui: &Ui, c: &CrawlConfig) {
-        self.failed = None;
-        match google::SignIn::new(c, self.service) {
-            Err(why) => self.failed = Some(why),
-            Ok(s) => {
-                let (page, cancel, config) = (s.url.clone(), Arc::new(AtomicBool::new(false)), c.clone());
-                open_in_browser(ui.ctx(), &[&page]);
-                let (stop, thanks) = (Arc::clone(&cancel), tr("CrawlCraft is signed in. You can close this page."));
-                self.browser = Some(Browser { answer: Asked::start(move || s.wait(&config, &thanks, &stop)), page, cancel });
-            }
+        let (config, service) = (c.clone(), self.service);
+        let start = move || {
+            let s = google::SignIn::new(&config, service)?;
+            Ok(Ready { page: s.url.clone(), wait: Box::new(move |stop, thanks| s.wait(&config, thanks, stop)) })
+        };
+        let beside = |ui: &mut Ui| _ = ui.label(muted(tr("Not Signed In")));
+        if let Some(lasting) = self.browser.show(ui, "Sign In with Google", beside, start) {
+            c.apis.google.permissions.insert(service, Secret(lasting));
         }
     }
 }

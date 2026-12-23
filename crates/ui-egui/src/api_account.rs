@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use crate::i18n::{problem, tr, tr_args};
 use crate::pages_dialog::{divider, entry};
 use crate::theme::Theme;
-use crate::widgets::{TabSpec, open_in_browser, page_tabs, primary_button};
+use crate::widgets::{CellMark, TabSpec, open_in_browser, page_tabs, primary_button};
 use egui::{Label, RichText, TextEdit, Ui};
 
 /// The strip over an API's settings; `shown` is the part in view.
@@ -46,13 +46,22 @@ pub fn secret(ui: &mut Ui, name: &str, key: &mut String, from: &str, page: &str,
     });
 }
 
-/// Whether an API is connected, as a pill with a mark, so it isn't told by colour alone.
+/// Whether an API is connected, as a pill with a mark, so it isn't told by colour alone. As high as the button beside it.
 fn state(ui: &mut Ui, connected: bool) {
     let c = Theme::c();
-    let (text, mark, fill) = if connected { ("Connected", "✔", c.note_success) } else { ("Not Connected", "○", c.note_warning) };
-    egui::Frame::new().fill(fill).corner_radius(Theme::CONTROL_HEIGHT / 2.0).inner_margin(egui::Margin::symmetric(10, 4)).show(ui, |ui| {
-        ui.label(RichText::new(format!("{mark} {}", tr(text))).color(c.text));
-    });
+    let (text, fill) = if connected { (tr("Connected"), c.note_success) } else { (tr("Not Connected"), c.note_warning) };
+    let words = ui.painter().layout_no_wrap(text.clone(), Theme::font(Theme::FONT), c.text);
+    let left = 10.0 + CellMark::WIDTH;
+    let (at, resp) = ui.allocate_exact_size(egui::vec2(left + words.size().x + 12.0, Theme::CONTROL_HEIGHT), egui::Sense::hover());
+    ui.painter().rect_filled(at, at.height() / 2.0, fill);
+    let mark = at.left_center() + egui::vec2(10.0 + CellMark::WIDTH / 2.0 - 2.0, 0.0);
+    if connected {
+        CellMark::Current.paint(ui.painter(), mark);
+    } else {
+        ui.painter().circle_stroke(mark, 5.0, egui::Stroke::new(1.5, c.text));
+    }
+    ui.painter().galley(egui::pos2(at.left() + left, at.center().y - words.size().y / 2.0), words, c.text);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
 }
 
 /// How far connecting to an API is.

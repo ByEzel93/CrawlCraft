@@ -1775,8 +1775,9 @@ another way:
 - The sign-in stays with the tool, so scheduled crawls and the command line can use it too.
 
 Keys are kept in memory only and sent in headers. They can come from `CRAWLCRAFT_OPENAI_KEY`,
-`CRAWLCRAFT_GEMINI_KEY` and `CRAWLCRAFT_ANTHROPIC_KEY`, but then go only to the provider's own server,
-so a profile that names another one doesn't get them.
+`CRAWLCRAFT_GEMINI_KEY` and `CRAWLCRAFT_ANTHROPIC_KEY`, but then go only to the provider's own server.
+An entered key stays with the server it was entered for: a profile, a crawl or an agent that names another one
+gets neither.
 
 Making images and speech (requests and default models: jar):
 

@@ -83,7 +83,7 @@ pub(crate) fn offer(s: &mut Shared, r: &PageRecord, config: &CrawlConfig) {
 /// that names another server must not get hold of it.
 pub fn key(config: &CrawlConfig, p: Provider) -> Option<String> {
     let entered = config.apis.ai_keys.get(&p).map(|k| k.0.as_str()).unwrap_or_default();
-    let own = config.ai.of(p).server.trim().is_empty();
+    let own = config.ai.server(p) == p.server();
     match p.key_variable().filter(|_| own) {
         Some(name) => requests::key(entered, name),
         None => Some(entered.trim().to_string()).filter(|k| !k.is_empty()),
@@ -95,7 +95,7 @@ pub fn not_ready(config: &CrawlConfig, p: Provider) -> Option<String> {
     if config.ai.on_plan(p) {
         return if p == Provider::OpenAi { chatgpt::not_ready(config) } else { plan_tools::not_ready(config, p) };
     }
-    let elsewhere = !config.ai.of(p).server.trim().is_empty();
+    let elsewhere = config.ai.server(p) != p.server();
     let needs_key = p.key_variable().is_some() && !elsewhere && config.ai.of(p).headers.is_empty();
     (needs_key && key(config, p).is_none()).then(|| format!("No API key is set: {}", p.label()))
 }
@@ -178,8 +178,7 @@ impl Asker {
 
     fn url(&self, own: &str, set: &str) -> String {
         let pick = |set: &str, own: &str| if set.trim().is_empty() { own.to_string() } else { set.trim().to_string() };
-        let server = pick(&self.settings.server, self.provider.server());
-        format!("{}/{}", server.trim_end_matches('/'), pick(set, own).trim_start_matches('/'))
+        format!("{}/{}", self.site.ai.server(self.provider), pick(set, own).trim_start_matches('/'))
     }
 
     fn headers(&self) -> Vec<(String, String)> {

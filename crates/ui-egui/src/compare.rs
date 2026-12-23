@@ -429,7 +429,8 @@ pub fn set_options(shell: &mut Shell, options: CompareOptions, ctx: &egui::Conte
         return;
     }
     shell.app.compare = options;
-    if shell.compare.found.is_some() {
+    // One still being made has the old settings.
+    if shell.compare.found.is_some() || shell.compare.working.is_some() {
         start(shell, ctx);
     }
     if let Err(e) = shell.app.save() {

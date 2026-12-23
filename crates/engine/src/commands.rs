@@ -478,14 +478,15 @@ impl Session {
             }
             Command::LibraryOpen { dir, id } => {
                 crate::library::still(&dir, &id)?;
-                let name = crate::library::list(&dir)
+                let entry = crate::library::list(&dir)
                     .into_iter()
                     .find(|(i, _)| *i == id)
-                    .map(|(_, e)| e.name)
+                    .map(|(_, e)| e)
                     .ok_or_else(|| format!("There is no crawl `{id}` in the library"))?;
                 let n = self.open_crawl(&crate::library::file(&dir, &id))?;
-                self.lock().in_library = Some((dir, id));
-                Ok(format!("Opened {name} ({n} URLs)"))
+                let mut s = self.lock();
+                (s.by_task, s.in_library) = (entry.is_scheduled(), Some((dir, id)));
+                Ok(format!("Opened {} ({n} URLs)", entry.name))
             }
             Command::LibraryPause { dir, id, actions } => {
                 let how = if actions { Pause::WithActions } else { Pause::Only };

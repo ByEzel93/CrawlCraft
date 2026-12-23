@@ -15,7 +15,7 @@ use crate::compare::Slot;
 use crate::crawls::{Ask, Listing, listed, run, size};
 use crate::i18n::{decimal, search_matches, tr, tr_args};
 use crate::theme::Theme;
-use crate::widgets::{CellMark, DataTable, Glyph, RowSelection, TableState, TreeCell, icon_button, not_yet_combo, primary_button, rows_text};
+use crate::widgets::{CellMark, DataTable, Glyph, RowSelection, TableState, TreeCell, icon_button, primary_button, rows_text};
 
 /// A row: a project, or a crawl.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -87,11 +87,15 @@ struct Filter {
     mode: Option<Mode>,
     status: Option<Status>,
     headless: Option<bool>,
+    scheduled: Option<bool>,
 }
 
 impl Filter {
     fn lets(self, e: &Entry) -> bool {
-        self.mode.is_none_or(|m| m == Mode::of(e)) && self.status.is_none_or(|s| s == e.status) && self.headless.is_none_or(|h| h == e.headless)
+        self.mode.is_none_or(|m| m == Mode::of(e))
+            && self.status.is_none_or(|s| s == e.status)
+            && self.headless.is_none_or(|h| h == e.headless)
+            && self.scheduled.is_none_or(|s| s == e.is_scheduled())
     }
 }
 
@@ -480,8 +484,8 @@ fn bars(ui: &mut Ui, window: &mut CrawlsWindow, list: &Listing) {
         let run_as = [("Headless", Some(true)), ("GUI", Some(false))];
         choice(ui, "Run as:", &run_as, &mut window.filter.headless, |headless| count(Filter { headless, ..now }));
         ui.separator();
-        ui.label(tr("Trigger:"));
-        not_yet_combo(ui, "crawls_trigger", "All");
+        let triggers = [("Scheduled", Some(true)), ("Manual", Some(false))];
+        choice(ui, "Trigger:", &triggers, &mut window.filter.scheduled, |scheduled| count(Filter { scheduled, ..now }));
     });
 }
 
@@ -810,6 +814,7 @@ mod tests {
             percent: Some(100.0),
             version: Some(crate::updates::VERSION.into()),
             headless: false,
+            scheduled: None,
             compared: None,
         }
     }
@@ -847,6 +852,21 @@ mod tests {
         assert_eq!((all[0].modified.as_str(), all[0].bytes), ("2026-01-05", 4096));
         fold_project(&mut w, "Shops");
         assert_eq!(names(&list, &w), ["Shops", "four.example", "two.example", "Empty"]);
+    }
+
+    #[test]
+    fn the_trigger_filter_parts_scheduled_crawls_from_manual_ones() {
+        let old = entry("x", "2026-01-01", None);
+        let crawls = [
+            Entry { scheduled: Some(true), ..old.clone() },
+            Entry { scheduled: Some(false), headless: true, ..old.clone() },
+            Entry { headless: true, ..old.clone() },
+            old,
+        ];
+        let left = |scheduled| crawls.iter().map(|e| Filter { scheduled, ..Filter::default() }.lets(e)).collect::<Vec<_>>();
+        assert_eq!(left(Some(true)), [true, false, true, false], "an older one tells by how it was crawled");
+        assert_eq!(left(Some(false)), left(Some(true)).iter().map(|l| !l).collect::<Vec<_>>());
+        assert_eq!(left(None), [true; 4]);
     }
 
     #[test]

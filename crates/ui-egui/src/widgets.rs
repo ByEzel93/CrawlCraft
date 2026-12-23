@@ -486,13 +486,6 @@ pub fn not_yet(ui: &mut egui::Ui, w: impl egui::Widget) -> egui::Response {
     ui.add_enabled(false, w).on_disabled_hover_text(crate::i18n::tr(NOT_YET))
 }
 
-/// A drop-down this version doesn't have: greyed out, showing `shown` (English, translated here).
-pub fn not_yet_combo(ui: &mut egui::Ui, id: &str, shown: &str) -> egui::Response {
-    ui.add_enabled_ui(false, |ui| egui::ComboBox::from_id_salt(id).selected_text(crate::i18n::tr(shown)).show_ui(ui, |_| {}))
-        .response
-        .on_disabled_hover_text(crate::i18n::tr(NOT_YET))
-}
-
 pub fn dialog<'a>(title: impl Into<String>, ctx: &egui::Context) -> Dialog<'a> {
     let title = title.into();
     let id = egui::Id::unique(("dialog", title.as_str()));

@@ -145,6 +145,34 @@ fn a_saved_crawl_opens_with_the_same_results_and_can_be_crawled_on() {
 }
 
 #[test]
+fn a_crawl_keeps_that_a_task_started_it() {
+    use crawlcraft_engine::library;
+    let base = serve();
+    let dir = std::env::temp_dir().join(format!("crawlcraft-trigger-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let scheduled = |id: &str| library::list(&dir).into_iter().find(|(i, _)| i == id).map(|(_, e)| e.is_scheduled());
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.started_by_task();
+    s.wait(|_| {});
+    s.save_to_library(&dir, "task", false).expect("save");
+    assert_eq!(scheduled("task"), Some(true), "also in a window");
+
+    let mut opened = Session::default();
+    opened.dispatch(Command::LibraryOpen { dir: dir.clone(), id: "task".into() }).expect("open");
+    opened.save_to_library(&dir, "task", false).expect("save");
+    opened.save_to_library(&dir, "copy", false).expect("save");
+    assert_eq!((scheduled("task"), scheduled("copy")), (Some(true), Some(true)), "saved again by hand, also as another crawl");
+
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    s.save_to_library(&dir, "next", false).expect("save");
+    s.save_to_library(&dir, "task", false).expect("save");
+    assert_eq!((scheduled("next"), scheduled("task")), (Some(false), Some(false)), "the crawl after it was started by hand, also in the place of the first");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_library_crawl_is_saved_listed_opened_and_deleted() {
     use crawlcraft_engine::library;
     let base = serve();
@@ -156,6 +184,7 @@ fn a_library_crawl_is_saved_listed_opened_and_deleted() {
     let found = s.with_data(|d| d.records.len());
     assert_eq!(s.save_to_library(&dir, "site-1", false), Ok(found));
     let listed = library::list(&dir);
+    assert!(!listed[0].1.is_scheduled(), "no task started it");
     assert_eq!(listed.iter().map(|(id, e)| (id.as_str(), e.urls)).collect::<Vec<_>>(), [("site-1", found)]);
     let (status, percent) = (listed[0].1.status, listed[0].1.percent);
     assert_eq!((status, percent), (library::Status::Finished, Some(100.0)), "every URL found was crawled");
@@ -3904,7 +3933,7 @@ fn a_scheduled_task_crawls_saves_and_exports_as_it_says() {
     let crawls = crawlcraft_engine::library::list(&library);
     assert_eq!(crawls.len(), 1);
     let (_, entry) = &crawls[0];
-    assert!(entry.headless && entry.project.as_deref() == Some("Shop"));
+    assert!(entry.headless && entry.is_scheduled() && entry.project.as_deref() == Some("Shop"));
     assert_eq!(entry.urls, 1, "the task's configuration was used");
     let written: Vec<_> = std::fs::read_dir(&out).expect("exports").flatten().collect();
     assert_eq!(written.len(), 1, "there was no crawl to compare with: {written:?}");

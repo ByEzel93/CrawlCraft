@@ -119,6 +119,9 @@ pub struct Entry {
     /// Crawled without a window.
     #[serde(default)]
     pub headless: bool,
+    /// Whether a scheduled task started it; not kept by an older CrawlCraft ([`Entry::is_scheduled`]).
+    #[serde(default)]
+    pub scheduled: Option<bool>,
     /// What is compared, when this is a comparison and no crawl.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compared: Option<Compared>,
@@ -265,6 +268,7 @@ pub fn keep_comparison(dir: &Path, compared: Compared) -> Result<String, String>
             percent: None,
             version: Some(env!("CARGO_PKG_VERSION").into()),
             headless: false,
+            scheduled: Some(false),
             name: old.as_ref().map_or_else(|| current.name.clone(), |o| o.name.clone()),
             keep: old.as_ref().is_some_and(|o| o.keep),
             project: old.map_or(project, |o| o.project),
@@ -330,8 +334,15 @@ impl Entry {
             percent: None,
             version: Some(env!("CARGO_PKG_VERSION").into()),
             headless: true,
+            scheduled: Some(true),
             compared: None,
         }
+    }
+
+    /// Whether a scheduled task started the crawl. For one an older CrawlCraft saved, how it was
+    /// crawled tells: without a window only tasks crawled.
+    pub fn is_scheduled(&self) -> bool {
+        self.scheduled.unwrap_or(self.headless)
     }
 
     /// Whether somebody gave the crawl a name, rather than it having the one it was first saved with.
@@ -341,6 +352,11 @@ impl Entry {
 }
 
 impl Session {
+    /// Notes that a scheduled task started the crawl there is now.
+    pub fn started_by_task(&mut self) {
+        self.lock().by_task = true;
+    }
+
     /// Saves the crawl as library crawl `id` (replacing an earlier save of it, keeping its name
     /// and mark); returns how many URLs it holds.
     /// `headless` says that it was crawled without a window.
@@ -355,6 +371,7 @@ impl Session {
         let urls = self.save_crawl(&path)?;
         let (start, mode) = (self.start_url(), self.mode());
         let (status, percent) = self.how_far();
+        let scheduled = Some(self.lock().by_task);
         let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         change_index(dir, |index| {
             let old = index.remove(id);
@@ -372,6 +389,7 @@ impl Session {
                 percent,
                 version: Some(env!("CARGO_PKG_VERSION").into()),
                 headless,
+                scheduled,
                 compared: None,
             };
             index.insert(id.to_string(), entry);
@@ -626,6 +644,7 @@ mod tests {
             percent: None,
             version: None,
             headless: false,
+            scheduled: None,
             compared: None,
         }
     }

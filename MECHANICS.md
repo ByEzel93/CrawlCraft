@@ -842,10 +842,12 @@ and writes one CSV per supported tab, then prints the issues.
   than memory holds is not part of this.
 - File › Crawls is a tree, newest first: projects (open at first) with their crawls, and the crawls
   in no project. Over it: Collapse All, Expand All, read again, a search in project names, crawl
-  names and URLs, and the filters Mode, Status and Run as, each choice with how many crawls it
+  names and URLs, and the filters Mode, Status, Run as and Trigger, each choice with how many crawls it
   leaves given the other filters. With a filter or a search, projects without a match are left
   out, and a project found by its name shows all its crawls. Under it: crawls shown and in all,
-  projects, space used and free. Trigger comes with scheduling. Compare, a button and in the row menu, compares the
+  projects, space used and free. Trigger tells crawls a scheduled
+  task started from manual ones (jar); it stays with a crawl saved again later, and one an older version saved counts as
+  scheduled when it was crawled without a window (ours). Compare, a button and in the row menu, compares the
   two crawls selected (jar) and shows them in Compare mode; the crawl shown is saved and closed for it (ours).
 - Status: Running (crawled without a window now), Paused, Finished, Interrupted (stopped with URLs left) or Unknown (saved by a version
   that didn't note it). % Complete is URLs crawled of those found, cut to two decimals. Headless

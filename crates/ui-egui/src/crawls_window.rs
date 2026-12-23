@@ -15,7 +15,7 @@ use crate::compare::Slot;
 use crate::crawls::{Ask, Listing, listed, run, size};
 use crate::i18n::{decimal, search_matches, tr, tr_args};
 use crate::theme::Theme;
-use crate::widgets::{CellMark, DataTable, Glyph, RowSelection, TableState, TreeCell, icon_button, not_yet, not_yet_combo, primary_button, rows_text};
+use crate::widgets::{CellMark, DataTable, Glyph, RowSelection, TableState, TreeCell, icon_button, not_yet_combo, primary_button, rows_text};
 
 /// A row: a project, or a crawl.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -257,6 +257,8 @@ enum Action {
     Open(String),
     /// One or two crawls to compare.
     Pick(Vec<String>),
+    /// Two crawls to compare now.
+    Compare(Vec<String>),
     OpenNew(String),
     Duplicate(String),
     Export(String, String),
@@ -337,6 +339,13 @@ impl Picked<'_> {
         self.crawl().filter(|(_, e)| self.now.idle && e.status != Status::Running).map(|(id, _)| Action::Open(id.into()))
     }
 
+    /// Compares the two crawls selected.
+    fn compare(&self) -> Option<Action> {
+        let ids = self.crawls();
+        let fit = ids.len() == 2 && self.rows.len() == 2 && self.now.idle && !self.rows.iter().any(|r| is_running(r));
+        fit.then_some(Action::Compare(ids))
+    }
+
     /// Pausing the headless crawl selected while it runs, or going on with it once it is paused.
     /// One shown here is resumed here.
     fn pause_or_resume(&self) -> Option<(&'static str, Action)> {
@@ -402,7 +411,7 @@ pub fn show(shell: &mut Shell, ctx: &Context) {
     window.picking = window.picking.filter(|_| open);
     shell.library.window = window;
     if let Some(a) = action {
-        act(shell, a);
+        act(shell, a, ctx);
     }
 }
 
@@ -649,7 +658,7 @@ fn menu(ui: &mut Ui, picked: &Picked<'_>, text: &dyn Fn() -> String) -> Option<A
         }
         if picked.rows.len() == 2 {
             ui.separator();
-            not_yet(ui, egui::Button::new(tr("Compare")));
+            item(ui, out, "Compare", picked.compare());
         }
     }
     ui.separator();
@@ -701,13 +710,16 @@ fn buttons(ui: &mut Ui, picked: &Picked<'_>) -> Option<Action> {
             if ui.button(tr("New Project")).clicked() {
                 out = Some(Action::Ask(Ask::NewProject(Vec::new(), String::new())));
             }
-            not_yet(ui, egui::Button::new(tr("Compare")));
+            let hint = tr("Select two crawls to compare them");
+            if ui.add_enabled(picked.compare().is_some(), egui::Button::new(tr("Compare"))).on_disabled_hover_text(hint).clicked() {
+                out = picked.compare();
+            }
         });
     });
     out
 }
 
-fn act(shell: &mut Shell, action: Action) {
+fn act(shell: &mut Shell, action: Action, ctx: &Context) {
     match action {
         Action::Open(id) => {
             crate::crawls::open(shell, id);
@@ -718,6 +730,10 @@ fn act(shell: &mut Shell, action: Action) {
         Action::Pick(ids) => {
             crate::compare::chosen(shell, &ids);
             shell.library.window.open = false;
+        }
+        Action::Compare(ids) => {
+            crate::compare::compare_saved(shell, &ids, ctx);
+            shell.library.window.open = !shell.compare.on;
         }
         Action::OpenNew(id) => crate::menu::new_window(shell, &["--library-crawl", &id]),
         Action::Duplicate(id) => {
@@ -852,6 +868,27 @@ mod tests {
         assert_eq!(offered("3", Now::default()), (Some("Resume Headless Crawl"), true, true));
         assert_eq!(offered("3", Now { shown: Some("3"), ..Now::default() }).0, None, "the one shown is resumed in the window");
         assert_eq!(offered("1", Now::default()), (None, true, true));
+    }
+
+    #[test]
+    fn two_crawls_that_stand_still_can_be_compared() {
+        let mut list = library();
+        let offered = |list: &Listing, keys: &[Key], idle: bool| {
+            let mut w = window();
+            w.selection = keys.iter().cloned().collect();
+            let rows = rows(list, &w);
+            matches!(picked(&w, &rows, list, Now { idle, ..Now::default() }).compare(), Some(Action::Compare(ids)) if ids.len() == 2)
+        };
+        let crawl = |id: &str| Key::Crawl(id.into());
+        let two = [crawl("1"), crawl("2")];
+        assert!(offered(&list, &two, true));
+        assert!(!offered(&list, &two, false), "not while the window crawls");
+        assert!(!offered(&list, &two[..1], true) && !offered(&list, &[crawl("1"), crawl("2"), crawl("3")], true));
+        assert!(!offered(&list, &[crawl("1"), Key::Project("Shops".into())], true));
+        for (_, e) in &mut list.crawls {
+            e.status = Status::Running;
+        }
+        assert!(!offered(&list, &two, true), "not while they are being crawled");
     }
 
     #[test]

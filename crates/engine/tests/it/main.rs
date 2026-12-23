@@ -3894,6 +3894,8 @@ fn a_scheduled_task_crawls_saves_and_exports_as_it_says() {
     task.exports.folder = out.display().to_string();
     task.exports.tabs = vec!["internal".into()];
     task.exports.overwrite = true;
+    task.compare = true;
+    assert_eq!(Task { project: " ".into(), ..task.clone() }.problems().len(), 1, "a comparison needs a project");
     let file = schedule::save(&tasks, &task).expect("save");
 
     let run = schedule::run_headless(&file);
@@ -3905,13 +3907,16 @@ fn a_scheduled_task_crawls_saves_and_exports_as_it_says() {
     assert!(entry.headless && entry.project.as_deref() == Some("Shop"));
     assert_eq!(entry.urls, 1, "the task's configuration was used");
     let written: Vec<_> = std::fs::read_dir(&out).expect("exports").flatten().collect();
-    assert_eq!(written.len(), 1, "{written:?}");
+    assert_eq!(written.len(), 1, "there was no crawl to compare with: {written:?}");
 
     // A second run goes in the same project, and names an export it couldn't write; a task that can't run says why.
     task.exports.tabs.push("internal:Gone".into());
     schedule::save(&tasks, &task).expect("save");
     let partly = schedule::run_headless(&file);
     assert!(partly.outcome == Outcome::Warning && partly.message.contains("internal:Gone"), "{partly:?}");
+    for name in ["comparison_overview", "comparison_issues", "comparison_urls", "change_detection"] {
+        assert!(out.join(format!("{name}.csv")).is_file(), "{name}: compared with the first run");
+    }
     assert_eq!(crawlcraft_engine::library::list(&library).iter().filter(|(_, e)| e.project.as_deref() == Some("Shop")).count(), 2);
     task.seed = "nowhere".into();
     schedule::save(&tasks, &task).expect("save");

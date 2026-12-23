@@ -9,8 +9,10 @@ use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Timelike};
 use serde::{Deserialize, Serialize};
 
 use crawlcraft_core::CrawlConfig;
+use crawlcraft_core::changes::{Check, CompareOptions};
 
 use crate::Command;
+use crate::crawl_comparison::{Comparison, Side};
 use crate::headless::{self, Going, Note, Pause};
 use crate::library::Entry;
 use crate::multi::MultiExport;
@@ -152,6 +154,8 @@ pub struct Task {
     pub apis: Vec<Api>,
     /// What a headless run writes when it's done; nothing when no folder is set.
     pub exports: MultiExport,
+    /// Compares each crawl with the project's one before it; the tables go with the exports.
+    pub compare: bool,
     /// The crawl library the crawls are saved in.
     pub library: String,
     /// Who is sent an e-mail when a headless run is done, with commas between them; nobody when empty.
@@ -179,6 +183,7 @@ impl Default for Task {
             config: String::new(),
             apis: Vec::new(),
             exports: MultiExport::default(),
+            compare: false,
             library: String::new(),
             emails: String::new(),
             attachments: Vec::new(),
@@ -212,6 +217,9 @@ impl Task {
         }
         if self.exports_wanted() {
             all.extend(self.exports.errors().into_iter().map(|e| format!("Exports: {e}")));
+        }
+        if self.compare && (self.project.trim().is_empty() || !self.exports_wanted()) {
+            all.push("Auto Compare Crawls needs a headless task with a project name and a folder for its exports".to_string());
         }
         if self.emails_wanted() {
             match crate::mail::addresses(&self.emails) {
@@ -576,7 +584,7 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
     s.save_to_library(&library, &id, true)?;
     going.saved(paused.is_some());
     if let Some(project) = Some(task.project.trim()).filter(|p| !p.is_empty() && resume.is_none()) {
-        let ids = [id];
+        let ids = [id.clone()];
         match crate::library::projects(&library).contains_key(project) {
             true => crate::library::move_crawls(&library, &ids, Some(project))?,
             false => crate::library::new_project(&library, project, &ids)?,
@@ -589,6 +597,10 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
     if task.exports_wanted() {
         match s.multi_export_run(&task.exports) {
             Ok(run) => {
+                let last = crate::library::latest_but(&library, task.project.trim(), &id).filter(|_| task.compare);
+                if let Some(Err(why)) = last.map(|last| compare(&mut s, &last, &run)) {
+                    left.push(format!("Comparison: {why}"));
+                }
                 left.extend(run.failed.iter().map(|(name, why)| format!("{name}: {why}")));
                 written = run.files;
             }
@@ -609,6 +621,15 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
         }
     }
     Ok(Done { left, paused })
+}
+
+/// Compares the crawl in `s` with the one saved in `last`, and writes the tables next to the exports
+/// of `run`. Changes are looked for in all there is to compare.
+fn compare(s: &mut Session, last: &Path, run: &crate::multi::Run) -> Result<(), String> {
+    let mut before = Session::default();
+    before.open_crawl(last)?;
+    let options = CompareOptions { checks: Check::ALL.into(), ..CompareOptions::default() };
+    Comparison::new(Side::of(s), Side::of(&mut before), options)?.write(&run.folder, run.format).map(drop)
 }
 
 /// The local time now, as the history writes it.

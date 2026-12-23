@@ -845,7 +845,8 @@ and writes one CSV per supported tab, then prints the issues.
   names and URLs, and the filters Mode, Status and Run as, each choice with how many crawls it
   leaves given the other filters. With a filter or a search, projects without a match are left
   out, and a project found by its name shows all its crawls. Under it: crawls shown and in all,
-  projects, space used and free. Trigger comes with scheduling and Compare with crawl comparison.
+  projects, space used and free. Trigger comes with scheduling. Compare, a button and in the row menu, compares the
+  two crawls selected (jar) and shows them in Compare mode; the crawl shown is saved and closed for it (ours).
 - Status: Running (crawled without a window now), Paused, Finished, Interrupted (stopped with URLs left) or Unknown (saved by a version
   that didn't note it). % Complete is URLs crawled of those found, cut to two decimals. Headless
   is a crawl saved without a window (by an agent).
@@ -2247,7 +2248,10 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   interval, Enabled), Spider (headless mode, crawler mode, list source in list mode, crawl seed, crawl config, auth config),
   APIs (a switch each), Exports with Tabs, Bulk Export and Reports under it, and Notifications. Exports and
   Notifications are for headless tasks only; their addresses get the e-mail about the crawl, with
-  the CSV exports ticked there. Not in ours yet: Auto Compare Crawls and auth configs.
+  the CSV exports ticked there. Not in ours yet: auth configs.
+- Auto Compare Crawls compares each crawl with the project's one before it (jar). Ours: it looks for every change there is
+  to look for and writes the tables of `crawlcraft-cli compare` next to the exports, so it needs a headless task with a
+  project and a folder for them. The project's first crawl has nothing to be compared with, which is no error.
 - Scheduling History lists each run's status, task, project, start, end, duration and message ("No reason
   given" for an error without one), newest first, with the counts of crawls, successes, errors and running ones
   and when it was last read. Refresh reads it again; Clear All empties it after asking.

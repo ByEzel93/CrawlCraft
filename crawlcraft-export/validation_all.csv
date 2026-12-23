@@ -1,8 +1,0 @@
-﻿Address,Content Type,Status Code,Status,Indexability,Indexability Status,Size (bytes),Transferred (bytes),Total Transferred (bytes),CO2 (mg),Carbon Rating
-http://127.0.0.1:8932/,text/html,200,OK,Indexable,,343,343,67932,10.068,A+
-http://127.0.0.1:8932/s.css,text/css,200,OK,Indexable,,47,47,47,0.007,
-http://127.0.0.1:8932/good.png?a,image/png,200,OK,Indexable,,22134,22134,22134,3.280,
-http://127.0.0.1:8932/good.png?c,image/png,200,OK,Indexable,,22134,22134,22134,3.280,
-http://127.0.0.1:8932/logo.svg,image/svg+xml,200,OK,Indexable,,41,41,41,0.006,
-http://127.0.0.1:8932/good.png?background,image/png,200,OK,Indexable,,22134,22134,22134,3.280,
-http://127.0.0.1:8932/good.png?b,image/png,200,OK,Indexable,,22134,22134,22134,3.280,

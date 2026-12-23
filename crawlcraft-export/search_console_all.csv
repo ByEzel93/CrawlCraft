@@ -1,2 +1,0 @@
-﻿Address,Status Code,Title 1,Indexability,Indexability Status,Clicks,Impressions,CTR,Position,URL Inspection API Status,URL Inspection API Error,Summary,Coverage,Last Crawl,Days Since Last Crawled,Crawled As,Crawl Allowed,Page Fetch,Indexing Allowed,User-Declared Canonical,Google-Selected Canonical,Mobile Usability,Mobile Usability Issues,AMP Results,AMP Issues,Rich Results,Rich Results Types,Rich Results Type Errors,Rich Results Type Warnings
-http://127.0.0.1:8932/,200,Images,Indexable,,,,,,,,,,,,,,,,,,,,,,,,,

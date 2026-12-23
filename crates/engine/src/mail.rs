@@ -323,6 +323,7 @@ impl Summary {
         let mode = match self.mode {
             CrawlMode::Spider => "Spider",
             CrawlMode::List => "List",
+            CrawlMode::Serp => "SERP",
         };
         let n = |v: usize| v.to_string();
         let rows = [

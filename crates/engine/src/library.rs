@@ -22,6 +22,8 @@ const INDEX: &str = "library.json";
 const PROJECTS: &str = "projects.json";
 /// The comparisons, in a file of their own for the same reason.
 const COMPARISONS: &str = "comparisons.json";
+/// The crawls of modes CrawlCraft 0.1.10 doesn't know: it couldn't read the index with one of them in it.
+const LATER_MODES: &str = "later_modes.json";
 /// Locked while the index is changed.
 const LOCK: &str = "library.lock";
 /// How dates are written in the index (local time).
@@ -169,6 +171,7 @@ fn write<T: Serialize>(dir: &Path, file: &str, what: &T) -> Result<(), String> {
 /// The index of `dir`. Ids that aren't ours are left out: they could name a file elsewhere.
 fn read_index(dir: &Path) -> Result<Index, String> {
     let mut index: Index = read(dir, INDEX)?;
+    index.extend(read::<Index>(dir, LATER_MODES)?);
     index.retain(|id, _| valid_id(id));
     Ok(index)
 }
@@ -198,7 +201,11 @@ fn change_library<T>(dir: &Path, f: impl FnOnce(&mut Index, &mut Projects) -> Re
     if compared != comparisons {
         write(dir, COMPARISONS, &compared)?;
     }
-    write(dir, INDEX, &crawls)?;
+    let (known, later): (Index, Index) = crawls.into_iter().partition(|(_, e)| matches!(e.mode, CrawlMode::Spider | CrawlMode::List));
+    if later != read(dir, LATER_MODES)? {
+        write(dir, LATER_MODES, &later)?;
+    }
+    write(dir, INDEX, &known)?;
     Ok(out)
 }
 
@@ -814,6 +821,25 @@ mod tests {
 
         delete(&dir, &id).expect("delete");
         assert_eq!(everything(&dir), list(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn crawls_of_a_later_mode_are_listed_and_stay_out_of_the_index_older_versions_read() {
+        let dir = library_folder().join("later");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let serp = Entry { mode: CrawlMode::Serp, ..entry("2026-02-01 10:00:00", false) };
+        // One in the index itself, as a version in between wrote it, moves at the next change.
+        write(&dir, INDEX, &Index::from([("site".to_string(), entry("2026-01-01 10:00:00", false)), ("serp".to_string(), serp)])).expect("index");
+        for id in ["site", "serp"] {
+            std::fs::write(file(&dir, id), "").expect("file");
+        }
+        rename(&dir, "serp", "New titles").expect("rename");
+        let ids = |v: Vec<(String, Entry)>| v.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        assert_eq!(ids(list(&dir)), ["serp", "site"]);
+        assert_eq!(ids(read::<Index>(&dir, INDEX).expect("index").into_iter().collect()), ["site"]);
+        delete(&dir, "serp").expect("delete");
+        assert_eq!(ids(list(&dir)), ["site"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

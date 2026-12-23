@@ -194,7 +194,12 @@ fn clear(shell: &mut Shell) {
 pub fn lets(shell: &mut Shell, cmd: &Command) -> bool {
     let id = cmd.id();
     match cmd {
-        Command::OpenCrawl(_) | Command::LibraryOpen { .. } | Command::Start(_) | Command::StartList(_) | Command::StartSitemapList(_) => {
+        Command::OpenCrawl(_)
+        | Command::LibraryOpen { .. }
+        | Command::Start(_)
+        | Command::StartList(_)
+        | Command::StartSitemapList(_)
+        | Command::OpenSerp(_) => {
             leave(shell);
             true
         }

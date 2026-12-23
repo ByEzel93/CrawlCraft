@@ -28,8 +28,8 @@ use crate::render::{Rendered, Renderer};
 use crawlcraft_core::html::{self, Scanned, ScannedLink};
 use crawlcraft_core::tabs::indexability_of;
 use crawlcraft_core::{
-    Analysis, AnalysisOptions, ArchiveFormat, ContentKind, CrawlConfig, Hreflang, LinkKind, LinkList, LinkRecord, PageAudit, PageRecord, PathType, SitemapInfo,
-    a11y, custom, image_size, sitemap, structured, urls,
+    Analysis, AnalysisOptions, ArchiveFormat, ContentKind, CrawlConfig, Hreflang, Indexability, LinkKind, LinkList, LinkRecord, PageAudit, PageRecord,
+    PathType, SitemapInfo, a11y, custom, image_size, sitemap, structured, urls,
 };
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -43,28 +43,32 @@ use crate::frontier::{Frontier, host_of};
 use crate::overview::FilterCounts;
 use crate::pdf;
 use crate::robots::{Robots, Verdict};
+use crate::serp_file::Snippet;
 use crate::spelling::Checker;
 use crate::throttle::{Answer, GaveUp, Throttle, Throttling};
 use crate::warc::Warc;
 
 /// How URLs get into the crawl: by following links from a start URL, or from an uploaded list.
+/// Or no crawl at all, but titles and descriptions from a file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CrawlMode {
     #[default]
     Spider,
     List,
+    Serp,
 }
 
 /// How [`Shared::started_at`] and [`Shared::modified_at`] are written.
 pub(crate) const STARTED_AT: &str = "%Y-%m-%d %H:%M:%S";
 
 impl CrawlMode {
-    pub const ALL: [CrawlMode; 2] = [CrawlMode::Spider, CrawlMode::List];
+    pub const ALL: [CrawlMode; 3] = [CrawlMode::Spider, CrawlMode::List, CrawlMode::Serp];
 
     pub fn label(self) -> &'static str {
         match self {
             CrawlMode::Spider => "Spider",
             CrawlMode::List => "List",
+            CrawlMode::Serp => "SERP",
         }
     }
 }
@@ -654,7 +658,7 @@ impl Session {
         let given = entry.as_ref().filter(|e| e.is_named()).map(|e| e.name.clone());
         CrawlNames {
             domain: match (mode, &start) {
-                (CrawlMode::List, Some(_)) => mode.label().to_lowercase(),
+                (CrawlMode::List | CrawlMode::Serp, Some(_)) => mode.label().to_lowercase(),
                 (_, start) => start.as_ref().and_then(Url::host_str).unwrap_or_default().to_string(),
             },
             name: given.or_else(|| start.map(|u| crate::export_name::crawl_name(u.as_str()))).unwrap_or_default(),
@@ -1007,6 +1011,33 @@ impl Session {
         Ok(list.urls.len())
     }
 
+    /// SERP mode: puts the pages of a file, with their titles and descriptions, in the place of the
+    /// crawl. Nothing is requested.
+    pub fn show_snippets(&mut self, snippets: Vec<Snippet>) {
+        self.clear();
+        let mut s = self.lock();
+        s.mode = CrawlMode::Serp;
+        s.start = snippets.first().and_then(|p| Url::parse(&p.url).ok());
+        let now = Instant::now();
+        (s.started, s.ended) = (Some(now), Some(now));
+        s.started_at = Some(chrono::Local::now().format(STARTED_AT).to_string());
+        s.modified_at = s.started_at.clone();
+        for p in snippets {
+            let filled = |text: String| Some(text).filter(|t| !t.is_empty()).into_iter().collect();
+            s.seen.insert(p.url.clone());
+            s.data.put(PageRecord {
+                kind: ContentKind::Html,
+                status_code: 200,
+                status: "OK".into(),
+                indexability: Indexability::Indexable,
+                titles: filled(p.title),
+                meta_descriptions: filled(p.description),
+                ..PageRecord::new(p.url, true, 0)
+            });
+        }
+        s.data.generation += 1;
+    }
+
     fn spawn_workers(&mut self) -> Result<(), String> {
         let config = self.lock().run.clone();
         match browser_for(&config) {
@@ -1224,7 +1255,7 @@ impl Session {
     pub fn respider(&mut self, addresses: &[String]) -> Result<usize, String> {
         let (queued, woke) = {
             let mut s = self.lock();
-            if s.start.is_none() {
+            if s.start.is_none() || s.mode == CrawlMode::Serp {
                 return Err("There is no crawl to crawl URLs again in".into());
             }
             s.take_settings()?;

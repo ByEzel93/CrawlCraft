@@ -38,7 +38,7 @@ impl ListDialog {
     }
 }
 
-/// Switches between spider and list mode. The crawl data belongs to one mode, so it is cleared
+/// Switches between spider, list and SERP mode. The crawl data belongs to one mode, so it is cleared
 /// (a running crawl is stopped first).
 pub fn set_mode(shell: &mut Shell, mode: CrawlMode) {
     if shell.compare.on {
@@ -51,6 +51,7 @@ pub fn set_mode(shell: &mut Shell, mode: CrawlMode) {
     }
     shell.mode = mode;
     shell.list_dialog = None;
+    shell.leave_unused_tabs();
     shell.message = Some((format!("{}: {}", tr("Mode"), tr(mode.label())), false));
 }
 

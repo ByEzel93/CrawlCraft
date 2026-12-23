@@ -69,6 +69,7 @@ pub mod scheduling;
 pub mod segments_pane;
 pub mod segments_window;
 pub mod semantic_pane;
+pub mod serp_mode;
 pub mod settings_window;
 pub mod show_element;
 pub mod site_pane;
@@ -347,7 +348,7 @@ pub struct Shell {
     pub show_about: bool,
     pub debug: debug_window::DebugWindow,
     pub usage: usage::Usage,
-    /// Spider (follow links from a URL) or list (crawl an uploaded list).
+    /// Spider (follow links from a URL), list (crawl an uploaded list) or SERP (titles from a file).
     pub mode: CrawlMode,
     /// Compare mode, which takes the place of the other two while it is on.
     pub compare: compare::Compare,
@@ -355,6 +356,8 @@ pub struct Shell {
     pub compare_window: Option<compare_window::CompareWindow>,
     /// The last list uploaded in list mode, crawled again by Start.
     pub list_source: Option<list_mode::ListSource>,
+    /// The last file opened in SERP mode, read again by Start.
+    pub serp_source: Option<std::path::PathBuf>,
     pub list_dialog: Option<list_mode::ListDialog>,
     /// The "Crawl Paused" window was closed for this pause.
     pub hosts_dialog_closed: bool,
@@ -463,6 +466,7 @@ impl Default for Shell {
             compare: Default::default(),
             compare_window: None,
             list_source: None,
+            serp_source: None,
             list_dialog: None,
             hosts_dialog_closed: false,
             password: None,
@@ -486,7 +490,13 @@ impl Shell {
         }
         let is_clear = matches!(
             cmd,
-            Command::Clear | Command::Start(_) | Command::StartList(_) | Command::StartSitemapList(_) | Command::OpenCrawl(_) | Command::LibraryOpen { .. }
+            Command::Clear
+                | Command::Start(_)
+                | Command::StartList(_)
+                | Command::StartSitemapList(_)
+                | Command::OpenSerp(_)
+                | Command::OpenCrawl(_)
+                | Command::LibraryOpen { .. }
         );
         let opened = matches!(cmd, Command::OpenCrawl(_) | Command::LibraryOpen { .. });
         let cmd_id = cmd.id();
@@ -529,6 +539,7 @@ impl Shell {
         self.mode = self.session.mode();
         self.url_input = self.session.start_url().unwrap_or_default();
         self.config_draft = self.session.config();
+        self.leave_unused_tabs();
     }
 
     /// Another crawl is shown: what was picked in the last one is gone.
@@ -550,6 +561,7 @@ impl Shell {
                 self.run(Command::Start(url));
             }
             CrawlMode::List => list_mode::restart(self),
+            CrawlMode::Serp => serp_mode::restart(self),
         }
     }
 
@@ -722,26 +734,37 @@ impl Shell {
         rows
     }
 
-    /// The main tabs there are: a crawl's, and in Compare mode what changed.
+    /// The main tabs there are: a crawl's, and in Compare mode what changed. In SERP mode only those a
+    /// file of titles fills.
     pub(crate) fn tabs(&self) -> impl Iterator<Item = TabId> + use<> {
-        TabId::ALL.into_iter().chain(self.compare.on.then_some(TabId::ChangeDetection))
+        let serp = serp_mode::on(self);
+        TabId::ALL.into_iter().filter(move |t| !serp || serp_mode::TABS.contains(t)).chain(self.compare.on.then_some(TabId::ChangeDetection))
     }
 
     /// The main tabs to show: the ticked ones, in focus mode only those the configuration fills. The
     /// open tab is always among them, however it was opened.
     pub(crate) fn main_tabs(&self) -> Vec<TabId> {
+        if serp_mode::on(self) {
+            return self.tabs().collect();
+        }
         let c = self.session.config();
         self.tabs().filter(|t| *t == self.tab || !self.hidden_tabs.contains(t) && (!self.app.focus_mode || t.in_use(&c))).collect()
     }
 
     /// The lower tabs to show.
     pub(crate) fn detail_tabs(&self) -> Vec<DetailTab> {
+        if serp_mode::on(self) {
+            return vec![DetailTab::SerpSnippet];
+        }
         let c = self.session.config();
         DetailTab::ALL.into_iter().filter(|t| *t == self.detail_tab || !self.app.focus_mode || t.in_use(&c)).collect()
     }
 
     /// The right side's tabs to show.
     pub(crate) fn overview_tabs(&self) -> Vec<OverviewTab> {
+        if serp_mode::on(self) {
+            return vec![OverviewTab::Overview];
+        }
         let c = self.session.config();
         OverviewTab::ALL.into_iter().filter(|t| *t == self.overview_tab || !self.app.focus_mode || t.in_use(&c)).collect()
     }
@@ -755,7 +778,15 @@ impl Shell {
         self.leave_unused_tabs();
     }
 
+    /// Opens the first tab in the place of one that focus mode or SERP mode hides.
     pub(crate) fn leave_unused_tabs(&mut self) {
+        if serp_mode::on(self) {
+            if !serp_mode::TABS.contains(&self.tab) {
+                self.tab = serp_mode::TABS[0];
+            }
+            (self.detail_tab, self.overview_tab) = (DetailTab::SerpSnippet, OverviewTab::Overview);
+            return;
+        }
         if !self.app.focus_mode {
             return;
         }

@@ -24,8 +24,7 @@ those are left out for now.
 | Right pane | Overview, Issues, Site Structure, Segments, Response Times, API, Spelling & Grammar. Overview is a tree of Summary and Crawl Data → tab → filter with URLs and % of Total; clicking a row opens that tab and filter. | jar |
 | Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
 
-Not available yet: the Search Console and Link Metrics tabs;
-SERP, Compare and API modes; every visualisation but the Content Cluster Diagram. Each shows a plain note or a
+Not available yet: the APIs mode; every visualisation but the Content Cluster Diagram. Each shows a plain note or a
 greyed-out item saying it isn't available.
 
 ## Theme
@@ -188,9 +187,25 @@ commas and semicolons included, and a CSV is read by its cells (jar: one reader 
 `http(s)://` cell of a CSV line, takes pasted text with a headings line for a CSV too, and reads a single bare host
 per line (estimated).
 
+## SERP mode
+
+Mode › SERP checks titles and descriptions before they go live. Upload File takes a CSV file or the first sheet of an
+Excel workbook (.xlsx, .xls); nothing is crawled and no page is requested. Source: jar, unless marked as ours.
+
+- The headings URL, Title and Description are looked for in the first 10 rows and columns, in any order and case; all three
+  must be in one row. The rows after it are read. Ours: Address, Title 1 and Meta Description 1 (our own exports) and the
+  Turkish names count too, and a CSV may have semicolons or tabs between its cells.
+- A URL that comes again is left out: the first row counts. A row whose URL can't be read is left out and counted (ours; the
+  original stops there).
+- Each row is an indexable page with status 200, a title and a description. The main tabs are Page Titles and Meta Description,
+  the lower one is SERP Snippet, and the right side has the Overview only. Of the exports the SERP Summary is left.
+- Start reads the file again. What was read is kept in the crawl library with the mode SERP; it can't be compared (ours). Its
+  entry is in `later_modes.json`, as 0.1.10 can't read an index with a mode it doesn't know (ours).
+- `crawl.serp`; the desktop app takes `--serp FILE`.
+
 ## Automation
 
-Every action is a command: crawl.start, crawl.list, crawl.sitemap_list, export.list, crawl.pause, crawl.resume, crawl.stop, crawl.clear,
+Every action is a command: crawl.start, crawl.list, crawl.sitemap_list, crawl.serp, export.list, crawl.pause, crawl.resume, crawl.stop, crawl.clear,
 crawl.respider, crawl.remove, config.scope, config.threads, config.max_urls, config.robots, config.set, export.csv, export.rows,
 export.links, export.sitemap, export.issues, export.overview. `crawlcraft-cli crawl --links` writes `all_inlinks.csv`,
 `all_outlinks.csv`, `all_images.csv` and `all_resources.csv`. The command-line app has `--sitemaps` and `--follow-alternates` (pagination and hreflang URLs), and list mode

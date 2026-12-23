@@ -367,12 +367,20 @@ XML sitemap address (a sitemap index is read too)	XML site haritası adresi (sit
 No valid URLs found	Geçerli URL bulunamadı
 URLs to crawl: {}	Taranacak URL: {}
 Repeats dropped: {}	Çıkarılan tekrar: {}
+URLs read: {}	Okunan URL: {}
+repeats dropped: {}	çıkarılan tekrar: {}
+rows without a URL: {}	URL içermeyen satır: {}
 Lines without a URL: {}	URL içermeyen satır: {}
 Over the crawl limit: {}	Tarama sınırını aşan: {}
 Reading the XML sitemap	XML site haritası okunuyor
 The clipboard holds no text	Panoda metin yok
 Exports the list's URLs in the order they were uploaded	Listedeki URL'leri yüklendikleri sırayla dışa aktarır
 List Mode:	Liste Modu:
+SERP Mode:	SERP Modu:
+Upload File	Dosya Yükle
+Titles and descriptions	Başlıklar ve açıklamalar
+A CSV or Excel file with the columns URL, Title and Description	URL, Title (Başlık) ve Description (Açıklama) sütunları olan bir CSV ya da Excel dosyası
+No row among the first 10 has the headings URL, Title and Description	İlk 10 satırın hiçbirinde URL, Title ve Description başlıkları yok
 List mode	Liste modu
 Always Follow Redirects	Yönlendirmeleri Her Zaman Takip Et
 Always Follow Canonicals	Kanonikleri Her Zaman Takip Et

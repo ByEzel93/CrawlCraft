@@ -54,7 +54,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let h = Theme::TOOLBAR_CONTROL_HEIGHT;
     let top = bar.top() + (Theme::TOOLBAR_HEIGHT - h) / 2.0;
     mark(ui, Rect::from_min_size(pos2(bar.left() + 12.0, top), vec2(200.0, h)));
-    let list = shell.mode == CrawlMode::List && !shell.compare.on;
+    // List and SERP mode have an upload where the address field is.
+    let list = shell.mode != CrawlMode::Spider && !shell.compare.on;
     let compare = shell.compare.on;
     let left = if compare {
         bar.left() + FIELD_X
@@ -100,7 +101,11 @@ fn progress(shell: &Shell) -> (f32, String) {
 /// What starts, pauses and clears a crawl, with the list's own buttons before it in list mode.
 fn crawl_controls(shell: &mut Shell, ui: &mut Ui, list: bool) {
     let state = shell.state();
-    if list {
+    let serp = crate::serp_mode::on(shell);
+    if serp {
+        crate::serp_mode::upload_button(shell, ui);
+        ui.add_space(36.0);
+    } else if list {
         // Upload and the order-keeping Export stand where the address field is (DESIGN.md).
         list_mode::upload_button(shell, ui);
         ui.add_space(10.5);
@@ -115,7 +120,14 @@ fn crawl_controls(shell: &mut Shell, ui: &mut Ui, list: bool) {
         SpiderState::Active => (tr("Pause"), Glyph::Pause, Some(Command::Pause)),
         SpiderState::Paused => (tr("Resume"), Glyph::Play, Some(Command::Resume)),
     };
-    let can_start = state != SpiderState::Idle || if list { shell.list_source.is_some() } else { !shell.url_input.trim().is_empty() };
+    let can_start = state != SpiderState::Idle
+        || if serp {
+            shell.serp_source.is_some()
+        } else if list {
+            shell.list_source.is_some()
+        } else {
+            !shell.url_input.trim().is_empty()
+        };
     let start = bar_button(
         ui,
         &label,

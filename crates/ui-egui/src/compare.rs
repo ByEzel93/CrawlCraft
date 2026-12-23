@@ -178,6 +178,7 @@ fn clear(shell: &mut Shell) {
     let was = std::mem::replace(&mut shell.compare, Compare { on: true, ..Compare::default() });
     if let Some(f) = was.found {
         shell.session = f.own;
+        shell.site_view.forget();
         shell.config_draft = shell.session.config();
         // Filters of the crawls' own custom searches and extractors.
         shell.filters.clear();
@@ -307,6 +308,7 @@ fn put(shell: &mut Shell, l: Loaded) {
     let own = std::mem::replace(&mut shell.session, current);
     (shell.compare.picks, shell.compare.lower) = (picks, lower);
     shell.compare.found = Some(Found { comparison: l.comparison, other, own, _holds: l.holds });
+    shell.site_view.forget();
     shell.forget_picks();
     shell.library.window.open = false;
 }

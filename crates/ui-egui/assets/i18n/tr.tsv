@@ -4444,3 +4444,6 @@ Crawl Overview Comparison	Tarama Genel Bakışı Karşılaştırması
 Issues Comparison	Sorun Karşılaştırması
 Compares each crawl with the project's one before it, and writes what changed next to the exports.	Her taramayı projenin bir önceki taramasıyla karşılaştırır, değişenleri dışa aktarmaların yanına yazar.
 Select two crawls to compare them	Karşılaştırmak için iki tarama seçin
+Show in the Internal Tab's Tree View (Current)	Dahili Sekmesinin Ağaç Görünümünde Göster (Mevcut)
+Show in the Internal Tab's Tree View (Previous)	Dahili Sekmesinin Ağaç Görünümünde Göster (Önceki)
+Average response time: {0} seconds, before {1}	Ortalama yanıt süresi: {0} saniye, önceki {1}

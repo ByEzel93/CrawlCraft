@@ -4449,3 +4449,4 @@ Show in the Internal Tab's Tree View (Previous)	Dahili Sekmesinin Ağaç Görün
 Average response time: {0} seconds, before {1}	Ortalama yanıt süresi: {0} saniye, önceki {1}
 Use Another Content Area	Başka Bir İçerik Alanı Kullan
 Reads the HTML both crawls kept again. Pages without it (Store HTML) are compared as they were crawled.	İki taramanın sakladığı HTML yeniden okunur. HTML'i olmayan sayfalar (HTML'yi Sakla) tarandıkları hâliyle karşılaştırılır.
+One of the two crawls compared isn't in the library any more.	Karşılaştırılan iki taramadan biri artık kitaplıkta değil.

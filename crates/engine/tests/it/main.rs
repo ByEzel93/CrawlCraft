@@ -3918,6 +3918,9 @@ fn a_scheduled_task_crawls_saves_and_exports_as_it_says() {
         assert!(out.join(format!("{name}.csv")).is_file(), "{name}: compared with the first run");
     }
     assert_eq!(crawlcraft_engine::library::list(&library).iter().filter(|(_, e)| e.project.as_deref() == Some("Shop")).count(), 2);
+    let all = crawlcraft_engine::library::everything(&library);
+    let kept: Vec<_> = all.iter().filter_map(|(_, e)| Some((e.project.as_deref()?, e.compared.as_ref()?))).collect();
+    assert!(matches!(kept.as_slice(), [("Shop", c)] if c.previous == crawls[0].0 && c.current != c.previous), "{kept:?}");
     task.seed = "nowhere".into();
     schedule::save(&tasks, &task).expect("save");
     let failed = schedule::run_headless(&file);

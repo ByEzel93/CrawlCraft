@@ -2331,7 +2331,10 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
 - The content check can have a content area of its own (jar). Ours: it is off until chosen, and then the HTML both crawls
   kept is read again (the rendered one when both have it), as only the texts' signatures were saved with the area each was
   crawled with. A page without HTML in one of them is compared as it was crawled.
-- Not in ours yet (#527): the comparison as a crawl of the library.
+- A comparison of two library crawls stays in File › Crawls with the mode Compare (jar), in their project when they share one
+  (ours). Opened, the two are compared again with the settings it was kept with, which become the window's (ours: only the
+  two ids and the settings are kept, in `comparisons.json`, so an older version reads the library as before). The same two
+  crawls stay one row (ours). It can't be opened once one of them is deleted (jar). Scheduled comparisons are kept too (jar).
 
 ## MCP server in the window
 

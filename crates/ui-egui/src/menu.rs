@@ -524,13 +524,17 @@ fn help_menu() -> Vec<Entry> {
 /// two compared crawls it has one of these for each.
 fn export_menu(shell: &Shell) -> Vec<Entry> {
     let mut menu = of_each(shell, |session, of| {
-        let names = session.custom_names();
         let tabs = TabId::ALL.into_iter().filter(|t| t.supported()).map(|t| act(t.title(), MenuAction::Write(Output::Tab(t), of))).collect();
-        let bulk = bulk::menu(names[0].len(), names[1].len()).into_iter().map(|node| export_entry(node, &names, of));
-        std::iter::once(sub("Tabs", tabs)).chain(bulk).collect()
+        std::iter::once(sub("Tabs", tabs)).chain(bulk_entries(session, of)).collect()
     });
     menu.extend([Entry::Separator, act("Multi-Export", MenuAction::MultiExport)]);
     menu
+}
+
+/// The engine's exports of the crawl in `session`.
+fn bulk_entries(session: &Session, of: Option<When>) -> Vec<Entry> {
+    let names = session.custom_names();
+    bulk::menu(names[0].len(), names[1].len()).into_iter().map(|node| export_entry(node, &names, of)).collect()
 }
 
 /// The Reports menu; for two compared crawls their own reports, then a menu for each.
@@ -600,9 +604,9 @@ fn picks(entries: Vec<Entry>, id: fn(MenuAction) -> Option<String>) -> Vec<Pick>
     entries.into_iter().filter_map(pick).collect()
 }
 
-/// The Bulk Export menu's exports, without the tabs.
+/// The Bulk Export menu's exports, without the tabs: once each, also while two crawls are compared.
 pub(crate) fn bulk_picks(shell: &Shell) -> Vec<Pick> {
-    picks(export_menu(shell), |a| if let MenuAction::Write(Output::Bulk(b), _) = a { Some(b.id()) } else { None })
+    picks(bulk_entries(&shell.session, None), |a| if let MenuAction::Write(Output::Bulk(b), _) = a { Some(b.id()) } else { None })
 }
 
 /// The Reports menu's exports.
@@ -1007,6 +1011,10 @@ mod tests {
             assert_eq!(MenuAction::from_id(&a.id()), Some(*a), "the system menu bar finds it by its id");
         }
         assert!(both.iter().all(|a| enabled(&shell, *a)));
+        let mut ids = Vec::new();
+        bulk_picks(&shell).iter().for_each(|p| p.ids(&mut ids));
+        let once: std::collections::BTreeSet<_> = ids.iter().collect();
+        assert!(!ids.is_empty() && once.len() == ids.len(), "Multi-Export offers each export once");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

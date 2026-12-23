@@ -24,7 +24,7 @@ those are left out for now.
 | Right pane | Overview, Issues, Site Structure, Segments, Response Times, API, Spelling & Grammar. Overview is a tree of Summary and Crawl Data → tab → filter with URLs and % of Total; clicking a row opens that tab and filter. | jar |
 | Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
 
-Not available yet: the force-directed diagrams and the word clouds of the Visualisations menu. Each shows a plain note or a
+Not available yet: the force-directed diagrams of the Visualisations menu. Each shows a plain note or a
 greyed-out item saying it isn't available.
 
 ## Theme
@@ -1398,6 +1398,21 @@ as a tree. Steps, ranges and defaults are the original's (jar), unless marked as
   indexability, response code or first segment (one choice, ours), then leaf when that is on.
 - Each graph has settings of its own in `visualisations.json`. Saves the whole tree as open now, as HTML or SVG (ours).
 
+## Word clouds
+
+Visualisations › Inlink Anchor Text Word Cloud and Body Text Word Cloud write the words of the HTML pages in the segment shown, the
+larger the more often they are used; Visualisations in a row's menu does it for that URL (jar).
+
+- The words are the n-grams of one word (see N-grams tab), of the followed links to a page or of its content area. Body text needs
+  the kept HTML, anchor texts don't (jar).
+- Settings and their defaults (jar): at most 250 words (1 to 1,000), sizes 10 to 130 (1 to 200) on a linear, logarithmic or square
+  root scale, 2 angles (1 to 500) from 0 to 90 degrees (-90 to 90), an Archimedean or rectangular spiral, one colour or a scheme's in
+  turn, Fade Out 0.55 (0 to 1): the least used word keeps the rest of its colour.
+- No word is left out for want of room: the cloud is enlarged or made smaller to fit (jar).
+- Ours: which way a word is turned is mixed but the same each time (the original's is random), the app's font, bold or not, instead
+  of any font, and the one colour is the app's accent until another is picked.
+- Both windows share one set of settings in `visualisations.json`. Saved as HTML or SVG.
+
 ## Crawl Analysis
 
 Some filters compare pages with the whole crawl, so they are filled by an analysis and not while
@@ -2057,8 +2072,7 @@ From the original's panel classes and texts.
 - Unlinked: each link takes one use of each n-gram in its text. We compare whole words (ours; the original
   also finds parts of words).
 - Beside it: the pages that use the picked n-grams, with their inlinks, depth and link score, or a word
-  cloud of the 100 most used, 8 to 80 points on a linear scale (jar). In a small window the largest is smaller,
-  so that all of them fit (ours).
+  cloud of the 100 most used, 8 to 80 points on a linear scale, made to fit the room (jar; see Word clouds).
 - Needs the kept HTML (jar).
 
 ## Accessibility Details tab

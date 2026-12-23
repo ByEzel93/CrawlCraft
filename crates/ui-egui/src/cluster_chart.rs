@@ -10,34 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::{tr, tr_args};
 use crate::picture::{Picture, Rgb, Shape, View, colour};
 use crate::theme::Theme;
-
-/// A set of colours groups take in turn.
-pub struct Scheme {
-    pub name: &'static str,
-    pub colours: &'static [u32],
-}
-
-/// The schemes of ColorBrewer (Cynthia Brewer, Apache-2.0) and the ten colours of d3 (ISC).
-pub const SCHEMES: [Scheme; 9] = [
-    Scheme { name: "Category10", colours: &[0x1f77b4, 0xff7f0e, 0x2ca02c, 0xd62728, 0x9467bd, 0x8c564b, 0xe377c2, 0x7f7f7f, 0xbcbd22, 0x17becf] },
-    Scheme { name: "Accent", colours: &[0x7fc97f, 0xbeaed4, 0xfdc086, 0xffff99, 0x386cb0, 0xf0027f, 0xbf5b17, 0x666666] },
-    Scheme { name: "Dark2", colours: &[0x1b9e77, 0xd95f02, 0x7570b3, 0xe7298a, 0x66a61e, 0xe6ab02, 0xa6761d, 0x666666] },
-    Scheme {
-        name: "Paired",
-        colours: &[0xa6cee3, 0x1f78b4, 0xb2df8a, 0x33a02c, 0xfb9a99, 0xe31a1c, 0xfdbf6f, 0xff7f00, 0xcab2d6, 0x6a3d9a, 0xffff99, 0xb15928],
-    },
-    Scheme { name: "Pastel1", colours: &[0xfbb4ae, 0xb3cde3, 0xccebc5, 0xdecbe4, 0xfed9a6, 0xffffcc, 0xe5d8bd, 0xfddaec, 0xf2f2f2] },
-    Scheme { name: "Pastel2", colours: &[0xb3e2cd, 0xfdcdac, 0xcbd5e8, 0xf4cae4, 0xe6f5c9, 0xfff2ae, 0xf1e2cc, 0xcccccc] },
-    Scheme { name: "Set1", colours: &[0xe41a1c, 0x377eb8, 0x4daf4a, 0x984ea3, 0xff7f00, 0xffff33, 0xa65628, 0xf781bf, 0x999999] },
-    Scheme { name: "Set2", colours: &[0x66c2a5, 0xfc8d62, 0x8da0cb, 0xe78ac3, 0xa6d854, 0xffd92f, 0xe5c494, 0xb3b3b3] },
-    Scheme { name: "Set3", colours: &[0x8dd3c7, 0xffffb3, 0xbebada, 0xfb8072, 0x80b1d3, 0xfdb462, 0xb3de69, 0xfccde5, 0xd9d9d9, 0xbc80bd, 0xccebc5, 0xffed6f] },
-];
-
-impl Scheme {
-    pub fn rgb(&self) -> Vec<Rgb> {
-        self.colours.iter().map(|c| [(c >> 16) as u8, (c >> 8) as u8, *c as u8]).collect()
-    }
-}
+use crate::visualisations::SCHEMES;
 
 /// The colours of the diagram and whether it has a legend.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -1,137 +1,457 @@
 //! A word cloud: the more often a word is used, the larger it is written.
 
-use std::f32::consts::FRAC_PI_2;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
-use egui::epaint::TextShape;
-use egui::{Galley, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
+use egui::{Color32, Pos2, Rect, Sense, Ui, Vec2, vec2};
+use serde::{Deserialize, Serialize};
 
+use crate::picture::{Picture, Rgb, Shape, View, colour, paint, word_font};
 use crate::theme::Theme;
+use crate::visualisations::SCHEMES;
 
-/// The most words drawn.
-pub const WORDS: usize = 100;
-/// The smallest and the largest size, in points.
-const SIZES: std::ops::RangeInclusive<f32> = 8.0..=80.0;
-/// The largest word takes at most this much of the height.
-const TALLEST: f32 = 0.3;
+pub const WORDS: RangeInclusive<usize> = 1..=1000;
+pub const SIZES: RangeInclusive<f32> = 1.0..=200.0;
+pub const ANGLES: RangeInclusive<usize> = 1..=500;
+pub const TURNS: RangeInclusive<i32> = -90..=90;
+pub const FADE: RangeInclusive<f32> = 0.0..=1.0;
 /// Room around a word.
 const GAP: f32 = 2.0;
+/// The size a word is measured in.
+const MEASURED: f32 = 24.0;
+/// The part of a line's height that letters take.
+const LETTERS: f32 = 0.85;
+/// Room around a cloud.
+const EDGE: f32 = 16.0;
 
-struct Word {
-    /// Which of the words given it is.
-    index: usize,
-    galley: Arc<Galley>,
-    upright: bool,
-    /// Where it is, from the middle of the cloud.
-    place: Rect,
+/// How the uses of a word make its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Scale {
+    Log,
+    Linear,
+    Sqrt,
 }
 
-/// The words laid out for one size of the room.
+impl Scale {
+    pub const ALL: [Scale; 3] = [Scale::Log, Scale::Linear, Scale::Sqrt];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Scale::Log => "Logarithmic",
+            Scale::Linear => "Linear",
+            Scale::Sqrt => "Square Root",
+        }
+    }
+
+    /// Where `uses` is between the least (0) and the most (1).
+    fn share(self, uses: u32, (least, most): (u32, u32)) -> f32 {
+        let at = |n: u32| match self {
+            Scale::Log => (n.max(1) as f32).ln(),
+            Scale::Linear => n as f32,
+            Scale::Sqrt => (n as f32).sqrt(),
+        };
+        if most > least { (at(uses) - at(least)) / (at(most) - at(least)) } else { 0.5 }
+    }
+}
+
+/// The way words go looking for room, from the middle out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Spiral {
+    Round,
+    Square,
+}
+
+impl Spiral {
+    pub const ALL: [Spiral; 2] = [Spiral::Round, Spiral::Square];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Spiral::Round => "Archimedean",
+            Spiral::Square => "Rectangular",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CloudLook {
+    /// The most words drawn.
+    pub words: usize,
+    pub bold: bool,
+    /// The sizes of the least and the most used word.
+    pub sizes: (f32, f32),
+    pub scale: Scale,
+    /// How many ways words are turned, evenly between the two of `turns`, in degrees.
+    pub angles: usize,
+    pub turns: (i32, i32),
+    pub spiral: Spiral,
+    /// Words take the colours of a scheme in turn, not one for all.
+    pub many_colours: bool,
+    /// `None` is the app's accent.
+    pub colour: Option<Rgb>,
+    pub scheme: String,
+    pub colours: Vec<Rgb>,
+    /// How much of its colour the least used word loses.
+    pub fade: f32,
+    /// `None` follows the light or dark theme.
+    pub background: Option<Rgb>,
+}
+
+impl Default for CloudLook {
+    fn default() -> Self {
+        let scheme = &SCHEMES[0];
+        CloudLook {
+            words: 250,
+            bold: true,
+            sizes: (10.0, 130.0),
+            scale: Scale::Linear,
+            angles: 2,
+            turns: (0, 90),
+            spiral: Spiral::Round,
+            many_colours: false,
+            colour: None,
+            scheme: scheme.name.into(),
+            colours: scheme.rgb(),
+            fade: 0.55,
+            background: None,
+        }
+    }
+}
+
+impl CloudLook {
+    /// Of the cloud beside the n-grams.
+    pub fn beside() -> CloudLook {
+        CloudLook { words: 100, sizes: (8.0, 80.0), ..CloudLook::default() }
+    }
+
+    /// A settings file may say anything.
+    pub fn in_range(self) -> CloudLook {
+        let d = CloudLook::default();
+        let real = |v: f32, usual: f32, range: RangeInclusive<f32>| if v.is_finite() { v.clamp(*range.start(), *range.end()) } else { usual };
+        let turn = |v: i32| v.clamp(*TURNS.start(), *TURNS.end());
+        CloudLook {
+            words: self.words.clamp(*WORDS.start(), *WORDS.end()),
+            sizes: (real(self.sizes.0, d.sizes.0, SIZES), real(self.sizes.1, d.sizes.1, SIZES)),
+            angles: self.angles.clamp(*ANGLES.start(), *ANGLES.end()),
+            turns: (turn(self.turns.0), turn(self.turns.1)),
+            fade: real(self.fade, d.fade, FADE),
+            colours: if self.colours.is_empty() { d.colours } else { self.colours },
+            ..self
+        }
+    }
+
+    pub fn background(&self) -> Color32 {
+        self.background.map_or(Theme::c().surface, colour)
+    }
+
+    /// Whether the words lie elsewhere than they do with `other`.
+    pub fn moves_words(&self, other: &CloudLook) -> bool {
+        let of = |l: &CloudLook| (l.words, l.bold, l.sizes, l.scale, l.angles, l.turns, l.spiral);
+        of(self) != of(other)
+    }
+
+    /// Which way the word at this place in the list is turned, in radians.
+    fn turn(&self, index: usize) -> f32 {
+        // Mixed, but the same each time the cloud is drawn.
+        let mixed = (index as u32).wrapping_mul(0x9E37_79B9) >> 16;
+        let step = mixed as usize % self.angles;
+        let share = step as f32 / (self.angles - 1).max(1) as f32;
+        egui::lerp(self.turns.0 as f32..=self.turns.1 as f32, share).to_radians()
+    }
+
+    fn colour_of(&self, index: usize) -> Color32 {
+        let one = self.colour.map_or(Theme::accent(), colour);
+        let many = || self.colours.get(index % self.colours.len().max(1)).map_or(one, |c| colour(*c));
+        if self.many_colours { many() } else { one }
+    }
+}
+
+/// The room a word takes: a box around `at`, turned.
+#[derive(Clone, Copy, Debug)]
+struct Tile {
+    at: Pos2,
+    half: Vec2,
+    /// Which way its text goes.
+    along: Vec2,
+    /// Half of the upright box around it.
+    around: Vec2,
+}
+
+impl Tile {
+    fn new(at: Pos2, size: Vec2, turn: f32) -> Tile {
+        let tile = Tile { at, half: size / 2.0, along: Vec2::angled(turn), around: Vec2::ZERO };
+        Tile { around: vec2(tile.reach(Vec2::X), tile.reach(Vec2::Y)), ..tile }
+    }
+
+    /// How far it reaches from its middle in this direction.
+    fn reach(&self, way: Vec2) -> f32 {
+        self.half.x * self.along.dot(way).abs() + self.half.y * self.along.rot90().dot(way).abs()
+    }
+
+    fn touches(&self, other: &Tile) -> bool {
+        let apart = other.at - self.at;
+        let near = self.around + other.around + Vec2::splat(GAP);
+        // Nearly all are far away, and this says so at once.
+        if apart.x.abs() >= near.x || apart.y.abs() >= near.y {
+            return false;
+        }
+        let ways = [self.along, self.along.rot90(), other.along, other.along.rot90()];
+        ways.iter().all(|&way| apart.dot(way).abs() < self.reach(way) + other.reach(way) + GAP)
+    }
+
+    fn contains(&self, p: Pos2) -> bool {
+        let d = p - self.at;
+        d.dot(self.along).abs() <= self.half.x && d.dot(self.along.rot90()).abs() <= self.half.y
+    }
+
+    fn bounds(&self) -> Rect {
+        Rect::from_center_size(self.at, 2.0 * self.around)
+    }
+}
+
+struct Word {
+    text: String,
+    uses: u32,
+    size: f32,
+    turn: f32,
+    /// How strong its colour is.
+    strength: f32,
+    tile: Tile,
+}
+
+/// The words laid out around a middle, whatever the room they are seen in.
 #[derive(Default)]
 pub struct Cloud {
-    room: Vec2,
     words: Vec<Word>,
 }
 
 impl Cloud {
-    /// Draws `words`, the most used first; returns the one clicked. Set `fresh` when they changed.
-    pub fn show(&mut self, ui: &mut Ui, words: &[(&str, u32)], fresh: bool) -> Option<usize> {
-        let rect = ui.available_rect_before_wrap();
-        ui.painter().rect_filled(rect, 0.0, Theme::c().surface);
-        if fresh || (self.room - rect.size()).length() > 1.0 {
-            self.room = rect.size();
-            self.words = lay_out(ui, words, rect.size());
-        }
-        let painter = ui.painter_at(rect);
-        let mut clicked = None;
-        for w in &self.words {
-            let place = w.place.translate(rect.center().to_vec2());
-            let (name, uses) = words.get(w.index).copied().unwrap_or_default();
-            let resp = ui.interact(place, ui.scope_id().with(("cloud", w.index)), Sense::click());
-            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{name}: {uses}"));
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name}: {uses}")));
-            let color = if resp.hovered() { Theme::c().text } else { Theme::accent() };
-            let turned = if w.upright { -FRAC_PI_2 } else { 0.0 };
-            let at = if w.upright { place.left_bottom() } else { place.min };
-            painter.add(TextShape::new(at, w.galley.clone(), color).with_override_text_color(color).with_angle(turned));
-            if resp.clicked() {
-                clicked = Some(w.index);
+    /// Lays out `words`, the most used first, about as wide for its height as `room`.
+    pub fn new(painter: &egui::Painter, words: &[(&str, u32)], look: &CloudLook, room: Vec2) -> Cloud {
+        let words = words.get(..look.words).unwrap_or(words);
+        let uses = || words.iter().map(|w| w.1);
+        let range = (uses().min().unwrap_or(0), uses().max().unwrap_or(0));
+        let wide = (room.x / room.y.max(1.0)).clamp(0.25, 4.0);
+        let mut out: Vec<Word> = Vec::with_capacity(words.len());
+        let mut taken = Taken::default();
+        for (index, &(text, uses)) in words.iter().enumerate() {
+            let size = egui::lerp(look.sizes.0..=look.sizes.1, look.scale.share(uses, range));
+            let measured = painter.layout_no_wrap(text.to_string(), word_font(MEASURED, look.bold), Color32::BLACK).size();
+            let turn = look.turn(index);
+            let tile = Tile::new(Pos2::ZERO, measured * vec2(1.0, LETTERS) * (size / MEASURED), turn);
+            let strength = egui::lerp(1.0 - look.fade..=1.0, Scale::Linear.share(uses, range));
+            if let Some(tile) = taken.free_place(tile, look.spiral, wide) {
+                taken.add(tile);
+                out.push(Word { text: text.to_string(), uses, size, turn, strength, tile });
             }
         }
+        Cloud { words: out }
+    }
+
+    pub fn len(&self) -> usize {
+        self.words.len()
+    }
+
+    /// The view that shows all of it in the middle of `room`.
+    pub fn fit(&self, room: Vec2) -> View {
+        let all = self.words.iter().fold(Rect::NOTHING, |r, w| r.union(w.tile.bounds()));
+        if !all.is_positive() {
+            return View::default();
+        }
+        let inside = (room - Vec2::splat(2.0 * EDGE)).max(Vec2::splat(1.0));
+        let scale = (inside / all.size()).min_elem();
+        View { scale, shift: room / 2.0 - all.center().to_vec2() * scale }
+    }
+
+    /// The word at this place of the room.
+    pub fn at(&self, p: Pos2, view: &View) -> Option<usize> {
+        let p = ((p.to_vec2() - view.shift) / view.scale).to_pos2();
+        self.words.iter().position(|w| w.tile.contains(p))
+    }
+
+    /// What is said of a word.
+    pub fn about(&self, index: usize) -> String {
+        self.words.get(index).map(|w| format!("{}: {}", w.text, w.uses)).unwrap_or_default()
+    }
+
+    /// The words as seen in `view`; the one at `lit` stands out.
+    pub fn shapes(&self, view: &View, look: &CloudLook, lit: Option<usize>) -> Vec<Shape> {
+        let shape = |(i, w): (usize, &Word)| Shape::Word {
+            at: view.apply(w.tile.at),
+            size: w.size * view.scale,
+            width: 2.0 * w.tile.half.x * view.scale,
+            bold: look.bold,
+            colour: if lit == Some(i) { Theme::c().text } else { look.colour_of(i).gamma_multiply(w.strength) },
+            text: w.text.clone(),
+            turn: w.turn,
+            point: i,
+        };
+        self.words.iter().enumerate().map(shape).collect()
+    }
+
+    /// The cloud as an SVG picture, or as a web page with it.
+    pub fn saved(&self, title: &str, look: &CloudLook, size: Vec2, picture: bool) -> String {
+        let shapes = self.shapes(&self.fit(size), look, None);
+        let about = |i| self.about(i);
+        let out = Picture { size, background: look.background(), clip: Rect::from_min_size(Pos2::ZERO, size), inside: &shapes, around: &[], about: &about };
+        if picture { out.svg() } else { out.html(title) }
+    }
+}
+
+/// The room taken so far, by squares of the plane, so that only what is near is looked at.
+#[derive(Default)]
+struct Taken {
+    tiles: Vec<Tile>,
+    squares: HashMap<(i32, i32), Vec<usize>>,
+}
+
+impl Taken {
+    const SQUARE: f32 = 128.0;
+
+    /// The squares a box is in.
+    fn squares(tile: &Tile) -> impl Iterator<Item = (i32, i32)> {
+        let square = |v: f32| (v / Self::SQUARE).floor() as i32;
+        let reach = tile.around + Vec2::splat(GAP);
+        let (from, to) = (tile.at - reach, tile.at + reach);
+        (square(from.x)..=square(to.x)).flat_map(move |x| (square(from.y)..=square(to.y)).map(move |y| (x, y)))
+    }
+
+    fn add(&mut self, tile: Tile) {
+        for square in Self::squares(&tile) {
+            self.squares.entry(square).or_default().push(self.tiles.len());
+        }
+        self.tiles.push(tile);
+    }
+
+    fn touching(&self, tile: &Tile) -> Option<Tile> {
+        let near = Self::squares(tile).filter_map(|s| self.squares.get(&s)).flatten();
+        near.filter_map(|&i| self.tiles.get(i)).find(|t| t.touches(tile)).copied()
+    }
+
+    /// The place nearest the middle where a box touches no other, going round in a spiral.
+    fn free_place(&self, tile: Tile, spiral: Spiral, wide: f32) -> Option<Tile> {
+        const STEPS: usize = 200_000;
+        let stretch = vec2(wide.sqrt(), 1.0 / wide.sqrt());
+        // Mostly the word in the way at one place is in the way at the next too.
+        let (mut turn, mut in_the_way) = (0.0_f32, None::<Tile>);
+        for _ in 0..STEPS {
+            let (reach, way) = (2.0 * turn, Vec2::angled(turn));
+            let corner = if spiral == Spiral::Square { way.abs().max_elem() } else { 1.0 };
+            let there = Tile { at: (way * stretch * (reach / corner)).to_pos2(), ..tile };
+            if !in_the_way.is_some_and(|t| t.touches(&there)) {
+                in_the_way = self.touching(&there);
+                if in_the_way.is_none() {
+                    return Some(there);
+                }
+            }
+            turn += 0.1 + 1.0 / (reach + 2.0);
+        }
+        None
+    }
+}
+
+/// The cloud of a pane, all of it in the room there is.
+#[derive(Default)]
+pub struct Shown {
+    room: Vec2,
+    cloud: Cloud,
+}
+
+impl Shown {
+    /// Draws `words`, the most used first; returns the one clicked. Set `fresh` when they changed.
+    pub fn show(&mut self, ui: &mut Ui, words: &[(&str, u32)], look: &CloudLook, fresh: bool) -> Option<usize> {
+        let rect = ui.available_rect_before_wrap();
+        ui.painter().rect_filled(rect, 0.0, look.background());
+        if fresh || (self.room - rect.size()).length() > 1.0 {
+            self.room = rect.size();
+            self.cloud = Cloud::new(ui.painter(), words, look, rect.size());
+        }
+        let view = self.cloud.fit(rect.size());
+        let (mut clicked, mut lit) = (None, None);
+        for (i, w) in self.cloud.words.iter().enumerate() {
+            let place = w.tile.bounds();
+            let place = Rect::from_min_max(view.apply(place.min), view.apply(place.max)).translate(rect.min.to_vec2());
+            let resp = ui.interact(place, ui.scope_id().with(("cloud", i)), Sense::click());
+            let about = self.cloud.about(i);
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&about);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &about));
+            lit = lit.or(resp.hovered().then_some(i));
+            clicked = clicked.or(resp.clicked().then_some(i));
+        }
+        paint(&ui.painter_at(rect), rect.min, &self.cloud.shapes(&view, look, lit));
         clicked
     }
 }
 
-/// Lays the words out with the largest as large as it can be with all of them there. In a room too
-/// small for that, words that fit nowhere are left out.
-fn lay_out(ui: &Ui, words: &[(&str, u32)], room: Vec2) -> Vec<Word> {
-    let mut largest = (room.y * TALLEST).clamp(*SIZES.start(), *SIZES.end());
-    loop {
-        let out = lay_out_at(ui, words, room, largest);
-        if out.len() >= words.len().min(WORDS) || largest < 1.5 * SIZES.start() {
-            return out;
-        }
-        largest *= 0.8;
-    }
-}
-
-/// Puts each word as near the middle as there is room, going round in a spiral.
-fn lay_out_at(ui: &Ui, words: &[(&str, u32)], room: Vec2, largest: f32) -> Vec<Word> {
-    let uses = words.iter().take(WORDS).map(|w| w.1 as f32);
-    let (least, most) = (uses.clone().fold(f32::MAX, f32::min), uses.fold(0.0, f32::max));
-    let mut out: Vec<Word> = Vec::new();
-    for (index, (name, n)) in words.iter().take(WORDS).enumerate() {
-        let share = if most > least { (*n as f32 - least) / (most - least) } else { 0.5 };
-        let size = egui::lerp(*SIZES.start()..=largest, share).round();
-        let galley = ui.painter().layout_no_wrap((*name).to_string(), Theme::bold(size), Theme::c().text);
-        // Every third word is upright, but not the one in the middle.
-        let upright = index % 3 == 2;
-        let taken = if upright { vec2(galley.size().y, galley.size().x) } else { galley.size() };
-        if let Some(place) = free_place(taken, room, &out) {
-            out.push(Word { index, galley, upright, place });
-        }
-    }
-    out
-}
-
-fn free_place(size: Vec2, room: Vec2, words: &[Word]) -> Option<Rect> {
-    let bounds = Rect::from_center_size(Pos2::ZERO, room);
-    // As wide as the room is for its height.
-    let stretch = vec2((room.x / room.y.max(1.0)).clamp(0.5, 4.0), 1.0);
-    let (mut turn, end) = (0.0_f32, room.length());
-    while 2.0 * turn < end {
-        let reach = 2.0 * turn;
-        let middle = pos2(reach * turn.cos() * stretch.x, reach * turn.sin() * stretch.y);
-        let place = Rect::from_center_size(middle, size);
-        if bounds.contains_rect(place) && words.iter().all(|w| !w.place.expand(GAP).intersects(place)) {
-            return Some(place);
-        }
-        turn += 0.1 + 1.0 / (reach + 2.0);
-    }
-    None
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    #[test]
-    fn words_lie_inside_the_room_and_not_over_each_other() {
+    /// Lays out this many words, used ever less.
+    pub(crate) fn cloud(words: usize, look: &CloudLook, room: Vec2) -> Cloud {
         let ctx = egui::Context::default();
-        let mut words = Vec::new();
+        let mut cloud = Cloud::default();
         // The fonts are there from the second frame on.
         ctx.run_ui(egui::RawInput::default(), |ui| Theme::apply(ui.ctx())).textures_delta.clear();
         let mut frame = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let names: Vec<String> = (0..60).map(|i| format!("word{i}")).collect();
-            let given: Vec<(&str, u32)> = names.iter().enumerate().map(|(i, n)| (n.as_str(), 100 - i as u32)).collect();
-            words = lay_out(ui, &given, vec2(500.0, 220.0));
+            let names: Vec<String> = (0..words).map(|i| format!("word{i}")).collect();
+            let given: Vec<(&str, u32)> = names.iter().enumerate().map(|(i, n)| (n.as_str(), (words - i) as u32)).collect();
+            cloud = Cloud::new(ui.painter(), &given, look, room);
         });
         frame.textures_delta.clear();
-        assert_eq!(words.len(), 60);
-        let room = Rect::from_center_size(Pos2::ZERO, vec2(500.0, 220.0));
-        for (i, w) in words.iter().enumerate() {
-            assert!(room.contains_rect(w.place));
-            assert!(words[..i].iter().all(|o| !o.place.intersects(w.place)));
+        cloud
+    }
+
+    #[test]
+    fn words_lie_inside_the_room_and_not_over_each_other() {
+        let room = vec2(500.0, 220.0);
+        for (angles, spiral) in [(2, Spiral::Round), (7, Spiral::Round), (7, Spiral::Square)] {
+            let look = CloudLook { angles, turns: (-60, 90), spiral, ..CloudLook::beside() };
+            let c = cloud(60, &look, room);
+            assert_eq!(c.len(), 60, "none is left out");
+            let view = c.fit(room);
+            for (i, w) in c.words.iter().enumerate() {
+                let b = w.tile.bounds();
+                assert!(Rect::from_min_size(Pos2::ZERO, room).contains_rect(Rect::from_min_max(view.apply(b.min), view.apply(b.max))));
+                assert!(c.words[..i].iter().all(|o| !o.tile.touches(&w.tile)));
+                assert_eq!(c.at(view.apply(w.tile.at), &view), Some(i));
+            }
+            assert!(c.words.iter().any(|w| w.turn != c.words[0].turn), "they are turned in more than one way");
         }
+    }
+
+    #[test]
+    fn turned_boxes_touch_only_where_they_meet() {
+        let long = Tile::new(Pos2::ZERO, vec2(100.0, 10.0), std::f32::consts::FRAC_PI_4);
+        let small = |x, y| Tile::new(egui::pos2(x, y), vec2(10.0, 10.0), 0.0);
+        assert!(long.bounds().intersects(small(25.0, -25.0).bounds()) && !long.touches(&small(25.0, -25.0)));
+        assert!(long.touches(&small(25.0, 25.0)) && long.contains(egui::pos2(25.0, 25.0)));
+    }
+
+    #[test]
+    fn a_word_used_more_is_larger_and_stronger() {
+        for scale in Scale::ALL {
+            let c = cloud(20, &CloudLook { scale, ..CloudLook::default() }, vec2(800.0, 600.0));
+            assert!(c.words.windows(2).all(|w| w[0].size > w[1].size && w[0].strength > w[1].strength));
+            assert_eq!((c.words[0].size, c.words[19].size), (130.0, 10.0));
+        }
+        assert!(Scale::Log.share(10, (1, 100)) > Scale::Sqrt.share(10, (1, 100)));
+        assert_eq!(cloud(1, &CloudLook::default(), vec2(800.0, 600.0)).words[0].size, 70.0, "one word alone is in the middle");
+    }
+
+    #[test]
+    fn settings_from_a_file_are_kept_in_range() {
+        let odd = CloudLook { words: 0, angles: 0, sizes: (f32::NAN, 9e9), turns: (-900, 900), fade: 7.0, colours: vec![], ..CloudLook::default() }.in_range();
+        assert_eq!((odd.words, odd.angles, odd.sizes, odd.turns, odd.fade), (1, 1, (10.0, 200.0), (-90, 90), 1.0));
+        assert!(!odd.colours.is_empty());
+        assert_eq!(CloudLook::default().in_range(), CloudLook::default());
+    }
+
+    #[test]
+    fn the_picture_saved_has_every_word() {
+        let c = cloud(12, &CloudLook::default(), vec2(800.0, 600.0));
+        let page = c.saved("A & B", &CloudLook::default(), vec2(800.0, 600.0), false);
+        assert!(page.contains("<title>A &amp; B</title>") && page.contains("word0: 12"));
+        assert_eq!(page.matches("<text ").count(), 12);
     }
 }

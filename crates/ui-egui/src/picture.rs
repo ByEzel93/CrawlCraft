@@ -117,6 +117,19 @@ pub enum Shape {
         /// A colour that keeps the lines under it from running through the letters.
         behind: Option<Color32>,
     },
+    /// A word of its own around `at`.
+    Word {
+        at: Pos2,
+        size: f32,
+        /// How wide it is, whatever the font of a saved picture is.
+        width: f32,
+        bold: bool,
+        colour: Color32,
+        text: String,
+        /// Clockwise and in radians.
+        turn: f32,
+        point: usize,
+    },
 }
 
 /// A diagram to save.
@@ -191,6 +204,13 @@ impl Picture<'_> {
                 }
                 write!(out, r#" fill="{}" fill-opacity="{}">{}</text>"#, hex(*colour), opacity(*colour), escape(text))
             }
+            Shape::Word { at, size, width, bold, colour, text, turn, point } => {
+                let (weight, turn) = (if *bold { 700 } else { 400 }, turn.to_degrees());
+                let _ = write!(out, r#"<text transform="translate({:.1} {:.1}) rotate({turn:.1})" font-size="{size:.1}" font-weight="{weight}""#, at.x, at.y);
+                let _ = write!(out, r#" text-anchor="middle" dominant-baseline="central" textLength="{width:.1}" lengthAdjust="spacingAndGlyphs""#);
+                let about = escape(&(self.about)(*point));
+                write!(out, r#" fill="{}" fill-opacity="{}">{}<title>{about}</title></text>"#, hex(*colour), opacity(*colour), escape(text))
+            }
         };
     }
 }
@@ -202,6 +222,16 @@ fn hex(c: Color32) -> String {
 
 fn opacity(c: Color32) -> f32 {
     (f32::from(c.a()) / 2.55).round() / 100.0
+}
+
+pub fn word_font(size: f32, bold: bool) -> egui::FontId {
+    if bold { Theme::bold(size) } else { Theme::font(size) }
+}
+
+/// The nearest of a few sizes: every size drawn takes room among the letters kept ready.
+fn near_size(size: f32) -> f32 {
+    const STEP: f32 = 1.06;
+    STEP.powf((size.max(1.0).ln() / STEP.ln()).round())
 }
 
 /// Draws shapes whose places count from `corner`.
@@ -233,6 +263,11 @@ pub fn paint(painter: &egui::Painter, corner: Pos2, shapes: &[Shape]) {
                     painter.add(egui::Shape::convex_polygon(corners, *behind, Stroke::NONE));
                 }
                 let corner = there(rect.min);
+                painter.add(TextShape::new(corner, galley, *colour).with_angle(*turn));
+            }
+            Shape::Word { at, size, bold, colour, text, turn, .. } => {
+                let galley = painter.layout_no_wrap(text.clone(), word_font(near_size(*size), *bold), *colour);
+                let corner = *at + by - egui::emath::Rot2::from_angle(*turn) * (galley.size() / 2.0);
                 painter.add(TextShape::new(corner, galley, *colour).with_angle(*turn));
             }
         }

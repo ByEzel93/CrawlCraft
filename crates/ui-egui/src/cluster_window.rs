@@ -12,7 +12,7 @@ use crawlcraft_engine::links::LinkTable;
 use egui::{Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2, vec2};
 
 use crate::Shell;
-use crate::cluster_chart::{Chart, DOT_LARGE, Links, Look, SCHEMES, Scene};
+use crate::cluster_chart::{Chart, DOT_LARGE, Links, Look, Scene};
 use crate::custom_window::combo;
 use crate::i18n::{tr, tr_args};
 use crate::pages_dialog::spin;
@@ -20,8 +20,8 @@ use crate::picture::{Bounds, Rgb, View, paint};
 use crate::segments_pane::bar;
 use crate::theme::Theme;
 use crate::visualisations::{
-    self, Find, Kept, Open, Panel, Part, Sought, browser_button, check, explain, footer, line, panel, panel_button, pick_colour, save_button, section,
-    theme_colours, travel, window,
+    self, Find, Kept, Open, Panel, Part, Sought, browser_button, check, explain, footer, line, panel, panel_button, pick_colour, save_button, scheme_line,
+    section, theme_colours, travel, window,
 };
 use crate::widgets::{self, Glyph, icon_button, placeholder};
 
@@ -506,25 +506,8 @@ fn look_settings(look: &mut Look, segments: bool, ui: &mut Ui) {
     let d = Look::default();
     line(ui, ("Show Legend", ""), &mut look.legend, &d.legend, true, check);
     section(ui, "Colours", "These change the diagram at once.");
-    let mut scheme = (look.scheme.clone(), look.colours.clone());
-    line(ui, ("Colour Scheme", "Segments have their own colours."), &mut scheme, &(d.scheme, d.colours), !segments, |ui, v| {
-        ui.vertical(|ui| {
-            egui::ComboBox::from_id_salt("cluster_scheme").width(160.0).selected_text(&v.0).show_ui(ui, |ui| {
-                for s in &SCHEMES {
-                    if widgets::dropdown_item(ui, s.name == v.0, s.name, None).clicked() {
-                        *v = (s.name.to_string(), s.rgb());
-                    }
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.set_max_width(170.0);
-                ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
-                ui.spacing_mut().interact_size = vec2(22.0, 16.0);
-                v.1.iter_mut().for_each(|c| pick_colour(ui, c));
-            });
-        });
-    });
-    (look.scheme, look.colours) = scheme;
+    let scheme = (&mut look.scheme, &mut look.colours);
+    scheme_line(ui, "Segments have their own colours.", scheme, (&d.scheme, &d.colours), !segments);
     line(ui, ("Unsegmented Colour", ""), &mut look.unsegmented, &d.unsegmented, segments, pick_colour);
     line(ui, ("Inlink Colour", ""), &mut look.inlinks, &d.inlinks, true, pick_colour);
     line(ui, ("Outlink Colour", ""), &mut look.outlinks, &d.outlinks, true, pick_colour);

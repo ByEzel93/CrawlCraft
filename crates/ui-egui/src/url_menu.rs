@@ -15,7 +15,7 @@ use egui::{Context, Ui};
 use crate::i18n::{tr, tr_args};
 use crate::menu::{self, MenuAction};
 use crate::widgets::{self, MAX_TABS};
-use crate::{DetailTab, Shell, details, tree_window};
+use crate::{DetailTab, Shell, cloud_window, details, tree_window};
 
 /// From this many URLs on, opening them in the browser is asked about first.
 const ASK_FROM: usize = 10;
@@ -270,7 +270,7 @@ fn services(ui: &mut Ui, label: &str, list: &[Service], all: bool, url: &str) {
     });
 }
 
-/// The graphs that can begin with a page of the site.
+/// The graphs that can begin with a page of the site, and its word clouds.
 fn visualisations(shell: &mut Shell, ui: &mut Ui, url: &str) {
     if !shell.session.with_data(|d| d.get(url).is_some_and(|r| r.internal)) || !menu::enabled(shell, MenuAction::Tree(Layout::Crawl)) {
         return;
@@ -279,6 +279,11 @@ fn visualisations(shell: &mut Shell, ui: &mut Ui, url: &str) {
         for layout in [Layout::Crawl, Layout::Directory] {
             if ui.button(tr(tree_window::title(layout))).clicked() {
                 tree_window::open(shell, layout, Some(url));
+            }
+        }
+        for text in cloud_window::TEXTS {
+            if ui.button(tr(cloud_window::title(text))).clicked() {
+                cloud_window::open(shell, text, Some(url));
             }
         }
     });

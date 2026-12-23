@@ -650,7 +650,7 @@ pub fn model(shell: &Shell) -> Vec<(String, Vec<Entry>)> {
         (tr("View"), vec![act("Reset Columns for All Tables", A::ResetColumns), act("Reset Tabs", A::ResetTabs), Entry::Check(tr("Focus Mode"), A::FocusMode)]),
         (tr("Mode"), {
             let mut v: Vec<Entry> = CrawlMode::ALL.into_iter().map(|m| Entry::Check(tr(m.label()), A::Mode(m))).collect();
-            v.extend([off("SERP"), Entry::Check(tr("Compare"), A::Compare), off("APIs")]);
+            v.extend([Entry::Check(tr("Compare"), A::Compare), off("APIs")]);
             v
         }),
         (tr("Configuration"), config_menu()),
@@ -711,6 +711,16 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
     );
     if shell.compare.on && changes_the_crawl {
         return false;
+    }
+    // A file of titles and descriptions says nothing about links, sitemaps or what a server answered.
+    if crate::serp_mode::on(shell) {
+        match a {
+            A::Write(Output::Report(Report::SerpSummary), _) => {}
+            A::Write(..) | A::CrawlConfig | A::MultiExport | A::XmlSitemap | A::ImagesSitemap | A::Analyse | A::RequestApiData | A::ContentClusters => {
+                return false;
+            }
+            _ => {}
+        }
     }
     match a {
         // These change what the crawl goes by, so one under way or paused keeps them off.

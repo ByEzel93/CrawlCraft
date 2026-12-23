@@ -145,6 +145,43 @@ fn a_saved_crawl_opens_with_the_same_results_and_can_be_crawled_on() {
 }
 
 #[test]
+fn a_file_of_titles_is_shown_without_asking_for_a_page() {
+    use crawlcraft_core::{FilterId, TabId};
+    use crawlcraft_engine::reports::Report;
+    let site = TcpListener::bind("127.0.0.1:0").expect("bind");
+    site.set_nonblocking(true).expect("nonblocking");
+    let base = format!("http://{}", site.local_addr().expect("addr"));
+    let dir = std::env::temp_dir().join(format!("crawlcraft-serp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("folder");
+    let file = dir.join("titles.csv");
+    let long = "word ".repeat(60);
+    std::fs::write(&file, format!("URL,Title,Description\n{base}/a,Shoes,{long}\n{base}/b,Shoes,\n{base}/a,Again,\n")).expect("write");
+    let mut s = Session::default();
+    s.dispatch(Command::OpenSerp(dir.join("none.csv"))).expect_err("no such file");
+    s.dispatch(Command::OpenSerp(file)).expect("open");
+    assert_eq!((s.mode(), s.progress().completed, s.progress().total), (CrawlMode::Serp, 2, 2));
+    let mut rows = |tab, filter| s.filter_counts().get(tab, filter);
+    assert_eq!((rows(TabId::PageTitles, FilterId::All), rows(TabId::PageTitles, FilterId::Duplicate)), (2, 2));
+    assert_eq!((rows(TabId::MetaDescription, FilterId::Missing), rows(TabId::MetaDescription, FilterId::OverPixels)), (1, 1));
+
+    let report = dir.join("serp.csv");
+    s.dispatch(Command::ExportReport(Report::SerpSummary, report.clone())).expect("report");
+    let mut again = Session::default();
+    again.dispatch(Command::OpenSerp(report)).expect("a SERP Summary can be brought back in");
+    assert_eq!(again.progress().completed, 2);
+
+    let saved = dir.join("saved.crawlcraft");
+    s.dispatch(Command::SaveCrawl(saved.clone())).expect("save");
+    again.dispatch(Command::OpenCrawl(saved)).expect("open");
+    assert_eq!((again.mode(), again.progress().completed), (CrawlMode::Serp, 2));
+    for s in [&mut s, &mut again] {
+        s.dispatch(Command::Respider(vec![format!("{base}/a")])).expect_err("nothing is crawled in this mode");
+    }
+    assert!(site.accept().is_err(), "no page was asked for");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_crawl_keeps_that_a_task_started_it() {
     use crawlcraft_engine::library;
     let base = serve();

@@ -53,6 +53,7 @@ pub mod scheduler;
 pub mod search_console;
 pub mod segments;
 pub mod semantic_search;
+pub mod serp_file;
 pub mod session;
 pub mod sheet;
 mod site_numbers;

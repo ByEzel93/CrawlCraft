@@ -1,4 +1,4 @@
-//! Reads the cells of Excel workbooks, .xlsx and .xls.
+//! Reads the cells of tables: Excel workbooks, .xlsx and .xls, and the text of CSV files.
 
 use std::io::{BufReader, Read, Seek};
 use std::path::Path;
@@ -45,6 +45,33 @@ pub fn rows(path: &Path, sheets: Sheets) -> Result<Vec<Row>, String> {
     };
     // A damaged file may trip the reader up; that mustn't take the crawl shown with it.
     std::panic::catch_unwind(read).unwrap_or_else(|_| Err("the workbook is damaged".into()))
+}
+
+/// The rows of a CSV file with `separator` between its cells. A cell between quotes may hold
+/// separators and line ends; a doubled quote in it is one.
+pub fn csv_rows(text: &str, separator: char) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let (mut at, mut cell, mut quoted) = ((0, 0), String::new(), false);
+    let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => cell.extend(chars.next()),
+            '"' if quoted => quoted = false,
+            '"' if cell.trim().is_empty() => (quoted, cell) = (true, String::new()),
+            '\r' if !quoted && chars.peek() == Some(&'\n') => {}
+            '\n' if !quoted => {
+                add(&mut rows, 0, at, std::mem::take(&mut cell));
+                at = (at.0 + 1, 0);
+            }
+            c if c == separator && !quoted => {
+                add(&mut rows, 0, at, std::mem::take(&mut cell));
+                at.1 += 1;
+            }
+            c => cell.push(c),
+        }
+    }
+    add(&mut rows, 0, at, cell);
+    rows
 }
 
 fn wanted(names: Vec<String>, sheets: Sheets) -> impl Iterator<Item = String> {
@@ -132,6 +159,15 @@ mod tests {
         let misnamed = write("rows.xls", &book());
         assert_eq!(rows(&misnamed, Sheets::All).expect("read"), all, "what it holds counts, not its name");
         let _ = (std::fs::remove_file(path), std::fs::remove_file(misnamed));
+    }
+
+    #[test]
+    fn a_csv_file_is_read_by_rows_with_its_quotes_undone() {
+        let rows = csv_rows("\u{feff}a, \"b, \"\"c\"\"\nd\" ,,e\r\n\r\nf", ',');
+        assert_eq!(rows.iter().map(|r| r.number).collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(rows[0].cells, [(1, "a".into()), (2, "b, \"c\"\nd ".into()), (4, "e".into())]);
+        assert_eq!(rows[1].cell(1), "f");
+        assert!(csv_rows("\"never closed, x\n", ',').len() == 1 && csv_rows("", ',').is_empty());
     }
 
     #[test]

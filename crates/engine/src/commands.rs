@@ -22,6 +22,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "crawl.start", description: "Start crawling from a URL" },
     CommandInfo { id: "crawl.list", description: "List mode: crawl only the given URLs (one a line, or a CSV export)" },
     CommandInfo { id: "crawl.sitemap_list", description: "List mode: download XML sitemaps and crawl only the URLs they list" },
+    CommandInfo { id: "crawl.serp", description: "SERP mode: show the titles and descriptions in a CSV or Excel file, without crawling" },
     CommandInfo { id: "crawl.pause", description: "Pause the crawl" },
     CommandInfo { id: "crawl.resume", description: "Resume a paused crawl" },
     CommandInfo { id: "crawl.stop", description: "Stop the crawl and keep what was found" },
@@ -84,6 +85,8 @@ pub enum Command {
     Start(String),
     StartList(String),
     StartSitemapList(String),
+    /// SERP mode: shows the titles and descriptions in this file.
+    OpenSerp(PathBuf),
     Pause,
     Resume,
     Stop,
@@ -276,6 +279,7 @@ impl Command {
             Command::Start(_) => "crawl.start",
             Command::StartList(_) => "crawl.list",
             Command::StartSitemapList(_) => "crawl.sitemap_list",
+            Command::OpenSerp(_) => "crawl.serp",
             Command::Pause => "crawl.pause",
             Command::Resume => "crawl.resume",
             Command::Stop => "crawl.stop",
@@ -364,6 +368,21 @@ impl Session {
                 }
                 msg
             }),
+            Command::OpenSerp(path) => {
+                if self.state() == SpiderState::Active {
+                    return Err("Pause or stop the crawl before opening a file".into());
+                }
+                let file = crate::serp_file::read(&path)?;
+                let mut msg = format!("URLs read: {}", file.snippets.len());
+                if file.repeats > 0 {
+                    msg.push_str(&format!(", repeats dropped: {}", file.repeats));
+                }
+                if file.invalid > 0 {
+                    msg.push_str(&format!(", rows without a URL: {}", file.invalid));
+                }
+                self.show_snippets(file.snippets);
+                Ok(msg)
+            }
             Command::StartSitemapList(text) => self.start_sitemap_list(&text).map(|n| format!("Reading sitemaps: {n}")),
             Command::Pause => match self.state() {
                 SpiderState::Active => {

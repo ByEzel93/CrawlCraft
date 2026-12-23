@@ -36,6 +36,9 @@ struct Args {
     /// Open in list mode and crawl the URLs in this file (one a line, or a CSV export).
     #[arg(long, conflicts_with = "crawl")]
     list: Option<PathBuf>,
+    /// Open in SERP mode with the titles and descriptions in this CSV or Excel file.
+    #[arg(long, conflicts_with_all = ["crawl", "list", "open", "file", "compare", "library_crawl", "task", "resume_crawl"])]
+    serp: Option<PathBuf>,
     /// Open a saved crawl (.crawlcraft), as File › Import... does. Also taken as the only plain
     /// argument, so the system can open a file with the app.
     #[arg(long, conflicts_with_all = ["crawl", "list"])]
@@ -283,6 +286,7 @@ fn main() -> eframe::Result<()> {
     let dark = args.dark;
     let url = args.url.clone();
     let list = args.list.clone();
+    let serp = args.serp.clone();
     let tab =
         match args.tab.as_deref().map(|t| (t, TabId::from_id(t).or_else(|| args.compare.as_ref().and(Some(TabId::ChangeDetection)).filter(|c| c.id() == t)))) {
             Some((t, None)) => {
@@ -401,6 +405,10 @@ fn main() -> eframe::Result<()> {
             }
             if let (Some(p), Some(w)) = (sitemap_page, shell.sitemap.as_mut()) {
                 w.page = p;
+            }
+            if let Some(file) = serp {
+                crawlcraft_ui_egui::list_mode::set_mode(&mut shell, crawlcraft_engine::CrawlMode::Serp);
+                crawlcraft_ui_egui::serp_mode::open(&mut shell, &file);
             }
             if let Some(file) = list {
                 crawlcraft_ui_egui::list_mode::set_mode(&mut shell, crawlcraft_engine::CrawlMode::List);

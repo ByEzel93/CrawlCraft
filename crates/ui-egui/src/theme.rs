@@ -92,20 +92,23 @@ impl Theme {
     /// The Settings dialog's list width (the modelled program's default for settings windows).
     pub const SETTINGS_TREE: f32 = 200.0;
     pub const CFG_INSET: f32 = 10.0;
-    pub const PAGE_ROW_HEIGHT: f32 = 30.0;
+    pub const PAGE_ROW_HEIGHT: f32 = 32.0;
     pub const ROW_RADIUS: u8 = 6;
     pub const CARD_RADIUS: u8 = 8;
-    pub const CARD_PAD: i8 = 14;
+    pub const CARD_PAD: i8 = 16;
     /// The widest a card on a settings page grows, so its rows stay easy to follow.
     pub const CARD_MAX_WIDTH: f32 = 760.0;
     /// Space above and below each row of settings in a card.
-    pub const ROW_PAD: f32 = 4.0;
+    pub const ROW_PAD: f32 = 7.0;
+    /// The column of names before the fields of a card.
+    pub const ENTRY_LABEL: f32 = 130.0;
     /// The width of one column of a small table of switches (Crawl, Store).
     pub const TABLE_CELL: f32 = 72.0;
     /// The width of a number field in a settings row.
     pub const NUMBER_FIELD: f32 = 90.0;
     /// A dialog's title bar and its close button.
-    pub const DIALOG_TITLE_HEIGHT: f32 = 38.0;
+    pub const DIALOG_TITLE_HEIGHT: f32 = 40.0;
+    pub const DIALOG_RADIUS: u8 = 10;
     pub const DIALOG_CLOSE: f32 = 26.0;
     /// Space around a dialog's contents, under its title bar.
     pub const DIALOG_PAD: i8 = 18;
@@ -113,13 +116,17 @@ impl Theme {
     pub const TAB_LINE: f32 = 2.5;
     /// The width of a URL or user-agent field in a settings row.
     pub const URL_FIELD: f32 = 340.0;
+    /// The room of a drop-down or text field at the right of a card's row: the same for all, so their edges line up.
+    pub const FIELD: f32 = 280.0;
+    /// A button at the end of a line of a list: a drawing with no box.
+    pub const ROW_ICON: f32 = 24.0;
     pub const FONT_PAGE_TITLE: f32 = 20.0;
     /// Help lines under a setting.
     pub const FONT_SMALL: f32 = 11.5;
     /// The switch that turns a setting on or off.
     pub const TOGGLE: [f32; 2] = [34.0, 20.0];
     /// The least width of a dialog's OK and Cancel buttons.
-    pub const DIALOG_BUTTON: f32 = 72.0;
+    pub const DIALOG_BUTTON: f32 = 88.0;
     pub const CFG_GAP: f32 = 15.0;
     pub const CFG_SECTION_TOP: i8 = 15;
     pub const CFG_SECTION_PAD: i8 = 10;
@@ -280,6 +287,61 @@ impl Theme {
         if Theme::contrast(Color32::BLACK, fill) >= Theme::contrast(Color32::WHITE, fill) { Color32::BLACK } else { Color32::WHITE }
     }
 
+    /// A dialog's window: rounder than the panels, with a wide and faint shadow.
+    pub fn dialog_frame() -> egui::Frame {
+        let shade = if Self::is_dark() { 140 } else { 60 };
+        egui::Frame::new().fill(Self::c().dialog_page).stroke(Stroke::new(1.0, Self::c().box_border)).corner_radius(Self::DIALOG_RADIUS).shadow(egui::Shadow {
+            offset: [0, 12],
+            blur: 40,
+            spread: 0,
+            color: Color32::from_black_alpha(shade),
+        })
+    }
+
+    /// The controls inside a dialog: fields and buttons as high as each other, light with a thin
+    /// border so that only what is off looks grey, and slim scroll bars.
+    pub fn dialog_style(style: &mut Style) {
+        let c = Self::c();
+        style.spacing.interact_size.y = Self::CONTROL_HEIGHT;
+        style.spacing.button_padding = egui::vec2(10.0, 6.0);
+        style.spacing.item_spacing = egui::vec2(8.0, 5.0);
+        style.spacing.icon_width = 16.0;
+        style.spacing.icon_width_inner = 9.0;
+        style.spacing.icon_spacing = 8.0;
+        let scroll = &mut style.spacing.scroll;
+        *scroll = egui::style::ScrollStyle::floating();
+        scroll.floating_width = 5.0;
+        scroll.bar_width = 9.0;
+        scroll.floating_allocated_width = 9.0;
+        scroll.dormant_background_opacity = 0.0;
+        scroll.active_background_opacity = 0.0;
+        scroll.interact_background_opacity = 0.0;
+        // Always there, so a page that goes on below says so.
+        scroll.dormant_handle_opacity = 0.25;
+        scroll.active_handle_opacity = 0.35;
+        scroll.interact_handle_opacity = 0.5;
+        scroll.fade.strength = 0.0;
+        let v = &mut style.visuals;
+        // The outline of the field being typed in, and the selected words in it.
+        let strong = Self::accent().lerp_to_gamma(if Self::is_dark() { Color32::WHITE } else { Color32::BLACK }, 0.3);
+        v.selection.bg_fill = Self::selection_on(c.surface);
+        v.selection.stroke = Stroke::new(1.5, strong);
+        let w = &mut v.widgets;
+        for state in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+            state.corner_radius = CornerRadius::same(Self::ROW_RADIUS);
+            state.weak_bg_fill = c.dialog_control;
+            state.expansion = 0.0;
+        }
+        w.inactive.bg_fill = c.dialog_control;
+        w.hovered.weak_bg_fill = c.dialog_control_hover;
+        w.hovered.bg_fill = c.dialog_control_hover;
+        w.hovered.bg_stroke = Stroke::new(1.0, c.border_strong);
+        w.active.weak_bg_fill = c.control_hover;
+        w.active.bg_fill = c.control_hover;
+        w.active.fg_stroke = Stroke::new(1.5, c.text);
+        w.active.bg_stroke = Stroke::new(1.5, Self::accent());
+    }
+
     pub fn radius() -> CornerRadius {
         CornerRadius::same(Self::RADIUS)
     }
@@ -366,7 +428,9 @@ pub struct Palette {
     pub inner_alt: Color32,
     pub dialog_sidebar: Color32,
     pub dialog_page: Color32,
-    pub dialog_footer: Color32,
+    /// A button, a list or a number in a dialog.
+    pub dialog_control: Color32,
+    pub dialog_control_hover: Color32,
     pub page_row_hover: Color32,
     pub card: Color32,
     pub card_border: Color32,
@@ -440,10 +504,11 @@ impl Palette {
         background: Color32::from_rgb(0xec, 0xec, 0xec),
         inner: Color32::from_rgb(0xff, 0xff, 0xff),
         inner_alt: Color32::from_rgb(0xf9, 0xf9, 0xf9),
-        dialog_sidebar: Color32::from_rgb(0xee, 0xee, 0xee),
-        dialog_page: Color32::from_rgb(0xf7, 0xf7, 0xf7),
-        dialog_footer: Color32::from_rgb(0xf0, 0xf0, 0xf0),
-        page_row_hover: Color32::from_rgb(0xe0, 0xe0, 0xe0),
+        dialog_sidebar: Color32::from_rgb(0xf0, 0xf0, 0xf0),
+        dialog_page: Color32::from_rgb(0xf9, 0xf9, 0xf9),
+        dialog_control: Color32::WHITE,
+        dialog_control_hover: Color32::from_rgb(0xf2, 0xf2, 0xf2),
+        page_row_hover: Color32::from_rgb(0xe5, 0xe5, 0xe5),
         card: Color32::WHITE,
         card_border: Color32::from_rgb(0xe2, 0xe2, 0xe2),
         card_divider: Color32::from_rgb(0xec, 0xec, 0xec),
@@ -513,7 +578,8 @@ impl Palette {
         inner_alt: Color32::from_rgb(0x22, 0x22, 0x24),
         dialog_sidebar: Color32::from_rgb(0x24, 0x24, 0x26),
         dialog_page: Color32::from_rgb(0x1d, 0x1d, 0x1f),
-        dialog_footer: Color32::from_rgb(0x24, 0x24, 0x26),
+        dialog_control: Color32::from_rgb(0x33, 0x33, 0x36),
+        dialog_control_hover: Color32::from_rgb(0x3e, 0x3e, 0x42),
         page_row_hover: Color32::from_rgb(0x34, 0x34, 0x37),
         card: Color32::from_rgb(0x2a, 0x2a, 0x2d),
         card_border: Color32::from_rgb(0x3a, 0x3a, 0x3e),

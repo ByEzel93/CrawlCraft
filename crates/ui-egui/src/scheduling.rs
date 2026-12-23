@@ -14,7 +14,8 @@ use crate::Shell;
 use crate::custom_window::combo;
 use crate::i18n::{problem, tr, tr_args};
 use crate::multi_window;
-use crate::pages_dialog::{self, Note, PageRow, card, divider, header, note, page_row, setting, switch};
+use crate::pages_dialog::{self, Browse, Note, PageRow, card, field, header, note, page_row, path_row, switch};
+use crate::row_list;
 use crate::theme::Theme;
 use crate::widgets::{DataTable, TableState, not_yet, primary_button, sort_by_column};
 
@@ -427,6 +428,16 @@ impl TaskPage {
         }
     }
 
+    /// The page where one of [`Editor::errors`] is put right.
+    fn of(error: &str) -> TaskPage {
+        match error.split_once(':').map(|(what, _)| what) {
+            Some("Crawl seed" | "Crawl config") => TaskPage::Spider,
+            Some("Exports") => TaskPage::Exports,
+            Some("Notifications") => TaskPage::Notifications,
+            _ => TaskPage::General,
+        }
+    }
+
     fn depth(self) -> usize {
         usize::from(matches!(self, TaskPage::Tabs | TaskPage::Bulk | TaskPage::Reports | TaskPage::Overview))
     }
@@ -526,34 +537,15 @@ fn footer(ui: &mut Ui, e: &mut Editor) -> Option<bool> {
 }
 
 fn list(ui: &mut Ui, e: &mut Editor) {
+    let wrong: Vec<TaskPage> = e.errors().iter().map(|why| TaskPage::of(why)).collect();
     ui.add_space(12.0);
     for p in TaskPage::ALL {
-        let row = PageRow { label: &tr(p.label()), depth: p.depth(), chosen: e.page == p, error: false, changed: false, group: None };
+        let row = PageRow { label: &tr(p.label()), icon: None, depth: p.depth(), chosen: e.page == p, error: wrong.contains(&p), changed: false, group: None };
         if page_row(ui, &row).chosen && e.page != p {
             e.page = p;
             e.search.clear();
         }
     }
-}
-
-/// A one-line text field named `name`.
-fn text(ui: &mut Ui, value: &mut String, name: &str, width: f32) {
-    let edit = ui.add(egui::TextEdit::singleline(value).desired_width(width));
-    edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(name)));
-}
-
-/// A path field with Browse..., which picks a file of `extensions` (any file when empty).
-fn path_field(ui: &mut Ui, value: &mut String, name: &str, extensions: &[&str]) {
-    if ui.button(tr("Browse...")).clicked() {
-        let mut dialog = rfd::FileDialog::new();
-        if !extensions.is_empty() {
-            dialog = dialog.add_filter(tr(name), extensions);
-        }
-        if let Some(p) = dialog.pick_file() {
-            *value = p.display().to_string();
-        }
-    }
-    text(ui, value, name, 300.0);
 }
 
 fn page(shell: &mut Shell, ui: &mut Ui, e: &mut Editor) {
@@ -587,15 +579,15 @@ fn page(shell: &mut Shell, ui: &mut Ui, e: &mut Editor) {
                 note(ui, Note::Warning, &tr("Set up an account to send from in Settings › Notifications first."), |_| {});
             }
             card(ui, "", None, |ui| {
-                setting(ui, &tr("Email Addresses"), &tr("Who is sent a summary when the crawl is done, with commas between them."), |ui| {
-                    let edit =
-                        ui.add(egui::TextEdit::singleline(&mut e.task.emails).hint_text(tr("e.g. me@example.com, colleague@example.com")).desired_width(300.0));
-                    edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Email Addresses")));
+                field(ui, &tr("Email Addresses"), &tr("Who is sent a summary when the crawl is done, with commas between them."), |ui| {
+                    row_list::text(ui, &mut e.task.emails, "Email Addresses", "e.g. me@example.com, colleague@example.com");
                 });
             });
             attachments(shell, ui, e);
-            let variable = crawlcraft_engine::mail::PASSWORD_VARIABLE;
-            note(ui, Note::Info, &tr_args("A scheduled crawl reads the account's password from the environment variable {0}.", &[variable]), |_| {});
+            if account {
+                let variable = crawlcraft_engine::mail::PASSWORD_VARIABLE;
+                note(ui, Note::Info, &tr_args("A scheduled crawl reads the account's password from the environment variable {0}.", &[variable]), |_| {});
+            }
         }
     }
     ui.add_space(8.0);
@@ -619,38 +611,26 @@ fn attachments(shell: &mut Shell, ui: &mut Ui, e: &mut Editor) {
 fn general(ui: &mut Ui, e: &mut Editor) {
     let t = &mut e.task;
     card(ui, "", None, |ui| {
-        setting(ui, &tr("Task Name"), "", |ui| text(ui, &mut t.name, "Task Name", 300.0));
-        divider(ui);
-        setting(ui, &tr("Project Name"), &tr("The crawl library project its crawls go in; made when missing."), |ui| {
-            text(ui, &mut t.project, "Project Name", 300.0);
+        field(ui, &tr("Task Name"), "", |ui| _ = row_list::text(ui, &mut t.name, "Task Name", ""));
+        field(ui, &tr("Project Name"), &tr("The crawl library project its crawls go in; made when missing."), |ui| {
+            row_list::text(ui, &mut t.project, "Project Name", "");
         });
-        divider(ui);
-        setting(ui, &tr("Description"), "", |ui| {
-            let edit = ui.add(egui::TextEdit::multiline(&mut t.description).desired_rows(3).desired_width(300.0));
+        field(ui, &tr("Description"), "", |ui| {
+            let edit = ui.add(egui::TextEdit::multiline(&mut t.description).desired_rows(3).desired_width(f32::INFINITY));
             edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Description")));
         });
-        divider(ui);
-        setting(ui, &tr("Auto Compare Crawls"), &tr("Compares the crawl with the project's latest one."), |ui| {
-            not_yet(ui, egui::Checkbox::without_text(&mut false));
+        field(ui, &tr("Auto Compare Crawls"), &tr("Compares the crawl with the project's latest one."), |ui| {
+            not_yet(ui, |ui: &mut Ui| crate::widgets::toggle(ui, &mut false, &tr("Auto Compare Crawls")));
         });
     });
-    card(ui, "", None, |ui| {
-        // Its own row: the setting's text column leaves too little room for four controls.
-        pages_dialog::row(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(tr("Date/Time")).color(Theme::c().text)).on_hover_text(tr("The first run, and how often it runs after."));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    combo(ui, "task_interval", &mut t.interval, &Interval::ALL, Interval::label, 110.0);
-                    ui.add_space(8.0);
-                    clock(ui, &mut e.minute, 59, "Minute");
-                    ui.label(":");
-                    clock(ui, &mut e.hour, 23, "Hour");
-                    ui.add_space(8.0);
-                    text(ui, &mut e.date, "Date", 96.0);
-                });
-            });
+    pages_dialog::card_about(ui, "", "The first run, and how often it runs after.", None, |ui| {
+        field(ui, &tr("Date/Time"), "", |ui| {
+            clock(ui, &mut e.minute, 59, "Minute");
+            ui.label(":");
+            clock(ui, &mut e.hour, 23, "Hour");
+            row_list::text(ui, &mut e.date, "Date", "2026-12-31");
         });
-        divider(ui);
+        field(ui, &tr("Interval"), "", |ui| combo(ui, "task_interval", &mut t.interval, &Interval::ALL, Interval::label, Theme::FIELD));
         switch(ui, &mut t.enabled, &tr("Enabled"), &tr("A task that is off stays here but doesn't run."));
     });
 }
@@ -658,39 +638,36 @@ fn general(ui: &mut Ui, e: &mut Editor) {
 /// An hour or a minute, with two digits.
 fn clock(ui: &mut Ui, value: &mut u32, max: u32, name: &str) {
     let drag = egui::DragValue::new(value).range(0..=max).custom_formatter(|v, _| format!("{v:02}"));
-    let resp = ui.add_sized([40.0, 22.0], drag);
+    let resp = ui.add_sized([44.0, Theme::CONTROL_HEIGHT], drag);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, tr(name)));
 }
 
 fn spider(ui: &mut Ui, t: &mut Task) {
     card(ui, "", None, |ui| {
         switch(ui, &mut t.headless, &tr("Headless Mode"), &tr("Crawls without a window. Needed for exports and notifications."));
-        divider(ui);
-        setting(ui, &tr("Crawler Mode"), "", |ui| combo(ui, "task_mode", &mut t.mode, &Mode::ALL, Mode::label, 160.0));
-        divider(ui);
-        setting(ui, &tr("List Source"), &tr("Where list mode reads its URLs."), |ui| {
-            ui.add_enabled_ui(t.mode == Mode::List, |ui| combo(ui, "task_source", &mut t.source, &ListSource::ALL, ListSource::label, 160.0));
-        });
-        divider(ui);
-        let help = match (t.mode, t.source) {
-            (Mode::Spider, _) => "The URL the crawl starts at.",
-            (Mode::List, ListSource::File) => "A file of URLs, one a line, or a CSV export.",
-            (Mode::List, ListSource::Sitemap) => "The URL of the XML sitemap whose URLs are crawled.",
+        field(ui, &tr("Crawler Mode"), "", |ui| combo(ui, "task_mode", &mut t.mode, &Mode::ALL, Mode::label, Theme::FIELD));
+        if t.mode == Mode::List {
+            field(ui, &tr("List Source"), &tr("Where list mode reads its URLs."), |ui| {
+                combo(ui, "task_source", &mut t.source, &ListSource::ALL, ListSource::label, Theme::FIELD);
+            });
+        }
+        let (name, file) = (tr("Crawl Seed"), "A file of URLs, one a line, or a CSV export.");
+        let url = match (t.mode, t.source) {
+            (Mode::Spider, _) => Some("The URL the crawl starts at."),
+            (Mode::List, ListSource::Sitemap) => Some("The URL of the XML sitemap whose URLs are crawled."),
+            (Mode::List, ListSource::File) => None,
         };
-        setting(ui, &tr("Crawl Seed"), &tr(help), |ui| {
-            if (t.mode, t.source) == (Mode::List, ListSource::File) {
-                path_field(ui, &mut t.seed, "Crawl Seed", &[]);
-            } else {
-                text(ui, &mut t.seed, "Crawl Seed", 300.0);
-            }
-        });
-        divider(ui);
-        setting(ui, &tr("Crawl Config"), &tr("A configuration saved with File › Configuration › Save As...; the default one when empty."), |ui| {
-            path_field(ui, &mut t.config, "Crawl Config", &["json"]);
-        });
-        divider(ui);
-        setting(ui, &tr("Auth Config"), "", |ui| {
-            not_yet(ui, egui::Button::new(tr("Browse...")));
+        if let Some(help) = url {
+            field(ui, &name, &tr(help), |ui| _ = row_list::text(ui, &mut t.seed, "Crawl Seed", "https://www.example.com/"));
+        } else if let Some(p) = path_row(ui, &name, &tr(file), &mut t.seed, Browse::File("Crawl Seed", &[]), |_| {}) {
+            t.seed = p;
+        }
+        let help = tr("A configuration saved with File › Configuration › Save As...; the default one when empty.");
+        if let Some(p) = path_row(ui, &tr("Crawl Config"), &help, &mut t.config, Browse::File("Crawl Config", &["json"]), |_| {}) {
+            t.config = p;
+        }
+        field(ui, &tr("Auth Config"), "", |ui| {
+            not_yet(ui, egui::Button::new(tr("Choose...")));
         });
     });
 }
@@ -698,12 +675,9 @@ fn spider(ui: &mut Ui, t: &mut Task) {
 fn apis(ui: &mut Ui, t: &mut Task) {
     note(ui, Note::Info, &tr("Keys are never saved, so a scheduled crawl uses an API only when its key is in its environment variable."), |_| {});
     card(ui, "", None, |ui| {
-        for (i, api) in Api::ALL.into_iter().enumerate() {
-            if i > 0 {
-                divider(ui);
-            }
+        for api in Api::ALL {
             let mut on = t.apis.contains(&api);
-            if switch(ui, &mut on, &tr(api.label()), &tr("Connected before the crawl starts.")).changed() {
+            if switch(ui, &mut on, &tr(api.label()), "").changed() {
                 if on {
                     t.apis.push(api);
                 } else {
@@ -879,5 +853,27 @@ pub fn start(shell: &mut Shell, task: &Task) {
                 },
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_wrong_with_a_task_is_marked_on_the_page_that_has_it() {
+        let mut task = Task::new(chrono::Local::now().naive_local());
+        task.name = "Weekly".into();
+        task.headless = true;
+        let mut e = Editor::new(task);
+        let pages = |e: &Editor| e.errors().iter().map(|why| TaskPage::of(why)).collect::<Vec<_>>();
+        assert!(pages(&e) == [TaskPage::Spider], "a new one has no address to crawl");
+        e.task.seed = "https://www.example.com/".into();
+        assert!(pages(&e).is_empty());
+        e.task.emails = "nobody".into();
+        assert!(pages(&e) == [TaskPage::Notifications]);
+        e.task.emails.clear();
+        (e.task.name, e.date) = (String::new(), "soon".into());
+        assert!(pages(&e) == [TaskPage::General; 2]);
     }
 }

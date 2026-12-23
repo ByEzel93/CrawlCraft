@@ -476,9 +476,17 @@ pub(crate) enum Pick {
 impl Pick {
     /// The ids in it, in order.
     pub(crate) fn ids(&self, out: &mut Vec<String>) {
+        self.found("", out);
+    }
+
+    /// The ids in it that a search for `needle` (lower case) shows: a group whose own name has it shows all of it.
+    pub(crate) fn found(&self, needle: &str, out: &mut Vec<String>) {
         match self {
-            Pick::One(_, id) => out.push(id.clone()),
-            Pick::Group(_, picks) => picks.iter().for_each(|p| p.ids(out)),
+            Pick::One(label, id) => out.extend(label.to_lowercase().contains(needle).then(|| id.clone())),
+            Pick::Group(label, picks) => {
+                let needle = if label.to_lowercase().contains(needle) { "" } else { needle };
+                picks.iter().for_each(|p| p.found(needle, out));
+            }
         }
     }
 
@@ -828,16 +836,6 @@ fn shortcut_text(key: &str) -> String {
     let mac = cfg!(target_os = "macos");
     let text = key.replace("CmdOrCtrl+", if mac { "⌘" } else { "Ctrl+" }).replace("Shift+", if mac { "⇧" } else { "Shift+" });
     text.replace("Semicolon", ";").replace("Comma", ",")
-}
-
-pub fn about(shell: &mut Shell, ctx: &egui::Context) {
-    let mut open = shell.show_about;
-    crate::widgets::dialog(tr("About CrawlCraft"), ctx).open(&mut open).resizable(false).show(ctx, |ui| {
-        ui.label(egui::RichText::new("CrawlCraft").font(Theme::bold(18.0)));
-        ui.label(format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION")));
-        ui.label(tr("A website crawler and on-page audit tool, written in Rust."));
-    });
-    shell.show_about = open;
 }
 
 /// Starts the app again, as another window, with these arguments.

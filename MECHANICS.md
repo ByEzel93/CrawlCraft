@@ -2208,7 +2208,7 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   starts a headless task in the background and any other in a new window. Export writes the picked task to a
   `.task` file; Import adds a file's tasks as new ones.
 - Configure Task has the pages General (name, project, description, Auto Compare Crawls, date and time with the
-  interval, Enabled), Spider (headless mode, crawler mode, list source, crawl seed, crawl config, auth config),
+  interval, Enabled), Spider (headless mode, crawler mode, list source in list mode, crawl seed, crawl config, auth config),
   APIs (a switch each), Exports with Tabs, Bulk Export and Reports under it, and Notifications. Exports and
   Notifications are for headless tasks only; their addresses get the e-mail about the crawl, with
   the CSV exports ticked there. Not in ours yet: Auto Compare Crawls and auth configs.

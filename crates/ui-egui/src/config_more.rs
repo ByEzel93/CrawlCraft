@@ -2,10 +2,11 @@
 //! Speed, User-Agent, HTTP Header, Custom Search and Extraction, Authentication and Profiles.
 
 use crate::Shell;
-use crate::config_pages::{lines, section};
+use crate::config_pages::{lines, section, section_about};
 use crate::config_window::Page;
 use crate::i18n::{settings_file, tr};
 use crate::pages_dialog::{field, number, number_with, switch};
+use crate::row_list::{self, RowList, pattern_problem};
 use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::config::{AGENT_PRESETS, Normalise, default_agent};
@@ -29,20 +30,20 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
     let st = &mut shell.config_ui;
     match page {
         Page::RobotsSettings => crate::robots_window::settings(ui, c),
-        Page::UrlRewriting => rewriting(ui, c, &mut st.test_rewrite, &mut st.row),
+        Page::UrlRewriting => rewriting(ui, c, &mut st.test_rewrite),
         Page::Cdns => cdns(ui, c, &mut st.test_cdn),
         Page::Include => matcher(ui, c, &mut st.test_include, true),
         Page::ExcludeUrls => matcher(ui, c, &mut st.test_exclude, false),
         Page::ContentArea => content_area(ui, c),
         Page::Duplicates => duplicates(ui, &mut c.duplicates),
-        Page::Embeddings => embeddings(ui, c, &mut st.row),
+        Page::Embeddings => embeddings(ui, c),
         Page::CrawlAnalysis => crawl_analysis(ui, &mut c.crawl_analysis),
         Page::Markdown => markdown(ui, &mut c.markdown),
         Page::LinkPositions => link_positions(ui, c, &mut st.test_link_path),
         Page::ExcludeLinkPaths => link_paths(ui, c, &mut st.test_link_path),
         Page::Speed => speed(ui, c),
         Page::UserAgent => user_agent(ui, c),
-        Page::HttpHeader => headers(ui, c, &mut st.row),
+        Page::HttpHeader => headers(ui, &mut c.http_headers),
         Page::CustomSearch => crate::custom_window::searches(ui, &mut c.custom_searches, &mut st.row, &mut st.bulk_search, &mut st.search_problem),
         Page::CustomExtraction => crate::custom_window::extractors(ui, c, &mut st.row, &mut st.extractor_problem, &mut st.visual),
         Page::AnalyticsApi => crate::google_analytics::page(ui, c, &mut st.analytics),
@@ -61,7 +62,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
 
 fn normalise(ui: &mut Ui, id: &str, label: &str, help: &str, v: &mut Normalise) {
     field(ui, &tr(label), &tr(help), |ui| {
-        egui::ComboBox::from_id_salt(id).selected_text(tr(v.label())).width(180.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt(id).selected_text(tr(v.label())).width(Theme::FIELD).show_ui(ui, |ui| {
             for n in Normalise::ALL {
                 if crate::widgets::dropdown_item(ui, *v == n, &tr(n.label()), None).clicked() {
                     *v = n;
@@ -71,7 +72,7 @@ fn normalise(ui: &mut Ui, id: &str, label: &str, help: &str, v: &mut Normalise) 
     });
 }
 
-fn rewriting(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, selected: &mut Option<usize>) {
+fn rewriting(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
     let r = &mut c.rewrite;
     section(ui, "Normalisation", None, |ui| {
         normalise(ui, "cfg_www", "www.", "Choose the form the site redirects to. It is only added to a domain without a subdomain.", &mut r.www);
@@ -88,7 +89,7 @@ fn rewriting(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, selected: &mut
             &tr("Write %-escapes one way (%2F or %2f) and decode needless ones (%41 to A), so one URL isn't crawled twice."),
             |ui| {
                 use crawlcraft_core::config::PercentEncoding;
-                let shown = egui::ComboBox::from_id_salt("cfg_pct").selected_text(tr(r.percent_encoding.label())).width(180.0).show_ui(ui, |ui| {
+                let shown = egui::ComboBox::from_id_salt("cfg_pct").selected_text(tr(r.percent_encoding.label())).width(Theme::FIELD).show_ui(ui, |ui| {
                     for p in PercentEncoding::ALL {
                         if crate::widgets::dropdown_item(ui, r.percent_encoding == p, &tr(p.label()), None).clicked() {
                             r.percent_encoding = p;
@@ -102,113 +103,37 @@ fn rewriting(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, selected: &mut
         switch(ui, &mut r.https, &tr("Convert HTTP to HTTPS"), &tr("Both forms of a page are crawled as one URL."));
         switch(ui, &mut r.lowercase, &tr("Lowercase discovered URLs"), &tr("URLs that differ only in their capital letters are crawled as one."));
     });
-    section(ui, "Remove Parameters", None, |ui| {
-        lines(ui, &mut r.remove_params, 5, f32::INFINITY, "One parameter name a line");
-        ui.add_space(6.0);
-        if ui.button(tr("Remove all")).clicked() {
-            r.remove_params.clear();
-        }
+    section_about(ui, "Remove Parameters", "One parameter name a line", |ui| {
+        lines(ui, &mut r.remove_params, 5, f32::INFINITY, "utm_source");
     });
-    section(ui, "Regex Replace", None, |ui| {
-        ui.label(egui::RichText::new(tr("Each discovered URL is rewritten with these rules, top to bottom.")).color(Theme::c().text_muted));
-        ui.add_space(6.0);
-        pairs(
-            ui,
-            "cfg_replace",
-            &mut r.replace,
-            selected,
-            ("Regex", "Replace"),
-            ("Enter Regular Expression", "Enter Replacement Text"),
-            "No rewrite rules configured",
-        );
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            if ui.button(tr("Add")).clicked() {
-                r.replace.push(Default::default());
-                *selected = Some(r.replace.len() - 1);
-            }
-            if ui.button(tr("Delete All")).clicked() {
-                r.replace.clear();
-                *selected = None;
-            }
-            move_buttons(ui, &mut r.replace, selected);
+    section_about(ui, "Regex Replace", "Each discovered URL is rewritten with these rules, top to bottom.", |ui| {
+        let rows = RowList { columns: &[("Regex", 1.0), ("Replace", 1.0)], empty: "No rewrite rules configured", ordered: true, copied: false };
+        pairs(ui, &rows, &mut r.replace, ["Enter Regular Expression", "Enter Replacement Text"], |ui, _| {
+            _ = ui.checkbox(&mut r.case_insensitive, tr("Case Insensitive"))
         });
-    });
-    section(ui, "Options", None, |ui| {
-        switch(ui, &mut r.case_insensitive, &tr("Case Insensitive"), "");
     });
     section(ui, "Test", None, |ui| rewrite_test(ui, c, test));
 }
 
-/// Add, Make a Copy, Delete, Delete All and the order of a table of [`pairs`].
-fn rule_buttons<T: Clone + Default>(ui: &mut Ui, list: &mut Vec<T>, selected: &mut Option<usize>) {
-    let sel = selected.filter(|i| *i < list.len());
-    if ui.button(tr("Add")).clicked() {
-        list.push(T::default());
-        *selected = Some(list.len() - 1);
-    }
-    if ui.add_enabled(sel.is_some(), egui::Button::new(tr("Make a Copy"))).clicked()
-        && let Some((i, copy)) = sel.and_then(|i| Some((i, list.get(i)?.clone())))
-    {
-        list.insert(i + 1, copy);
-        *selected = Some(i + 1);
-    }
-    if ui.add_enabled(sel.is_some(), egui::Button::new(tr("Delete"))).clicked()
-        && let Some(i) = sel
-    {
-        list.remove(i);
-        *selected = None;
-    }
-    if ui.add_enabled(!list.is_empty(), egui::Button::new(tr("Delete All"))).clicked() {
-        list.clear();
-        *selected = None;
-    }
-    move_buttons(ui, list, selected);
+/// A list of pairs of texts, in the two columns of `rows`; `more` draws buttons after Add.
+fn pairs(ui: &mut Ui, rows: &RowList<'_>, list: &mut Vec<(String, String)>, hints: [&str; 2], more: impl FnOnce(&mut Ui, &mut Vec<(String, String)>)) {
+    let name = |column: usize| rows.columns.get(column).map_or("", |c| c.0);
+    let cell = |ui: &mut Ui, column: usize, (a, b): &mut (String, String)| {
+        let (value, hint) = if column == 0 { (a, hints[0]) } else { (b, hints[1]) };
+        row_list::text(ui, value, name(column), hint);
+    };
+    rows.show(ui, list, cell, |_| None, |list| Some((list.len(), Default::default())), more);
 }
 
-fn move_buttons<T>(ui: &mut Ui, list: &mut [T], selected: &mut Option<usize>) {
-    let sel = selected.filter(|i| *i < list.len());
-    if ui.add_enabled(sel.is_some_and(|i| i > 0), egui::Button::new(tr("Move Up"))).clicked()
-        && let Some(i) = sel
-    {
-        list.swap(i, i - 1);
-        *selected = Some(i - 1);
-    }
-    if ui.add_enabled(sel.is_some_and(|i| i + 1 < list.len()), egui::Button::new(tr("Move Down"))).clicked()
-        && let Some(i) = sel
-    {
-        list.swap(i, i + 1);
-        *selected = Some(i + 1);
-    }
-}
-
-/// A two-column table of editable text pairs; clicking a row's number selects it.
-fn pairs(ui: &mut Ui, id: &str, list: &mut [(String, String)], selected: &mut Option<usize>, heads: (&str, &str), hints: (&str, &str), empty: &str) {
-    if list.is_empty() {
-        ui.label(egui::RichText::new(tr(empty)).color(Theme::c().text_muted));
-        return;
-    }
-    // Measured outside: in the grid a cell is as wide as its heading.
-    let w = ((ui.available_width() - 70.0) / 2.0).clamp(160.0, 300.0);
-    egui::Grid::new(id).num_columns(3).striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
-        ui.label("");
-        ui.label(egui::RichText::new(tr(heads.0)).strong());
-        ui.label(egui::RichText::new(tr(heads.1)).strong());
-        ui.end_row();
-        for (i, (a, b)) in list.iter_mut().enumerate() {
-            if ui.selectable_label(*selected == Some(i), format!("{}", i + 1)).clicked() {
-                *selected = Some(i);
-            }
-            ui.add_sized([w, 22.0], egui::TextEdit::singleline(a).hint_text(tr(hints.0)));
-            ui.add_sized([w, 22.0], egui::TextEdit::singleline(b).hint_text(tr(hints.1)));
-            ui.end_row();
-        }
-    });
+/// Extra HTTP headers, as the settings of the crawl and of an AI provider have them.
+pub fn header_rows(ui: &mut Ui, list: &mut Vec<(String, String)>) {
+    let rows = RowList { columns: &[("Header Name", 1.0), ("Header Value", 1.4)], empty: "No headers configured", ordered: false, copied: false };
+    pairs(ui, &rows, list, ["Header Name", "Header Value"], |_, _| {});
 }
 
 fn rewrite_test(ui: &mut Ui, c: &CrawlConfig, test: &mut String) {
     field(ui, &tr("URL before rewriting"), "", |ui| {
-        ui.add(egui::TextEdit::singleline(test).hint_text("https://www.example.com").desired_width(Theme::URL_FIELD));
+        ui.add(egui::TextEdit::singleline(test).hint_text("https://www.example.com").desired_width(f32::INFINITY));
     });
     {
         let after = match (url::Url::parse(test.trim()), UrlRules::compile(&CrawlConfig { rewrite: c.rewrite.clone(), ..CrawlConfig::default() })) {
@@ -219,16 +144,14 @@ fn rewrite_test(ui: &mut Ui, c: &CrawlConfig, test: &mut String) {
         };
         let mut shown = after;
         field(ui, &tr("URL after rewriting"), "", |ui| {
-            ui.add(egui::TextEdit::singleline(&mut shown).interactive(false).desired_width(Theme::URL_FIELD));
+            ui.add(egui::TextEdit::singleline(&mut shown).interactive(false).desired_width(f32::INFINITY));
         });
     }
 }
 
 /// The hosts that count as internal, and a box to try a URL against a start URL.
 fn cdns(ui: &mut Ui, c: &mut CrawlConfig, test: &mut [String; 2]) {
-    section(ui, "Hosts", None, |ui| {
-        ui.label(egui::RichText::new(tr("One host or URL prefix a line; links to them count as internal.")).color(Theme::c().text_muted));
-        ui.add_space(6.0);
+    section(ui, "", None, |ui| {
         lines(ui, &mut c.cdns, 10, f32::INFINITY, "cdn.example.com");
     });
     section(ui, "Test", None, |ui| {
@@ -236,7 +159,7 @@ fn cdns(ui: &mut Ui, c: &mut CrawlConfig, test: &mut [String; 2]) {
             [("Start URL", "https://www.example.com/"), ("Test URL", "https://cdn.example.com/style.css")].into_iter().zip(test.iter_mut())
         {
             field(ui, &tr(label), "", |ui| {
-                let edit = ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(Theme::URL_FIELD));
+                let edit = ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(f32::INFINITY));
                 edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(label)));
             });
         }
@@ -260,9 +183,7 @@ fn cdns(ui: &mut Ui, c: &mut CrawlConfig, test: &mut [String; 2]) {
 /// Include or Exclude: the pattern box and a tester.
 fn matcher(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, include: bool) {
     let list = if include { &mut c.include } else { &mut c.exclude };
-    section(ui, "Patterns", None, |ui| {
-        ui.label(egui::RichText::new(tr("One regular expression a line; it is searched for anywhere in the URL.")).color(Theme::c().text_muted));
-        ui.add_space(6.0);
+    section(ui, "", None, |ui| {
         lines(ui, list, 10, f32::INFINITY, if include { "/blog/" } else { "\\?price=" });
     });
     let list = if include { &c.include } else { &c.exclude };
@@ -271,14 +192,8 @@ fn matcher(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String, include: bool) {
 
 /// Exclude › Link Paths: patterns for where a link sits in the page, and a box to try a path.
 fn link_paths(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
-    section(ui, "Patterns", None, |ui| {
-        let help = tr(
-            "One regular expression a line; it is searched for anywhere in the path. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.",
-        );
-        ui.label(egui::RichText::new(help).color(Theme::c().text_muted));
-        ui.add_space(6.0);
-        lines(ui, &mut c.exclude_link_paths, 10, f32::INFINITY, "/footer");
-    });
+    let about = "One regular expression a line; it is searched for anywhere in the path. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.";
+    section_about(ui, "Patterns", about, |ui| lines(ui, &mut c.exclude_link_paths, 10, f32::INFINITY, "/footer"));
     link_path_test(ui, test, |path| {
         let probe = CrawlConfig { exclude_link_paths: c.exclude_link_paths.clone(), ..CrawlConfig::default() };
         match UrlRules::compile(&probe) {
@@ -296,7 +211,7 @@ fn link_paths(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
 fn link_path_test(ui: &mut Ui, test: &mut String, status: impl Fn(&str) -> String) {
     section(ui, "Test", None, |ui| {
         field(ui, &tr("Test Link Path"), "", |ui| {
-            let edit = ui.add(egui::TextEdit::singleline(test).hint_text("/html/body/footer/a").desired_width(Theme::URL_FIELD));
+            let edit = ui.add(egui::TextEdit::singleline(test).hint_text("/html/body/footer/a").desired_width(f32::INFINITY));
             named(&edit, &tr("Test Link Path"));
         });
         if !test.trim().is_empty() {
@@ -315,27 +230,23 @@ fn named(edit: &egui::Response, name: &str) {
 fn content_area(ui: &mut Ui, c: &mut CrawlConfig) {
     use crawlcraft_core::config::{ContentArea, ElementList};
     let lists = |ui: &mut Ui, l: &mut ElementList, hints: [&str; 3]| {
-        for (name, v, hint) in [("HTML Elements", &mut l.elements, hints[0]), ("Classes", &mut l.classes, hints[1]), ("IDs", &mut l.ids, hints[2])] {
-            let label = ui.label(tr(name));
-            lines(ui, v, 3, f32::INFINITY, hint).labelled_by(label.id);
-            ui.add_space(6.0);
-        }
-    };
-    let muted = |ui: &mut Ui, text: &str| {
-        ui.label(egui::RichText::new(tr(text)).color(Theme::c().text_muted));
-        ui.add_space(6.0);
+        let all = [("HTML Elements", &mut l.elements, hints[0]), ("Classes", &mut l.classes, hints[1]), ("IDs", &mut l.ids, hints[2])];
+        ui.columns(3, |columns| {
+            for (ui, (name, v, hint)) in columns.iter_mut().zip(all) {
+                let label = ui.label(tr(name));
+                lines(ui, v, 5, f32::INFINITY, hint).labelled_by(label.id);
+            }
+        });
     };
     let area = &mut c.content_area;
     section(ui, "", None, |ui| {
         switch(ui, &mut area.alt_text, &tr("Count Alt Text"), &tr("Images' alt text is part of the content."));
         switch(ui, &mut area.hidden, &tr("Count Hidden Elements"), &tr("Elements with the HTML attribute hidden, such as closed tabs, count like any other."));
     });
-    section(ui, "Include", None, |ui| {
-        muted(ui, "Only text inside these counts as content. With nothing here, the whole body does. One a line.");
+    section_about(ui, "Include", "Only text inside these counts as content. With nothing here, the whole body does. One a line.", |ui| {
         lists(ui, &mut area.include, ["main", "article-body", "content"]);
     });
-    section(ui, "Exclude", None, |ui| {
-        muted(ui, "Text inside these never counts as content, also within an included part. One a line.");
+    section_about(ui, "Exclude", "Text inside these never counts as content, also within an included part. One a line.", |ui| {
         lists(ui, &mut area.exclude, ["nav", "cookie-banner", "comments"]);
     });
     if ui.add_enabled(*area != ContentArea::default(), egui::Button::new(tr("Reset to Default"))).clicked() {
@@ -359,7 +270,7 @@ fn duplicates(ui: &mut Ui, d: &mut crawlcraft_core::config::DuplicateChecks) {
 }
 
 /// Content › Embeddings: whose numbers are compared, and from where on pages are alike or off the subject.
-fn embeddings(ui: &mut Ui, c: &mut CrawlConfig, selected: &mut Option<usize>) {
+fn embeddings(ui: &mut Ui, c: &mut CrawlConfig) {
     use crate::pages_dialog::number;
     use crawlcraft_core::embeddings::{RELEVANCE_RANGE, SIMILAR_RANGE};
     let e = &mut c.embeddings;
@@ -375,34 +286,30 @@ fn embeddings(ui: &mut Ui, c: &mut CrawlConfig, selected: &mut Option<usize>) {
     section(ui, "Semantic Similarity", None, |ui| {
         ui.add_enabled_ui(e.enabled, |ui| {
             switch(ui, &mut s.enabled, &tr("Enable Semantic Similarity"), &tr("Find pages that say much the same, even in other words."));
-            ui.add_enabled_ui(s.enabled, |ui| {
-                number(ui, &tr("Semantic Similarity Threshold"), &mut s.above, SIMILAR_RANGE);
-                switch(ui, &mut s.indexable_only, &tr("Only Check Indexable Pages for Semantic Similarity"), "");
-                switch(ui, &mut s.ignore_paginated, &tr("Ignore Paginated Pages for Semantic Similarity"), &tr("Leaves out page 2 and later of a series."));
-            });
+        });
+        // Beside the switch, not in it: what is off twice would be too faint to read.
+        ui.add_enabled_ui(e.enabled && s.enabled, |ui| {
+            number(ui, &tr("Semantic Similarity Threshold"), &mut s.above, SIMILAR_RANGE);
+            switch(ui, &mut s.indexable_only, &tr("Only Check Indexable Pages for Semantic Similarity"), "");
+            switch(ui, &mut s.ignore_paginated, &tr("Ignore Paginated Pages for Semantic Similarity"), &tr("Leaves out page 2 and later of a series."));
         });
     });
-    section(ui, "Embedding Filter Rules", None, |ui| {
-        let help =
-            "Pages whose URL matches the first expression are compared only with those that match the second. The first rule that matches a page counts.";
-        ui.label(egui::RichText::new(tr(help)).color(Theme::c().text_muted));
-        ui.add_space(6.0);
+    let about = "Pages whose URL matches the first expression are compared only with those that match the second. The first rule that matches a page counts.";
+    section_about(ui, "Embedding Filter Rules", about, |ui| {
         ui.add_enabled_ui(e.enabled && s.enabled, |ui| {
-            let hint = "Enter Regular Expression";
-            pairs(ui, "cfg_embedding_rules", &mut s.rules, selected, ("Regex", "Other Regex"), (hint, hint), "No filter rules configured");
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| rule_buttons(ui, &mut s.rules, selected));
+            let rows = RowList { columns: &[("Regex", 1.0), ("Other Regex", 1.0)], empty: "No filter rules configured", ordered: true, copied: true };
+            pairs(ui, &rows, &mut s.rules, ["Enter Regular Expression"; 2], |_, _| {});
         });
     });
     let r = &mut e.relevance;
     section(ui, "Low Relevance", None, |ui| {
         ui.add_enabled_ui(e.enabled, |ui| {
             switch(ui, &mut r.enabled, &tr("Enable Low Relevance"), &tr("Find pages far from the average of the site's pages."));
-            ui.add_enabled_ui(r.enabled, |ui| {
-                number(ui, &tr("Low Relevance Threshold"), &mut r.below, RELEVANCE_RANGE);
-                switch(ui, &mut r.indexable_only, &tr("Only Check Indexable Pages for Low Relevance"), "");
-                switch(ui, &mut r.ignore_paginated, &tr("Ignore Paginated Pages for Low Relevance"), &tr("Leaves out page 2 and later of a series."));
-            });
+        });
+        ui.add_enabled_ui(e.enabled && r.enabled, |ui| {
+            number(ui, &tr("Low Relevance Threshold"), &mut r.below, RELEVANCE_RANGE);
+            switch(ui, &mut r.indexable_only, &tr("Only Check Indexable Pages for Low Relevance"), "");
+            switch(ui, &mut r.ignore_paginated, &tr("Ignore Paginated Pages for Low Relevance"), &tr("Leaves out page 2 and later of a series."));
         });
     });
 }
@@ -447,58 +354,25 @@ fn markdown(ui: &mut Ui, m: &mut crawlcraft_core::config::MarkdownExport) {
 
 /// Custom › Link Positions: the page areas and the pattern for each, tried from the top.
 fn link_positions(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
-    section(ui, "Positions", None, |ui| {
-        let help = tr(
-            "The first pattern found in a link's path names its position. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.",
+    let about = "The first pattern found in a link's path names its position. A link's path lists the elements it sits in, each with its id and class, as in /html/body/footer[@class='site']/a.";
+    section_about(ui, "Positions", about, |ui| {
+        let rows = RowList { columns: &[("Name", 1.0), ("Regular Expression", 2.0)], empty: "No positions configured", ordered: true, copied: false };
+        rows.show(
+            ui,
+            &mut c.link_positions,
+            |ui, column, (name, pattern)| {
+                let (value, called, hint) = if column == 0 { (name, "Name", "Enter name") } else { (pattern, "Regular Expression", "/footer") };
+                row_list::text(ui, value, called, hint);
+            },
+            |(_, pattern)| pattern_problem(pattern),
+            // Above the last one, which by default takes whatever is left.
+            |list| Some((list.len().saturating_sub(1), Default::default())),
+            |ui, list| {
+                if ui.button(tr("Reset to Default")).clicked() {
+                    *list = crawlcraft_core::config::default_link_positions();
+                }
+            },
         );
-        ui.label(egui::RichText::new(help).color(Theme::c().text_muted));
-        ui.add_space(8.0);
-        let list = &mut c.link_positions;
-        let (mut up, mut gone) = (None, None);
-        let last = list.len().saturating_sub(1);
-        egui::Grid::new("cfg_link_positions").num_columns(5).spacing([8.0, 4.0]).show(ui, |ui| {
-            ui.label(egui::RichText::new(tr("Name")).strong());
-            ui.label(egui::RichText::new(tr("Regular Expression")).strong());
-            ui.end_row();
-            for (i, (name, pattern)) in list.iter_mut().enumerate() {
-                named(&ui.add_sized([130.0, 22.0], egui::TextEdit::singleline(name).hint_text(tr("Enter name"))), &tr("Name"));
-                named(&ui.add_sized([215.0, 22.0], egui::TextEdit::singleline(pattern).hint_text("/footer")), &tr("Regular Expression"));
-                if ui.add_enabled(i > 0, egui::Button::new(tr("Move Up"))).clicked() {
-                    up = Some(i);
-                }
-                if ui.add_enabled(i < last, egui::Button::new(tr("Move Down"))).clicked() {
-                    up = Some(i + 1);
-                }
-                if ui.button(tr("Remove")).clicked() {
-                    gone = Some(i);
-                }
-                ui.end_row();
-                if let Err(e) = Some(pattern.trim()).filter(|p| !p.is_empty()).map_or(Ok(()), crawlcraft_core::rules::check_pattern) {
-                    ui.label("");
-                    ui.label(egui::RichText::new(format!("{} {e}", tr("Not a valid regular expression:"))).color(Theme::c().danger));
-                    ui.end_row();
-                }
-            }
-        });
-        if let Some(i) = up {
-            list.swap(i - 1, i);
-        }
-        if let Some(i) = gone {
-            list.remove(i);
-        }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.button(tr("Add")).clicked() {
-                // Above the last one, which by default takes whatever is left.
-                list.insert(list.len().saturating_sub(1), (String::new(), String::new()));
-            }
-            if ui.add_enabled(!list.is_empty(), egui::Button::new(tr("Delete All"))).clicked() {
-                list.clear();
-            }
-            if ui.button(tr("Reset to Default")).clicked() {
-                *list = crawlcraft_core::config::default_link_positions();
-            }
-        });
     });
     link_path_test(ui, test, |path| {
         let probe = CrawlConfig { link_positions: c.link_positions.clone(), ..CrawlConfig::default() };
@@ -511,12 +385,12 @@ fn link_positions(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
 
 fn matcher_test(ui: &mut Ui, list: &[String], test: &mut String, include: bool) {
     field(ui, &tr("Test URL"), "", |ui| {
-        ui.add(egui::TextEdit::singleline(test).hint_text("https://www.example.com").desired_width(Theme::URL_FIELD));
+        ui.add(egui::TextEdit::singleline(test).hint_text("https://www.example.com").desired_width(f32::INFINITY));
     });
     let parsed = url::Url::parse(test.trim());
     let mut encoded = parsed.as_ref().map(|u| u.to_string()).unwrap_or_default();
     field(ui, &tr("Encoded URL"), "", |ui| {
-        ui.add(egui::TextEdit::singleline(&mut encoded).interactive(false).desired_width(Theme::URL_FIELD));
+        ui.add(egui::TextEdit::singleline(&mut encoded).interactive(false).desired_width(f32::INFINITY));
     });
     let probe = if include {
         CrawlConfig { include: list.to_vec(), ..CrawlConfig::default() }
@@ -551,13 +425,6 @@ fn match_status(r: &UrlRules, url: &str, include: bool) -> String {
 
 fn speed(ui: &mut Ui, c: &mut CrawlConfig) {
     section(ui, "", None, |ui| {
-        switch(ui, &mut c.limit_rate, &tr("Limit URL/s"), &tr("Keep the crawl from asking a site for too much at once."));
-        switch(
-            ui,
-            &mut c.auto_throttle,
-            &tr("Auto Throttle"),
-            &tr("Slows down for a host that answers 429 or 503 or drops connections, then speeds up again step by step. A slow answer alone changes nothing."),
-        );
         number_with(
             ui,
             &tr("Max Threads"),
@@ -565,9 +432,16 @@ fn speed(ui: &mut Ui, c: &mut CrawlConfig) {
             &mut c.max_threads,
             1..=32,
         );
+        switch(ui, &mut c.limit_rate, &tr("Limit URL/s"), &tr("Keep the crawl from asking a site for too much at once."));
         ui.add_enabled_ui(c.limit_rate, |ui| number(ui, &tr("Max URL/s"), &mut c.max_urls_per_sec, 0.1..=1000.0));
     });
     section(ui, "When a Site Pushes Back", None, |ui| {
+        switch(
+            ui,
+            &mut c.auto_throttle,
+            &tr("Auto Throttle"),
+            &tr("Slows down for a host that answers 429 or 503 or drops connections, then speeds up again step by step. A slow answer alone changes nothing."),
+        );
         ui.add_enabled_ui(c.auto_throttle, |ui| {
             number_with(ui, &tr("Rate Limited Retries"), &tr("How often a URL that answered 429 or 503 is asked again."), &mut c.rate_limit_retries, 0..=20);
             switch(
@@ -590,7 +464,7 @@ fn user_agent(ui: &mut Ui, c: &mut CrawlConfig) {
     section(ui, "", None, |ui| {
         field(ui, &tr("Preset User-Agents"), "", |ui| {
             let current = c.agent_preset().and_then(|i| AGENT_PRESETS.get(i)).map_or_else(|| tr("Custom"), |p| p.name.to_string());
-            egui::ComboBox::from_id_salt("cfg_ua_presets").selected_text(current).width(Theme::URL_FIELD).height(400.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("cfg_ua_presets").selected_text(current).width(Theme::FIELD).height(400.0).show_ui(ui, |ui| {
                 for p in &AGENT_PRESETS {
                     if crate::widgets::dropdown_item(ui, false, p.name, None).clicked() {
                         c.user_agent = if p.name == "CrawlCraft" { default_agent() } else { p.agent.to_string() };
@@ -600,33 +474,19 @@ fn user_agent(ui: &mut Ui, c: &mut CrawlConfig) {
             });
         });
         field(ui, &tr("HTTP Request User-Agent"), "", |ui| {
-            ui.add(egui::TextEdit::singleline(&mut c.user_agent).desired_width(Theme::URL_FIELD));
+            ui.add(egui::TextEdit::singleline(&mut c.user_agent).desired_width(f32::INFINITY));
         });
         field(ui, &tr("Robots User-Agent"), &tr("The name robots.txt rules are matched against."), |ui| {
-            ui.add(egui::TextEdit::singleline(&mut c.robots_user_agent).desired_width(Theme::URL_FIELD));
+            ui.add(egui::TextEdit::singleline(&mut c.robots_user_agent).desired_width(f32::INFINITY));
         });
     });
 }
 
-fn headers(ui: &mut Ui, c: &mut CrawlConfig, selected: &mut Option<usize>) {
-    section(ui, "", None, |ui| headers_card(ui, c, selected));
-}
-
-fn headers_card(ui: &mut Ui, c: &mut CrawlConfig, selected: &mut Option<usize>) {
-    pairs(ui, "cfg_headers", &mut c.http_headers, selected, ("Header Name", "Header Value"), ("Header Name", "Header Value"), "No headers configured");
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        if ui.button(tr("Add")).clicked() {
-            c.http_headers.push(Default::default());
-        }
-        if ui.button(tr("Reset to Default")).clicked() {
-            c.http_headers.clear();
-            *selected = None;
-        }
-    });
-    ui.add_space(6.0);
-    ui.label(egui::RichText::new(tr("The user-agent is set on the User-Agent page.")).color(Theme::c().text_muted));
-    ui.label(egui::RichText::new(tr("Headers with a key, password or cookie aren't saved with a profile or a crawl.")).color(Theme::c().text_muted));
+fn headers(ui: &mut Ui, list: &mut Vec<(String, String)>) {
+    section(ui, "", None, |ui| header_rows(ui, list));
+    for text in ["The user-agent is set on the User-Agent page.", "Headers with a key, password or cookie aren't saved with a profile or a crawl."] {
+        ui.label(egui::RichText::new(tr(text)).color(Theme::c().text_muted));
+    }
 }
 
 /// The default profile, loaded when the app starts.
@@ -635,8 +495,14 @@ pub fn default_profile_path() -> Option<std::path::PathBuf> {
 }
 
 fn profiles(shell: &mut Shell, ui: &mut Ui) {
-    section(ui, "Import/Export Configuration", None, |ui| {
-        ui.horizontal(|ui| {
+    // A row fills from the right, so the last button comes first.
+    section(ui, "", None, |ui| {
+        field(ui, &tr("Import/Export Configuration"), "", |ui| {
+            if ui.button(tr("Export...")).clicked()
+                && let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("crawlcraft-config.json").save_file()
+            {
+                shell.message = Some(save(&shell.config_draft, &path));
+            }
             if ui.button(tr("Import...")).on_hover_text(tr("Load a configuration saved as JSON.")).clicked()
                 && let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file()
             {
@@ -648,26 +514,19 @@ fn profiles(shell: &mut Shell, ui: &mut Ui) {
                     Err(e) => (format!("{} {e}", tr("The configuration couldn't be loaded:")), true),
                 });
             }
-            if ui.button(tr("Export...")).clicked()
-                && let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("crawlcraft-config.json").save_file()
-            {
-                shell.message = Some(save(&shell.config_draft, &path));
-            }
         });
-    });
-    section(ui, "Default Configuration", None, |ui| {
-        ui.horizontal(|ui| {
-            if ui.button(tr("Set Current as Default")).clicked()
-                && let Some(path) = default_profile_path()
-            {
-                shell.message = Some(save(&shell.config_draft, &path));
-            }
+        field(ui, &tr("Default Configuration"), "", |ui| {
             if ui.button(tr("Clear Default")).clicked()
                 && let Some(path) = default_profile_path()
             {
                 let _ = std::fs::remove_file(path);
                 shell.config_draft = CrawlConfig::default().with_private_of(&shell.config_draft);
                 shell.message = Some((tr("The default configuration was cleared."), false));
+            }
+            if ui.button(tr("Set Current as Default")).clicked()
+                && let Some(path) = default_profile_path()
+            {
+                shell.message = Some(save(&shell.config_draft, &path));
             }
         });
     });

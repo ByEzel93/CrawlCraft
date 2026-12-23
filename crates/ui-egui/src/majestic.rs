@@ -3,11 +3,12 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::api_account::{Connecting, key, parts};
-use crate::config_pages::section;
-use crate::google_account::{explain, muted};
+use crate::config_pages::{section, section_about};
+use crate::google_account::muted;
 use crate::i18n::{tr, tr_args};
 use crate::metric_tree::MetricTree;
-use crate::pages_dialog::{divider, field};
+use crate::pages_dialog::{divider, fact, field};
+use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::majestic::{Group, Level, MajesticConfig, Source};
 use crawlcraft_engine::majestic::{KEY_VARIABLE, Units, check, not_ready};
@@ -31,11 +32,7 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
     if st.part == 1 {
         return metrics(ui, &mut c.majestic, units);
     }
-    section(ui, "Account", None, |ui| {
-        explain(
-            ui,
-            "Majestic is asked about the links to each internal HTML page and PDF as it's crawled. Its metrics show in the Link Metrics tab. It takes a Majestic subscription with API access.",
-        );
+    section_about(ui, "", "Each internal HTML page and PDF is asked about as it's crawled. It takes a Majestic subscription with API access.", |ui| {
         key(ui, &mut c.apis.majestic_key.0, "Majestic", GET_A_KEY, KEY_VARIABLE);
         let (missing, config, keep) = (not_ready(c), c.clone(), st.units.clone());
         st.connecting.show(ui, &mut c.majestic.enabled, missing, false, move || {
@@ -46,9 +43,7 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
         if let Some(u) = units.filter(|_| c.majestic.enabled) {
             divider(ui);
             for (label, n) in [("Index Item Units", u.index_items), ("Analysis Units", u.analyses), ("Retrieval Units", u.retrievals)] {
-                field(ui, &tr(label), "", |ui| {
-                    ui.label(n.to_string());
-                });
+                fact(ui, &tr(label), n.to_string());
             }
         }
     });
@@ -56,11 +51,12 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
 
 /// Where the counts come from, and the metrics to show as a tree of their levels.
 fn metrics(ui: &mut Ui, c: &mut MajesticConfig, units: Option<Units>) {
-    section(ui, "Metrics", None, |ui| {
+    section(ui, "", None, |ui| {
         field(ui, &tr("Data Source"), &tr("Fresh counts the links Majestic found lately; Historic also those of the last five years."), |ui| {
-            crate::custom_window::combo(ui, "cfg_majestic_source", &mut c.source, &Source::ALL, Source::label, 160.0);
+            crate::custom_window::combo(ui, "cfg_majestic_source", &mut c.source, &Source::ALL, Source::label, Theme::FIELD);
         });
-        divider(ui);
+    });
+    section(ui, "", None, |ui| {
         let groups = Level::ALL.map(Level::label);
         let tree = MetricTree {
             id: "majestic_metrics",
@@ -72,7 +68,8 @@ fn metrics(ui: &mut Ui, c: &mut MajesticConfig, units: Option<Units>) {
             chosen: &mut c.metrics,
         };
         tree.show(ui);
-        divider(ui);
+    });
+    section(ui, "Cost", None, |ui| {
         let [index, analyses] = c.cost();
         let line = |text: &str, (best, worst): (usize, usize)| tr_args(text, &[&best.to_string(), &worst.to_string()]);
         ui.label(muted(line("Index item units a URL: {0} at best, {1} at worst", index)));

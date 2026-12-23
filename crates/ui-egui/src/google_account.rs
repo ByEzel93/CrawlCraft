@@ -7,7 +7,8 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use crate::custom_window::combo;
 use crate::i18n::{problem, tr, tr_args};
-use crate::pages_dialog::{divider, field, number, switch};
+use crate::pages_dialog::{divider, entry, field, number, switch};
+use crate::row_list;
 use crate::theme::Theme;
 use crate::widgets::{dropdown_item, open_in_browser, primary_button};
 use crawlcraft_core::CrawlConfig;
@@ -17,7 +18,6 @@ use crawlcraft_engine::google::{self, CLIENT_ID_VARIABLE, CLIENT_SECRET_VARIABLE
 use egui::{ComboBox, Label, RichText, TextEdit, Ui};
 
 const GET_A_CLIENT: &str = "https://console.cloud.google.com/apis/credentials";
-pub const WIDE: f32 = 300.0;
 
 /// Something asked of Google in the background.
 pub enum Asked<T> {
@@ -174,16 +174,17 @@ impl SignIn {
 /// The app registered with Google that people sign in to, for a version that comes without one.
 fn client(ui: &mut Ui, g: &mut GoogleAccess) {
     for (label, text, hidden) in [("Client ID", &mut g.client_id, false), ("Client Secret", &mut g.client_secret.0, true)] {
-        field(ui, &tr(label), &tr("Kept until CrawlCraft quits; it is never saved."), |ui| {
-            let edit = ui.add(TextEdit::singleline(text).password(hidden).desired_width(WIDE));
-            edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(label)));
+        entry(ui, &tr(label), "", |ui| {
+            _ = if hidden { row_list::secret(ui, text, label) } else { row_list::text(ui, text, label, "") };
         });
     }
-    ui.horizontal_wrapped(|ui| {
+    let kept = tr("Kept until CrawlCraft quits; it is never saved.");
+    let variables = tr_args("Or set them in the environment variables {0} and {1}.", &[CLIENT_ID_VARIABLE, CLIENT_SECRET_VARIABLE]);
+    crate::pages_dialog::help_under(ui, &format!("{kept} {variables}"));
+    crate::pages_dialog::under(ui, |ui| {
         if ui.link(tr("Create one for a desktop app in Google Cloud")).clicked() {
             open_in_browser(ui.ctx(), &[GET_A_CLIENT]);
         }
-        ui.label(muted(tr_args("Or set them in the environment variables {0} and {1}.", &[CLIENT_ID_VARIABLE, CLIENT_SECRET_VARIABLE])));
     });
     divider(ui);
 }
@@ -192,16 +193,11 @@ pub fn muted(text: String) -> RichText {
     RichText::new(text).color(Theme::c().text_muted)
 }
 
-pub fn explain(ui: &mut Ui, text: &str) {
-    ui.add(Label::new(muted(tr(text))).wrap());
-    ui.add_space(6.0);
-}
-
 /// A choice of names that come from Google; returns the place of a new one.
 pub fn pick<'a>(ui: &mut Ui, label: &str, shown: String, names: impl Iterator<Item = (&'a str, bool)>) -> Option<usize> {
     let mut picked = None;
-    field(ui, &tr(label), "", |ui| {
-        let list = ComboBox::from_id_salt(("google", label)).width(WIDE).truncate().selected_text(shown).show_ui(ui, |ui| {
+    entry(ui, &tr(label), "", |ui| {
+        let list = ComboBox::from_id_salt(("google", label)).width(Theme::FIELD).truncate().selected_text(shown).show_ui(ui, |ui| {
             for (i, (name, on)) in names.enumerate() {
                 if dropdown_item(ui, on, name, None).clicked() {
                     picked = Some(i);
@@ -220,12 +216,11 @@ pub type TypedDays = Option<[String; 2]>;
 pub fn period(ui: &mut Ui, c: &mut Period, typed: &mut TypedDays) {
     let today = chrono::Local::now().date_naive();
     let before = c.days(today);
-    field(ui, &tr("Date Range"), "", |ui| combo(ui, "google_range", &mut c.range, &Range::ALL, Range::label, 200.0));
+    // The days a range means are its line of help.
+    let days = before.as_ref().ok().filter(|_| c.range != Range::Custom).map(|(first, last)| format!("{first} – {last}")).unwrap_or_default();
+    field(ui, &tr("Date Range"), &days, |ui| combo(ui, "google_range", &mut c.range, &Range::ALL, Range::label, Theme::FIELD));
     if c.range != Range::Custom {
         *typed = None;
-        if let Ok((first, last)) = c.days(today) {
-            ui.label(muted(format!("{first} – {last}")));
-        }
         return;
     }
     // A range just made custom starts with the days it had.
@@ -235,7 +230,7 @@ pub fn period(ui: &mut Ui, c: &mut Period, typed: &mut TypedDays) {
     let days = typed.get_or_insert_with(|| [c.first_day, c.last_day].map(|d| d.map(|d| d.to_string()).unwrap_or_default()));
     for ((label, text), day) in ["Start Date", "End Date"].into_iter().zip(days).zip([&mut c.first_day, &mut c.last_day]) {
         field(ui, &tr(label), &tr("Year-month-day, such as 2026-01-31."), |ui| {
-            let edit = ui.add(TextEdit::singleline(text).desired_width(120.0));
+            let edit = ui.add(TextEdit::singleline(text).desired_width(f32::INFINITY));
             edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(label)));
             if edit.changed() {
                 *day = text.trim().parse().ok();

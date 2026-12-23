@@ -61,6 +61,9 @@ struct Args {
     /// Interface language for this run (`en`, `tr`), without changing the saved choice.
     #[arg(long)]
     lang: Option<String>,
+    /// Draw the picture in dark colours.
+    #[arg(long, requires = "screenshot")]
+    dark: bool,
     /// Open on this tab, by its command id (`dashboard`, `response_codes`, `social`...).
     #[arg(long)]
     tab: Option<String>,
@@ -201,6 +204,13 @@ fn exit_after(run: &crawlcraft_engine::schedule::Run) -> ! {
     std::process::exit(i32::from(failed));
 }
 
+fn use_language(code: &str) {
+    match crawlcraft_ui_egui::i18n::Lang::from_code(code) {
+        Some(l) => crawlcraft_ui_egui::i18n::set_language(l),
+        None => eprintln!("Unknown language {code}; using the saved or system language."),
+    }
+}
+
 fn main() -> eframe::Result<()> {
     if crawlcraft_engine::pdf::serve() {
         return Ok(());
@@ -266,6 +276,7 @@ fn main() -> eframe::Result<()> {
     }
     crawlcraft_ui_egui::i18n::set_language(crawlcraft_ui_egui::i18n::initial_language());
     let lang = args.lang.clone();
+    let dark = args.dark;
     let url = args.url.clone();
     let list = args.list.clone();
     let tab = match args.tab.as_deref().map(|t| (t, crawlcraft_core::TabId::from_id(t))) {
@@ -316,15 +327,15 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| {
             if let Some(code) = lang {
-                match crawlcraft_ui_egui::i18n::Lang::from_code(&code) {
-                    Some(l) => crawlcraft_ui_egui::i18n::set_language(l),
-                    None => eprintln!("Unknown language {code}; using the saved or system language."),
-                }
+                use_language(&code);
             }
             let mut shell = Shell::default();
             if quiet {
                 // No check at start: a picture's run looks for no update.
                 shell.updates.prefs.auto = false;
+            }
+            if dark {
+                shell.app.theme = crawlcraft_ui_egui::app_settings::ThemeChoice::Dark;
             }
             // After the shell: it holds the saved theme and accent the visuals are made from.
             shell.apply_theme(&cc.egui_ctx, true);

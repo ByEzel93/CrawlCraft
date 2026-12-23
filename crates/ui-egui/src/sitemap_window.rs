@@ -3,7 +3,8 @@
 
 use crate::Shell;
 use crate::i18n::{tr, tr_args};
-use crate::pages_dialog::{self, PageRow, card, choice, divider, field, number, page_row, switch};
+use crate::pages_dialog::{self, PageRow, card, card_about, choice, field, number, page_row, row, switch};
+use crate::row_list;
 use crate::theme::Theme;
 use crawlcraft_core::sitemap_export::{ChangeFrequency, Frequency, LEVELS, LastModified, PRIORITIES, SitemapExport};
 use crawlcraft_engine::Command;
@@ -222,7 +223,7 @@ fn list(ui: &mut Ui, w: &mut SitemapWindow) {
     for p in SitemapPage::ALL {
         let label = tr(p.label());
         let (error, changed) = (p.error(&w.draft).is_some(), p.changed(&w.draft));
-        let row = PageRow { label: &label, depth: 0, chosen: w.page == p, error, changed, group: None };
+        let row = PageRow { label: &label, icon: None, depth: 0, chosen: w.page == p, error, changed, group: None };
         if page_row(ui, &row).chosen {
             w.page = p;
         }
@@ -252,13 +253,10 @@ fn page(ui: &mut Ui, w: &mut SitemapWindow) {
     ui.add_space(8.0);
 }
 
-/// Switches in a card, with a line between them: (setting, label, help).
+/// Switches in a card: (setting, label, help).
 fn switches(ui: &mut Ui, title: &str, rows: Vec<(&mut bool, &str, &str)>) {
     card(ui, title, None, |ui| {
-        for (i, (on, label, help)) in rows.into_iter().enumerate() {
-            if i > 0 {
-                divider(ui);
-            }
+        for (on, label, help) in rows {
             switch(ui, on, &tr(label), &tr(help));
         }
     });
@@ -299,24 +297,21 @@ fn last_modified(ui: &mut Ui, o: &mut SitemapExport) {
         return;
     }
     card(ui, "Date", None, |ui| {
-        let header = o.last_modified == LastModified::Header;
-        if choice(ui, header, &tr("From the server"), &tr("The Last-Modified header; a URL without one gets the time of the export.")).clicked() {
-            o.last_modified = LastModified::Header;
-        }
-        ui.add_space(6.0);
-        if choice(ui, !header, &tr("One date for every URL"), &tr("A date, or a date and time with its time zone.")).clicked() {
-            o.last_modified = LastModified::Date;
-            if o.date.trim().is_empty() {
-                o.date = chrono::Local::now().format("%Y-%m-%d").to_string();
+        row(ui, |ui| {
+            let header = o.last_modified == LastModified::Header;
+            if choice(ui, header, &tr("From the server"), &tr("The Last-Modified header; a URL without one gets the time of the export.")).clicked() {
+                o.last_modified = LastModified::Header;
             }
-        }
+            ui.add_space(6.0);
+            if choice(ui, !header, &tr("One date for every URL"), &tr("A date, or a date and time with its time zone.")).clicked() {
+                o.last_modified = LastModified::Date;
+                if o.date.trim().is_empty() {
+                    o.date = chrono::Local::now().format("%Y-%m-%d").to_string();
+                }
+            }
+        });
         if o.last_modified == LastModified::Date {
-            divider(ui);
-            let name = tr("Date");
-            field(ui, &name, "", |ui| {
-                let edit = ui.add(egui::TextEdit::singleline(&mut o.date).hint_text("2026-01-31").desired_width(220.0));
-                edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
-            });
+            field(ui, &tr("Date"), "", |ui| _ = row_list::text(ui, &mut o.date, "Date", "2026-01-31"));
         }
     });
 }
@@ -335,12 +330,9 @@ fn priority(ui: &mut Ui, o: &mut SitemapExport) {
     }
     card(ui, "Priority", None, |ui| {
         for (depth, v) in o.priorities.iter_mut().enumerate() {
-            if depth > 0 {
-                divider(ui);
-            }
             field(ui, &depth_label(depth), "", |ui| {
                 let value = egui::DragValue::new(v).range(PRIORITIES).speed(0.01).fixed_decimals(1);
-                let edit = ui.add_sized([Theme::NUMBER_FIELD, 22.0], value);
+                let edit = ui.add_sized([Theme::NUMBER_FIELD, Theme::CONTROL_HEIGHT], value);
                 // As written: one decimal.
                 if edit.changed() {
                     *v = (*v * 10.0).round() / 10.0;
@@ -361,32 +353,25 @@ fn change_frequency(ui: &mut Ui, o: &mut SitemapExport) {
         return;
     }
     card(ui, "Frequency", None, |ui| {
-        let header = o.change_frequency == ChangeFrequency::Header;
-        let help = tr("Monthly for a URL whose Last-Modified header is over 24 hours old, daily for the others.");
-        if choice(ui, header, &tr("From the Last-Modified header"), &help).clicked() {
-            o.change_frequency = ChangeFrequency::Header;
-        }
-        ui.add_space(6.0);
-        if choice(ui, !header, &tr("By crawl depth"), "").clicked() {
-            o.change_frequency = ChangeFrequency::Depth;
-        }
+        row(ui, |ui| {
+            let header = o.change_frequency == ChangeFrequency::Header;
+            let help = tr("Monthly for a URL whose Last-Modified header is over 24 hours old, daily for the others.");
+            if choice(ui, header, &tr("From the Last-Modified header"), &help).clicked() {
+                o.change_frequency = ChangeFrequency::Header;
+            }
+            ui.add_space(6.0);
+            if choice(ui, !header, &tr("By crawl depth"), "").clicked() {
+                o.change_frequency = ChangeFrequency::Depth;
+            }
+        });
     });
     if o.change_frequency != ChangeFrequency::Depth {
         return;
     }
     card(ui, "By crawl depth", None, |ui| {
         for (depth, v) in o.frequencies.iter_mut().enumerate() {
-            if depth > 0 {
-                divider(ui);
-            }
             field(ui, &depth_label(depth), "", |ui| {
-                egui::ComboBox::from_id_salt(("frequency", depth)).selected_text(tr(v.label())).width(140.0).show_ui(ui, |ui| {
-                    for f in Frequency::ALL {
-                        if crate::widgets::dropdown_item(ui, *v == f, &tr(f.label()), None).clicked() {
-                            *v = f;
-                        }
-                    }
-                });
+                crate::custom_window::combo(ui, ("frequency", depth), v, &Frequency::ALL, Frequency::label, Theme::FIELD);
             });
         }
     });
@@ -404,18 +389,14 @@ fn images(ui: &mut Ui, o: &mut SitemapExport, images: bool) {
     }
     card(ui, "Images", None, |ui| {
         switch(ui, &mut o.noindex_images, &tr("Noindex Images"), &tr("Images whose response asks search engines not to index them."));
-        divider(ui);
         let help = tr("Leaves out images linked from all over the site, such as logos and icons.");
         switch(ui, &mut o.relevant_images, &tr("Only Relevant Images"), &help);
         if o.relevant_images {
-            divider(ui);
             number(ui, &tr("Most inlinks to an image"), &mut o.max_image_inlinks, 0..=1_000_000);
         }
     });
-    card(ui, "Images on Other Hosts", None, |ui| {
-        let help = tr("Only the site's own images are listed, and those whose whole address matches one of these regexes (one per line), such as a CDN's.");
-        ui.add(egui::Label::new(egui::RichText::new(help).size(Theme::FONT_SMALL).color(Theme::c().text_muted)).wrap());
-        ui.add_space(6.0);
+    let about = "Only the site's own images are listed, and those whose whole address matches one of these regexes (one per line), such as a CDN's.";
+    card_about(ui, "Images on Other Hosts", about, None, |ui| {
         let width = ui.available_width();
         let edit = crate::config_pages::lines(ui, &mut o.external_images, 4, width, "https://cdn\\.example\\.com/.*");
         edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Images on Other Hosts")));

@@ -1,11 +1,12 @@
 //! Google Search Console's settings page (Configuration › API Access › Google Search Console).
 
 use crate::api_account::{Connecting, parts};
-use crate::config_pages::section;
+use crate::config_pages::{section, section_about};
 use crate::custom_window::combo;
-use crate::google_account::{Asked, Login, SignIn, TypedDays, WIDE, explain, matching, period, pick};
+use crate::google_account::{Asked, Login, SignIn, TypedDays, matching, period, pick};
 use crate::i18n::tr;
-use crate::pages_dialog::{divider, field, switch};
+use crate::pages_dialog::{divider, fact, field, switch};
+use crate::theme::Theme;
 use crate::widgets::{dropdown_item, open_in_browser};
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::config::GoogleService;
@@ -55,21 +56,20 @@ impl State {
 pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
     parts(ui, "search_console_parts", &["Account", "Search Analytics", "URL Inspection"].map(tr), &mut st.part);
     if st.part == 0 {
-        return section(ui, "Account", None, |ui| account(ui, c, st));
+        let about = "Sign in with a Google account that can see the site in Search Console. CrawlCraft only reads; the sign-in is kept until it quits.";
+        return section_about(ui, "", about, |ui| account(ui, c, st));
     }
     let c = &mut c.search_console;
     if st.part == 2 {
-        return section(ui, "URL Inspection", None, |ui| inspection(ui, &mut c.inspection, &st.inspected));
+        return inspection(ui, &mut c.inspection, &st.inspected);
     }
-    section(ui, "Date Range", None, |ui| period(ui, &mut c.period, &mut st.days));
-    ui.add_space(8.0);
-    section(ui, "Dimension Filter", None, |ui| dimensions(ui, c, &mut st.country));
-    ui.add_space(8.0);
+    section(ui, "", None, |ui| period(ui, &mut c.period, &mut st.days));
+    let about = "Counts only some of the searches, such as those made on a phone or in one country.";
+    section_about(ui, "Dimension Filter", about, |ui| dimensions(ui, c, &mut st.country));
     section(ui, "General", None, |ui| matching(ui, &mut c.matching, &CRAWL_NEW, "Pages with the most clicks come first."));
 }
 
 fn account(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
-    explain(ui, "Sign in with a Google account that can see the site in Search Console. CrawlCraft only reads; the sign-in is kept until it quits.");
     match st.sign_in.show(ui, c) {
         Login::Out => {}
         Login::JustLeft => {
@@ -105,44 +105,45 @@ fn property(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
 }
 
 fn inspection(ui: &mut Ui, c: &mut InspectionConfig, done: &Progress) {
-    explain(ui, "Asks Google what its index holds about each crawled page. Google allows 2,000 pages a day for each property.");
-    switch(
-        ui,
-        &mut c.enabled,
-        &tr("Enable URL Inspection"),
-        &tr("Internal HTML pages, PDF files and pages robots.txt blocks are asked about as they are crawled."),
-    );
-    switch(
-        ui,
-        &mut c.skip_non_indexable,
-        &tr("Ignore Non-Indexable URLs for URL Inspection"),
-        &tr("Pages that can't be indexed aren't asked about, to spare the day's allowance."),
-    );
-    switch(
-        ui,
-        &mut c.many_properties,
-        &tr("Use Multiple Properties"),
-        &tr("Shares the requests among the properties of the chosen one's domain. Each page is asked about through the one closest to it."),
-    );
-    for (label, n) in [("Successful Requests", done.done), ("Failed Requests", done.failed)] {
-        field(ui, &tr(label), "", |ui| {
-            ui.label(n.to_string());
-        });
-    }
+    let about = "Asks Google what its index holds about each crawled page. Google allows 2,000 pages a day for each property.";
+    section_about(ui, "", about, |ui| {
+        switch(
+            ui,
+            &mut c.enabled,
+            &tr("Enable URL Inspection"),
+            &tr("Internal HTML pages, PDF files and pages robots.txt blocks are asked about as they are crawled."),
+        );
+        switch(
+            ui,
+            &mut c.skip_non_indexable,
+            &tr("Ignore Non-Indexable URLs for URL Inspection"),
+            &tr("Pages that can't be indexed aren't asked about, to spare the day's allowance."),
+        );
+        switch(
+            ui,
+            &mut c.many_properties,
+            &tr("Use Multiple Properties"),
+            &tr("Shares the requests among the properties of the chosen one's domain. Each page is asked about through the one closest to it."),
+        );
+    });
+    section(ui, "API Usage", None, |ui| {
+        for (label, n) in [("Successful Requests", done.done), ("Failed Requests", done.failed)] {
+            fact(ui, &tr(label), n.to_string());
+        }
+    });
     if ui.link(tr("The limits of the URL Inspection API")).clicked() {
         open_in_browser(ui.ctx(), &[QUOTA_PAGE]);
     }
 }
 
 fn dimensions(ui: &mut Ui, c: &mut SearchConsoleConfig, typed: &mut String) {
-    explain(ui, "Counts only some of the searches, such as those made on a phone or in one country.");
-    field(ui, &tr("Device Filter"), "", |ui| combo(ui, "search_device", &mut c.device, &Device::ALL, Device::label, WIDE));
+    field(ui, &tr("Device Filter"), "", |ui| combo(ui, "search_device", &mut c.device, &Device::ALL, Device::label, Theme::FIELD));
     field(ui, &tr("Country Filter"), "", |ui| country(ui, "search_country", &mut c.country, typed, |c| c.three));
-    field(ui, &tr("Type Filter"), "", |ui| combo(ui, "search_results", &mut c.results, &Results::ALL, Results::label, WIDE));
-    field(ui, &tr("Search Query Filter"), "", |ui| combo(ui, "search_query", &mut c.query, &QueryFilter::ALL, QueryFilter::label, WIDE));
+    field(ui, &tr("Type Filter"), "", |ui| combo(ui, "search_results", &mut c.results, &Results::ALL, Results::label, Theme::FIELD));
+    field(ui, &tr("Search Query Filter"), "", |ui| combo(ui, "search_query", &mut c.query, &QueryFilter::ALL, QueryFilter::label, Theme::FIELD));
     if c.query != QueryFilter::Nothing {
         field(ui, &tr("Search Query"), "", |ui| {
-            let edit = ui.add(TextEdit::singleline(&mut c.query_text).desired_width(WIDE));
+            let edit = ui.add(TextEdit::singleline(&mut c.query_text).desired_width(f32::INFINITY));
             edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Search Query")));
         });
     }
@@ -171,8 +172,9 @@ fn plain(name: &str) -> String {
 pub(crate) fn country(ui: &mut Ui, id: &str, chosen: &mut String, typed: &mut String, code: fn(&Country) -> &'static str) {
     let every = tr("All");
     let shown = countries().find(|c| code(c) == chosen).map_or_else(|| every.clone(), |c| tr(c.name));
-    let list =
-        ComboBox::from_id_salt(id).width(WIDE).truncate().selected_text(shown).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show_ui(ui, |ui| {
+    let list = ComboBox::from_id_salt(id).width(Theme::FIELD).truncate().selected_text(shown).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show_ui(
+        ui,
+        |ui| {
             let find = ui.add(TextEdit::singleline(typed).hint_text(tr("Search")).desired_width(f32::INFINITY));
             find.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Search")));
             let wanted = plain(typed.trim());
@@ -192,7 +194,8 @@ pub(crate) fn country(ui: &mut Ui, id: &str, chosen: &mut String, typed: &mut St
                 typed.clear();
                 ui.close();
             }
-        });
+        },
+    );
     list.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Country Filter")));
 }
 

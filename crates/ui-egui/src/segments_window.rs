@@ -4,7 +4,7 @@
 use egui::{Color32, RichText, Ui, vec2};
 
 use crate::Shell;
-use crate::config_pages::section;
+use crate::config_pages::{section, section_about};
 use crate::config_window;
 use crate::i18n::{problem as explain, tr, tr_args};
 use crate::pages_dialog::{NamedList, field};
@@ -38,18 +38,18 @@ pub fn page(shell: &mut Shell, ui: &mut Ui) {
 /// The segments, and what can be done with them; `bad` is the position of the one with a problem.
 fn list(shell: &mut Shell, ui: &mut Ui, bad: Option<usize>) {
     let segments = &mut shell.config_draft.segments;
-    section(ui, "Segments", None, |ui| {
+    section(ui, "", None, |ui| {
         if segments.is_empty() {
-            ui.label(RichText::new(tr("No segments yet.")).color(Theme::c().text_muted));
+            crate::pages_dialog::empty(ui, crate::page_icons::Icon::Pie, &tr("No segments yet."));
         }
-        NamedList { max: MAX_SEGMENTS, bad, name: |s: &mut Segment| &mut s.name, indent: 30.0, delete_all: false }.show(
+        NamedList { max: MAX_SEGMENTS, bad, name: |s: &mut Segment| &mut s.name, indent: 30.0, delete_all: false, taken: Vec::new() }.show(
             ui,
             segments,
             &mut shell.config_ui.row,
             |painter, r, s| _ = painter.rect_filled(swatch(r.left_center() + vec2(14.0, 0.0)), 3.0, colour(s.colour)),
             |ui, segments| {
                 let n = segments.len();
-                ui.add_enabled(n < MAX_SEGMENTS, egui::Button::new(tr("+ Add"))).clicked().then(|| Segment::new(tr("New Segment"), n))
+                crate::pages_dialog::add_button(ui, n < MAX_SEGMENTS, segments.is_empty()).then(|| Segment::new(tr("New Segment"), n))
             },
         );
     });
@@ -66,14 +66,13 @@ pub fn colour([r, g, b]: [u8; 3]) -> Color32 {
 fn editor(ui: &mut Ui, s: &mut Segment, fields: &Fields, search: &mut String) {
     section(ui, "", None, |ui| {
         field(ui, &tr("Segment Name"), "", |ui| {
-            ui.add(egui::TextEdit::singleline(&mut s.name).desired_width(220.0));
+            ui.add(egui::TextEdit::singleline(&mut s.name).desired_width(f32::INFINITY));
         });
         field(ui, &tr("Colour"), &tr("Marks the segment in lists and graphs."), |ui| {
             ui.color_edit_button_srgb(&mut s.colour);
         });
     });
-    section(ui, "Rules", None, |ui| {
-        ui.label(RichText::new(tr("A URL is in the segment when every rule of one group holds.")).color(Theme::c().text_muted));
+    section_about(ui, "Rules", "A URL is in the segment when every rule of one group holds.", |ui| {
         rule_editor::show(ui, &mut s.groups, fields, &Rule::default(), search);
     });
 }

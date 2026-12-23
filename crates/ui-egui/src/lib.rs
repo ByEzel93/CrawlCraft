@@ -2,6 +2,7 @@
 //! draws one part of the window and asks for changes through [`Shell::run`], which dispatches
 //! engine commands.
 
+mod about_window;
 pub mod accessibility_pane;
 pub mod ahrefs;
 pub mod ai_panes;
@@ -48,6 +49,7 @@ pub mod multi_window;
 pub mod ngram_pane;
 pub mod notify;
 pub mod overview;
+pub mod page_icons;
 pub mod pages_dialog;
 pub mod pagespeed;
 mod pagespeed_pane;
@@ -56,6 +58,7 @@ pub mod proofing_panes;
 pub mod recent;
 pub mod rendered_pane;
 pub mod robots_window;
+pub mod row_list;
 pub mod rule_editor;
 pub mod saved_file;
 pub mod scheduling;
@@ -73,8 +76,11 @@ pub mod spelling_window;
 pub mod status_bar;
 pub mod structured_pane;
 pub mod table_search;
+#[cfg(test)]
+mod test_hand;
 pub mod theme;
 pub mod throttle_panes;
+pub mod tick_rows;
 pub mod toolbar;
 mod try_url;
 pub mod update_window;
@@ -868,7 +874,7 @@ impl Shell {
         column_chooser::show(self, ui.ctx());
         table_search::show(self, ui.ctx());
         update_window::show(self, ui.ctx());
-        menu::about(self, ui.ctx());
+        about_window::show(self, ui.ctx());
         debug_window::show(self, ui.ctx());
         usage::show(self, ui.ctx());
         mcp_server::tick(self, ui.ctx());

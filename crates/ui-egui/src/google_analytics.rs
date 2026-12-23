@@ -3,12 +3,13 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::api_account::{Connecting, parts};
-use crate::config_pages::section;
+use crate::config_pages::{section, section_about};
 use crate::custom_window::combo;
-use crate::google_account::{Asked, Login, SignIn, TypedDays, explain, matching, period, pick};
+use crate::google_account::{Asked, Login, SignIn, TypedDays, matching, period, pick};
 use crate::i18n::tr;
 use crate::metric_tree::MetricTree;
-use crate::pages_dialog::{divider, field};
+use crate::pages_dialog::{divider, fact, field};
+use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::analytics::{AnalyticsConfig, Dimension, FilterBy, Group, Metric, Property, Quota};
 use crawlcraft_core::config::GoogleService;
@@ -53,11 +54,15 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
     parts(ui, "analytics_parts", &names.map(tr), &mut st.part);
     match st.part {
         0 => account(ui, c, st),
-        1 => section(ui, "Date Range", None, |ui| period(ui, &mut c.analytics.period, &mut st.days)),
-        2 => section(ui, "Metrics", None, |ui| metrics(ui, &mut c.analytics)),
-        3 => section(ui, "Dimensions", None, |ui| dimensions(ui, &mut c.analytics)),
-        4 => section(ui, "Filters", None, |ui| filters(ui, &mut c.analytics)),
-        _ => section(ui, "General", None, |ui| matching(ui, &mut c.analytics.matching, &CRAWL_NEW, "Pages with the most sessions come first.")),
+        1 => section(ui, "", None, |ui| period(ui, &mut c.analytics.period, &mut st.days)),
+        2 => section_about(ui, "", "Each metric is a column of the Analytics tab. Sessions can't be switched off: the pages are sorted by them.", |ui| {
+            metrics(ui, &mut c.analytics)
+        }),
+        3 => section_about(ui, "", "Which page address each chosen metric is counted by: the page a visit began on, or every page it saw.", |ui| {
+            dimensions(ui, &mut c.analytics)
+        }),
+        4 => section_about(ui, "", "Counts only the visits of one audience or one channel, such as organic search.", |ui| filters(ui, &mut c.analytics)),
+        _ => section(ui, "", None, |ui| matching(ui, &mut c.analytics.matching, &CRAWL_NEW, "Pages with the most sessions come first.")),
     }
 }
 
@@ -66,26 +71,22 @@ const CRAWL_NEW: [&str; 2] =
 
 fn account(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
     let mut signed_in = false;
-    section(ui, "Account", None, |ui| {
-        explain(
-            ui,
-            "Sign in with a Google account that can read the site's Google Analytics 4 property. CrawlCraft only reads; the sign-in is kept until it quits.",
-        );
-        match st.sign_in.show(ui, c) {
-            Login::Out => {}
-            Login::JustLeft => {
-                c.analytics.enabled = false;
-                *st = State { part: st.part, ..State::default() };
-            }
-            Login::In => {
-                signed_in = true;
-                property(ui, c, st);
-            }
+    let about =
+        "Sign in with a Google account that can read the site's Google Analytics 4 property. CrawlCraft only reads; the sign-in is kept until it quits.";
+    section_about(ui, "", about, |ui| match st.sign_in.show(ui, c) {
+        Login::Out => {}
+        Login::JustLeft => {
+            c.analytics.enabled = false;
+            *st = State { part: st.part, ..State::default() };
+        }
+        Login::In => {
+            signed_in = true;
+            property(ui, c, st);
         }
     });
     if signed_in {
-        ui.add_space(8.0);
-        section(ui, "API Usage", None, |ui| usage(ui, *st.left.lock().unwrap_or_else(PoisonError::into_inner)));
+        let about = "Google gives each property a number of tokens for a day and for an hour. Each request uses some.";
+        section_about(ui, "API Usage", about, |ui| usage(ui, *st.left.lock().unwrap_or_else(PoisonError::into_inner)));
     }
 }
 
@@ -159,16 +160,12 @@ fn streams(ui: &mut Ui, all: &[Stream], p: &mut Property) {
 }
 
 fn usage(ui: &mut Ui, left: Option<Quota>) {
-    explain(ui, "Google gives each property a number of tokens for a day and for an hour. Each request uses some.");
     for (label, n) in [("Daily Remaining", left.map(|q| q.day)), ("Hourly Remaining", left.map(|q| q.hour))] {
-        field(ui, &tr(label), "", |ui| {
-            ui.label(n.map_or_else(|| tr("Unknown"), |n| crate::i18n::decimal(f64::from(n), 0)));
-        });
+        fact(ui, &tr(label), n.map_or_else(|| tr("Unknown"), |n| crate::i18n::decimal(f64::from(n), 0)));
     }
 }
 
 fn metrics(ui: &mut Ui, c: &mut AnalyticsConfig) {
-    explain(ui, "Each metric is a column of the Analytics tab. Sessions can't be switched off: the pages are sorted by them.");
     let tree = MetricTree {
         id: "analytics_metrics",
         all: &Metric::all().collect::<Vec<_>>(),
@@ -182,11 +179,10 @@ fn metrics(ui: &mut Ui, c: &mut AnalyticsConfig) {
 }
 
 fn dimensions(ui: &mut Ui, c: &mut AnalyticsConfig) {
-    explain(ui, "Which page address each chosen metric is counted by: the page a visit began on, or every page it saw.");
     for m in c.chosen() {
         field(ui, &tr(m.label()), "", |ui| {
             let mut by = c.dimension(m);
-            combo(ui, ("analytics_dimension", m), &mut by, m.dimensions(), Dimension::label, 240.0);
+            combo(ui, ("analytics_dimension", m), &mut by, m.dimensions(), Dimension::label, Theme::FIELD);
             if by == Dimension::default() {
                 c.dimensions.remove(&m);
             } else {
@@ -197,9 +193,8 @@ fn dimensions(ui: &mut Ui, c: &mut AnalyticsConfig) {
 }
 
 fn filters(ui: &mut Ui, c: &mut AnalyticsConfig) {
-    explain(ui, "Counts only the visits of one audience or one channel, such as organic search.");
     let before = c.filter;
-    field(ui, &tr("Dimension Type"), "", |ui| combo(ui, "analytics_filter", &mut c.filter, &FilterBy::ALL, FilterBy::label, 260.0));
+    field(ui, &tr("Dimension Type"), "", |ui| combo(ui, "analytics_filter", &mut c.filter, &FilterBy::ALL, FilterBy::label, Theme::FIELD));
     let values = c.filter.values();
     if c.filter != before {
         c.filter_value = values.first().copied().unwrap_or_default().to_string();
@@ -207,7 +202,7 @@ fn filters(ui: &mut Ui, c: &mut AnalyticsConfig) {
     if !values.is_empty() {
         field(ui, &tr("Dimension Value"), "", |ui| {
             let mut value = values.iter().copied().find(|v| *v == c.filter_value).unwrap_or_default();
-            combo(ui, "analytics_filter_value", &mut value, values, |v| v, 260.0);
+            combo(ui, "analytics_filter_value", &mut value, values, |v| v, Theme::FIELD);
             c.filter_value = value.to_string();
         });
     }

@@ -3,11 +3,12 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::api_account::{Connecting, parts, secret};
-use crate::config_pages::section;
-use crate::google_account::{explain, muted};
+use crate::config_pages::{section, section_about};
+use crate::google_account::muted;
 use crate::i18n::{tr, tr_args};
 use crate::metric_tree::MetricTree;
-use crate::pages_dialog::{divider, field};
+use crate::pages_dialog::{divider, entry, fact};
+use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::moz::{Account, Level, Metric, MozConfig};
 use crawlcraft_engine::moz::{KEY_VARIABLE, Units, check, not_ready};
@@ -31,15 +32,12 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
         return metrics(ui, &mut c.moz);
     }
     let units = st.units.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    section(ui, "Account", None, |ui| {
-        explain(ui, "Moz is asked about the links to each internal HTML page and PDF as it's crawled. Its metrics show in the Link Metrics tab.");
-        explain(
-            ui,
-            "Moz's free API takes a Moz account and allows one request every ten seconds. The paid API is a subscription of its own: choose Paid only with one.",
-        );
+    let about =
+        "Moz's free API takes a Moz account and allows one request every ten seconds. The paid API is a subscription of its own: choose Paid only with one.";
+    section_about(ui, "", about, |ui| {
         secret(ui, "Access Token", &mut c.apis.moz_token.0, "Moz", GET_A_KEY, KEY_VARIABLE);
-        field(ui, &tr("Account Type"), "", |ui| {
-            crate::custom_window::combo(ui, "cfg_moz_account", &mut c.moz.account, &Account::ALL, Account::label, 160.0);
+        entry(ui, &tr("Account Type"), "", |ui| {
+            crate::custom_window::combo(ui, "cfg_moz_account", &mut c.moz.account, &Account::ALL, Account::label, Theme::FIELD);
         });
         let (missing, config, keep) = (not_ready(c), c.clone(), st.units.clone());
         st.connecting.show(ui, &mut c.moz.enabled, missing, false, move || {
@@ -50,9 +48,7 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
         if let Some(u) = units.filter(|_| c.moz.enabled) {
             divider(ui);
             for (label, n) in [("Rows Used", u.used), ("Rows Limit", u.limit)] {
-                field(ui, &tr(label), "", |ui| {
-                    ui.label(n.to_string());
-                });
+                fact(ui, &tr(label), n.to_string());
             }
         }
     });
@@ -60,7 +56,7 @@ pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
 
 /// The metrics to show as a tree of their levels, and what a page costs.
 fn metrics(ui: &mut Ui, c: &mut MozConfig) {
-    section(ui, "Metrics", None, |ui| {
+    section(ui, "", None, |ui| {
         let groups = Level::ALL.map(Level::label);
         let tree = MetricTree {
             id: "moz_metrics",
@@ -72,7 +68,8 @@ fn metrics(ui: &mut Ui, c: &mut MozConfig) {
             chosen: &mut c.metrics,
         };
         tree.show(ui);
-        divider(ui);
+    });
+    section(ui, "Cost", None, |ui| {
         let (best, worst) = c.cost();
         ui.label(muted(tr_args("Requests a URL: {0} at best, {1} at worst", &[&best.to_string(), &worst.to_string()])));
         ui.label(muted(tr(

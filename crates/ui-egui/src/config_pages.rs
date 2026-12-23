@@ -4,6 +4,7 @@
 use crate::Shell;
 use crate::config_window::Page;
 use crate::i18n::tr;
+use crate::row_list::{self, RowList, pattern_problem};
 use crate::theme::Theme;
 use crawlcraft_core::config::{Limit, WINDOW_PRESETS};
 use crawlcraft_core::{CrawlConfig, RenderWait, Rendering};
@@ -33,7 +34,7 @@ fn group(shell: &mut Shell, ui: &mut Ui, p: Page) {
             }
             let link = ui.add(egui::Label::new(egui::RichText::new(tr(k.label())).color(Theme::accent())).sense(egui::Sense::click()));
             if link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                shell.config_ui.page = k;
+                crate::config_window::go(&mut shell.config_ui, k);
             }
             ui.label(egui::RichText::new(tr(k.intro())).size(Theme::FONT_SMALL).color(Theme::c().text_muted));
         }
@@ -43,6 +44,11 @@ fn group(shell: &mut Shell, ui: &mut Ui, p: Page) {
 /// A section of settings: a card with its title (see [`crate::pages_dialog::card`]).
 pub fn section<R>(ui: &mut Ui, title: &str, width: Option<f32>, add: impl FnOnce(&mut Ui) -> R) -> R {
     crate::pages_dialog::card(ui, title, width, add)
+}
+
+/// [`section`] with a line under its title on what it is for.
+pub fn section_about<R>(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    crate::pages_dialog::card_about(ui, title, about, None, add)
 }
 
 /// `count` sections, one under another, each as wide as the page. `draw(ui, i)` draws section `i`.
@@ -218,69 +224,36 @@ fn limits(ui: &mut Ui, c: &mut CrawlConfig) {
         number(ui, &tr("Max Page Size (KB) to Crawl"), &mut kb, 1..=100_000);
         c.max_body_bytes = kb * 1000;
     });
-    section(ui, "Limit by URL Path", None, |ui| {
-        ui.label(egui::RichText::new(tr("Set the most URLs to crawl for URLs that match a regular expression.")).color(Theme::c().text_muted));
-        ui.add_space(8.0);
-        path_limits(ui, &mut c.path_limits);
-    });
+    section_about(ui, "Limit by URL Path", "Set the most URLs to crawl for URLs that match a regular expression.", |ui| path_limits(ui, &mut c.path_limits));
 }
 
-/// The Limit by URL Path rules: a regular expression and the most URLs it may match,
-/// with a button to remove each, then Add and Delete All. A pattern that isn't a valid regular
-/// expression says so under its row.
+/// The Limit by URL Path rules: a regular expression and the most URLs it may match.
 fn path_limits(ui: &mut Ui, list: &mut Vec<(String, u32)>) {
-    if list.is_empty() {
-        ui.label(egui::RichText::new(tr("No URL path limits configured")).color(Theme::c().text_disabled));
-    } else {
-        let mut gone = None;
-        egui::Grid::new("cfg_path_limits").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
-            ui.label(egui::RichText::new(tr("Regular Expression")).strong());
-            ui.label(egui::RichText::new(tr("Limit")).strong());
-            ui.label("");
-            ui.end_row();
-            for (i, (pattern, most)) in list.iter_mut().enumerate() {
-                ui.add_sized([320.0, 22.0], egui::TextEdit::singleline(pattern).hint_text("/blog/"));
+    let rows = RowList { columns: &[("Regular Expression", 4.6), ("Limit", 1.0)], empty: "No URL path limits configured", ordered: false, copied: false };
+    rows.show(
+        ui,
+        list,
+        |ui, column, (pattern, most)| {
+            if column == 0 {
+                row_list::text(ui, pattern, "Regular Expression", "/blog/");
+            } else {
                 crate::pages_dialog::spin(ui, most, 1..=u32::MAX);
-                if ui.button("×").on_hover_text(tr("Remove this limit")).clicked() {
-                    gone = Some(i);
-                }
-                ui.end_row();
-                if let Err(e) = Some(pattern.trim()).filter(|p| !p.is_empty()).map_or(Ok(()), crawlcraft_core::rules::check_pattern) {
-                    ui.label(egui::RichText::new(format!("{} {e}", tr("Not a valid regular expression:"))).color(Theme::c().danger));
-                    ui.end_row();
-                }
             }
-        });
-        if let Some(i) = gone {
-            list.remove(i);
-        }
+        },
+        |(pattern, _)| pattern_problem(pattern),
+        |list| Some((list.len(), (String::new(), 100))),
+        |_, _| {},
+    );
+}
+
+/// A folder to save to: a field to type it in, and a button to choose it.
+pub fn folder(ui: &mut Ui, name: &str, path: &mut String) {
+    if let Some(p) = crate::pages_dialog::path_row(ui, &tr(name), "", path, crate::pages_dialog::Browse::Folder, |_| {}) {
+        *path = p;
     }
-    ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        if ui.button(tr("Add")).clicked() {
-            list.push((String::new(), 100));
-        }
-        if ui.add_enabled(!list.is_empty(), egui::Button::new(tr("Delete All"))).clicked() {
-            list.clear();
-        }
-    });
 }
 
 /// Archive Website: whether to save each response, and the folder it goes to.
-/// A folder to save to: a field to type it in, and a button to choose it.
-pub fn folder(ui: &mut Ui, name: &str, path: &mut String) {
-    let name = tr(name);
-    crate::pages_dialog::field(ui, &name, "", |ui| {
-        let edit = ui.add(egui::TextEdit::singleline(path).desired_width(Theme::URL_FIELD).hint_text(tr("Choose a folder")));
-        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
-        if ui.button(tr("Choose...")).clicked()
-            && let Some(p) = rfd::FileDialog::new().set_title(&name).pick_folder()
-        {
-            *path = p.display().to_string();
-        }
-    });
-}
-
 fn archive_website(ui: &mut Ui, r: &mut crawlcraft_core::RenderConfig) {
     use crate::pages_dialog::field;
     use crawlcraft_core::ArchiveFormat;
@@ -288,7 +261,7 @@ fn archive_website(ui: &mut Ui, r: &mut crawlcraft_core::RenderConfig) {
     let label = |f: Option<ArchiveFormat>| tr(f.map_or("Do Not Archive", ArchiveFormat::label));
     let help = tr(chosen.map_or("Keep a copy of every page and file the crawl fetches.", ArchiveFormat::help));
     field(ui, &tr("Archive Website"), &help, |ui| {
-        let shown = egui::ComboBox::from_id_salt("cfg_archive").selected_text(label(chosen)).width(220.0).show_ui(ui, |ui| {
+        let shown = egui::ComboBox::from_id_salt("cfg_archive").selected_text(label(chosen)).width(Theme::FIELD).show_ui(ui, |ui| {
             for f in std::iter::once(None).chain(ArchiveFormat::ALL.map(Some)) {
                 if crate::widgets::dropdown_item(ui, chosen == f, &label(f), None).clicked() {
                     r.archive = f.is_some();
@@ -313,7 +286,7 @@ fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
     let r = &mut c.render;
     section(ui, "", None, |ui| {
         field(ui, &tr("Rendering"), &tr("See your site as a crawler that reads only the HTML sees it, or as one that runs JavaScript does."), |ui| {
-            egui::ComboBox::from_id_salt("cfg_render_mode").selected_text(tr(r.mode.label())).width(220.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("cfg_render_mode").selected_text(tr(r.mode.label())).width(Theme::FIELD).show_ui(ui, |ui| {
                 for m in Rendering::ALL {
                     if crate::widgets::dropdown_item(ui, r.mode == m, &tr(m.label()), None).clicked() {
                         r.mode = m;
@@ -322,7 +295,7 @@ fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
             });
         });
     });
-    section(ui, "Archive Website", None, |ui| archive_website(ui, r));
+    section(ui, "", None, |ui| archive_website(ui, r));
     if r.mode != Rendering::JavaScript {
         return;
     }
@@ -333,7 +306,7 @@ fn rendering(ui: &mut Ui, c: &mut CrawlConfig) {
         switch(ui, &mut r.flatten_shadow_dom, &tr("Flatten Shadow DOM"), &tr("Read what web components show (their shadow roots) as part of the page."));
         switch(ui, &mut r.flatten_iframes, &tr("Flatten iframes"), &tr("Read what iframes from the page's own site address show as part of the page."));
         field(ui, &tr("Render Wait"), "", |ui| {
-            egui::ComboBox::from_id_salt("cfg_render_wait").selected_text(tr(r.wait.label())).width(220.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("cfg_render_wait").selected_text(tr(r.wait.label())).width(Theme::FIELD).show_ui(ui, |ui| {
                 for w in RenderWait::ALL {
                     if crate::widgets::dropdown_item(ui, r.wait == w, &tr(w.label()), None).clicked() {
                         r.wait = w;
@@ -353,7 +326,7 @@ fn window_size(ui: &mut Ui, r: &mut crawlcraft_core::RenderConfig) {
     let before = (r.width, r.height, r.scale, r.mobile, r.touch, r.resize_to_content);
     field(ui, &tr("Presets"), "", |ui| {
         let name = |i: usize| WINDOW_PRESETS.get(i).map_or(String::new(), |p| format!("{} ({}×{})", tr(p.name), p.width, p.height));
-        egui::ComboBox::from_id_salt("cfg_presets").selected_text(name(r.preset)).width(260.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("cfg_presets").selected_text(name(r.preset)).width(Theme::FIELD).show_ui(ui, |ui| {
             for i in 0..WINDOW_PRESETS.len() {
                 if crate::widgets::dropdown_item(ui, r.preset == i, &name(i), None).clicked() {
                     r.apply_preset(i);
@@ -413,7 +386,7 @@ fn advanced(ui: &mut Ui, c: &mut CrawlConfig, locked: bool) {
                 &tr("Cookie Storage"),
                 &tr("Send back the cookies sites set: never, only while the same page is fetched, or during the whole crawl."),
                 |ui| {
-                    egui::ComboBox::from_id_salt("cfg_cookies").selected_text(tr(c.cookie_storage.label())).width(220.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("cfg_cookies").selected_text(tr(c.cookie_storage.label())).width(Theme::FIELD).show_ui(ui, |ui| {
                         for k in crawlcraft_core::CookieStorage::ALL {
                             if crate::widgets::dropdown_item(ui, c.cookie_storage == k, &tr(k.label()), None).clicked() {
                                 c.cookie_storage = k;

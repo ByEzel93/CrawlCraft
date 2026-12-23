@@ -10,6 +10,7 @@ use egui::{RichText, Ui};
 
 use crate::Shell;
 use crate::i18n::{tr, tr_args};
+use crate::row_list::RowList;
 use crate::theme::Theme;
 use crate::{config_pages::section, pages_dialog::switch};
 
@@ -47,40 +48,30 @@ pub fn standards(shell: &mut Shell, ui: &mut Ui) {
         );
     });
     section(ui, "Authentication Data", None, |ui| {
-        if auth.credentials.is_empty() {
-            muted(ui, "No authentication data");
+        let rows =
+            RowList { columns: &[("URL/Host", 2.0), ("Username", 1.2), ("Password", 0.8)], empty: "No authentication data", ordered: false, copied: false };
+        let mut add = false;
+        rows.show(
+            ui,
+            &mut auth.credentials,
+            |ui, column, c| cell(ui, [c.target.as_str(), c.username.as_str(), "••••••"].get(column).copied().unwrap_or_default()),
+            |_| None,
+            |_| {
+                add = true;
+                None
+            },
+            |_, _| {},
+        );
+        if add {
+            shell.config_ui.credential = Some(Form::default());
         }
-        let rows = auth.credentials.iter().map(|c| vec![c.target.clone(), c.username.clone(), "••••••".into()]).collect();
-        if let Some(i) = removable(ui, "cfg_auth", rows) {
-            auth.credentials.remove(i);
-        }
-        ui.horizontal(|ui| {
-            if ui.button(tr("Add")).clicked() {
-                shell.config_ui.credential = Some(Form::default());
-            }
-            if ui.button(tr("Delete All")).clicked() {
-                auth.credentials.clear();
-            }
-        });
     });
     add_credential(shell, ui.ctx());
 }
 
-/// A table whose rows can be removed; returns the row to remove.
-fn removable(ui: &mut Ui, id: &str, rows: Vec<Vec<String>>) -> Option<usize> {
-    let mut remove = None;
-    egui::Grid::new(id).num_columns(4).striped(true).spacing([16.0, 4.0]).show(ui, |ui| {
-        for (i, row) in rows.into_iter().enumerate() {
-            for cell in row {
-                ui.label(cell);
-            }
-            if ui.small_button(tr("Remove")).clicked() {
-                remove = Some(i);
-            }
-            ui.end_row();
-        }
-    });
-    remove
+/// Text in a line of a [`RowList`], cut off where its column ends.
+fn cell(ui: &mut Ui, text: &str) {
+    ui.add(egui::Label::new(text).truncate());
 }
 
 /// The fields for a user name and password, and for what they are for unless that is settled.
@@ -164,24 +155,26 @@ pub fn ask_password(shell: &mut Shell, ctx: &egui::Context) {
 pub fn forms(shell: &mut Shell, ui: &mut Ui) {
     let auth = &mut shell.config_draft.auth;
     section(ui, "Sites Logged In To", None, |ui| {
-        if auth.logins.is_empty() {
-            muted(ui, "Not logged in to any site");
+        let rows = RowList { columns: &[("Website", 1.0), ("Stored", 1.0)], empty: "Not logged in to any site", ordered: false, copied: false };
+        let mut add = false;
+        rows.show(
+            ui,
+            &mut auth.logins,
+            |ui, column, l| {
+                let stored = l.local_storage.len() + l.session_storage.len();
+                let kept = || tr_args("{0} cookies, {1} stored values", &[&l.cookies.len().to_string(), &stored.to_string()]);
+                if column == 0 { cell(ui, &l.site) } else { cell(ui, &kept()) }
+            },
+            |_| None,
+            |_| {
+                add = true;
+                None
+            },
+            |_, _| {},
+        );
+        if add {
+            shell.config_ui.login = Adding::Address(String::new());
         }
-        let rows = auth.logins.iter().map(|l| {
-            let stored = l.local_storage.len() + l.session_storage.len();
-            vec![l.site.clone(), tr_args("{0} cookies, {1} stored values", &[&l.cookies.len().to_string(), &stored.to_string()])]
-        });
-        if let Some(i) = removable(ui, "cfg_logins", rows.collect()) {
-            auth.logins.remove(i);
-        }
-        ui.horizontal(|ui| {
-            if ui.button(tr("Add")).clicked() {
-                shell.config_ui.login = Adding::Address(String::new());
-            }
-            if ui.button(tr("Delete All")).clicked() {
-                auth.logins.clear();
-            }
-        });
     });
     section(ui, "Good to know", None, |ui| {
         ui.label(tr("A crawl opens every link it finds, also those that change or delete something. Exclude them first."));

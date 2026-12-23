@@ -137,7 +137,7 @@ pub(crate) fn prompt(shell: &Shell, c: &CrawlConfig) -> Option<String> {
 pub(crate) fn prompt_list(ui: &mut Ui, id: &str, c: &crawlcraft_core::ai::AiConfig, chosen: &mut String) {
     let name = |p: &crawlcraft_core::ai::Prompt| format!("{}: {}", p.provider.label(), p.name.trim());
     let shown = EmbeddingChecks::prompts(c).find(|p| p.name.trim() == *chosen).map(name).unwrap_or_default();
-    let list = egui::ComboBox::from_id_salt(id).selected_text(&shown).width(260.0).truncate().show_ui(ui, |ui| {
+    let list = egui::ComboBox::from_id_salt(id).selected_text(&shown).width(Theme::FIELD).truncate().show_ui(ui, |ui| {
         for p in EmbeddingChecks::prompts(c) {
             if widgets::dropdown_item(ui, p.name.trim() == *chosen, &name(p), None).clicked() {
                 *chosen = p.name.trim().to_string();

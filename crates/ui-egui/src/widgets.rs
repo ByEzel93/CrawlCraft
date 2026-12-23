@@ -24,24 +24,37 @@ pub struct TabSpec<'a> {
 /// the selected tab is scrolled into view when it changes. Returns the clicked tab and the rect
 /// left over to the right.
 pub fn tab_strip(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], top: bool, reserve_right: f32) -> (Option<usize>, Rect) {
+    strip(ui, id, tabs, top, reserve_right, true)
+}
+
+/// The tabs inside a dialog's page: the same strip without a band of its own, level with the page's text.
+pub fn page_tabs(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], reserve_right: f32) -> (Option<usize>, Rect) {
+    strip(ui, id, tabs, true, reserve_right, false)
+}
+
+fn strip(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], top: bool, reserve_right: f32, band: bool) -> (Option<usize>, Rect) {
     let width = ui.available_width();
     // top: line(1) gap(2) tabs line(1); bottom: line(1) tabs gap(2) line(1)
     let height = Theme::TAB_HEIGHT + 4.0;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, Theme::c().base);
     let line = Stroke::new(1.0, Theme::c().border);
     let (tab_top, content_line_y, outer_line_y) =
         if top { (rect.top() + 3.0, rect.bottom() - 0.5, rect.top() + 0.5) } else { (rect.top() + 1.0, rect.top() + 0.5, rect.bottom() - 0.5) };
-    painter.line_segment([pos2(rect.left(), outer_line_y), pos2(rect.right(), outer_line_y)], line);
     let limit = rect.right() - reserve_right;
-    painter.line_segment([pos2(rect.left(), content_line_y), pos2(limit.max(rect.left()), content_line_y)], line);
+    if band {
+        painter.rect_filled(rect, 0.0, Theme::c().base);
+        painter.line_segment([pos2(rect.left(), outer_line_y), pos2(rect.right(), outer_line_y)], line);
+    }
+    // Without a band, what stands at the end of the row is over the same line.
+    let line_end = if band { limit.max(rect.left()) } else { rect.right() };
+    painter.line_segment([pos2(rect.left(), content_line_y), pos2(line_end, content_line_y)], line);
     let widths: Vec<f32> = tabs
         .iter()
         .map(|t| (ui.painter().layout_no_wrap(t.label.to_string(), Theme::bold(Theme::FONT_TAB), Theme::c().text_tab).size().x + 2.0 * Theme::TAB_PAD).round())
         .collect();
     let offset = strip_offset(ui, id, rect, limit, &widths, tabs.iter().position(|t| t.selected));
-    let mut x = rect.left() + Theme::TAB_PAD - offset;
+    let mut x = rect.left() + if band { Theme::TAB_PAD } else { 0.0 } - offset;
     let mut clicked = None;
     let radius = Theme::radius();
     for (i, (t, &w)) in tabs.iter().zip(&widths).enumerate() {
@@ -345,8 +358,16 @@ pub fn announce(text: &Response, urgent: bool) {
 
 /// A dialog's main button: white text on the accent.
 pub fn primary_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> Response {
-    let b = egui::Button::new(egui::RichText::new(text).color(Theme::c().text_on_accent)).fill(Theme::accent()).min_size(vec2(Theme::DIALOG_BUTTON, 0.0));
-    ui.add_enabled(enabled, b)
+    ui.scope(|ui| {
+        let w = &mut ui.style_mut().visuals.widgets;
+        for (state, darker) in [(&mut w.inactive, 0.0), (&mut w.hovered, 0.08), (&mut w.active, 0.16)] {
+            state.weak_bg_fill = Theme::accent().lerp_to_gamma(Color32::BLACK, darker);
+            state.bg_stroke = Stroke::new(1.0, state.weak_bg_fill);
+        }
+        let text = egui::RichText::new(text).font(Theme::bold(Theme::FONT)).color(Theme::c().text_on_accent);
+        ui.add_enabled(enabled, egui::Button::new(text).min_size(vec2(Theme::DIALOG_BUTTON, 0.0)))
+    })
+    .inner
 }
 
 /// A switch for a setting that is on or off; clicking it, or Space when focused, flips it.
@@ -366,6 +387,7 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> Response {
     p.rect_filled(rect, h / 2.0, fill);
     let r = h / 2.0 - 2.0;
     let x = egui::lerp((rect.left() + r + 2.0)..=(rect.right() - r - 2.0), t);
+    p.circle_filled(pos2(x, rect.center().y + 0.5), r + 0.5, Color32::from_black_alpha(30));
     p.circle_filled(pos2(x, rect.center().y), r, Color32::WHITE);
     if resp.has_focus() {
         p.rect_stroke(rect.expand(2.0), h / 2.0 + 2.0, Stroke::new(1.5, Theme::accent()), StrokeKind::Outside);
@@ -481,7 +503,7 @@ pub fn dialog<'a>(title: impl Into<String>, ctx: &egui::Context) -> Dialog<'a> {
         .pivot(Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
         .collapsible(false)
-        .frame(egui::Frame::window(&ctx.global_style()).inner_margin(0));
+        .frame(Theme::dialog_frame());
     Dialog { window, title, id, open: None, margin: egui::Margin::symmetric(Theme::DIALOG_PAD, Theme::DIALOG_PAD - 4), resizable: true }
 }
 
@@ -550,10 +572,13 @@ impl<'a> Dialog<'a> {
         }
         let mut close = false;
         let shown = window.show(ctx, |ui| {
+            Theme::dialog_style(ui.style_mut());
             // Room for the bar first; it is drawn once the contents say how wide the window is.
             let top = ui.cursor().min;
             let title_width = ui.fonts_mut(|f| f.layout_no_wrap(title.clone(), Theme::bold(Theme::FONT), Color32::WHITE).size().x);
             ui.allocate_exact_size(vec2(title_width + 2.0 * (Theme::DIALOG_CLOSE + 16.0), Theme::DIALOG_TITLE_HEIGHT), Sense::hover());
+            // The contents start right under the bar.
+            ui.add_space(-ui.spacing().item_spacing.y);
             let inner = egui::Frame::NONE.inner_margin(margin).show(ui, add).inner;
             let width = if resizable { ui.max_rect().width() } else { ui.min_rect().width() };
             let bar = Rect::from_min_size(top, vec2(width, Theme::DIALOG_TITLE_HEIGHT));
@@ -576,8 +601,8 @@ impl<'a> Dialog<'a> {
 fn title_bar(ui: &mut Ui, bar: Rect, title: &str, id: egui::Id, pos_key: egui::Id) -> bool {
     let drag = ui.interact(bar, id.with("title_bar"), Sense::drag());
     let p = ui.painter();
-    let r = ui.visuals().window_corner_radius;
-    p.rect_filled(bar, CornerRadius { nw: r.nw, ne: r.ne, sw: 0, se: 0 }, Theme::c().dialog_sidebar);
+    let r = Theme::DIALOG_RADIUS;
+    p.rect_filled(bar, CornerRadius { nw: r, ne: r, sw: 0, se: 0 }, Theme::c().dialog_page);
     p.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, Theme::c().card_border));
     p.text(bar.center(), Align2::CENTER_CENTER, title, Theme::bold(Theme::FONT), Theme::c().text);
     if drag.dragged() {
@@ -1508,6 +1533,12 @@ pub enum Glyph {
     Save,
     Up,
     Down,
+    /// A dustbin (remove).
+    Bin,
+    /// Three dots (more to do).
+    More,
+    ArrowUp,
+    ArrowDown,
     /// Two arrows, one each way.
     Exchange,
 }
@@ -1528,6 +1559,20 @@ pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
             p.rect_stroke(Rect::from_min_max(pos2(l + 2.5, b - 5.0), pos2(r - 2.5, b)), 0.0, s, StrokeKind::Middle);
         }
         Glyph::Up => triangle_up(p, c, 5.0, color),
+        Glyph::Bin => {
+            p.line_segment([c + vec2(-6.0, -4.0), c + vec2(6.0, -4.0)], s);
+            p.line_segment([c + vec2(-2.0, -6.0), c + vec2(2.0, -6.0)], s);
+            p.add(egui::Shape::line(vec![c + vec2(-4.5, -4.0), c + vec2(-3.8, 6.0), c + vec2(3.8, 6.0), c + vec2(4.5, -4.0)], s));
+            for x in [-1.4, 1.4] {
+                p.line_segment([c + vec2(x, -1.5), c + vec2(x, 3.5)], s);
+            }
+        }
+        Glyph::More => (-1..=1).for_each(|k| _ = p.circle_filled(c + vec2(4.5 * k as f32, 0.0), 1.5, color)),
+        Glyph::ArrowUp | Glyph::ArrowDown => {
+            let way = if g == Glyph::ArrowUp { -1.0 } else { 1.0 };
+            p.line_segment([c - vec2(0.0, 5.5 * way), c + vec2(0.0, 5.5 * way)], s);
+            p.add(egui::Shape::line(vec![c + vec2(-4.0, 1.5 * way), c + vec2(0.0, 5.5 * way), c + vec2(4.0, 1.5 * way)], s));
+        }
         Glyph::Exchange => {
             for way in [1.0, -1.0] {
                 let (y, tip) = (c.y - 3.5 * way, c.x + 7.0 * way);
@@ -1705,10 +1750,10 @@ pub fn light_button(ui: &mut Ui, label: &str, width: f32, g: Glyph, enabled: boo
     let (rect, resp) = ui.allocate_exact_size(vec2(width, Theme::CONTROL_HEIGHT), sense);
     let fill = if !enabled {
         Theme::c().control_disabled
-    } else if resp.hovered() {
-        Theme::c().control_hover
     } else {
-        Theme::c().control
+        // As the other buttons round it are: a dialog's are lighter than the window's.
+        let w = &ui.visuals().widgets;
+        if resp.hovered() { w.hovered.weak_bg_fill } else { w.inactive.weak_bg_fill }
     };
     let text = if enabled { Theme::c().text } else { Theme::c().text_disabled };
     let border = if enabled { Theme::c().control_border } else { Theme::c().border_faint };
@@ -1722,8 +1767,39 @@ pub fn light_button(ui: &mut Ui, label: &str, width: f32, g: Glyph, enabled: boo
 
 /// A button with a glyph only; `name` is its tip, and what screen readers call it.
 pub fn icon_button(ui: &mut Ui, g: Glyph, name: &str) -> Response {
-    let resp = light_button(ui, "", 30.0, g, true);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    icon_button_if(ui, true, g, name)
+}
+
+/// [`icon_button`] that can be off.
+pub fn icon_button_if(ui: &mut Ui, enabled: bool, g: Glyph, name: &str) -> Response {
+    let resp = light_button(ui, "", 30.0, g, enabled);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+    resp.on_hover_text(name)
+}
+
+/// A button that opens a list of several things to tick: it looks as a drop-down does.
+pub fn menu_button(ui: &mut Ui, shown: &str, width: f32) -> Response {
+    let padding = ui.spacing().button_padding.x;
+    // The text ends before the arrow, which is 10 wide.
+    let arrow = egui::Atom::custom(egui::IdSalt::new("arrow"), vec2(10.0, 0.0));
+    let text = egui::Button::new((shown, egui::Atom::grow(), arrow)).truncate();
+    let resp = ui.add_sized([width, Theme::CONTROL_HEIGHT], text);
+    let c = pos2(resp.rect.right() - padding - 5.0, resp.rect.center().y);
+    let arrow = vec![c + vec2(-5.0, -3.0), c + vec2(5.0, -3.0), c + vec2(0.0, 3.0)];
+    let color = ui.style().interact(&resp).fg_stroke.color;
+    ui.painter().add(egui::Shape::convex_polygon(arrow, color, Stroke::NONE));
+    resp
+}
+
+/// [`icon_button_if`] without a box, for the end of a row where a line of boxes would be louder than the row itself.
+pub fn row_icon(ui: &mut Ui, enabled: bool, g: Glyph, name: &str) -> Response {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(Theme::ROW_ICON, Theme::CONTROL_HEIGHT), sense);
+    if enabled && (resp.hovered() || resp.has_focus()) {
+        ui.painter().rect_filled(rect, Theme::radius(), Theme::c().control_hover);
+    }
+    glyph(ui.painter(), g, rect.center(), if enabled { Theme::c().icon } else { Theme::c().border });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
     resp.on_hover_text(name)
 }
 

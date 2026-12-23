@@ -3337,6 +3337,7 @@ Client Secret	İstemci Sırrı
 Create one for a desktop app in Google Cloud	Google Cloud'da masaüstü uygulaması için bir tane oluşturun
 Or set them in the environment variables {0} and {1}.	Ya da {0} ve {1} ortam değişkenlerine yazın.
 Waiting for you to sign in in the browser…	Tarayıcıda oturum açmanız bekleniyor…
+The sign-in broke off. Try again.	Oturum açma yarıda kaldı. Yeniden deneyin.
 Open it again	Yeniden aç
 Sign In with Google	Google ile Oturum Aç
 Not Signed In	Oturum Açık Değil

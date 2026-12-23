@@ -37,7 +37,7 @@ enum Cmd {
     /// Crawl a site and write one CSV per supported tab into a folder.
     Crawl(Box<CrawlArgs>),
     /// Compare two saved crawls of a site: which URLs came into each filter or left it, and what
-    /// changed on the pages. Writes `comparison_overview`, `comparison_urls` and
+    /// changed on the pages. Writes `comparison_overview`, `comparison_issues`, `comparison_urls` and
     /// `change_detection` (empty without `--detect`).
     Compare(CompareArgs),
     /// List the command ids the app registers.

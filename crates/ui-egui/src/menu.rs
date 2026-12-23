@@ -12,11 +12,12 @@ use crate::i18n::{tr, tr_args};
 use crate::recent::{self, List};
 use crate::settings_window::SettingsPage;
 use crate::theme::Theme;
+use crawlcraft_core::changes::When;
 use crawlcraft_core::{FilterId, TabId};
 use crawlcraft_engine::bulk::{self, Bulk};
 use crawlcraft_engine::multi;
 use crawlcraft_engine::reports::Report;
-use crawlcraft_engine::{Command, CrawlMode, SpiderState};
+use crawlcraft_engine::{Command, CrawlMode, Session, SpiderState};
 
 /// Something a menu item does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,16 +45,14 @@ pub enum MenuAction {
     ProfileSaveAs,
     ProfileSetDefault,
     ProfileClearDefault,
-    /// Bulk Export › Tabs: every row of a tab.
-    ExportTab(TabId),
-    /// Any other item of the Bulk Export menu.
-    BulkExport(Bulk),
+    /// An item of the Bulk Export or Reports menu: of the crawl shown, or of one of the two compared.
+    Write(Output, Option<When>),
     /// Opens the Multi-Export window.
     MultiExport,
-    CrawlOverview,
-    IssuesOverview,
-    /// A report of the Reports menu, written to a CSV file.
-    Report(Report),
+    /// Reports › Crawl Overview Comparison, for two compared crawls.
+    CompareOverview,
+    /// Reports › Issues Comparison.
+    CompareIssues,
     XmlSitemap,
     ImagesSitemap,
     /// Visualisations › Content Cluster Diagram.
@@ -92,6 +91,69 @@ pub enum MenuAction {
     Rename,
     /// File › Delete: deletes the crawl shown from the library.
     Delete,
+}
+
+/// Something a crawl's menus write to files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    /// Bulk Export › Tabs: every row of a tab.
+    Tab(TabId),
+    /// Any other item of the Bulk Export menu.
+    Bulk(Bulk),
+    CrawlOverview,
+    IssuesOverview,
+    /// A report of the Reports menu, written to a table.
+    Report(Report),
+}
+
+impl Output {
+    fn all() -> Vec<Output> {
+        let mut v = vec![Output::CrawlOverview, Output::IssuesOverview];
+        v.extend(TabId::ALL.into_iter().filter(|t| t.supported()).map(Output::Tab));
+        v.extend(Report::ALL.map(Output::Report));
+        v
+    }
+
+    fn id(self) -> String {
+        match self {
+            Output::Tab(t) => format!("export.tab.{}", t.id()),
+            Output::Bulk(b) => format!("{BULK}{}", b.id()),
+            Output::CrawlOverview => "reports.crawl_overview".into(),
+            Output::IssuesOverview => "reports.issues_overview".into(),
+            Output::Report(r) => format!("reports.{}", r.id()),
+        }
+    }
+
+    fn from_id(id: &str) -> Option<Output> {
+        // Those of custom searches and extractors aren't in the list: how many there are changes.
+        let bulk = || id.strip_prefix(BULK).and_then(Bulk::from_id).map(Output::Bulk);
+        Output::all().into_iter().find(|o| o.id() == id).or_else(bulk)
+    }
+
+    /// Writes it for the crawl in the window; `of` goes behind the file's name.
+    fn write(self, shell: &mut Shell, of: &str) {
+        let path = |name: &str| shell.table_path(&format!("{name}{of}"));
+        let command = match self {
+            Output::Tab(tab) => Command::ExportCsv { tab, filter: FilterId::All, path: path(&format!("{}_all", tab.id())) },
+            Output::Bulk(b) => {
+                let name = b.id().replace('.', "_");
+                let path = if b.is_folder() { shell.export_path(&format!("{name}{of}"), "") } else { path(&name) };
+                Command::ExportBulk(b, path, shell.app.export_format)
+            }
+            Output::CrawlOverview => Command::ExportOverview(path("crawl_overview")),
+            Output::IssuesOverview => Command::ExportIssues(path("issues_overview")),
+            Output::Report(r) => Command::ExportReport(r, path(r.id())),
+        };
+        shell.run(command);
+    }
+}
+
+/// What the ids of one crawl's items begin with, of two that are compared.
+fn of_crawl(when: When) -> &'static str {
+    match when {
+        When::Current => "current.",
+        When::Previous => "previous.",
+    }
 }
 
 /// The project pages the Help menu opens.
@@ -142,8 +204,8 @@ impl MenuAction {
             A::ProfileSetDefault,
             A::ProfileClearDefault,
             A::MultiExport,
-            A::CrawlOverview,
-            A::IssuesOverview,
+            A::CompareOverview,
+            A::CompareIssues,
             A::XmlSitemap,
             A::ImagesSitemap,
             A::ContentClusters,
@@ -161,8 +223,7 @@ impl MenuAction {
         v.push(A::Settings(None));
         v.extend(SettingsPage::ALL.map(|p| A::Settings(Some(p))));
         v.extend(HelpLink::ALL.map(A::Link));
-        v.extend(TabId::ALL.into_iter().filter(|t| t.supported()).map(A::ExportTab));
-        v.extend(Report::ALL.map(A::Report));
+        v.extend(Output::all().into_iter().map(|o| A::Write(o, None)));
         v.extend([A::Import, A::Export, A::Crawls, A::Scheduling, A::McpStart, A::McpStop, A::Close, A::Rename, A::Delete]);
         v.extend((0..crate::crawls::RECENT).map(A::LibraryRecent));
         for list in [List::SavedCrawls, List::StartUrls, List::Profiles] {
@@ -191,12 +252,10 @@ impl MenuAction {
             A::ProfileSaveAs => "config.profiles.save_as".into(),
             A::ProfileSetDefault => "config.profiles.set_default".into(),
             A::ProfileClearDefault => "config.profiles.clear_default".into(),
-            A::ExportTab(t) => format!("export.tab.{}", t.id()),
-            A::BulkExport(b) => format!("{BULK}{}", b.id()),
+            A::Write(o, of) => format!("{}{}", of.map_or("", of_crawl), o.id()),
             A::MultiExport => "export.multi".into(),
-            A::CrawlOverview => "reports.crawl_overview".into(),
-            A::IssuesOverview => "reports.issues_overview".into(),
-            A::Report(r) => format!("reports.{}", r.id()),
+            A::CompareOverview => "reports.comparison_overview".into(),
+            A::CompareIssues => "reports.comparison_issues".into(),
             A::XmlSitemap => "sitemaps.xml".into(),
             A::ImagesSitemap => "sitemaps.images".into(),
             A::ContentClusters => "visualisations.content_clusters".into(),
@@ -225,9 +284,12 @@ impl MenuAction {
     }
 
     pub fn from_id(id: &str) -> Option<MenuAction> {
-        // Those of custom searches and extractors aren't in the list: how many there are changes.
-        let bulk = || id.strip_prefix(BULK).and_then(Bulk::from_id).map(MenuAction::BulkExport);
-        MenuAction::all().into_iter().find(|a| a.id() == id).or_else(bulk)
+        let write = || {
+            let of = When::BOTH.into_iter().find_map(|w| Some((id.strip_prefix(of_crawl(w))?, Some(w))));
+            let (id, of) = of.unwrap_or((id, None));
+            Output::from_id(id).map(|o| MenuAction::Write(o, of))
+        };
+        MenuAction::all().into_iter().find(|a| a.id() == id).or_else(write)
     }
 }
 
@@ -283,7 +345,11 @@ fn recent_menu(label: &str, entries: Vec<Entry>) -> Entry {
 /// the system menu bar is rebuilt when this does.
 pub fn generation(shell: &Shell) -> u64 {
     let mut custom = std::hash::DefaultHasher::new();
-    shell.session.custom_names().hash(&mut custom);
+    // Two compared crawls have menus of their own.
+    match crate::compare::crawls(shell) {
+        Some(crawls) => crawls.map(Session::custom_names).hash(&mut custom),
+        None => shell.session.custom_names().hash(&mut custom),
+    }
     custom.finish().wrapping_add(crate::i18n::generation()).wrapping_add(recent::generation()).wrapping_add(crate::crawls::generation())
 }
 
@@ -383,12 +449,14 @@ fn config_menu() -> Vec<Entry> {
     ]
 }
 
-fn reports_menu() -> Vec<Entry> {
+fn reports_menu(of: Option<When>) -> Vec<Entry> {
     use Report as R;
+    // An entry that writes a report to a file.
+    let report = |r: Report| act(r.title(), MenuAction::Write(Output::Report(r), of));
     let group = |label: &str, reports: &[Report]| sub(label, reports.iter().map(|r| report(*r)).collect());
     vec![
-        act("Crawl Overview", MenuAction::CrawlOverview),
-        sub("Issues Overview", vec![act("Found in Crawl", MenuAction::IssuesOverview), report(R::AllIssues)]),
+        act("Crawl Overview", MenuAction::Write(Output::CrawlOverview, of)),
+        sub("Issues Overview", vec![act("Found in Crawl", MenuAction::Write(Output::IssuesOverview, of)), report(R::AllIssues)]),
         report(R::Segments),
         group("Redirects", &[R::AllRedirects, R::RedirectChains, R::RedirectCanonicalChains, R::RedirectsToError]),
         group("Canonicals", &[R::CanonicalChains, R::NonIndexableCanonicals]),
@@ -435,11 +503,6 @@ fn reports_menu() -> Vec<Entry> {
     ]
 }
 
-/// A Reports menu entry that writes `r` to a CSV file.
-fn report(r: Report) -> Entry {
-    act(r.title(), MenuAction::Report(r))
-}
-
 fn help_menu() -> Vec<Entry> {
     vec![
         act("User Guide", MenuAction::Link(HelpLink::UserGuide)),
@@ -457,14 +520,32 @@ fn help_menu() -> Vec<Entry> {
     ]
 }
 
-/// The Bulk Export menu: every row of a tab, then the engine's exports and those still to come.
+/// The Bulk Export menu: every row of a tab, then the engine's exports and those still to come. For
+/// two compared crawls it has one of these for each.
 fn export_menu(shell: &Shell) -> Vec<Entry> {
-    let names = shell.session.custom_names();
-    let tabs = TabId::ALL.into_iter().filter(|t| t.supported()).map(|t| act(t.title(), MenuAction::ExportTab(t))).collect();
-    let mut menu = vec![sub("Tabs", tabs)];
-    menu.extend(bulk::menu(names[0].len(), names[1].len()).into_iter().map(|node| export_entry(node, &names)));
+    let mut menu = of_each(shell, |session, of| {
+        let names = session.custom_names();
+        let tabs = TabId::ALL.into_iter().filter(|t| t.supported()).map(|t| act(t.title(), MenuAction::Write(Output::Tab(t), of))).collect();
+        let bulk = bulk::menu(names[0].len(), names[1].len()).into_iter().map(|node| export_entry(node, &names, of));
+        std::iter::once(sub("Tabs", tabs)).chain(bulk).collect()
+    });
     menu.extend([Entry::Separator, act("Multi-Export", MenuAction::MultiExport)]);
     menu
+}
+
+/// The Reports menu; for two compared crawls their own reports, then a menu for each.
+fn report_menu(shell: &Shell) -> Vec<Entry> {
+    let own = shell
+        .compare
+        .comparison()
+        .map(|_| [act("Crawl Overview Comparison", MenuAction::CompareOverview), act("Issues Comparison", MenuAction::CompareIssues), Entry::Separator]);
+    own.into_iter().flatten().chain(of_each(shell, |_, of| reports_menu(of))).collect()
+}
+
+/// What `entries` makes of the window's crawl, or a submenu of it for each of two compared crawls.
+fn of_each(shell: &Shell, entries: impl Fn(&Session, Option<When>) -> Vec<Entry>) -> Vec<Entry> {
+    let Some(crawls) = crate::compare::crawls(shell) else { return entries(&shell.session, None) };
+    crawls.into_iter().zip(When::BOTH).map(|(session, when)| sub(when.label(), entries(session, Some(when)))).collect()
 }
 
 /// An export to pick in the Multi-Export window: its label and id, or a group of them.
@@ -521,23 +602,23 @@ fn picks(entries: Vec<Entry>, id: fn(MenuAction) -> Option<String>) -> Vec<Pick>
 
 /// The Bulk Export menu's exports, without the tabs.
 pub(crate) fn bulk_picks(shell: &Shell) -> Vec<Pick> {
-    picks(export_menu(shell), |a| if let MenuAction::BulkExport(b) = a { Some(b.id()) } else { None })
+    picks(export_menu(shell), |a| if let MenuAction::Write(Output::Bulk(b), _) = a { Some(b.id()) } else { None })
 }
 
 /// The Reports menu's exports.
 pub(crate) fn report_picks() -> Vec<Pick> {
-    picks(reports_menu(), |a| match a {
-        MenuAction::Report(r) => Some(r.id().into()),
-        MenuAction::CrawlOverview => Some(multi::CRAWL_OVERVIEW.into()),
-        MenuAction::IssuesOverview => Some(multi::ISSUES_OVERVIEW.into()),
+    picks(reports_menu(None), |a| match a {
+        MenuAction::Write(Output::Report(r), _) => Some(r.id().into()),
+        MenuAction::Write(Output::CrawlOverview, _) => Some(multi::CRAWL_OVERVIEW.into()),
+        MenuAction::Write(Output::IssuesOverview, _) => Some(multi::ISSUES_OVERVIEW.into()),
         _ => None,
     })
 }
 
-fn export_entry(node: bulk::Node, names: &[Vec<String>; 2]) -> Entry {
+fn export_entry(node: bulk::Node, names: &[Vec<String>; 2], of: Option<When>) -> Entry {
     match node {
-        bulk::Node::One(b) => Entry::Action(export_label(b, names), MenuAction::BulkExport(b), None),
-        bulk::Node::Group(label, nodes) => sub(label, nodes.into_iter().map(|n| export_entry(n, names)).collect()),
+        bulk::Node::One(b) => Entry::Action(export_label(b, names), MenuAction::Write(Output::Bulk(b), of), None),
+        bulk::Node::Group(label, nodes) => sub(label, nodes.into_iter().map(|n| export_entry(n, names, of)).collect()),
     }
 }
 
@@ -570,7 +651,7 @@ pub fn model(shell: &Shell) -> Vec<(String, Vec<Entry>)> {
         }),
         (tr("Configuration"), config_menu()),
         (tr("Bulk Export"), export_menu(shell)),
-        (tr("Reports"), reports_menu()),
+        (tr("Reports"), report_menu(shell)),
         (tr("Sitemaps"), vec![act("XML Sitemap...", A::XmlSitemap), act("Images Sitemap...", A::ImagesSitemap)]),
         (
             tr("Visualisations"),
@@ -633,9 +714,8 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
         A::Import | A::Recent(..) | A::LibraryRecent(_) => crate::crawls::may_open(shell),
         A::New | A::Crawls | A::XmlSitemap | A::ImagesSitemap => state != SpiderState::Active,
         // These write what a crawl found, once it stands still.
-        A::Export | A::Analyse | A::MultiExport | A::ExportTab(_) | A::BulkExport(_) | A::Report(_) | A::CrawlOverview | A::IssuesOverview | A::Close => {
-            state != SpiderState::Active && has_crawl()
-        }
+        A::Export | A::Analyse | A::MultiExport | A::Write(..) | A::Close => state != SpiderState::Active && has_crawl(),
+        A::CompareOverview | A::CompareIssues => shell.compare.comparison().is_some(),
         A::RequestApiData => has_crawl(),
         A::McpStart => shell.mcp.is_none(),
         A::McpStop => shell.mcp.is_some(),
@@ -761,16 +841,22 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
             shell.run(Command::SetConfig(Box::new(blank)));
             shell.message = Some((tr("The default configuration was cleared."), false));
         }
-        A::BulkExport(b) => {
-            let name = b.id().replace('.', "_");
-            let path = if b.is_folder() { shell.export_path(&name, "") } else { shell.table_path(&name) };
-            shell.run(Command::ExportBulk(b, path, shell.app.export_format));
+        A::Write(o, None) => o.write(shell, ""),
+        A::Write(o, Some(when)) => {
+            let of = format!("_{}", when.label().to_lowercase());
+            crate::compare_lower::in_crawl(shell, when == When::Previous, |shell| o.write(shell, &of));
         }
-        A::ExportTab(tab) => shell.run(Command::ExportCsv { tab, filter: FilterId::All, path: shell.table_path(&format!("{}_all", tab.id())) }),
         A::MultiExport => crate::multi_window::open(shell),
-        A::CrawlOverview => shell.run(Command::ExportOverview(shell.table_path("crawl_overview"))),
-        A::IssuesOverview => shell.run(Command::ExportIssues(shell.table_path("issues_overview"))),
-        A::Report(r) => shell.run(Command::ExportReport(r, shell.table_path(r.id()))),
+        A::CompareOverview | A::CompareIssues => {
+            let report = shell
+                .compare
+                .comparison()
+                .map(|c| if a == A::CompareIssues { ("comparison_issues", c.issues_report()) } else { ("comparison_overview", c.overview_report()) });
+            if let Some((name, table)) = report {
+                let path = shell.table_path(name);
+                shell.run(Command::ExportTable { table, path });
+            }
+        }
         A::XmlSitemap => crate::sitemap_window::open(shell, false, Default::default()),
         A::ContentClusters => crate::cluster_window::open(shell),
         A::Analyse => shell.run(Command::Analyse),
@@ -865,7 +951,12 @@ mod tests {
     #[test]
     fn without_a_crawl_there_is_nothing_to_export() {
         let shell = Shell::default();
-        let needs_a_crawl = [MenuAction::MultiExport, MenuAction::CrawlOverview, MenuAction::ExportTab(TabId::Internal), MenuAction::Analyse];
+        let needs_a_crawl = [
+            MenuAction::MultiExport,
+            MenuAction::Write(Output::CrawlOverview, None),
+            MenuAction::Write(Output::Tab(TabId::Internal), None),
+            MenuAction::Analyse,
+        ];
         assert!(needs_a_crawl.iter().all(|a| !enabled(&shell, *a)));
         assert!([MenuAction::XmlSitemap, MenuAction::ProfileLoad, MenuAction::Import, MenuAction::New].iter().all(|a| enabled(&shell, *a)));
     }
@@ -883,5 +974,39 @@ mod tests {
         let web = menu.iter().find_map(|e| if let Entry::Sub(l, v) = e { (*l == tr("Web")).then_some(v) } else { None }).unwrap();
         let web: Vec<String> = web.iter().map(label).collect();
         assert_eq!((&web[1], &web[5], &web[7]), (&tr("Archived Website"), &tr("All PDF Documents"), &tr("All HTTP Request Headers")), "{web:?}");
+    }
+
+    #[test]
+    fn two_compared_crawls_have_menus_of_their_own() {
+        fn actions(entries: &[Entry], out: &mut Vec<MenuAction>) {
+            for e in entries {
+                match e {
+                    Entry::Action(_, a, _) | Entry::Check(_, a) => out.push(*a),
+                    Entry::Sub(_, entries) => actions(entries, out),
+                    _ => {}
+                }
+            }
+        }
+        let written = |shell: &Shell| {
+            let mut found = Vec::new();
+            actions(&report_menu(shell), &mut found);
+            actions(&export_menu(shell), &mut found);
+            found
+        };
+        let one = written(&Shell::default());
+        assert!(one.iter().all(|a| !matches!(a, MenuAction::Write(_, Some(_)) | MenuAction::CompareOverview)));
+        let (shell, dir) = crate::compare_lower::tests::compared("menus");
+        assert_ne!(generation(&Shell::default()), generation(&shell), "the system menu bar is made again");
+        let both = written(&shell);
+        for a in &one {
+            let MenuAction::Write(o, None) = *a else { continue };
+            assert!(When::BOTH.iter().all(|w| both.contains(&MenuAction::Write(o, Some(*w)))), "{o:?}");
+        }
+        assert!(both.contains(&MenuAction::CompareOverview) && both.contains(&MenuAction::CompareIssues));
+        for a in one.iter().chain(&both) {
+            assert_eq!(MenuAction::from_id(&a.id()), Some(*a), "the system menu bar finds it by its id");
+        }
+        assert!(both.iter().all(|a| enabled(&shell, *a)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

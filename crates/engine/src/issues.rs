@@ -35,6 +35,11 @@ impl Issue {
     pub fn key(&self) -> String {
         tab_id(self.tab, self.filter)
     }
+
+    /// What it is about, how to fix it and a page that tells more.
+    pub(crate) fn help_cells(&self) -> [&'static str; 3] {
+        help(&self.key()).map_or([""; 3], |h| [h.about, h.fix, h.link])
+    }
 }
 
 /// Every check that counts as an issue, with its usual kind and priority.
@@ -344,7 +349,7 @@ pub fn help(key: &str) -> Option<Help> {
 pub fn table(issues: &[Issue]) -> Table {
     let mut t = Table::new(&["Issue Name", "Issue Type", "Issue Priority", "URLs", "% of Total", "Description", "How To Fix", "Help URL"]);
     for i in issues {
-        let (about, fix, link) = help(&i.key()).map_or(("", "", ""), |h| (h.about, h.fix, h.link));
+        let [about, fix, link] = i.help_cells();
         let cells = [&i.name, i.kind.label(), i.priority.label(), &i.urls.to_string(), &format!("{:.2}", i.percent), about, fix, link];
         t.rows.push(cells.map(str::to_string).to_vec());
     }

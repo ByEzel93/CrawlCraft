@@ -151,6 +151,11 @@ impl Sheet {
         }
     }
 
+    /// The ranges of response times as files name them: spreadsheets read "1-2" as a date.
+    pub(crate) fn time_ranges() -> [String; 11] {
+        ResponseTimes::ranges().map(|r| r.replace('-', " to "))
+    }
+
     pub fn table(self, records: &[PageRecord], a: &Analysis) -> Table {
         match self {
             Sheet::Tree(view) => {
@@ -163,11 +168,7 @@ impl Sheet {
                 Table { headers: ["Path", "URLs"].iter().chain(&columns).map(|h| h.to_string()).collect(), rows: lines.iter().map(row).collect() }
             }
             Sheet::CrawlDepth => shares("Depth (Clicks from Start URL)", DEPTHS.iter().zip(depths(records, a).map(|d| d.iter().sum()))),
-            Sheet::ResponseTimes => {
-                // Spreadsheets read "1-2" as a date.
-                let ranges = ResponseTimes::ranges().map(|r| r.replace('-', " to "));
-                shares("Response Time (Seconds)", ranges.iter().zip(ResponseTimes::of(records, a).urls))
-            }
+            Sheet::ResponseTimes => shares("Response Time (Seconds)", Sheet::time_ranges().iter().zip(ResponseTimes::of(records, a).urls)),
         }
     }
 }

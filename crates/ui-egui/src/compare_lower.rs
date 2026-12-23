@@ -241,7 +241,7 @@ pub fn export(shell: &mut Shell, urls: &[String]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::compare::tests::crawl;
     use crawlcraft_core::changes::CompareOptions;
@@ -249,7 +249,7 @@ mod tests {
     use crawlcraft_engine::Command;
 
     /// A window with two compared crawls, the previous one with its pages under /old/.
-    fn compared(name: &str) -> (Shell, std::path::PathBuf) {
+    pub(crate) fn compared(name: &str) -> (Shell, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("crawlcraft-lower-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("folder");
         // Port 1 answers nobody.

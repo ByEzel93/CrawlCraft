@@ -1,6 +1,6 @@
 //! The main tables' columns: which ones each tab and filter shows, and what a page's cells say.
 
-use crate::changes::{Check, When, change, similarity};
+use crate::changes::{Check, When, change};
 use crate::crawl_analysis::Step;
 use crate::page::{Hreflang, LinkKind, PageRecord, by_origin};
 use crate::pagespeed::Metric;
@@ -1168,6 +1168,7 @@ impl Column {
         let fetched = r.status_code > 0;
         let some = |v: &Option<String>| v.clone().unwrap_or_default();
         let compared = || a.changes.as_ref().and_then(|c| c.both(&r.address));
+        let similarity = || a.changes.as_ref().and_then(|c| c.similarity(&r.address));
         let pdf = |of: &dyn Fn(&crate::page::PdfDetails) -> String| r.pdf.as_deref().map(of).unwrap_or_default();
         match self {
             C::Nth(m, part, i) => m.value(part, usize::from(i), r),
@@ -1224,9 +1225,9 @@ impl Column {
             C::EncodedAddress => url::Url::parse(&r.address).map_or_else(|_| r.address.clone(), String::from),
             C::CrawlTimestamp => r.crawl_timestamp.clone(),
             C::Compared(when, c) => compared().map(|[a, b]| if when == When::Current { a } else { b }).map(|s| c.value(s.page, s.analysis)).unwrap_or_default(),
-            C::Change(check) => compared().and_then(|two| change(check, two).0).map(|n| n.to_string()).unwrap_or_default(),
-            C::ChangePercent(check) => compared().and_then(|two| change(check, two).1).map(|n| format!("{n:.2}")).unwrap_or_default(),
-            C::SimilarityMatch => compared().and_then(|[a, b]| similarity(a.page, b.page)).map(|s| format!("{s:.2}")).unwrap_or_default(),
+            C::Change(check) => compared().and_then(|two| change(check, two, None).0).map(|n| n.to_string()).unwrap_or_default(),
+            C::ChangePercent(check) => compared().and_then(|two| change(check, two, similarity()).1).map(|n| format!("{n:.2}")).unwrap_or_default(),
+            C::SimilarityMatch => similarity().map(|s| format!("{s:.2}")).unwrap_or_default(),
             C::AltText => a.images.get(&r.address).and_then(|i| i.alt.clone()).unwrap_or_default(),
             C::Occurrences(e) => occurrences(e, r).to_string(),
             C::AllTypes => r.structured.types.join(", "),

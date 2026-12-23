@@ -429,7 +429,7 @@ impl Comparison {
         for &check in &self.options.checks {
             for pair in self.changes.pairs.iter().filter(|p| p.changed.contains(&check)) {
                 let Some(two) = self.changes.both(pair) else { continue };
-                let (changed, share) = change(check, two);
+                let (changed, share) = change(check, two, pair.similarity);
                 let mut row = vec![check.label().to_string()];
                 row.extend(two.map(|s| s.page.address.clone()));
                 row.extend(two.map(|s| check.value(s)));

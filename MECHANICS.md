@@ -2328,7 +2328,10 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   tables of Current, Previous, Change and Change % (jar). A URL only the crawl not shown has can't be selected (ours). The
   context menu shows a folder in the Internal tab's tree of either crawl (jar); one the mapping renamed isn't offered for the
   previous crawl (ours). Export writes these tables (ours).
-- Not in ours yet (#527): a content area of its own for the content check, and the comparison as a crawl of the library.
+- The content check can have a content area of its own (jar). Ours: it is off until chosen, and then the HTML both crawls
+  kept is read again (the rendered one when both have it), as only the texts' signatures were saved with the area each was
+  crawled with. A page without HTML in one of them is compared as it was crawled.
+- Not in ours yet (#527): the comparison as a crawl of the library.
 
 ## MCP server in the window
 

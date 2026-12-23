@@ -1,8 +1,0 @@
-﻿Address,Content Type,Status Code,Status,Indexability,Indexability Status,Inlinks,Response Time,Redirect URL,Redirect Type
-http://127.0.0.1:8932/,text/html,200,OK,Indexable,,0,0.000,,
-http://127.0.0.1:8932/s.css,text/css,200,OK,Indexable,,1,0.001,,
-http://127.0.0.1:8932/good.png?a,image/png,200,OK,Indexable,,1,0.000,,
-http://127.0.0.1:8932/good.png?c,image/png,200,OK,Indexable,,1,0.000,,
-http://127.0.0.1:8932/logo.svg,image/svg+xml,200,OK,Indexable,,1,0.000,,
-http://127.0.0.1:8932/good.png?background,image/png,200,OK,Indexable,,1,0.000,,
-http://127.0.0.1:8932/good.png?b,image/png,200,OK,Indexable,,1,0.000,,

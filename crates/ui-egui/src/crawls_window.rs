@@ -58,17 +58,40 @@ impl CrawlsWindow {
     }
 }
 
+/// What the Mode column says of a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Crawl(CrawlMode),
+    /// No crawl, but a comparison of two.
+    Compare,
+}
+
+impl Mode {
+    const ALL: [Mode; 3] = [Mode::Crawl(CrawlMode::Spider), Mode::Crawl(CrawlMode::List), Mode::Compare];
+
+    fn of(e: &Entry) -> Mode {
+        if e.compared.is_some() { Mode::Compare } else { Mode::Crawl(e.mode) }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Mode::Crawl(m) => m.label(),
+            Mode::Compare => "Compare",
+        }
+    }
+}
+
 /// Which crawls the window lists; `None` is All.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Filter {
-    mode: Option<CrawlMode>,
+    mode: Option<Mode>,
     status: Option<Status>,
     headless: Option<bool>,
 }
 
 impl Filter {
     fn lets(self, e: &Entry) -> bool {
-        self.mode.is_none_or(|m| m == e.mode) && self.status.is_none_or(|s| s == e.status) && self.headless.is_none_or(|h| h == e.headless)
+        self.mode.is_none_or(|m| m == Mode::of(e)) && self.status.is_none_or(|s| s == e.status) && self.headless.is_none_or(|h| h == e.headless)
     }
 }
 
@@ -126,12 +149,13 @@ impl Row {
         match col {
             0 => self.name.clone(),
             1 => crawl(&|e| e.start.clone().unwrap_or_default()),
-            2 => crawl(&|e| tr(e.mode.label())),
+            2 => crawl(&|e| tr(Mode::of(e).label())),
             3 => crawl(&|e| tr(e.status.label())),
             4 => crawl(&|e| if e.headless { tr("Yes") } else { String::new() }),
             5 => crawl(&|e| e.urls.to_string()),
             6 => crawl(&|e| e.percent.map(percent).unwrap_or_default()),
             MODIFIED => self.modified.clone(),
+            8 if self.crawl.as_ref().is_some_and(|e| e.compared.is_some()) => String::new(),
             8 => size(self.bytes),
             VERSION => crawl(&|e| e.version.clone().unwrap_or_else(|| tr("Unknown"))),
             _ => String::new(),
@@ -295,6 +319,11 @@ fn is_running(row: &Row) -> bool {
     row.crawl.as_ref().is_some_and(|e| e.status == Status::Running)
 }
 
+/// Whether a row can be one of two crawls to compare.
+fn is_comparable(row: &Row) -> bool {
+    row.crawl.as_ref().is_some_and(|e| e.status != Status::Running && e.compared.is_none())
+}
+
 impl Picked<'_> {
     fn crawls(&self) -> Vec<String> {
         self.rows.iter().filter_map(|r| if let Key::Crawl(id) = &r.key { Some(id.clone()) } else { None }).collect()
@@ -333,7 +362,7 @@ impl Picked<'_> {
     fn open(&self) -> Option<Action> {
         if self.now.picking {
             let ids = self.crawls();
-            let fit = ids.len() == self.rows.len() && matches!(ids.len(), 1 | 2) && !self.rows.iter().any(|r| is_running(r));
+            let fit = ids.len() == self.rows.len() && matches!(ids.len(), 1 | 2) && self.rows.iter().all(|r| is_comparable(r));
             return fit.then_some(Action::Pick(ids));
         }
         self.crawl().filter(|(_, e)| self.now.idle && e.status != Status::Running).map(|(id, _)| Action::Open(id.into()))
@@ -342,7 +371,7 @@ impl Picked<'_> {
     /// Compares the two crawls selected.
     fn compare(&self) -> Option<Action> {
         let ids = self.crawls();
-        let fit = ids.len() == 2 && self.rows.len() == 2 && self.now.idle && !self.rows.iter().any(|r| is_running(r));
+        let fit = ids.len() == 2 && self.rows.len() == 2 && self.now.idle && self.rows.iter().all(|r| is_comparable(r));
         fit.then_some(Action::Compare(ids))
     }
 
@@ -442,7 +471,7 @@ fn bars(ui: &mut Ui, window: &mut CrawlsWindow, list: &Listing) {
     ui.horizontal(|ui| {
         let now = window.filter;
         let count = |f: Filter| list.crawls.iter().filter(|(_, e)| f.lets(e)).count();
-        let modes: Vec<_> = CrawlMode::ALL.iter().map(|m| (m.label(), Some(*m))).collect();
+        let modes: Vec<_> = Mode::ALL.iter().map(|m| (m.label(), Some(*m))).collect();
         choice(ui, "Mode:", &modes, &mut window.filter.mode, |mode| count(Filter { mode, ..now }));
         ui.separator();
         let statuses: Vec<_> = Status::ALL.iter().map(|s| (s.label(), Some(*s))).collect();
@@ -608,7 +637,8 @@ fn menu(ui: &mut Ui, picked: &Picked<'_>, text: &dyn Fn() -> String) -> Option<A
     let still = !picked.rows.iter().any(|r| is_running(r));
     if let Some((id, e)) = one {
         item(ui, out, picked.main_label(), picked.open());
-        let saved = |action: Action| still.then_some(action);
+        // A comparison has no file of its own.
+        let saved = |action: Action| (still && e.compared.is_none()).then_some(action);
         item(ui, out, "Open in New Window...", saved(Action::OpenNew(id.into())));
         item(ui, out, "Rename", picked.rename());
         item(ui, out, "Duplicate Crawl", saved(Action::Duplicate(id.into())));
@@ -722,7 +752,7 @@ fn buttons(ui: &mut Ui, picked: &Picked<'_>) -> Option<Action> {
 fn act(shell: &mut Shell, action: Action, ctx: &Context) {
     match action {
         Action::Open(id) => {
-            crate::crawls::open(shell, id);
+            crate::crawls::open(shell, id, ctx);
             if !shell.message.as_ref().is_some_and(|m| m.1) {
                 shell.library.window.open = false;
             }
@@ -780,6 +810,7 @@ mod tests {
             percent: Some(100.0),
             version: Some(crate::updates::VERSION.into()),
             headless: false,
+            compared: None,
         }
     }
 
@@ -823,7 +854,7 @@ mod tests {
         let (list, mut w) = (library(), window());
         w.filter.status = Some(Status::Paused);
         assert_eq!(names(&list, &w), ["Shops", "three.example"]);
-        w.filter.mode = Some(CrawlMode::Spider);
+        w.filter.mode = Some(Mode::Crawl(CrawlMode::Spider));
         assert!(names(&list, &w).is_empty());
         w.filter = Filter::default();
         w.search = "two.ex".into();
@@ -885,6 +916,18 @@ mod tests {
         assert!(!offered(&list, &two, false), "not while the window crawls");
         assert!(!offered(&list, &two[..1], true) && !offered(&list, &[crawl("1"), crawl("2"), crawl("3")], true));
         assert!(!offered(&list, &[crawl("1"), Key::Project("Shops".into())], true));
+        // A comparison is opened, not compared.
+        let two_crawls = crawlcraft_engine::library::Compared { current: "1".into(), previous: "3".into(), options: Default::default() };
+        list.crawls[1].1.compared = Some(two_crawls);
+        assert!(!offered(&list, &two, true));
+        let mut w = window();
+        w.filter.mode = Some(Mode::Compare);
+        let rows = rows(&list, &w);
+        assert_eq!(rows.iter().map(|r| (r.name.as_str(), r.cell(2))).collect::<Vec<_>>(), [("two.example", tr("Compare"))]);
+        w.selection = [crawl("2")].into();
+        let there = |picking| picked(&w, &rows, &list, Now { idle: true, picking, ..Now::default() }).open();
+        assert!(matches!(there(false), Some(Action::Open(id)) if id == "2") && there(true).is_none());
+        list.crawls[1].1.compared = None;
         for (_, e) in &mut list.crawls {
             e.status = Status::Running;
         }

@@ -10,7 +10,7 @@ use std::time::Duration;
 use crawlcraft_core::changes::{CompareOptions, When};
 use crawlcraft_core::{FilterId, TabId};
 use crawlcraft_engine::crawl_comparison::{self, Comparison, Move, Shown, Side};
-use crawlcraft_engine::library::{self, Entry, OpenHold};
+use crawlcraft_engine::library::{self, Compared, Entry, OpenHold};
 use crawlcraft_engine::{Command, Session};
 use egui::{Align2, Color32, Sense, Ui, pos2, vec2};
 
@@ -69,6 +69,8 @@ struct Loaded {
     sessions: [Session; 2],
     comparison: Comparison,
     holds: Vec<OpenHold>,
+    /// Where the two are kept, when that is a library: its folder and their ids.
+    kept: [Option<(PathBuf, String)>; 2],
 }
 
 struct Found {
@@ -242,6 +244,18 @@ pub fn compare_saved(shell: &mut Shell, ids: &[String], ctx: &egui::Context) {
     }
 }
 
+/// Compares the two crawls of a kept comparison again, with the settings it was kept with.
+pub fn open_kept(shell: &mut Shell, compared: Compared, ctx: &egui::Context) {
+    let picks = [&compared.current, &compared.previous].map(|id| Pick::from_library(id));
+    if picks.contains(&None) {
+        shell.message = Some((tr("One of the two crawls compared isn't in the library any more."), true));
+    } else if enter(shell) {
+        shell.compare.picks = picks;
+        use_options(shell, compared.options);
+        start(shell, ctx);
+    }
+}
+
 /// Compares the crawls saved in two files, with the settings open at `page` if one is given.
 pub fn open(shell: &mut Shell, current: PathBuf, previous: PathBuf, page: Option<ComparePage>, ctx: &egui::Context) {
     if enter(shell) {
@@ -274,7 +288,8 @@ fn load(current: &Pick, previous: &Pick, options: CompareOptions) -> Result<Load
     for (session, when) in sessions.iter_mut().zip(When::BOTH) {
         session.show_changes(comparison.shown_changes(when));
     }
-    Ok(Loaded { sessions, comparison, holds })
+    let kept = [current, previous].map(|p| p.kept.clone());
+    Ok(Loaded { sessions, comparison, holds, kept })
 }
 
 /// Each frame: shows the comparison once it is made.
@@ -309,6 +324,7 @@ fn put(shell: &mut Shell, l: Loaded) {
     (shell.compare.picks, shell.compare.lower) = (picks, lower);
     shell.compare.found = Some(Found { comparison: l.comparison, other, own, _holds: l.holds });
     shell.site_view.forget();
+    keep(shell, &l.kept);
     shell.forget_picks();
     shell.library.window.open = false;
 }
@@ -444,17 +460,33 @@ pub fn footer(shell: &Shell) -> Option<String> {
 
 /// Puts other settings to use: they are kept, and the two crawls shown are compared again.
 pub fn set_options(shell: &mut Shell, options: CompareOptions, ctx: &egui::Context) {
-    if shell.app.compare == options {
-        return;
-    }
-    shell.app.compare = options;
     // One still being made has the old settings.
-    if shell.compare.found.is_some() || shell.compare.working.is_some() {
+    if use_options(shell, options) && (shell.compare.found.is_some() || shell.compare.working.is_some()) {
         start(shell, ctx);
     }
+}
+
+/// Keeps the settings with the app's own. False when they are the ones already in use.
+fn use_options(shell: &mut Shell, options: CompareOptions) -> bool {
+    if shell.app.compare == options {
+        return false;
+    }
+    shell.app.compare = options;
     if let Err(e) = shell.app.save() {
         shell.message = Some((format!("{} {e}", tr("The settings couldn't be saved:")), true));
     }
+    true
+}
+
+/// Keeps the comparison just made in the library its two crawls are in, to be opened again.
+fn keep(shell: &mut Shell, kept: &[Option<(PathBuf, String)>; 2]) {
+    let [Some((dir, current)), Some((there, previous))] = kept else { return };
+    let Some(c) = shell.compare.found.as_ref().filter(|_| dir == there) else { return };
+    let compared = Compared { current: current.clone(), previous: previous.clone(), options: c.comparison.options.clone() };
+    if let Err(e) = library::keep_comparison(dir, compared) {
+        shell.message = Some((e, true));
+    }
+    crate::crawls::changed();
 }
 
 /// Why a filter of the Change Detection tab lists nothing, when it isn't because nothing changed.
@@ -620,6 +652,32 @@ pub(crate) mod tests {
         leave(&mut shell);
         assert_eq!(shell.session.config().max_urls, 77);
         assert!(load(&Pick::from_file(a.clone()), &Pick::from_file(a), CompareOptions::default()).is_err(), "a crawl isn't compared with itself");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_comparison_of_two_library_crawls_is_kept_with_its_settings() {
+        let (mut shell, dir) = crate::compare_lower::tests::compared("kept");
+        let library = dir.join("library");
+        keep(&mut shell, &[None, None]);
+        assert!(library::everything(&library).is_empty(), "two files aren't in the library");
+        let two = ["new", "old"].map(|id| {
+            let mut s = Session::default();
+            s.open_crawl(&library::file(&dir, id)).expect("open");
+            s.save_to_library(&library, id, false).expect("save");
+            Some((library.clone(), id.to_string()))
+        });
+        keep(&mut shell, &two);
+        keep(&mut shell, &two);
+        let kept: Vec<Compared> = library::everything(&library).into_iter().filter_map(|(_, e)| e.compared).collect();
+        let options = shell.compare.comparison().expect("compared").options.clone();
+        assert_eq!(kept, [Compared { current: "new".into(), previous: "old".into(), options }]);
+        assert!(shell.message.as_ref().is_none_or(|m| !m.1), "{:?}", shell.message);
+
+        // It can't be opened without its crawls, and what is shown stays.
+        let gone = Compared { current: "gone".into(), ..kept[0].clone() };
+        open_kept(&mut shell, gone, &egui::Context::default());
+        assert!(shell.message.as_ref().is_some_and(|m| m.1) && shell.compare.comparison().is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

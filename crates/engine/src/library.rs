@@ -1,6 +1,7 @@
 //! The crawl library: crawls kept in a folder (one saved-crawl file each) with an index of their
 //! names, start URLs and dates, so File › Crawls can list them without opening every file.
-//! A crawl can be in a project, which has a name and can be locked.
+//! A crawl can be in a project, which has a name and can be locked. A comparison of two of its crawls
+//! is kept too: which two they are, and what was looked for.
 //! Crawls older than the retention period are deleted unless they or their project are locked.
 
 use std::collections::BTreeMap;
@@ -8,6 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use crawlcraft_core::changes::CompareOptions;
 use serde::{Deserialize, Serialize};
 
 use crate::headless;
@@ -18,6 +20,8 @@ use crate::session::{CrawlMode, Session, SpiderState, replace_file};
 const INDEX: &str = "library.json";
 /// The projects, in a file of their own: an older CrawlCraft reads the index without them.
 const PROJECTS: &str = "projects.json";
+/// The comparisons, in a file of their own for the same reason.
+const COMPARISONS: &str = "comparisons.json";
 /// Locked while the index is changed.
 const LOCK: &str = "library.lock";
 /// How dates are written in the index (local time).
@@ -115,6 +119,18 @@ pub struct Entry {
     /// Crawled without a window.
     #[serde(default)]
     pub headless: bool,
+    /// What is compared, when this is a comparison and no crawl.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compared: Option<Compared>,
+}
+
+/// Two crawls of the library, by their ids, and how they are compared.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Compared {
+    pub current: String,
+    pub previous: String,
+    #[serde(default)]
+    pub options: CompareOptions,
 }
 
 /// A folder for crawls in the library.
@@ -154,12 +170,20 @@ fn read_index(dir: &Path) -> Result<Index, String> {
     Ok(index)
 }
 
-/// Changes the index and the projects and writes them back, with no other window or program
+/// The comparisons kept in `dir`.
+fn read_comparisons(dir: &Path) -> Result<Index, String> {
+    let mut index: Index = read(dir, COMPARISONS)?;
+    index.retain(|id, e| valid_id(id) && e.compared.is_some());
+    Ok(index)
+}
+
+/// Changes the index, with the comparisons in it, and the projects and writes them back, with no other window or program
 /// changing them meanwhile. A crawl is never left in a project that isn't there.
 fn change_library<T>(dir: &Path, f: impl FnOnce(&mut Index, &mut Projects) -> Result<T, String>) -> Result<T, String> {
     let locked = std::fs::File::create(dir.join(LOCK)).and_then(|lock| lock.lock().map(|()| lock));
     let _lock = locked.map_err(|e| format!("Couldn't lock the crawl library: {e}"))?;
-    let mut index = read_index(dir)?;
+    let (mut index, comparisons) = (read_index(dir)?, read_comparisons(dir)?);
+    index.extend(comparisons.clone());
     let mut projects: Projects = read(dir, PROJECTS)?;
     let before = projects.clone();
     let out = f(&mut index, &mut projects)?;
@@ -167,7 +191,11 @@ fn change_library<T>(dir: &Path, f: impl FnOnce(&mut Index, &mut Projects) -> Re
     if projects != before {
         write(dir, PROJECTS, &projects)?;
     }
-    write(dir, INDEX, &index)?;
+    let (compared, crawls): (Index, Index) = index.into_iter().partition(|(_, e)| e.compared.is_some());
+    if compared != comparisons {
+        write(dir, COMPARISONS, &compared)?;
+    }
+    write(dir, INDEX, &crawls)?;
     Ok(out)
 }
 
@@ -206,9 +234,46 @@ pub fn list(dir: &Path) -> Vec<(String, Entry)> {
         let entry = index.entry(id).or_insert_with(|| now.clone());
         (entry.status, entry.urls, entry.percent) = (Status::Running, now.urls, now.percent);
     }
-    let mut v: Vec<(String, Entry)> = index.into_iter().collect();
+    newest_first(index)
+}
+
+fn newest_first(entries: impl IntoIterator<Item = (String, Entry)>) -> Vec<(String, Entry)> {
+    let mut v: Vec<(String, Entry)> = entries.into_iter().collect();
     v.sort_by(|a, b| b.1.saved_at.cmp(&a.1.saved_at).then(b.0.cmp(&a.0)));
     v
+}
+
+/// The crawls in the library and the comparisons of them, newest first.
+pub fn everything(dir: &Path) -> Vec<(String, Entry)> {
+    newest_first(list(dir).into_iter().chain(read_comparisons(dir).unwrap_or_default()))
+}
+
+/// Keeps the comparison of two crawls of the library, in their project when they share one, and returns
+/// its id. Compared again, the same two in the same order stay one comparison.
+pub fn keep_comparison(dir: &Path, compared: Compared) -> Result<String, String> {
+    change_index(dir, |index| {
+        let of = |id: &str| index.get(id).filter(|e| e.compared.is_none()).cloned().ok_or_else(|| no_crawl(id));
+        let (current, previous) = (of(&compared.current)?, of(&compared.previous)?);
+        let same = |e: &Entry| e.compared.as_ref().is_some_and(|c| (&c.current, &c.previous) == (&compared.current, &compared.previous));
+        let old = index.iter().find(|(_, e)| same(e)).map(|(id, e)| (id.clone(), e.clone()));
+        let (id, old) = old.map_or_else(|| (new_id(), None), |(id, e)| (id, Some(e)));
+        let project = current.project.clone().filter(|p| previous.project.as_ref() == Some(p));
+        let entry = Entry {
+            saved_at: chrono::Local::now().format(DATE).to_string(),
+            bytes: 0,
+            status: Status::Finished,
+            percent: None,
+            version: Some(env!("CARGO_PKG_VERSION").into()),
+            headless: false,
+            name: old.as_ref().map_or_else(|| current.name.clone(), |o| o.name.clone()),
+            keep: old.as_ref().is_some_and(|o| o.keep),
+            project: old.map_or(project, |o| o.project),
+            compared: Some(compared),
+            ..current
+        };
+        index.insert(id.clone(), entry);
+        Ok(id)
+    })
 }
 
 /// The crawls of `project`, the one saved last first. One being crawled now isn't among them.
@@ -216,9 +281,9 @@ fn saved_in(dir: &Path, project: &str) -> impl Iterator<Item = String> {
     list(dir).into_iter().filter(move |(_, e)| e.project.as_deref() == Some(project) && e.status != Status::Running).map(|(id, _)| id)
 }
 
-/// The file of the crawl of `project` that was saved last, but for crawl `id`.
-pub(crate) fn latest_but(dir: &Path, project: &str, id: &str) -> Option<PathBuf> {
-    saved_in(dir, project).find(|other| other != id).map(|other| file(dir, &other))
+/// The crawl of `project` that was saved last, but for crawl `id`.
+pub(crate) fn latest_but(dir: &Path, project: &str, id: &str) -> Option<String> {
+    saved_in(dir, project).find(|other| other != id)
 }
 
 /// The files of the two crawls of `project` that were saved last. One being crawled now isn't among them.
@@ -265,6 +330,7 @@ impl Entry {
             percent: None,
             version: Some(env!("CARGO_PKG_VERSION").into()),
             headless: true,
+            compared: None,
         }
     }
 
@@ -306,6 +372,7 @@ impl Session {
                 percent,
                 version: Some(env!("CARGO_PKG_VERSION").into()),
                 headless,
+                compared: None,
             };
             index.insert(id.to_string(), entry);
             Ok(())
@@ -501,6 +568,7 @@ pub fn purge(dir: &Path, days: u32, except: Option<&str>, now: chrono::NaiveDate
     let locked = |e: &Entry| e.keep || e.project.as_ref().and_then(|p| projects.get(p)).is_some_and(|p| p.keep);
     let old: Vec<String> = read_index(dir)?
         .into_iter()
+        .chain(read_comparisons(dir)?)
         .filter(|(id, e)| !locked(e) && Some(id.as_str()) != except && !headless::running(dir, id))
         .filter(|(_, e)| chrono::NaiveDateTime::parse_from_str(&e.saved_at, DATE).is_ok_and(|t| t < cutoff))
         .map(|(id, _)| id)
@@ -558,6 +626,7 @@ mod tests {
             percent: None,
             version: None,
             headless: false,
+            compared: None,
         }
     }
 
@@ -694,6 +763,38 @@ mod tests {
         assert_eq!(delete_project(&dir, "Store", Some("a")), Ok(1));
         assert!(file(&dir, "a").is_file() && place("a").is_none(), "the crawl that is open stays, in no project");
         assert!(!file(&dir, &copy).exists() && projects(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_comparison_is_kept_beside_the_crawls_and_not_among_them() {
+        let dir = library_folder();
+        let crawl = |at: &str| Entry { project: Some("Shop".into()), ..entry(at, false) };
+        let crawls = Index::from([("a".to_string(), crawl("2026-01-01 10:00:00")), ("b".to_string(), crawl("2026-02-01 10:00:00"))]);
+        write(&dir, INDEX, &crawls).expect("index");
+        write(&dir, PROJECTS, &Projects::from([("Shop".to_string(), Project::default())])).expect("projects");
+        for id in ["a", "b"] {
+            std::fs::write(file(&dir, id), "").expect("file");
+        }
+        let two = |options: CompareOptions| Compared { current: "b".into(), previous: "a".into(), options };
+        let id = keep_comparison(&dir, two(CompareOptions::default())).expect("kept");
+        rename(&dir, &id, "January to February").expect("rename");
+        let options = CompareOptions { content_change: 30, ..CompareOptions::default() };
+        assert_eq!(keep_comparison(&dir, two(options.clone())), Ok(id.clone()), "the same two crawls");
+        assert!(keep_comparison(&dir, Compared { previous: id.clone(), ..two(CompareOptions::default()) }).is_err(), "only crawls are compared");
+
+        let all = everything(&dir);
+        assert_eq!((all.len(), all[0].0.as_str()), (3, id.as_str()), "newest first");
+        let kept = &all[0].1;
+        assert_eq!((kept.name.as_str(), kept.project.as_deref()), ("January to February", Some("Shop")));
+        assert_eq!(kept.compared.as_ref().map(|c| &c.options), Some(&options));
+        // Nothing that asks for crawls, an older CrawlCraft included, finds it.
+        assert_eq!(list(&dir).len(), 2);
+        assert!(!std::fs::read_to_string(dir.join(INDEX)).expect("index").contains("compared"));
+        assert_eq!(latest_two(&dir, "Shop").map(|two| two[0].clone()), Ok(file(&dir, "b")));
+
+        delete(&dir, &id).expect("delete");
+        assert_eq!(everything(&dir), list(&dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

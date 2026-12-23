@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::changes::{Check, CompareOptions};
 
+use crate::library::Compared;
+
 use crate::Command;
 use crate::crawl_comparison::{Comparison, Side};
 use crate::headless::{self, Going, Note, Pause};
@@ -598,7 +600,7 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
         match s.multi_export_run(&task.exports) {
             Ok(run) => {
                 let last = crate::library::latest_but(&library, task.project.trim(), &id).filter(|_| task.compare);
-                if let Some(Err(why)) = last.map(|last| compare(&mut s, &last, &run)) {
+                if let Some(Err(why)) = last.map(|last| compare(&mut s, &library, [id.clone(), last], &run)) {
                     left.push(format!("Comparison: {why}"));
                 }
                 left.extend(run.failed.iter().map(|(name, why)| format!("{name}: {why}")));
@@ -623,13 +625,14 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
     Ok(Done { left, paused })
 }
 
-/// Compares the crawl in `s` with the one saved in `last`, and writes the tables next to the exports
-/// of `run`. Changes are looked for in all there is to compare.
-fn compare(s: &mut Session, last: &Path, run: &crate::multi::Run) -> Result<(), String> {
+/// Compares the crawl in `s` with an earlier one of the library, writes the tables next to the exports
+/// of `run` and keeps the comparison. Changes are looked for in all there is to compare.
+fn compare(s: &mut Session, library: &Path, [current, previous]: [String; 2], run: &crate::multi::Run) -> Result<(), String> {
     let mut before = Session::default();
-    before.open_crawl(last)?;
+    before.open_crawl(&crate::library::file(library, &previous))?;
     let options = CompareOptions { checks: Check::ALL.into(), ..CompareOptions::default() };
-    Comparison::new(Side::of(s), Side::of(&mut before), options)?.write(&run.folder, run.format).map(drop)
+    Comparison::new(Side::of(s), Side::of(&mut before), options.clone())?.write(&run.folder, run.format)?;
+    crate::library::keep_comparison(library, Compared { current, previous, options }).map(drop)
 }
 
 /// The local time now, as the history writes it.

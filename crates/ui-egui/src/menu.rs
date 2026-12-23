@@ -790,7 +790,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::McpStop => crate::mcp_server::stop(shell),
         A::LibraryRecent(i) => {
             if let Some(id) = crate::crawls::recent_id(i) {
-                crate::crawls::open(shell, id);
+                crate::crawls::open(shell, id, ctx);
             }
         }
         A::Close => _ = crate::crawls::close(shell),

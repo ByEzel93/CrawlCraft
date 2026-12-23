@@ -59,7 +59,7 @@ pub enum Ask {
 #[derive(Clone, Default)]
 pub struct Listing {
     pub dir: PathBuf,
-    /// The crawls (id and entry), newest first.
+    /// The crawls and the comparisons of them (id and entry), newest first.
     pub crawls: Vec<(String, Entry)>,
     pub projects: Projects,
     /// The bytes free on its disk.
@@ -92,7 +92,7 @@ pub fn listed() -> Listing {
     if let Some(l) = g.as_ref().filter(|l| l.dir == dir) {
         return l.clone();
     }
-    let l = Listing { crawls: library::list(&dir), projects: library::projects(&dir), free: library::free_space(&dir), dir };
+    let l = Listing { crawls: library::everything(&dir), projects: library::projects(&dir), free: library::free_space(&dir), dir };
     g.insert(l).clone()
 }
 
@@ -117,7 +117,7 @@ pub fn recent_id(i: usize) -> Option<String> {
 
 /// The library crawls that can be opened, newest first.
 fn recent_crawls() -> impl Iterator<Item = (String, Entry)> {
-    listed().crawls.into_iter().filter(|(_, e)| e.status != Status::Running)
+    listed().crawls.into_iter().filter(|(_, e)| e.status != Status::Running && e.compared.is_none())
 }
 
 fn data_generation(shell: &Shell) -> u64 {
@@ -286,8 +286,11 @@ pub fn may_open(shell: &Shell) -> bool {
     }
 }
 
-/// Opens library crawl `id` in the window, once the one shown is saved.
-pub fn open(shell: &mut Shell, id: String) {
+/// Opens library crawl `id` in the window, once the one shown is saved, or compares the two of a comparison again.
+pub fn open(shell: &mut Shell, id: String, ctx: &Context) {
+    if let Some(compared) = listed().crawls.into_iter().find(|(i, _)| *i == id).and_then(|(_, e)| e.compared) {
+        return crate::compare::open_kept(shell, compared, ctx);
+    }
     if save_if_changed(shell) {
         run(shell, |dir| Command::LibraryOpen { dir, id });
     }
@@ -420,7 +423,7 @@ pub fn look_again(shell: &mut Shell, ctx: &Context) {
     if shell.library.looked.is_none_or(|at| at.elapsed() >= LOOK_AGAIN) {
         shell.library.looked = Some(Instant::now());
         let was = listed();
-        if library::list(&was.dir) != was.crawls {
+        if library::everything(&was.dir) != was.crawls {
             changed();
         }
     }
@@ -561,7 +564,7 @@ mod tests {
         shell.app.storage = StorageChoice::Library;
         // A folder can't be made inside a file.
         shell.app.library_dir = file.join("library").display().to_string();
-        let ways: [fn(&mut Shell); 3] = [|s| _ = close(s), |s| open(s, "another".into()), |s| _ = crate::compare::enter(s)];
+        let ways: [fn(&mut Shell); 3] = [|s| _ = close(s), |s| open(s, "another".into(), &Context::default()), |s| _ = crate::compare::enter(s)];
         for way in ways {
             shell.message = None;
             way(&mut shell);

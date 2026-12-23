@@ -378,7 +378,7 @@ fn main() -> eframe::Result<()> {
                 crawlcraft_ui_egui::compare::open(&mut shell, current.clone(), previous.clone(), compare_page, &cc.egui_ctx);
             }
             if let Some(id) = library_crawl {
-                crawlcraft_ui_egui::crawls::open(&mut shell, id);
+                crawlcraft_ui_egui::crawls::open(&mut shell, id, &cc.egui_ctx);
             }
             if let Some(t) = &task {
                 crawlcraft_ui_egui::scheduling::start(&mut shell, t);

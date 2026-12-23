@@ -53,7 +53,11 @@ prompt #7a7a7a, settings glyph at the right).
 ## Table
 
 Header 19 pt, 13 pt regular text, 1 pt #c8c8c8 column lines. A 29 pt row-number column comes first; a 15 pt
-column with a "+" (column chooser) ends the header.
+column with a "+" (column chooser) ends the header. The sorted column has an arrow; under the pointer the others show
+a fainter one, except in tables that keep an order of their own (ours).
+
+Segments are tags in their own colours: 16 pt high, small text in black or white, whichever reads better. The first is
+cut to fit, and "+2" counts those without room (ours).
 
 ## Right pane
 

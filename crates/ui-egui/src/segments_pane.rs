@@ -60,6 +60,12 @@ pub fn pick_colour(a: &Analysis, pick: Pick) -> Option<Color32> {
     a.segments.get(usize::from(i)).map(|s| crate::segments_window::colour(s.colour))
 }
 
+/// The segments a URL is in, as the tags of a table cell.
+pub fn tags(a: &Analysis, url: &str) -> Vec<(String, Color32)> {
+    let of = a.segments_of(url).iter().filter_map(|&i| a.segments.get(usize::from(i)));
+    of.map(|s| (s.name.clone(), crate::segments_window::colour(s.colour))).collect()
+}
+
 /// The strip of controls at the top of a side tab, or of a part of one.
 pub fn bar(ui: &mut Ui) -> Ui {
     let bar = ui.allocate_exact_size(vec2(ui.available_width(), Theme::FILTER_BAR_HEIGHT), Sense::hover()).0;

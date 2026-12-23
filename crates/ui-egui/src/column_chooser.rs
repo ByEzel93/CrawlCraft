@@ -328,7 +328,7 @@ impl Side {
                     ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Theme::c().border), StrokeKind::Inside);
                     // One column as wide as the list, and no order but the columns' own.
                     self.table.widths = vec![(rect.width() - 18.0).max(30.0)];
-                    self.table.sort = None;
+                    self.table.unsorted = true;
                     let rows = &self.rows;
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(1.0)));
                     DataTable {

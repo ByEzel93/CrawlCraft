@@ -623,8 +623,8 @@ pub struct TableEvents {
     /// Command+A in the focused table.
     pub select_all: bool,
     pub sort_column: Option<usize>,
-    /// A heading dragged to another place: the column, and the one it was dropped before (the
-    /// number of columns for the end).
+    /// A heading dragged to another place, or sent to an end with its menu: the column, and the one
+    /// it goes before (the number of columns for the end).
     pub moved_column: Option<(usize, usize)>,
     /// The header's "+", to open the column menu under.
     pub chooser: Option<egui::Response>,
@@ -653,6 +653,10 @@ pub struct TableState {
     pub drags: bool,
     /// The row being dragged.
     pub dragged: Option<usize>,
+    /// The rows have an order of their own: a click on a heading doesn't sort them.
+    pub unsorted: bool,
+    /// How many of the first columns can't be moved, nor others put before them.
+    pub fixed: usize,
     /// The headings the widths and the sort are for ([`TableState::follow`]).
     pub headings: Vec<String>,
 }
@@ -1019,6 +1023,31 @@ fn cell_text(painter: &egui::Painter, inner: Rect, text: String, numeric: bool, 
     }
 }
 
+/// Draws names as tags in their own colours, side by side in a cell's inner rectangle. The first is
+/// cut to fit; those there is no room for are counted ("+2"), all of them in a very narrow cell.
+fn cell_tags(painter: &egui::Painter, inner: Rect, tags: &[(String, Color32)]) {
+    let p = painter.with_clip_rect(inner);
+    let font = Theme::font(Theme::FONT_SMALL);
+    let (pad, gap) = (6.0, 4.0);
+    let mut x = inner.left();
+    for (i, (name, colour)) in tags.iter().enumerate() {
+        let left = tags.len() - i - 1;
+        let room = inner.right() - x - if left > 0 { 24.0 } else { 0.0 } - 2.0 * pad;
+        let text = one_line(name);
+        let whole = p.layout_no_wrap(text.clone(), font.clone(), *colour).size().x;
+        if whole > room && left + i > 0 && (i > 0 || room < 12.0) {
+            p.text(pos2(x, inner.center().y), Align2::LEFT_CENTER, format!("+{}", left + 1), font, Theme::c().text_muted);
+            return;
+        }
+        let text = elide_in(&p, text, room.max(0.0), &font);
+        let galley = p.layout_no_wrap(text, font.clone(), Theme::text_on(*colour));
+        let tag = Rect::from_min_size(pos2(x, inner.center().y - 8.0), vec2(galley.size().x + 2.0 * pad, 16.0));
+        p.rect_filled(tag, Theme::radius(), *colour);
+        p.galley(pos2(tag.left() + pad, tag.center().y - galley.size().y / 2.0), galley, *colour);
+        x = tag.right() + gap;
+    }
+}
+
 impl DataTable<'_> {
     /// Draws a cell's tree place and mark, if it has them, and returns where its text goes.
     fn cell_signs(&self, painter: &egui::Painter, mut inner: Rect, row: usize, col: usize, color: Color32) -> Rect {
@@ -1037,18 +1066,30 @@ impl DataTable<'_> {
         inner
     }
 
-    /// Lets a heading be clicked, to sort, and dragged. While it is dragged, returns where the
-    /// pointer is and the column it would go before. It is no tab stop: the window behind the "+"
-    /// moves columns with the keyboard.
-    fn heading(&self, ui: &Ui, r: Rect, col: usize, table: &Response, widths: &[f32], ev: &mut TableEvents) -> Option<(f32, usize)> {
-        let h = ui.interact(r, ui.scope_id().with(self.id).with("heading").with(col), Sense::CLICK | Sense::DRAG);
+    /// Lets a heading be clicked, to sort, dragged, and sent to an end with its context menu. While
+    /// it is dragged, returns where the pointer is and the column it would go before. It is no tab
+    /// stop: the window behind the "+" moves columns with the keyboard.
+    fn heading(&self, ui: &Ui, r: Rect, col: usize, table: &Response, state: &TableState, ev: &mut TableEvents) -> Option<(f32, usize)> {
+        let (widths, fixed) = (state.widths.as_slice(), state.fixed);
+        let movable = col >= fixed;
+        let h = ui.interact(r, ui.scope_id().with(self.id).with("heading").with(col), if movable { Sense::CLICK | Sense::DRAG } else { Sense::CLICK });
         if h.clicked() {
             ev.sort_column = Some(col);
             table.request_focus();
         }
+        if movable {
+            h.context_menu(|ui| {
+                for (name, to, there) in [("Move to Start", fixed, col == fixed), ("Move to End", widths.len(), col + 1 == widths.len())] {
+                    if ui.add_enabled(!there, egui::Button::new(crate::i18n::tr(name))).clicked() {
+                        ev.moved_column = Some((col, to));
+                        ui.close();
+                    }
+                }
+            });
+        }
         let at = h.interact_pointer_pos().filter(|_| h.dragged() || h.drag_stopped())?.x;
         let first = r.left() - widths.iter().take(col).sum::<f32>();
-        let to = drop_place(widths, at - first);
+        let to = drop_place(widths, at - first).max(fixed);
         if h.drag_stopped() {
             ev.moved_column = (to != col && to != col + 1).then_some((col, to));
             return None;
@@ -1063,7 +1104,7 @@ impl DataTable<'_> {
         let w = widths.get(col).copied().unwrap_or(0.0);
         let ghost = Rect::from_min_size(pos2(at - w / 2.0, edge.top()), vec2(w, Theme::HEADER_HEIGHT));
         ui.painter().rect_filled(ghost, 0.0, Theme::selection());
-        header_cell(ui.painter(), ghost, self.headers.get(col).map_or("", String::as_str), false, true);
+        header_cell(ui.painter(), ghost, self.headers.get(col).map_or("", String::as_str), false, true, false);
         let x = edge.left() + widths.iter().take(to).sum::<f32>();
         ui.painter().line_segment([pos2(x, edge.top()), pos2(x, edge.bottom())], Stroke::new(2.0, Theme::accent()));
     }
@@ -1133,12 +1174,17 @@ impl DataTable<'_> {
             let hr = Rect::from_min_size(pos2(x, start.y), vec2(*w, hh));
             let label = self.headers.get(c).map(String::as_str).unwrap_or("");
             let numeric = self.numeric.get(c).copied().unwrap_or(false);
-            header_cell(painter, hr, label, numeric, state.sort.is_some_and(|(sc, _)| sc == c));
-            if let Some((_, up)) = state.sort.filter(|(sorted, _)| *sorted == c) {
-                sort_arrow(&painter.with_clip_rect(hr), hr, numeric, up);
+            let sorted = state.sort.filter(|(sorted, _)| *sorted == c);
+            // Under the pointer, a fainter arrow shows that a click sorts by the column, and which way.
+            let hint = !state.unsorted && ui.rect_contains_pointer(hr) && ui.ctx().dragged_id().is_none();
+            header_cell(painter, hr, label, numeric, sorted.is_some(), sorted.is_some() || hint);
+            if let Some((_, up)) = sorted {
+                sort_arrow(&painter.with_clip_rect(hr), hr, numeric, up, Theme::c().text_muted);
+            } else if hint {
+                sort_arrow(&painter.with_clip_rect(hr), hr, numeric, true, Theme::c().text_disabled);
             }
             if self.chooser {
-                let dragged_to = self.heading(ui, hr, c, resp, widths, ev);
+                let dragged_to = self.heading(ui, hr, c, resp, state, ev);
                 dragged = dragged.or(dragged_to.map(|(at, to)| (c, at, to)));
             }
             // Resize handle.
@@ -1158,6 +1204,18 @@ impl DataTable<'_> {
     }
 
     pub fn show(self, ui: &mut Ui, state: &mut TableState, cell: impl Fn(usize, usize) -> String) -> TableEvents {
+        self.show_tagged(ui, state, cell, |_, _| Vec::new())
+    }
+
+    /// [`DataTable::show`], with cells whose text is drawn as coloured tags (row, column): their
+    /// names and colours, or none for a cell of plain text.
+    pub fn show_tagged(
+        self,
+        ui: &mut Ui,
+        state: &mut TableState,
+        cell: impl Fn(usize, usize) -> String,
+        tags: impl Fn(usize, usize) -> Vec<(String, Color32)>,
+    ) -> TableEvents {
         let mut ev = TableEvents::default();
         let widths = state.widths.clone();
         let lead = if self.row_numbers { Theme::ROW_NUMBER_WIDTH } else { 0.0 };
@@ -1231,9 +1289,13 @@ impl DataTable<'_> {
                     }
                     for (c, w) in widths.iter().enumerate() {
                         let cell_rect = Rect::from_min_size(pos2(x, y), vec2(*w, rh));
-                        let text = one_line(&cell(row, c));
                         let inner = self.cell_signs(&painter, cell_rect.shrink2(vec2(Theme::CELL_PAD, 0.0)), row, c, color);
-                        cell_text(&painter, inner, text, self.numeric.get(c).copied().unwrap_or(false), color);
+                        let names = tags(row, c);
+                        if names.is_empty() {
+                            cell_text(&painter, inner, one_line(&cell(row, c)), self.numeric.get(c).copied().unwrap_or(false), color);
+                        } else {
+                            cell_tags(&painter, inner, &names);
+                        }
                         x += w;
                     }
                 }
@@ -1326,7 +1388,7 @@ impl DataTable<'_> {
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Table, true, self.name));
                 ev.response = Some(resp);
             });
-        if let Some(c) = ev.sort_column {
+        if let Some(c) = ev.sort_column.filter(|_| !state.unsorted) {
             state.sort = match state.sort {
                 Some((sc, asc)) if sc == c => Some((c, !asc)),
                 _ => Some((c, true)),
@@ -1362,13 +1424,13 @@ fn drag_row(
     if resp.drag_stopped() { to.map(|to| (from, to)) } else { None }
 }
 
-/// The arrow in the heading of the sorted column, on the side its text leaves free.
-fn sort_arrow(p: &egui::Painter, r: Rect, numeric: bool, up: bool) {
+/// The arrow in the heading of the sorted column, or of the one under the pointer, on the side its text leaves free.
+fn sort_arrow(p: &egui::Painter, r: Rect, numeric: bool, up: bool, colour: Color32) {
     let tip = if numeric { pos2(r.left() + 8.0, r.center().y) } else { pos2(r.right() - 10.0, r.center().y) };
     if up {
-        triangle_up(p, tip, 3.5, Theme::c().text_muted);
+        triangle_up(p, tip, 3.5, colour);
     } else {
-        triangle_down(p, tip, 3.5, Theme::c().text_muted);
+        triangle_down(p, tip, 3.5, colour);
     }
 }
 
@@ -1782,14 +1844,15 @@ pub fn header_background(p: &egui::Painter, rect: Rect) {
 }
 
 /// One header cell: its name in small, bold, muted type (in the text colour when the table is
-/// sorted by it), aligned like the column's values, and a short faint divider on its right.
-pub fn header_cell(p: &egui::Painter, rect: Rect, label: &str, numeric: bool, sorted: bool) {
+/// sorted by it), aligned like the column's values, with room for a sort arrow if it has one, and a
+/// short faint divider on its right.
+pub fn header_cell(p: &egui::Painter, rect: Rect, label: &str, numeric: bool, sorted: bool, arrow: bool) {
     let inner = rect.shrink2(vec2(Theme::CELL_PAD - 3.0, 0.0));
     let color = if sorted { Theme::c().text } else { Theme::c().text_muted };
     let font = Theme::bold(Theme::FONT_SMALL);
     let clip = p.with_clip_rect(inner);
-    // Leave room for the sort arrow, when there is one, on the side away from the text.
-    let room = inner.width() - if sorted { 14.0 } else { 0.0 };
+    // The arrow is on the side away from the text.
+    let room = inner.width() - if arrow { 14.0 } else { 0.0 };
     let label = elide(&clip, label.to_string(), room.max(0.0));
     if numeric {
         clip.text(pos2(inner.right(), inner.center().y), Align2::RIGHT_CENTER, label, font, color);
@@ -1889,6 +1952,45 @@ mod tests {
         let plus = played(vec![vec![], vec![to(575.0)], vec![button(575.0, true)], vec![button(575.0, false)]]);
         assert!(plus.iter().any(|e| e.chooser.as_ref().is_some_and(egui::Response::clicked)));
         assert!(plus.iter().all(|e| e.sort_column.is_none()));
+    }
+
+    #[test]
+    fn a_headings_menu_sends_its_column_to_an_end() {
+        use egui::{Event, PointerButton, pos2};
+        let button =
+            |x: f32, y: f32, button: PointerButton, pressed: bool| Event::PointerButton { pos: pos2(x, y), button, pressed, modifiers: Default::default() };
+        // Opens the menu of the column at `x`, then clicks in it at `y`.
+        let pick = |x: f32, y: f32| {
+            let (second, first) = (PointerButton::Secondary, PointerButton::Primary);
+            let at = Event::PointerMoved(pos2(x + 20.0, y));
+            let open = vec![vec![], vec![Event::PointerMoved(pos2(x, 10.0))], vec![button(x, 10.0, second, true)], vec![button(x, 10.0, second, false)]];
+            let click = vec![vec![], vec![at], vec![button(x + 20.0, y, first, true)], vec![button(x + 20.0, y, first, false)], vec![]];
+            let events = played(open.into_iter().chain(click).collect());
+            assert!(events.iter().all(|e| e.sort_column.is_none()), "the menu doesn't sort");
+            events.iter().find_map(|e| e.moved_column)
+        };
+        let moves = |x: f32| -> std::collections::BTreeSet<(usize, usize)> { (14..100).step_by(6).filter_map(|y| pick(x, y as f32)).collect() };
+        assert_eq!(moves(150.0), [(1, 0), (1, 3)].into());
+        assert_eq!(moves(50.0), [(0, 3)].into(), "the first one is at the start");
+        assert_eq!(moves(250.0), [(2, 0)].into(), "the last one is at the end");
+    }
+
+    #[test]
+    fn tags_without_room_are_counted() {
+        let tags = ["News", "Shop", "Guides"].map(|n| (n.to_string(), egui::Color32::BLUE));
+        let drawn = |width: f32, n: usize| -> Vec<String> {
+            let ctx = egui::Context::default();
+            ctx.run_ui(egui::RawInput::default(), |ui| crate::theme::Theme::apply(ui.ctx())).textures_delta.clear();
+            let cell = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(width, 20.0));
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| super::cell_tags(ui.painter(), cell, &tags[..n]));
+            out.textures_delta.clear();
+            let texts = out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t) } else { None });
+            texts.filter(|t| t.pos.x < cell.right()).map(|t| t.galley.text().to_string()).collect()
+        };
+        assert_eq!(drawn(400.0, 3), ["News", "Shop", "Guides"]);
+        assert_eq!(drawn(90.0, 3), ["News", "+2"]);
+        assert_eq!(drawn(10.0, 3), ["+3"]);
+        assert_eq!(drawn(10.0, 1).len(), 1);
     }
 
     #[test]

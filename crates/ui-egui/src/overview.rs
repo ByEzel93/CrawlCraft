@@ -261,8 +261,8 @@ fn tree(shell: &mut Shell, ui: &mut Ui, rows: &[TreeRow], collapsed: &HashSet<St
     let url_r = pct_r - col_w;
     let label_r = url_r - col_w;
     header_background(ui.painter(), header);
-    header_cell(ui.painter(), Rect::from_x_y_ranges(label_r..=url_r, header.y_range()), &tr("URLs"), true, false);
-    header_cell(ui.painter(), Rect::from_x_y_ranges(url_r..=pct_r, header.y_range()), &tr("% of Total"), true, false);
+    header_cell(ui.painter(), Rect::from_x_y_ranges(label_r..=url_r, header.y_range()), &tr("URLs"), true, false, false);
+    header_cell(ui.painter(), Rect::from_x_y_ranges(url_r..=pct_r, header.y_range()), &tr("% of Total"), true, false, false);
     let body = Rect::from_min_max(pos2(rect.left(), header.bottom()), rect.max);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
     child.spacing_mut().item_spacing = vec2(0.0, 0.0);

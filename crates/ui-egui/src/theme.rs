@@ -262,6 +262,24 @@ impl Theme {
         egui::ecolor::Hsva::from(Self::DEFAULT_ACCENT).h * 360.0
     }
 
+    /// WCAG contrast ratio of two colours.
+    pub fn contrast(a: Color32, b: Color32) -> f32 {
+        let lum = |c: Color32| {
+            let ch = |v: u8| {
+                let s = v as f32 / 255.0;
+                if s <= 0.039_28 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+        };
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// Black or white, whichever reads better on a colour someone chose.
+    pub fn text_on(fill: Color32) -> Color32 {
+        if Theme::contrast(Color32::BLACK, fill) >= Theme::contrast(Color32::WHITE, fill) { Color32::BLACK } else { Color32::WHITE }
+    }
+
     pub fn radius() -> CornerRadius {
         CornerRadius::same(Self::RADIUS)
     }
@@ -557,17 +575,17 @@ impl Palette {
 mod tests {
     use super::*;
 
-    /// WCAG contrast ratio of two colours.
     fn contrast(a: Color32, b: Color32) -> f32 {
-        let lum = |c: Color32| {
-            let ch = |v: u8| {
-                let s = v as f32 / 255.0;
-                if s <= 0.039_28 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
-            };
-            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
-        };
-        let (x, y) = (lum(a), lum(b));
-        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+        Theme::contrast(a, b)
+    }
+
+    #[test]
+    fn a_tags_text_reads_on_any_colour() {
+        for step in 0..=255u8 {
+            for c in [Color32::from_gray(step), Color32::from_rgb(step, 0, 255 - step), Color32::from_rgb(0, step, 255 - step)] {
+                assert!(contrast(Theme::text_on(c), c) >= 4.5, "{c:?}");
+            }
+        }
     }
 
     #[test]

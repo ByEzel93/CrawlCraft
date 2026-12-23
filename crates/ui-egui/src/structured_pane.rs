@@ -196,6 +196,8 @@ fn tree(ui: &mut Ui, lines: &[Line], shown: &[usize], s: (&mut HashSet<usize>, &
         let own = if l.error.is_some() { Some(Severity::Error) } else { l.problems.first().map(Problem::severity) };
         own.map(|s| if s == Severity::Error { CellMark::Issue } else { CellMark::Warning }).or_else(|| l.under.map(|_| CellMark::Inside))
     };
+    // The properties stay in the page's order.
+    state.unsorted = true;
     let ev = DataTable {
         id: "structured_tree",
         name: &tr("Structured Data Details"),
@@ -211,8 +213,6 @@ fn tree(ui: &mut Ui, lines: &[Line], shown: &[usize], s: (&mut HashSet<usize>, &
         marks: Some(&mark),
     }
     .show(ui, state, |row, col| line(row).map(|l| if col == 0 { l.name.clone() } else { l.value.clone() }).unwrap_or_default());
-    // The properties stay in the page's order.
-    state.sort = None;
     if let Some(&i) = ev.toggled_row.and_then(|r| shown.get(r))
         && !closed.remove(&i)
     {

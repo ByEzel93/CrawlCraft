@@ -318,7 +318,6 @@ About	Hakkında
 About CrawlCraft	CrawlCraft Hakkında
 Quit CrawlCraft	CrawlCraft'tan Çık
 Language	Dil
-A website crawler and on-page audit tool, written in Rust.	Rust ile yazılmış bir web sitesi tarayıcısı ve sayfa içi denetim aracı.
 Version	Sürüm
 # --- Crawl settings window ---
 Spider Configuration	Spider Ayarları
@@ -4334,3 +4333,11 @@ Each internal HTML page and PDF is asked about as it's crawled. It takes an Ahre
 No matches	Eşleşme yok
 Choose a file	Bir dosya seçin
 Program	Program
+Crawls your website the way a search engine does and shows you what to fix. Free and open source.	Web sitenizi bir arama motoru gibi tarar ve neyi düzeltmeniz gerektiğini gösterir. Ücretsiz ve açık kaynaklı.
+What's New	Yenilikler
+Release Notes	Sürüm Notları
+Source Code	Kaynak Kodu
+MIT or Apache 2.0	MIT veya Apache 2.0
+Fonts and Data	Yazı Tipleri ve Veriler
+Sources and Licences	Kaynaklar ve Lisanslar
+© 2026 The CrawlCraft contributors	© 2026 CrawlCraft katkıcıları

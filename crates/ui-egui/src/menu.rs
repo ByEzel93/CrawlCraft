@@ -838,16 +838,6 @@ fn shortcut_text(key: &str) -> String {
     text.replace("Semicolon", ";").replace("Comma", ",")
 }
 
-pub fn about(shell: &mut Shell, ctx: &egui::Context) {
-    let mut open = shell.show_about;
-    crate::widgets::dialog(tr("About CrawlCraft"), ctx).open(&mut open).resizable(false).show(ctx, |ui| {
-        ui.label(egui::RichText::new("CrawlCraft").font(Theme::bold(18.0)));
-        ui.label(format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION")));
-        ui.label(tr("A website crawler and on-page audit tool, written in Rust."));
-    });
-    shell.show_about = open;
-}
-
 /// Starts the app again, as another window, with these arguments.
 pub fn new_window(shell: &mut Shell, args: &[&str]) {
     if let Err(e) = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).args(args).spawn()) {

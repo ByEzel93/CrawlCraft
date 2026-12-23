@@ -2,6 +2,7 @@
 //! draws one part of the window and asks for changes through [`Shell::run`], which dispatches
 //! engine commands.
 
+mod about_window;
 pub mod accessibility_pane;
 pub mod ahrefs;
 pub mod ai_panes;
@@ -873,7 +874,7 @@ impl Shell {
         column_chooser::show(self, ui.ctx());
         table_search::show(self, ui.ctx());
         update_window::show(self, ui.ctx());
-        menu::about(self, ui.ctx());
+        about_window::show(self, ui.ctx());
         debug_window::show(self, ui.ctx());
         usage::show(self, ui.ctx());
         mcp_server::tick(self, ui.ctx());

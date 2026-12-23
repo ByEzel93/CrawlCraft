@@ -25,7 +25,7 @@ fn mark(ui: &mut Ui, rect: Rect) {
 }
 
 /// The app icon as a texture, decoded once and kept in the context.
-fn app_icon(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+pub(crate) fn app_icon(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     let key = egui::Id::unique("crawlcraft_app_icon");
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
         return Some(t);

@@ -609,7 +609,7 @@ fn compare(a: CompareArgs) -> Result<(), String> {
         eprintln!("{} can't be compared: one of the crawls didn't store it", check.label());
     }
     if !c.options.checks.is_empty() {
-        eprintln!("Looked for changes on {} pages, found {}", c.looked_at, c.changed.len());
+        eprintln!("Looked for changes on {} pages, found {}", c.changes.pairs.len(), c.changes.pairs.iter().map(|p| p.changed.len()).sum::<usize>());
     }
     for path in c.write(&a.output, a.format)? {
         println!("{}", path.display());

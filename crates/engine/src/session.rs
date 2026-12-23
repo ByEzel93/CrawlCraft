@@ -11,6 +11,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crawlcraft_core::analytics::PageNumbers;
+use crawlcraft_core::changes::ShownChanges;
 use crawlcraft_core::config::Credential;
 use crawlcraft_core::crawl_analysis::Step;
 use crawlcraft_core::crosspage::SitemapFile;
@@ -541,6 +542,8 @@ pub struct Session {
     counts: (u64, Arc<FilterCounts>),
     /// The segment the tables, counts and exports show.
     pick: Pick,
+    /// What a comparison with another crawl found.
+    changes: Option<ShownChanges>,
 }
 
 /// During a crawl every finished URL changes the data; the cross-page analysis and the filter
@@ -593,6 +596,7 @@ impl Session {
             comparing: Comparing::default(),
             counts: (u64::MAX, Arc::new(FilterCounts::default())),
             pick: Pick::All,
+            changes: None,
         }
     }
 
@@ -686,6 +690,7 @@ impl Session {
             let (generation, mut a) = (input.generation, input.compute());
             (a.semantic, a.semantic_pending) = (semantic, pending);
             a.pick = self.pick;
+            a.changes = self.changes.clone();
             // Keyed by the generation it was worked out from: once the data has moved on, the next
             // call sees the mismatch and works it out again. Only this thread touches the cache.
             self.analysis = (generation, Arc::new(a));
@@ -747,6 +752,15 @@ impl Session {
         self.analysis();
         self.pick = pick;
         Arc::make_mut(&mut self.analysis.1).pick = pick;
+    }
+
+    /// Fills the Change Detection tab with what a comparison found.
+    pub fn show_changes(&mut self, changes: Option<ShownChanges>) {
+        self.analysis();
+        if self.changes.is_some() || changes.is_some() {
+            Arc::make_mut(&mut self.analysis.1).changes.clone_from(&changes);
+            self.changes = changes;
+        }
     }
 
     /// The analysis and counts of the whole crawl, whichever segment is shown.

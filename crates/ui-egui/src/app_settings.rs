@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use crawlcraft_core::changes::CompareOptions;
 use crawlcraft_core::{ProxySettings, SystemSettings};
 use crawlcraft_engine::export_name;
 use crawlcraft_engine::mail::Settings as Email;
@@ -96,6 +97,8 @@ pub struct AppSettings {
     pub retention: RetentionChoice,
     /// Days kept with [`RetentionChoice::Custom`].
     pub retention_days: u32,
+    /// What Mode › Compare looks for, and how it finds a page of one crawl in the other.
+    pub compare: CompareOptions,
 }
 
 /// Where a crawl lives once it stops.
@@ -179,6 +182,7 @@ impl Default for AppSettings {
             library_dir: String::new(),
             retention: RetentionChoice::Never,
             retention_days: 14,
+            compare: CompareOptions::default(),
         }
     }
 }

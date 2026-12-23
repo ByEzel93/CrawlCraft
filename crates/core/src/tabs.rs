@@ -52,6 +52,8 @@ pub enum TabId {
     Validation,
     LinkMetrics,
     Ai,
+    /// What changed on the pages of two crawls. Only a comparison has it, so it isn't one of [`TabId::ALL`].
+    ChangeDetection,
 }
 
 impl TabId {
@@ -88,7 +90,7 @@ impl TabId {
         }
     }
 
-    /// Every tab, in the order of the strip.
+    /// Every tab of a crawl, in the order of the strip.
     pub const ALL: [TabId; 34] = [
         TabId::Dashboard,
         TabId::Internal,
@@ -162,6 +164,7 @@ impl TabId {
             TabId::Validation => "Validation",
             TabId::LinkMetrics => "Link Metrics",
             TabId::Ai => "AI",
+            TabId::ChangeDetection => "Change Detection",
         }
     }
 
@@ -202,6 +205,7 @@ impl TabId {
             TabId::Validation => "validation",
             TabId::LinkMetrics => "link_metrics",
             TabId::Ai => "ai",
+            TabId::ChangeDetection => "change_detection",
         }
     }
 
@@ -519,6 +523,7 @@ impl TabId {
                 F::RdfaUrls,
                 F::RichResultFeatures,
             ],
+            TabId::ChangeDetection => std::iter::once(F::All).chain(crate::changes::Check::ALL.map(F::Changed)).collect(),
             TabId::Sitemaps => vec![
                 F::All,
                 F::InSitemap,
@@ -829,6 +834,8 @@ pub enum FilterId {
     Extractor(u8),
     /// A configured Custom JavaScript extraction, by position among them.
     Snippet(u8),
+    /// The pages that changed in something between two crawls.
+    Changed(crate::changes::Check),
 }
 
 /// Which side of the site a Response Codes filter looks at.
@@ -927,6 +934,7 @@ impl FilterId {
         use FilterId as F;
         match self {
             F::All => "All".into(),
+            F::Changed(check) => check.label().into(),
             F::Html => "HTML".into(),
             F::JavaScript => "JavaScript".into(),
             F::Css => "CSS".into(),
@@ -1252,6 +1260,8 @@ pub struct Analysis {
     pub visits_read: bool,
     /// Search Console did.
     pub searches_read: bool,
+    /// What changed since the crawl this one is compared with, or until the later one.
+    pub changes: Option<crate::changes::ShownChanges>,
     /// What the crawl asked the on-page checks to leave out (see [`AnalysisOptions`]).
     pub options: AnalysisOptions,
 }
@@ -1604,6 +1614,9 @@ fn issue_of_indexable(tab: TabId, filter: FilterId) -> bool {
 
 /// [`matches`] for the whole crawl, whichever segment is shown.
 pub fn holds(tab: TabId, filter: FilterId, r: &PageRecord, a: &Analysis, t: &Thresholds) -> bool {
+    if tab == TabId::ChangeDetection {
+        return a.changes.as_ref().is_some_and(|c| c.lists(filter, &r.address));
+    }
     if !tab.includes(r) {
         return false;
     }

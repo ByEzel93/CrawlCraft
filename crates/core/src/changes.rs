@@ -1,7 +1,8 @@
 //! Change detection: what a page that is in two crawls of a site can have changed in, and how two
 //! pages are judged. Which pages are compared with each other is the engine's part.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -9,7 +10,7 @@ use crate::config::{CrawlConfig, UrlRewrite};
 use crate::extraction::Item;
 use crate::html::{SIGNED_WORDS, shared};
 use crate::page::PageRecord;
-use crate::tabs::Analysis;
+use crate::tabs::{Analysis, FilterId};
 
 /// What a comparison of two crawls looks at, and how it finds a page of one in the other.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -182,6 +183,126 @@ impl Check {
                 _ => self.value(current) != self.value(previous),
             },
         }
+    }
+}
+
+/// Which of the two crawls something is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum When {
+    Current,
+    Previous,
+}
+
+impl When {
+    pub const BOTH: [When; 2] = [When::Current, When::Previous];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            When::Current => "Current",
+            When::Previous => "Previous",
+        }
+    }
+}
+
+/// A crawl as it is compared: analysed with its own settings.
+#[derive(Clone, Debug, Default)]
+pub struct Crawled {
+    pub records: Arc<Vec<PageRecord>>,
+    pub analysis: Arc<Analysis>,
+    pub config: CrawlConfig,
+}
+
+impl Crawled {
+    fn seen(&self, at: usize) -> Option<Seen<'_>> {
+        self.records.get(at).map(|page| Seen { page, analysis: &self.analysis, config: &self.config })
+    }
+}
+
+/// A page both crawls have, by its places in them (the current one first), and what changed on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pair {
+    pub at: [usize; 2],
+    pub changed: Vec<Check>,
+}
+
+/// The pages looked at for changes, and what was found.
+#[derive(Clone, Debug, Default)]
+pub struct Changes {
+    pub pairs: Vec<Pair>,
+    crawls: [Crawled; 2],
+    /// Where the pair of each address is, by its address in the current crawl and in the previous one.
+    places: [HashMap<String, usize>; 2],
+}
+
+impl Changes {
+    /// Looks at the pages at `both` for what `options` names.
+    pub fn look(crawls: [Crawled; 2], both: impl IntoIterator<Item = [usize; 2]>, options: &CompareOptions) -> Changes {
+        let (mut pairs, mut places) = (Vec::new(), [HashMap::new(), HashMap::new()]);
+        for at in both {
+            let [Some(current), Some(previous)] = [crawls[0].seen(at[0]), crawls[1].seen(at[1])] else { continue };
+            for (places, seen) in places.iter_mut().zip([current, previous]) {
+                places.insert(seen.page.address.clone(), pairs.len());
+            }
+            let changed = options.checks.iter().copied().filter(|c| c.changed(current, previous, options.content_change)).collect();
+            pairs.push(Pair { at, changed });
+        }
+        Changes { pairs, crawls, places }
+    }
+
+    /// A page as the current crawl and the previous one saw it.
+    pub fn both(&self, pair: &Pair) -> Option<[Seen<'_>; 2]> {
+        Some([self.crawls[0].seen(pair.at[0])?, self.crawls[1].seen(pair.at[1])?])
+    }
+
+    /// How many pages `filter` of the Change Detection tab lists.
+    pub fn count(&self, filter: FilterId) -> usize {
+        self.pairs.iter().filter(|p| p.under(filter)).count()
+    }
+}
+
+impl Pair {
+    fn under(&self, filter: FilterId) -> bool {
+        match filter {
+            FilterId::All => true,
+            FilterId::Changed(c) => self.changed.contains(&c),
+            _ => false,
+        }
+    }
+}
+
+/// What was found, as the tables of one of the two crawls show it.
+#[derive(Clone, Debug)]
+pub struct ShownChanges {
+    pub changes: Arc<Changes>,
+    /// The crawl whose addresses the tables have.
+    pub when: When,
+}
+
+impl ShownChanges {
+    fn pair(&self, address: &str) -> Option<&Pair> {
+        let place = self.changes.places.get(self.when as usize)?.get(address)?;
+        self.changes.pairs.get(*place)
+    }
+
+    /// Whether `filter` lists the page.
+    pub(crate) fn lists(&self, filter: FilterId, address: &str) -> bool {
+        self.pair(address).is_some_and(|p| p.under(filter))
+    }
+
+    /// The page as the current crawl and the previous one saw it.
+    pub(crate) fn both(&self, address: &str) -> Option<[Seen<'_>; 2]> {
+        self.changes.both(self.pair(address)?)
+    }
+}
+
+/// How much a page changed in something that is a number, and that in percent. The content has only a percentage.
+pub fn change(check: Check, [current, previous]: [Seen<'_>; 2]) -> (Option<i64>, Option<f64>) {
+    if check == Check::Content {
+        return (None, similarity(current.page, previous.page).map(|s| 100.0 - f64::from(s)));
+    }
+    match (check.number(current), check.number(previous)) {
+        (Some(a), Some(b)) => (Some(i64::from(a) - i64::from(b)), Some(percent(a as usize, b as usize))),
+        _ => (None, None),
     }
 }
 

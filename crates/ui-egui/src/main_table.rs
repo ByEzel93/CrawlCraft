@@ -32,7 +32,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     // Overflow: every tab with a tick; unticking one takes it out of the strip.
     let more_resp = overflow_button(ui, rest, true, "more_tabs");
     let config = shell.session.config();
-    let listed: Vec<TabId> = TabId::ALL.into_iter().filter(|t| !shell.app.focus_mode || t.in_use(&config)).collect();
+    let listed: Vec<TabId> = shell.tabs().filter(|t| !shell.app.focus_mode || t.in_use(&config)).collect();
     let items: Vec<(String, bool)> = listed.iter().map(|t| (tr(t.title()), !shell.hidden_tabs.contains(t))).collect();
     if let Some(t) = check_menu(&more_resp, &items).and_then(|i| listed.get(i).copied()) {
         // The last ticked tab stays: the strip is never empty.
@@ -75,6 +75,9 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
 
 /// What `filter` still needs before it can list anything.
 pub(crate) fn waiting(shell: &mut Shell, tab: TabId, filter: FilterId) -> Option<String> {
+    if tab == TabId::ChangeDetection {
+        return crate::compare::why_empty(shell, filter);
+    }
     let a = shell.analysis();
     let checks = &a.options.embeddings;
     let off = match filter {
@@ -245,7 +248,9 @@ fn list_button(ui: &mut Ui, mark: Option<egui::Color32>, shown: &str, name: &str
 fn kind_list(shell: &mut Shell, ui: &mut Ui, shown: Shown) {
     let resp = list_button(ui, None, &tr(shown.label()), &tr("Comparison:"));
     crate::widgets::dropdown(&resp, |ui| {
-        for s in Shown::ALL {
+        // A page that changed is in both crawls: none came or went.
+        let moves = shell.tab != TabId::ChangeDetection;
+        for s in Shown::ALL.into_iter().filter(|s| moves || !matches!(s, Shown::Moved(_))) {
             let line = crate::widgets::dropdown_item(ui, s == shown, &tr(s.label()), None);
             if line.on_hover_text(tr(crate::compare::hint(s))).clicked() {
                 crate::compare::turn(shell, s);

@@ -125,8 +125,11 @@ fn filter_rows(shell: &mut Shell, tab: TabId) -> Vec<(FilterId, TreeRow)> {
         return lines
             .filter_map(|(i, l)| {
                 // No numbers, rather than 0, while the filter waits for Crawl Analysis in one of them.
-                let numbers = || both(l.now, l.before).into_iter().chain(l.moves.iter().map(ToString::to_string)).collect();
-                let cells = if c.known(l) { numbers() } else { Vec::new() };
+                let cells = c.numbers(l).map(|n| {
+                    let first = [n.now.to_string(), n.before.to_string(), n.change.to_string(), percent(n.percent as f32)];
+                    first.into_iter().chain(n.moves.iter().flatten().map(ToString::to_string)).collect()
+                });
+                let cells = cells.unwrap_or_default();
                 Some(row(l.current.or(l.previous)?, l.label.clone(), cells, Target::Line(i), l.filter(shown.previous())))
             })
             .collect();
@@ -174,7 +177,7 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
         }
     }
     if group(&mut rows, 0, tr("Crawl Data"), "crawl_data".into(), None) {
-        for tab in TabId::ALL.into_iter().filter(|t| t.supported()) {
+        for tab in shell.tabs().filter(|t| t.supported()) {
             let key = format!("tab_{}", tab.id());
             // A tab's heading shows its "All".
             let open = !closed.contains(&key);
@@ -444,7 +447,6 @@ pub(crate) fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
         );
         return None;
     };
-    let counts = shell.counts();
     let a = shell.analysis();
     let th = shell.session.config().thresholds;
     // Response Codes graphs only its status classes: its other filters overlap them.
@@ -456,7 +458,7 @@ pub(crate) fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
     } else {
         tab.filters_in(&a).into_iter().filter(|f| *f != FilterId::All && a.waits_for(tab, *f).is_none()).collect()
     };
-    let bars: Vec<(String, usize)> = graphed.iter().map(|&f| (tr(&f.label_in(tab, &th, &a)), counts.get(tab, f))).collect();
+    let bars: Vec<(String, usize)> = graphed.iter().map(|&f| (tr(&f.label_in(tab, &th, &a)), shell.shown_count(tab, f))).collect();
     // A slice, a legend line or a bar shows its filter's URLs in the main table.
     let mut pick = |i: usize| {
         if let Some(&f) = graphed.get(i) {

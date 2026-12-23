@@ -1,5 +1,6 @@
 //! The main tables' columns: which ones each tab and filter shows, and what a page's cells say.
 
+use crate::changes::{Check, When, change, similarity};
 use crate::crawl_analysis::Step;
 use crate::page::{Hreflang, LinkKind, PageRecord, by_origin};
 use crate::pagespeed::Metric;
@@ -359,6 +360,13 @@ pub enum Column {
     AllLanguageErrors,
     LanguageErrors(ErrorKind),
     CheckedLanguage,
+    /// Another column's cell as one of two compared crawls has it.
+    Compared(When, &'static Column),
+    /// How much a page changed in something that is a number, and that in percent.
+    Change(Check),
+    ChangePercent(Check),
+    /// How much of the text of both crawls' pages is the same.
+    SimilarityMatch,
 }
 
 use Column as C;
@@ -376,7 +384,7 @@ const fn pixels_of(m: Many) -> Column {
 }
 
 const RESPONSE: [Column; 3] = [C::ContentType, C::StatusCode, C::Status];
-const INDEXABILITY: [Column; 2] = [C::Indexability, C::IndexabilityStatus];
+static INDEXABILITY: [Column; 2] = [C::Indexability, C::IndexabilityStatus];
 const TITLE: [Column; 3] = [nth(Many::Title), length(Many::Title), pixels_of(Many::Title)];
 const META: [Column; 3] = [nth(Many::Meta), length(Many::Meta), pixels_of(Many::Meta)];
 const KEYWORDS: [Column; 2] = [nth(Many::Keywords), length(Many::Keywords)];
@@ -389,6 +397,71 @@ const WEIGHT: [Column; 5] = [C::Size, C::Transferred, C::TotalTransferred, C::Co
 const READING: [Column; 5] = [C::WordCount, C::SentenceCount, C::WordsPerSentence, C::ReadingEase, C::Readability];
 const OUTLINKS: [Column; 6] =
     [C::Outlinks, C::UniqueOutlinks, C::UniqueJsOutlinks, C::ExternalOutlinks, C::UniqueExternalOutlinks, C::UniqueExternalJsOutlinks];
+
+/// What the Change Detection tab shows of both crawls under All.
+static COMPARED: [Column; 12] = [
+    C::Indexability,
+    nth(Many::Title),
+    nth(Many::Meta),
+    nth(Many::H1),
+    C::WordCount,
+    C::CrawlDepth,
+    C::Inlinks,
+    C::UniqueInlinks,
+    C::Outlinks,
+    C::UniqueOutlinks,
+    C::ExternalOutlinks,
+    C::UniqueExternalOutlinks,
+];
+
+/// A column of both crawls.
+fn both(c: &'static Column) -> [Column; 2] {
+    When::BOTH.map(|when| C::Compared(when, c))
+}
+
+/// The columns of a filter of the Change Detection tab: what it is about in both crawls, how much that changed, and
+/// for what is on the page itself whether it could be indexed.
+fn changes(filter: FilterId) -> Vec<Column> {
+    let mut v = vec![C::Address];
+    let FilterId::Changed(check) = filter else {
+        v.extend(COMPARED.iter().flat_map(both));
+        return v;
+    };
+    let (of, on_page): (&'static Column, bool) = match check {
+        Check::Indexability => (&C::Indexability, true),
+        Check::PageTitles => (&const { nth(Many::Title) }, true),
+        Check::MetaDescription => (&const { nth(Many::Meta) }, true),
+        Check::H1 => (&const { nth(Many::H1) }, true),
+        Check::WordCount | Check::Content => (&C::WordCount, true),
+        Check::CrawlDepth => (&C::CrawlDepth, false),
+        Check::Inlinks => (&C::Inlinks, false),
+        Check::UniqueInlinks => (&C::UniqueInlinks, false),
+        Check::InternalOutlinks => (&C::Outlinks, false),
+        Check::UniqueInternalOutlinks => (&C::UniqueOutlinks, false),
+        Check::ExternalOutlinks => (&C::ExternalOutlinks, false),
+        Check::UniqueExternalOutlinks => (&C::UniqueExternalOutlinks, false),
+        Check::StructuredDataTypes => (&C::UniqueTypes, false),
+    };
+    match check {
+        Check::Indexability => v.push(C::StatusCode),
+        Check::Content => {
+            v.extend([C::SimilarityMatch, C::ChangePercent(check)]);
+            v.extend(both(of));
+        }
+        _ => v.extend(both(of)),
+    }
+    if check == Check::WordCount || !on_page {
+        v.extend([C::Change(check), C::ChangePercent(check)]);
+    }
+    if on_page {
+        v.extend(When::BOTH.iter().flat_map(|&when| INDEXABILITY.iter().map(move |c| C::Compared(when, c))));
+    }
+    if check == Check::Indexability {
+        v.extend(CANONICALS.iter().chain(&ROBOTS));
+    }
+    v.push(C::CrawlTimestamp);
+    v
+}
 
 /// One list out of several.
 fn join(parts: &[&[Column]]) -> Vec<Column> {
@@ -509,6 +582,7 @@ impl TabId {
                 v
             }
             TabId::Ai => join(&[ADDRESS, &[C::AiStatus], &RESPONSE, &INDEXABILITY]),
+            TabId::ChangeDetection => changes(filter),
             TabId::Analytics => join(&[&[C::Address, C::StatusCode, C::Nth(Many::Title, Part::Text, 0)], &INDEXABILITY]),
             TabId::SearchConsole => join(&[&[C::Address, C::StatusCode, C::Nth(Many::Title, Part::Text, 0)], &INDEXABILITY, &SEARCH]),
             TabId::PageSpeed => join(&[ADDRESS, &[C::PageSpeedStatus], &INDEXABILITY]),
@@ -750,6 +824,16 @@ impl Column {
         if let C::Nth(m, part, i) = self {
             return m.header(part, usize::from(i) + 1);
         }
+        if let C::Compared(when, c) = self {
+            // Only the first of several is compared, so it needs no number.
+            let name = match c {
+                C::Nth(Many::Title, ..) => "Page Title".into(),
+                C::Nth(Many::Meta, ..) => "Meta Description".into(),
+                C::Nth(Many::H1, ..) => "H1".into(),
+                c => c.header(),
+            };
+            return format!("{} {name}", when.label());
+        }
         if let C::Majestic(cell) = self {
             return cell.heading();
         }
@@ -817,6 +901,10 @@ impl Column {
             C::AllTypes => "Types",
             C::TotalTypes => "Total Types",
             C::UniqueTypes => "Unique Types",
+            C::Compared(..) => "",
+            C::Change(_) => "Change",
+            C::ChangePercent(_) => "Change %",
+            C::SimilarityMatch => "Similarity Match %",
             C::SchemaErrors => "Errors",
             C::SchemaWarnings => "Warnings",
             C::RichErrors => "Rich Result Errors",
@@ -960,6 +1048,10 @@ impl Column {
             C::UniqueExternalOutlinks | C::UniqueExternalJsOutlinks => 180.0,
             C::CrawlTimestamp | C::ClosestSimilarity | C::ExternalOutlinks | C::Analytics(_) => 150.0,
             C::Indexability | C::Status => 135.0,
+            C::Compared(_, C::UniqueTypes) => 190.0,
+            C::Compared(_, c) => c.width().max(126.0),
+            C::SimilarityMatch | C::ChangePercent(Check::Content) => 112.0,
+            C::Change(_) | C::ChangePercent(_) => 66.0,
             C::Majestic(c) if !c.numeric() => 200.0,
             C::Ahrefs(c) if !c.numeric() => 200.0,
             C::Moz(c) if !c.numeric() => 200.0,
@@ -1047,7 +1139,11 @@ impl Column {
                 | C::SitemapEntries
                 | C::OgImage(ImageFact::Bytes | ImageFact::Ratio)
                 | C::XImage(ImageFact::Bytes | ImageFact::Ratio)
-        ) || matches!(self, C::PageSpeed(m) if m.numeric())
+                | C::Change(_)
+                | C::ChangePercent(_)
+                | C::SimilarityMatch
+        ) || matches!(self, C::Compared(_, c) if c.numeric())
+            || matches!(self, C::PageSpeed(m) if m.numeric())
             || matches!(self, C::Analytics(m) if m.numeric())
             || matches!(self, C::Majestic(c) if c.numeric())
             || matches!(self, C::Ahrefs(c) if c.numeric())
@@ -1071,6 +1167,7 @@ impl Column {
         let similar = |of: &dyn Fn(&crate::embeddings::Closest) -> String| a.semantic.similar.get(&r.address).map(of).unwrap_or_default();
         let fetched = r.status_code > 0;
         let some = |v: &Option<String>| v.clone().unwrap_or_default();
+        let compared = || a.changes.as_ref().and_then(|c| c.both(&r.address));
         let pdf = |of: &dyn Fn(&crate::page::PdfDetails) -> String| r.pdf.as_deref().map(of).unwrap_or_default();
         match self {
             C::Nth(m, part, i) => m.value(part, usize::from(i), r),
@@ -1126,6 +1223,10 @@ impl Column {
             C::UrlLength => r.address.chars().count().to_string(),
             C::EncodedAddress => url::Url::parse(&r.address).map_or_else(|_| r.address.clone(), String::from),
             C::CrawlTimestamp => r.crawl_timestamp.clone(),
+            C::Compared(when, c) => compared().map(|[a, b]| if when == When::Current { a } else { b }).map(|s| c.value(s.page, s.analysis)).unwrap_or_default(),
+            C::Change(check) => compared().and_then(|two| change(check, two).0).map(|n| n.to_string()).unwrap_or_default(),
+            C::ChangePercent(check) => compared().and_then(|two| change(check, two).1).map(|n| format!("{n:.2}")).unwrap_or_default(),
+            C::SimilarityMatch => compared().and_then(|[a, b]| similarity(a.page, b.page)).map(|s| format!("{s:.2}")).unwrap_or_default(),
             C::AltText => a.images.get(&r.address).and_then(|i| i.alt.clone()).unwrap_or_default(),
             C::Occurrences(e) => occurrences(e, r).to_string(),
             C::AllTypes => r.structured.types.join(", "),
@@ -1402,7 +1503,7 @@ mod tests {
     #[test]
     fn no_list_has_a_heading_twice() {
         let a = Analysis { rendered: true, speed_read: true, ..Analysis::default() };
-        for tab in TabId::ALL {
+        for tab in TabId::ALL.into_iter().chain([TabId::ChangeDetection]) {
             for filter in tab.filters() {
                 let mut all = headings(tab, filter, &a);
                 let n = all.len();

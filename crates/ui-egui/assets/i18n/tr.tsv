@@ -370,8 +370,6 @@ Repeats dropped: {}	Çıkarılan tekrar: {}
 Lines without a URL: {}	URL içermeyen satır: {}
 Over the crawl limit: {}	Tarama sınırını aşan: {}
 Reading the XML sitemap	XML site haritası okunuyor
-Spreadsheet workbooks can't be read yet: save the list as CSV or text.	Tablo dosyaları henüz okunamıyor: listeyi CSV ya da metin olarak kaydedin.
-The file couldn't be read:	Dosya okunamadı:
 The clipboard holds no text	Panoda metin yok
 Exports the list's URLs in the order they were uploaded	Listedeki URL'leri yüklendikleri sırayla dışa aktarır
 List Mode:	Liste Modu:

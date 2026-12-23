@@ -108,6 +108,14 @@ use crawlcraft_engine::{Command, CrawlMode, FilterCounts, Session, SpiderState, 
 pub use theme::Theme;
 use widgets::TableState;
 
+/// The tabs a mode shows.
+#[derive(Clone, Copy)]
+pub(crate) struct ModeTabs {
+    pub main: &'static [TabId],
+    pub lower: &'static [DetailTab],
+    pub right: &'static [OverviewTab],
+}
+
 /// Lower window tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DetailTab {
@@ -348,7 +356,7 @@ pub struct Shell {
     pub show_about: bool,
     pub debug: debug_window::DebugWindow,
     pub usage: usage::Usage,
-    /// Spider (follow links from a URL), list (crawl an uploaded list) or SERP (titles from a file).
+    /// Spider (follow links from a URL), list (crawl an uploaded list), SERP (titles from a file) or APIs (ask services about a list).
     pub mode: CrawlMode,
     /// Compare mode, which takes the place of the other two while it is on.
     pub compare: compare::Compare,
@@ -495,6 +503,8 @@ impl Shell {
                 | Command::StartList(_)
                 | Command::StartSitemapList(_)
                 | Command::OpenSerp(_)
+                | Command::AskApis(_)
+                | Command::AskApisSitemap(_)
                 | Command::OpenCrawl(_)
                 | Command::LibraryOpen { .. }
         );
@@ -560,7 +570,7 @@ impl Shell {
                 let url = self.url_input.clone();
                 self.run(Command::Start(url));
             }
-            CrawlMode::List => list_mode::restart(self),
+            CrawlMode::List | CrawlMode::Apis => list_mode::restart(self),
             CrawlMode::Serp => serp_mode::restart(self),
         }
     }
@@ -734,17 +744,31 @@ impl Shell {
         rows
     }
 
-    /// The main tabs there are: a crawl's, and in Compare mode what changed. In SERP mode only those a
-    /// file of titles fills.
+    /// The tabs of a mode that doesn't crawl; nothing for one that may fill them all.
+    fn mode_tabs(&self) -> Option<ModeTabs> {
+        match self.mode {
+            _ if self.compare.on => None,
+            CrawlMode::Spider | CrawlMode::List => None,
+            CrawlMode::Serp => Some(serp_mode::TABS),
+            CrawlMode::Apis => Some(ModeTabs {
+                main: &[TabId::Internal, TabId::SearchConsole, TabId::LinkMetrics, TabId::PageSpeed],
+                lower: &[DetailTab::UrlDetails, DetailTab::PageSpeedDetails],
+                right: &[OverviewTab::Overview, OverviewTab::Api],
+            }),
+        }
+    }
+
+    /// The main tabs there are: a crawl's, and in Compare mode what changed. In the modes
+    /// without a crawl only those they fill.
     pub(crate) fn tabs(&self) -> impl Iterator<Item = TabId> + use<> {
-        let serp = serp_mode::on(self);
-        TabId::ALL.into_iter().filter(move |t| !serp || serp_mode::TABS.contains(t)).chain(self.compare.on.then_some(TabId::ChangeDetection))
+        let own = self.mode_tabs().map(|t| t.main);
+        TabId::ALL.into_iter().filter(move |t| own.is_none_or(|own| own.contains(t))).chain(self.compare.on.then_some(TabId::ChangeDetection))
     }
 
     /// The main tabs to show: the ticked ones, in focus mode only those the configuration fills. The
     /// open tab is always among them, however it was opened.
     pub(crate) fn main_tabs(&self) -> Vec<TabId> {
-        if serp_mode::on(self) {
+        if self.mode_tabs().is_some() {
             return self.tabs().collect();
         }
         let c = self.session.config();
@@ -753,8 +777,8 @@ impl Shell {
 
     /// The lower tabs to show.
     pub(crate) fn detail_tabs(&self) -> Vec<DetailTab> {
-        if serp_mode::on(self) {
-            return vec![DetailTab::SerpSnippet];
+        if let Some(own) = self.mode_tabs() {
+            return own.lower.to_vec();
         }
         let c = self.session.config();
         DetailTab::ALL.into_iter().filter(|t| *t == self.detail_tab || !self.app.focus_mode || t.in_use(&c)).collect()
@@ -762,8 +786,8 @@ impl Shell {
 
     /// The right side's tabs to show.
     pub(crate) fn overview_tabs(&self) -> Vec<OverviewTab> {
-        if serp_mode::on(self) {
-            return vec![OverviewTab::Overview];
+        if let Some(own) = self.mode_tabs() {
+            return own.right.to_vec();
         }
         let c = self.session.config();
         OverviewTab::ALL.into_iter().filter(|t| *t == self.overview_tab || !self.app.focus_mode || t.in_use(&c)).collect()
@@ -778,13 +802,17 @@ impl Shell {
         self.leave_unused_tabs();
     }
 
-    /// Opens the first tab in the place of one that focus mode or SERP mode hides.
+    /// Opens the first tab in the place of one that focus mode or the window's mode hides.
     pub(crate) fn leave_unused_tabs(&mut self) {
-        if serp_mode::on(self) {
-            if !serp_mode::TABS.contains(&self.tab) {
-                self.tab = serp_mode::TABS[0];
+        fn stay<T: Copy + PartialEq>(open: &mut T, own: &[T]) {
+            if let Some(first) = own.first().filter(|_| !own.contains(open)) {
+                *open = *first;
             }
-            (self.detail_tab, self.overview_tab) = (DetailTab::SerpSnippet, OverviewTab::Overview);
+        }
+        if let Some(own) = self.mode_tabs() {
+            stay(&mut self.tab, own.main);
+            stay(&mut self.detail_tab, own.lower);
+            stay(&mut self.overview_tab, own.right);
             return;
         }
         if !self.app.focus_mode {

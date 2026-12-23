@@ -442,6 +442,9 @@ fn one_or_more<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D:
     })
 }
 
+/// The status of a page in APIs mode.
+const NOT_REQUESTED: &str = "Not Requested";
+
 /// Everything known about one URL.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -827,6 +830,20 @@ impl PageRecord {
 
     pub fn is_html(&self) -> bool {
         self.kind == ContentKind::Html
+    }
+
+    /// A page the services are asked about without a request to it.
+    pub fn unrequested(address: String) -> PageRecord {
+        let mut r = PageRecord { status: NOT_REQUESTED.into(), ..PageRecord::new(address, true, 0) };
+        if r.kind != ContentKind::Pdf {
+            r.kind = ContentKind::Html;
+        }
+        r
+    }
+
+    /// Whether no request was made to it, so nothing is known of how it answers.
+    pub fn is_unrequested(&self) -> bool {
+        self.status_code == 0 && self.status == NOT_REQUESTED
     }
 
     /// The text of a PDF, when the crawl keeps it and there is any.

@@ -16,6 +16,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let mode = match shell.mode {
         _ if shell.compare.on => "Compare Mode:",
         crawlcraft_engine::CrawlMode::List => "List Mode:",
+        crawlcraft_engine::CrawlMode::Apis => "APIs Mode:",
         crawlcraft_engine::CrawlMode::Serp => "SERP Mode:",
         crawlcraft_engine::CrawlMode::Spider => "Spider Mode:",
     };

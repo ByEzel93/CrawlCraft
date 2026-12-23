@@ -33,7 +33,7 @@ pub(crate) fn offer(s: &mut Shared, r: &PageRecord) {
 
 /// Internal HTML pages that answered with success.
 fn testable(r: &PageRecord) -> bool {
-    r.internal && r.is_html() && (200..300).contains(&r.status_code)
+    r.internal && r.is_html() && ((200..300).contains(&r.status_code) || r.is_unrequested())
 }
 
 /// The key entered in the settings, or the one in [`KEY_VARIABLE`].

@@ -67,7 +67,8 @@ enum Mode {
 }
 
 impl Mode {
-    const ALL: [Mode; 4] = [Mode::Crawl(CrawlMode::Spider), Mode::Crawl(CrawlMode::List), Mode::Crawl(CrawlMode::Serp), Mode::Compare];
+    const ALL: [Mode; 5] =
+        [Mode::Crawl(CrawlMode::Spider), Mode::Crawl(CrawlMode::List), Mode::Crawl(CrawlMode::Serp), Mode::Compare, Mode::Crawl(CrawlMode::Apis)];
 
     fn of(e: &Entry) -> Mode {
         if e.compared.is_some() { Mode::Compare } else { Mode::Crawl(e.mode) }
@@ -325,7 +326,7 @@ fn is_running(row: &Row) -> bool {
 
 /// Whether a row can be one of two crawls to compare.
 fn is_comparable(row: &Row) -> bool {
-    row.crawl.as_ref().is_some_and(|e| e.status != Status::Running && e.mode != CrawlMode::Serp && e.compared.is_none())
+    row.crawl.as_ref().is_some_and(|e| e.status != Status::Running && matches!(e.mode, CrawlMode::Spider | CrawlMode::List) && e.compared.is_none())
 }
 
 impl Picked<'_> {

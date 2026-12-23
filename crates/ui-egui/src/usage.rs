@@ -143,7 +143,9 @@ pub enum Event {
 impl Event {
     pub fn of(cmd: &Command) -> Option<Event> {
         let name = match cmd {
-            Command::Start(_) | Command::StartList(_) | Command::StartSitemapList(_) => return Some(Event::Crawl),
+            Command::Start(_) | Command::StartList(_) | Command::StartSitemapList(_) | Command::AskApis(_) | Command::AskApisSitemap(_) => {
+                return Some(Event::Crawl);
+            }
             Command::OpenCrawl(_) | Command::OpenSerp(_) | Command::LibraryOpen { .. } | Command::Clear => return Some(Event::Opened),
             Command::ExportCsv { tab, .. } | Command::ExportRows { tab, .. } => tab.title(),
             Command::ExportLinks { table, .. } => match table {
@@ -397,6 +399,8 @@ mod tests {
     #[test]
     fn what_takes_the_place_of_a_crawl_starts_the_counting_anew() {
         assert!(matches!(Event::of(&Command::OpenSerp("titles.csv".into())), Some(Event::Opened)), "a file isn't crawled");
-        assert!(matches!(Event::of(&Command::StartList(String::new())), Some(Event::Crawl)));
+        for cmd in [Command::StartList(String::new()), Command::AskApis(String::new()), Command::AskApisSitemap(String::new())] {
+            assert!(matches!(Event::of(&cmd), Some(Event::Crawl)), "{}", cmd.id());
+        }
     }
 }

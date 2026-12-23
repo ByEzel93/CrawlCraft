@@ -567,7 +567,7 @@ impl TabId {
             TabId::Mobile | TabId::Accessibility | TabId::JavaScript | TabId::CustomExtraction => crawled_html && (200..300).contains(&r.status_code),
             TabId::Analytics => crawled_html,
             TabId::SearchConsole | TabId::LinkMetrics => {
-                r.internal && (r.blocked_by_robots || ((r.is_html() || r.kind == ContentKind::Pdf) && r.status_code > 0))
+                r.internal && (r.blocked_by_robots || r.is_unrequested() || ((r.is_html() || r.kind == ContentKind::Pdf) && r.status_code > 0))
             }
             TabId::PageSpeed => r.pagespeed.is_some(),
             TabId::Sitemaps => r.internal && ((r.is_html() && r.status_code > 0) || r.sitemap_entries.is_some()),

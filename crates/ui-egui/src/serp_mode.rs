@@ -4,16 +4,17 @@ use std::path::Path;
 
 use egui::Ui;
 
-use crate::Shell;
 use crate::i18n::tr;
 use crate::list_mode::UPLOAD_W;
 use crate::theme::Theme;
 use crate::widgets::{BarColors, Glyph, bar_button};
+use crate::{DetailTab, ModeTabs, OverviewTab, Shell};
 use crawlcraft_core::TabId;
 use crawlcraft_engine::{Command, CrawlMode, serp_file};
 
-/// The main tabs of the mode; the file says nothing of what the others show.
-pub const TABS: [TabId; 2] = [TabId::PageTitles, TabId::MetaDescription];
+/// The tabs of the mode; the file says nothing of what the others show.
+pub(crate) const TABS: ModeTabs =
+    ModeTabs { main: &[TabId::PageTitles, TabId::MetaDescription], lower: &[DetailTab::SerpSnippet], right: &[OverviewTab::Overview] };
 
 /// Whether the window is in SERP mode.
 pub fn on(shell: &Shell) -> bool {
@@ -60,7 +61,6 @@ pub fn upload_button(shell: &mut Shell, ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DetailTab, OverviewTab};
 
     #[test]
     fn the_mode_shows_only_what_a_file_of_titles_fills() {
@@ -71,11 +71,15 @@ mod tests {
         crate::list_mode::set_mode(&mut shell, CrawlMode::Serp);
         open(&mut shell, &path);
         assert_eq!(shell.session.with_data(|d| d.records.len()), 1, "{:?}", shell.message);
-        assert_eq!(shell.main_tabs(), TABS);
-        assert_eq!((shell.tab, shell.detail_tab, shell.overview_tab), (TABS[0], DetailTab::SerpSnippet, OverviewTab::Overview));
+        assert_eq!(shell.main_tabs(), TABS.main);
+        assert_eq!((shell.tab, shell.detail_tab, shell.overview_tab), (TABS.main[0], DetailTab::SerpSnippet, OverviewTab::Overview));
         assert_eq!((shell.detail_tabs().len(), shell.overview_tabs().len()), (1, 1));
         crate::list_mode::set_mode(&mut shell, CrawlMode::Spider);
         assert_eq!(shell.main_tabs().len(), all, "the tabs are back");
+        crate::list_mode::set_mode(&mut shell, CrawlMode::Apis);
+        assert_eq!((shell.main_tabs().len(), shell.tab, shell.detail_tab), (4, TabId::Internal, DetailTab::UrlDetails));
+        crate::list_mode::crawl_text(&mut shell, "https://a.test/".into());
+        assert!(shell.message.as_ref().is_some_and(|m| m.1), "no service is on: {:?}", shell.message);
         assert!(shell.session.with_data(|d| d.records.is_empty()), "the data belongs to one mode");
         let _ = std::fs::remove_file(path);
     }

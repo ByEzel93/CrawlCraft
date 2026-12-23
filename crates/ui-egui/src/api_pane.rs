@@ -254,8 +254,10 @@ impl Shell {
     /// Asks the connected APIs about every crawled page without an answer.
     pub fn request_api(&mut self) {
         let config = self.session.config();
-        let ai = !config.ai.prompts.is_empty();
-        let (visits, searches) = (config.analytics.enabled, config.search_console.enabled);
+        // These need pages that were crawled.
+        let crawled = self.session.mode() != crawlcraft_engine::CrawlMode::Apis;
+        let ai = crawled && !config.ai.prompts.is_empty();
+        let (visits, searches) = (crawled && config.analytics.enabled, config.search_console.enabled);
         let links = config.majestic.enabled || config.ahrefs.enabled || config.moz.enabled;
         // With nothing set up, PageSpeed says what is missing.
         if config.pagespeed.enabled || !(ai || visits || searches || links) {

@@ -199,7 +199,9 @@ pub fn lets(shell: &mut Shell, cmd: &Command) -> bool {
         | Command::Start(_)
         | Command::StartList(_)
         | Command::StartSitemapList(_)
-        | Command::OpenSerp(_) => {
+        | Command::OpenSerp(_)
+        | Command::AskApis(_)
+        | Command::AskApisSitemap(_) => {
             leave(shell);
             true
         }

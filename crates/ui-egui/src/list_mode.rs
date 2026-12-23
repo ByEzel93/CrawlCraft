@@ -38,7 +38,7 @@ impl ListDialog {
     }
 }
 
-/// Switches between spider, list and SERP mode. The crawl data belongs to one mode, so it is cleared
+/// Switches between the modes, but for Compare. The crawl data belongs to one mode, so it is cleared
 /// (a running crawl is stopped first).
 pub fn set_mode(shell: &mut Shell, mode: CrawlMode) {
     if shell.compare.on {
@@ -62,13 +62,14 @@ pub fn crawl_text(shell: &mut Shell, text: String) {
         shell.message = Some((tr("No valid URLs found"), true));
         return;
     }
-    shell.run(Command::StartList(text.clone()));
+    let apis = shell.mode == CrawlMode::Apis;
+    shell.run(if apis { Command::AskApis(text.clone()) } else { Command::StartList(text.clone()) });
     if shell.message.as_ref().is_some_and(|m| m.1) {
         return;
     }
     let max = shell.session.config().max_urls;
     let over = if max > 0 { list.urls.len().saturating_sub(max) } else { 0 };
-    let mut parts = vec![tr(&format!("URLs to crawl: {}", list.urls.len() - over))];
+    let mut parts = vec![tr(&format!("{}: {}", if apis { "URLs to ask about" } else { "URLs to crawl" }, list.urls.len() - over))];
     if list.duplicates > 0 {
         parts.push(tr(&format!("Repeats dropped: {}", list.duplicates)));
     }
@@ -87,7 +88,7 @@ fn crawl_sitemaps(shell: &mut Shell, text: String) {
         shell.message = Some((tr("No valid URLs found"), true));
         return;
     }
-    shell.run(Command::StartSitemapList(text.clone()));
+    shell.run(if shell.mode == CrawlMode::Apis { Command::AskApisSitemap(text.clone()) } else { Command::StartSitemapList(text.clone()) });
     if !shell.message.as_ref().is_some_and(|m| m.1) {
         shell.message = Some((tr("Reading the XML sitemap"), false));
         shell.list_source = Some(ListSource::Sitemap(text));
@@ -166,7 +167,7 @@ fn upload_menu(shell: &mut Shell, resp: &Response) {
 
 /// Export in upload order (list mode only), next to Upload.
 pub fn export_button(shell: &mut Shell, ui: &mut Ui) {
-    let ok = shell.session.mode() == CrawlMode::List && shell.session.with_data(|d| !d.list_order.is_empty());
+    let ok = shell.session.mode().lists() && shell.session.with_data(|d| !d.list_order.is_empty());
     let (fill, text) = if ok { (Theme::c().toolbar_control, Color32::WHITE) } else { (Theme::c().toolbar_disabled, Theme::c().toolbar_disabled_text) };
     let colors = crate::widgets::BarColors { fill, hover: Theme::c().toolbar_control_hover, text };
     let resp = crate::widgets::bar_button(ui, &tr("Export"), EXPORT_W, colors, Some(Glyph::Upload), ok)

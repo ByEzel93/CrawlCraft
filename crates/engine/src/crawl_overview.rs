@@ -9,7 +9,7 @@ use crate::issues::{self, IssueKind};
 use crate::multi::tab_of;
 use crate::overview::FilterCounts;
 use crate::segments::DEPTHS;
-use crate::session::{CrawlMode, Session};
+use crate::session::Session;
 use crate::sheet::{self, Dest};
 use crate::site_structure::{self, ResponseTimes, Sheet};
 
@@ -186,7 +186,7 @@ impl Session {
             let s = self.lock();
             (s.start.clone(), s.mode, s.started_at.clone().unwrap_or_default(), s.modified_at.clone().unwrap_or_default())
         };
-        let start = start.filter(|_| mode != CrawlMode::List).map_or_else(|| mode.label().to_string(), String::from);
+        let start = start.filter(|_| !mode.lists()).map_or_else(|| mode.label().to_string(), String::from);
         let [started, modified, now] = [&started, &modified, &now].map(|at| at.split_once(' ').unwrap_or_default());
         let elapsed = clock(self.progress().elapsed_secs);
         [&start, started.0, started.1, modified.0, modified.1, &elapsed, now.0, now.1].map(String::from)

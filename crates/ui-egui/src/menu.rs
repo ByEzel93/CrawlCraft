@@ -650,7 +650,7 @@ pub fn model(shell: &Shell) -> Vec<(String, Vec<Entry>)> {
         (tr("View"), vec![act("Reset Columns for All Tables", A::ResetColumns), act("Reset Tabs", A::ResetTabs), Entry::Check(tr("Focus Mode"), A::FocusMode)]),
         (tr("Mode"), {
             let mut v: Vec<Entry> = CrawlMode::ALL.into_iter().map(|m| Entry::Check(tr(m.label()), A::Mode(m))).collect();
-            v.extend([Entry::Check(tr("Compare"), A::Compare), off("APIs")]);
+            v.insert(v.len() - 1, Entry::Check(tr("Compare"), A::Compare));
             v
         }),
         (tr("Configuration"), config_menu()),
@@ -721,6 +721,13 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
             }
             _ => {}
         }
+    }
+    // Of the pages themselves nothing is known where only services are asked.
+    if shell.mode == CrawlMode::Apis
+        && !shell.compare.on
+        && matches!(a, A::Write(Output::Report(_), _) | A::CrawlConfig | A::XmlSitemap | A::ImagesSitemap | A::Analyse | A::ContentClusters)
+    {
+        return false;
     }
     match a {
         // These change what the crawl goes by, so one under way or paused keeps them off.

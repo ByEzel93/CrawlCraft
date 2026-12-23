@@ -142,7 +142,9 @@ fn way_in(ui: &mut Ui, c: &mut CrawlConfig, p: Provider) {
         let (name, help) = match tool(p) {
             None => (
                 tr("ChatGPT Plan"),
-                tr("Sign in with your ChatGPT account; no key is needed. Runs prompts of the type Text, not in scheduled crawls or the command line."),
+                tr(
+                    "Sign in with a ChatGPT account that has a paid plan; no key is needed. Runs prompts of the type Text, not in scheduled crawls or the command line.",
+                ),
             ),
             Some(t) => {
                 let help = "For subscribers: runs the {0} that is installed on this computer and signed in to your account; no key is needed. Runs prompts of the type Text, also in scheduled crawls.";

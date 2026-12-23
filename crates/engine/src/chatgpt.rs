@@ -24,6 +24,8 @@ use crate::requests::Verdict;
 pub const USAGE: &str = "https://chatgpt.com/settings/usage";
 pub const NOT_SIGNED_IN: &str = "ChatGPT isn't signed in";
 pub const SIGNED_OUT: &str = "ChatGPT no longer accepts this sign-in. Sign in again.";
+/// OpenAI gives no reason for it. A free account is the usual one: its plan can't be used in other apps.
+pub const NOT_COMPLETED: &str = "ChatGPT didn't complete the sign-in. It needs an account with a paid plan; if yours has one, try again.";
 pub const NOT_ALLOWED: &str = "CrawlCraft wasn't allowed to use the ChatGPT plan";
 const NO_MODEL: &str = "Choose the model that answers";
 const NOT_ISSUED: &str = "ChatGPT didn't register this app. Try again.";
@@ -159,7 +161,7 @@ impl SignIn {
             ("redirect_uri", &self.callback.back),
             ("resource", RESOURCE),
         ];
-        let answer = oauth::token(&agent, &token_address(access), &form, SIGNED_OUT).map_err(Trouble::words)?;
+        let answer = oauth::token(&agent, &token_address(access), &form, NOT_COMPLETED).map_err(Trouble::words)?;
         let keys = fetch::get(&agent, &oauth::address(access.endpoint.as_ref(), SIGN_IN, ".well-known/jwks.json"), MAX_ANSWER, &[]).map_err(|e| e.reason)?;
         let keys: Value = serde_json::from_slice(&keys.body).unwrap_or_default();
         let token = answer.field("id_token").as_str().unwrap_or_default();

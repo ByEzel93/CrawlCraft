@@ -14,7 +14,7 @@ pub mod chatgpt;
 pub mod clusters;
 pub mod commands;
 mod comparing;
-mod comparison_reports;
+pub mod comparison_reports;
 mod console;
 pub mod crawl_comparison;
 pub mod crawl_overview;

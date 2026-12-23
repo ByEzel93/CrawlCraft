@@ -2,7 +2,7 @@
 //! reset; a row of type buttons with their counts (Issues, Warnings, Opportunities, Total,
 //! Disabled); and the table of issues with their type, priority, URLs and share. A click on an
 //! issue opens its tab and filter; the row menu disables the selected issues, or gives them another
-//! type or priority. Below the list, [`crate::issue_details`] explains the selected one.
+//! type or priority. With two crawls compared it has the numbers of both. Below the list, [`crate::issue_details`] explains the selected one.
 
 use std::collections::HashSet;
 
@@ -11,9 +11,10 @@ use egui::{Rect, Sense, Stroke, Ui, pos2, vec2};
 use crate::Shell;
 use crate::i18n::{search_matches, tr, tr_args};
 use crate::theme::Theme;
-use crate::widgets::{CellMark, DataTable, Glyph, RowSelection, glyph, light_button, rows_text, search_field, toggle_button};
+use crate::widgets::{CellMark, DataTable, Glyph, RowSelection, TableState, glyph, light_button, rows_text, search_field, toggle_button};
 use crawlcraft_core::{FilterId, TabId};
 use crawlcraft_engine::Command;
+use crawlcraft_engine::crawl_comparison::{Move, Numbers, Shown as Listed};
 use crawlcraft_engine::issues::{self, Issue, IssueChange, IssueChanges, IssueKind, Priority};
 
 /// Which issues the table lists.
@@ -37,6 +38,8 @@ pub struct IssuesView {
     anchor: Option<(TabId, FilterId)>,
     /// The pane below the list.
     pub details: crate::issue_details::Details,
+    /// The table's widths and order while two crawls are compared.
+    compared: TableState,
     /// The question before every change is undone is open.
     ask_reset: bool,
 }
@@ -57,6 +60,57 @@ fn priority_mark(p: Priority) -> CellMark {
     }
 }
 
+/// A line of the table.
+struct Row {
+    issue: Issue,
+    name: String,
+    /// Its filter's line in the comparison of two crawls, and the numbers there.
+    line: Option<usize>,
+    numbers: Option<Numbers>,
+}
+
+/// The headings after the priority, with one crawl and with two.
+const NUMBERS: [&str; 2] = ["URLs", "% of Total"];
+const COMPARED: [&str; 8] = ["Current", "Previous", "Change", "Change %", "Added", "New", "Removed", "Missing"];
+
+impl Row {
+    /// The number under one of [`NUMBERS`], or of [`COMPARED`], and whether it is a share.
+    fn number(&self, column: usize, comparing: bool) -> Option<(f64, bool)> {
+        if !comparing {
+            return Some(if column == 0 { (self.issue.urls as f64, false) } else { (f64::from(self.issue.percent), true) });
+        }
+        let n = self.numbers.as_ref()?;
+        match column {
+            0 => Some((n.now as f64, false)),
+            1 => Some((n.before as f64, false)),
+            2 => Some((n.change as f64, false)),
+            3 => Some((n.percent, true)),
+            c => n.moves?.get(c - 4).map(|n| (*n as f64, false)),
+        }
+    }
+}
+
+/// Which URLs a click on column `col` of the table lists while two crawls are compared.
+fn listed(col: usize) -> Listed {
+    match col.checked_sub(3) {
+        Some(1) => Listed::Previous,
+        Some(c) => c.checked_sub(4).and_then(|m| Move::ALL.get(m)).map_or(Listed::Current, |m| Listed::Moved(*m)),
+        None => Listed::Current,
+    }
+}
+
+/// The issues to choose from: of the crawl shown, or of the two that are compared.
+fn pool(shell: &Shell, counts: &crawlcraft_engine::FilterCounts, config: &crawlcraft_core::CrawlConfig) -> Vec<Row> {
+    let (every, th) = (shell.issues_view.every, &config.thresholds);
+    let row = |issue: Issue, line, numbers| Row { name: name(&issue, th), issue, line, numbers };
+    if let Some(c) = shell.compare.comparison() {
+        let shown = c.issues().into_iter().filter(|i| every || i.found || i.issue.disabled);
+        return shown.map(|i| row(i.issue, i.line, i.line.and_then(|l| c.numbers(c.lines.get(l)?)))).collect();
+    }
+    // An issue switched off stays in the Disabled list whether it was found or not.
+    issues::all(counts, config).into_iter().filter(|i| every || i.urls > 0 || i.disabled).map(|i| row(i, None, None)).collect()
+}
+
 /// An issue's name as listed: its tab and filter.
 pub fn name(i: &Issue, th: &crawlcraft_core::Thresholds) -> String {
     format!("{}: {}", tr(i.tab.title()), tr(&i.filter.label(i.tab, th)))
@@ -65,23 +119,17 @@ pub fn name(i: &Issue, th: &crawlcraft_core::Thresholds) -> String {
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let counts = shell.counts();
     let config = shell.session.config();
-    let th = &config.thresholds;
+    let comparing = shell.compare.comparison().is_some();
+    let mut matching = pool(shell, &counts, &config);
     let view = &shell.issues_view;
-    // An issue switched off stays in the Disabled list whether it was found or not.
-    let pool = issues::all(&counts, &config).into_iter().filter(|i| view.every || i.urls > 0 || i.disabled);
     let query = view.search.trim().to_string();
-    let matching: Vec<(Issue, String)> =
-        pool.map(|i| (name(&i, th), i)).map(|(n, i)| (i, n)).filter(|(_, n)| query.is_empty() || search_matches(n, &query)).collect();
-    let count = |s: Shown| {
-        matching
-            .iter()
-            .filter(|(i, _)| match s {
-                Shown::Kind(k) => !i.disabled && i.kind == k,
-                Shown::Total => !i.disabled,
-                Shown::Disabled => i.disabled,
-            })
-            .count()
+    matching.retain(|r| query.is_empty() || search_matches(&r.name, &query));
+    let among = |s: Shown, i: &Issue| match s {
+        Shown::Kind(k) => !i.disabled && i.kind == k,
+        Shown::Total => !i.disabled,
+        Shown::Disabled => i.disabled,
     };
+    let count = |s: Shown| matching.iter().filter(|r| among(s, &r.issue)).count();
     let chips = [
         (Shown::Kind(IssueKind::Issue), "Issues:"),
         (Shown::Kind(IssueKind::Warning), "Warnings:"),
@@ -91,14 +139,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ]
     .map(|(s, label)| (s, format!("{} {}", tr(label), count(s))));
     let shown = view.shown;
-    let mut list: Vec<(Issue, String)> = matching
-        .into_iter()
-        .filter(|(i, _)| match shown {
-            Shown::Kind(k) => !i.disabled && i.kind == k,
-            Shown::Total => !i.disabled,
-            Shown::Disabled => i.disabled,
-        })
-        .collect();
+    let mut list: Vec<Row> = matching.into_iter().filter(|r| among(shown, &r.issue)).collect();
 
     // The bar: Export, found or all, search, reset.
     let bar = ui.allocate_exact_size(vec2(ui.available_width(), Theme::FILTER_BAR_HEIGHT), Sense::hover()).0;
@@ -107,7 +148,11 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     child.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let has = counts.get(TabId::Internal, FilterId::All) > 0;
     if light_button(&mut child, &tr("Export"), 94.5, Glyph::Upload, has).on_hover_text(tr("Export the issues found to a CSV file in Downloads")).clicked() {
-        shell.run(Command::ExportIssues(shell.table_path("issues_overview")));
+        if comparing {
+            crate::menu::apply(shell, crate::menu::MenuAction::CompareIssues, ui.ctx());
+        } else {
+            shell.run(Command::ExportIssues(shell.table_path("issues_overview")));
+        }
     }
     child.add_space(6.0);
     for (every, label) in [(false, "Found in Crawl"), (true, "All Issues")] {
@@ -120,7 +165,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let search_w = (child.available_width() - 36.0).max(80.0);
     search_field(&mut child, &mut shell.issues_view.search, search_w, "issues_search", &tr("Search issues"));
     child.add_space(6.0);
-    let changed = !config.issue_changes.is_empty();
+    // The settings of compared crawls stay as they are.
+    let changed = !comparing && !config.issue_changes.is_empty();
     let (r, reset) = child.allocate_exact_size(vec2(30.0, Theme::CONTROL_HEIGHT), if changed { Sense::click() } else { Sense::hover() });
     let fill = match (changed, reset.hovered()) {
         (false, _) => Theme::c().control_disabled,
@@ -150,40 +196,45 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let area = ui.available_rect_before_wrap();
     let (upper, lower) = crate::widgets::split(ui, "issues_edge", area, &mut shell.issues_view.details.share, false);
     let table_rect = Rect::from_min_max(pos2(upper.left() + 6.5, upper.top()), pos2(upper.right() - 6.5, upper.bottom()));
-    let headers: Vec<String> = ["Issue Name", "Issue Type", "Issue Priority", "URLs", "% of Total"].iter().map(|h| tr(h)).collect();
-    let numeric = [false, false, false, true, true];
-    let mut state = std::mem::take(&mut shell.issue_table);
-    state.ensure(&[230.0, 100.0, 100.0, 60.0, 80.0]);
+    let numbers: &[&str] = if comparing { &COMPARED } else { &NUMBERS };
+    let headers: Vec<String> = ["Issue Name", "Issue Type", "Issue Priority"].iter().chain(numbers).map(|h| tr(h)).collect();
+    let numeric: Vec<bool> = (0..headers.len()).map(|c| c > 2).collect();
+    let mut state = std::mem::take(if comparing { &mut shell.issues_view.compared } else { &mut shell.issue_table });
+    let widths: &[f32] = if comparing { &[70.0, 70.0, 70.0, 80.0, 70.0, 60.0, 70.0, 70.0] } else { &[60.0, 80.0] };
+    state.ensure(&[&[230.0, 100.0, 100.0], widths].concat());
     if let Some((col, asc)) = state.sort {
-        list.sort_by(|(a, an), (b, bn)| {
+        let number = |r: &Row| r.number(col.saturating_sub(3), comparing).map_or(f64::NEG_INFINITY, |n| n.0);
+        list.sort_by(|a, b| {
             let o = match col {
-                0 => an.cmp(bn),
-                1 => a.kind.cmp(&b.kind),
-                2 => a.priority.cmp(&b.priority),
-                3 => a.urls.cmp(&b.urls),
-                _ => a.percent.total_cmp(&b.percent),
+                0 => a.name.cmp(&b.name),
+                1 => a.issue.kind.cmp(&b.issue.kind),
+                2 => a.issue.priority.cmp(&b.issue.priority),
+                _ => number(a).total_cmp(&number(b)),
             };
             if asc { o } else { o.reverse() }
         });
     }
-    let selected = list.iter().position(|(i, _)| Some((i.tab, i.filter)) == shell.overview_selected);
+    let selected = list.iter().position(|r| Some((r.issue.tab, r.issue.filter)) == shell.overview_selected);
     let marked: std::collections::BTreeSet<usize> =
-        list.iter().enumerate().filter(|(_, (i, _))| shell.issues_view.selection.contains(&(i.tab, i.filter))).map(|(r, _)| r).collect();
+        list.iter().enumerate().filter(|(_, r)| shell.issues_view.selection.contains(&(r.issue.tab, r.issue.filter))).map(|(at, _)| at).collect();
     let empty = tr(if shell.issues_view.every || !query.is_empty() || shown != Shown::Total { "No matching issues" } else { "No issues found" });
     let cell = |r: usize, c: usize| -> String {
-        let Some((i, n)) = list.get(r) else { return String::new() };
+        let Some(row) = list.get(r) else { return String::new() };
         match c {
-            0 => n.clone(),
-            1 => tr(i.kind.label()),
-            2 => tr(i.priority.label()),
-            3 => i.urls.to_string(),
-            _ => crate::overview::percent(i.percent),
+            0 => row.name.clone(),
+            1 => tr(row.issue.kind.label()),
+            2 => tr(row.issue.priority.label()),
+            c => match row.number(c - 3, comparing) {
+                Some((n, true)) => crate::overview::percent(n as f32),
+                Some((n, false)) => format!("{n:.0}"),
+                None => String::new(),
+            },
         }
     };
     let marks = |r: usize, c: usize| {
-        list.get(r).and_then(|(i, _)| match c {
-            1 => Some(kind_mark(i.kind)),
-            2 => Some(priority_mark(i.priority)),
+        list.get(r).and_then(|row| match c {
+            1 => Some(kind_mark(row.issue.kind)),
+            2 => Some(priority_mark(row.issue.priority)),
             _ => None,
         })
     };
@@ -203,9 +254,9 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         marks: Some(&marks),
     }
     .show(&mut child, &mut state, cell);
-    shell.issue_table = state;
+    *(if comparing { &mut shell.issues_view.compared } else { &mut shell.issue_table }) = state;
     ui.painter().rect_stroke(table_rect, 0.0, Stroke::new(1.0, Theme::c().border_faint), egui::StrokeKind::Outside);
-    let key = |r: usize| list.get(r).map(|(i, _)| (i.tab, i.filter));
+    let key = |r: usize| list.get(r).map(|r| (r.issue.tab, r.issue.filter));
     let mut rows = RowSelection { anchor: shell.issues_view.anchor.and_then(|a| (0..list.len()).find(|&r| key(r) == Some(a))), focus: selected, rows: marked };
     // An issue opened from elsewhere is selected, though not by a click here.
     if rows.rows.is_empty() {
@@ -214,12 +265,15 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     if rows.apply(&ev, list.len()) {
         shell.issues_view.selection = rows.rows.iter().filter_map(|&r| key(r)).collect();
         shell.issues_view.anchor = rows.anchor.and_then(key);
-        if let Some((tab, filter)) = rows.focus.and_then(key) {
+        if let Some(line) = rows.focus.and_then(|r| list.get(r)?.line) {
+            let kind = ev.clicked_col.map(listed).or(shell.compare.shown()).unwrap_or_default();
+            crate::compare::show(shell, line, kind);
+        } else if let Some((tab, filter)) = rows.focus.and_then(key) {
             shell.overview_selected = Some((tab, filter));
             shell.select(tab, filter);
         }
     }
-    let picked: Vec<&Issue> = rows.rows.iter().filter_map(|&r| list.get(r)).map(|(i, _)| i).collect();
+    let picked: Vec<&Issue> = rows.rows.iter().filter_map(|&r| list.get(r)).map(|r| &r.issue).collect();
     let text = || rows_text(rows.rows.iter().copied(), headers.len(), cell);
     if let Some(resp) = &ev.response
         && !picked.is_empty()
@@ -342,5 +396,34 @@ fn confirm_reset(shell: &mut Shell, ctx: &egui::Context) {
     }
     if answer.is_some() {
         shell.issues_view.ask_reset = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_compared_crawls_have_their_issues_in_one_list() {
+        let (mut shell, dir) = crate::compare_lower::tests::compared("issues");
+        let rows = |shell: &mut Shell| {
+            let (counts, config) = (shell.counts(), shell.session.config());
+            pool(shell, &counts, &config)
+        };
+        let unanswered = |rows: Vec<Row>| rows.into_iter().find(|r| r.issue.key().contains("NoResponse")).expect("nobody answers there");
+        let row = unanswered(rows(&mut shell));
+        let numbers: Vec<Option<f64>> = (0..COMPARED.len()).map(|c| row.number(c, true).map(|n| n.0)).collect();
+        assert_eq!(numbers[..3], [Some(3.0), Some(2.0), Some(1.0)], "now, before and the change");
+        assert_eq!(numbers[4..].iter().flatten().sum::<f64>(), 1.0, "one URL is new");
+        // The numbers don't depend on which of the two the window shows; a click on one lists its URLs.
+        for (col, name) in COMPARED.iter().enumerate().filter(|(_, name)| !name.starts_with("Change")) {
+            let kind = listed(col + 3);
+            assert_eq!(kind.label(), *name);
+            crate::compare::show(&mut shell, row.line.expect("its filter"), kind);
+            let count = shell.compare.count(row.issue.tab, row.issue.filter).map(|n| n as f64);
+            assert_eq!(count, numbers[col], "{name}");
+            assert_eq!(unanswered(rows(&mut shell)).number(col, true).map(|n| n.0), numbers[col], "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -2293,6 +2293,8 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
 - The overview has the columns above, and a click on a number lists its URLs. The list beside a tab's filters does the
   same: Current, Previous, Added, New, Removed, Missing. Current, Added and New show the page as the current crawl has
   it, the other three as the previous one has it, with "Showing" under the table (jar).
+- The Issues tab lists the issues of either crawl, as Issues Comparison does, with Current, Previous, Change, Change % and
+  the four kinds of moves (jar). A click on a number lists its URLs, as in the overview (ours).
 - Nothing of the two crawls can be changed there, their settings included (jar). Bulk Export and Reports have a Current
   and a Previous menu (jar), and `_current` or `_previous` in the file's name (ours). Multi-Export and the sitemaps are of
   the crawl shown (ours).
@@ -2322,7 +2324,7 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   is ours). Links by anchor text aren't offered for these two (ours).
 - View Source compares the rendered HTML when both crawls have it, else the original (ours). Show Differences has the
   previous crawl on the left (ours).
-- Not in ours yet (#527): the Issues tab and the site structure of both, a content area of its own for the content check,
+- Not in ours yet (#527): the site structure of both, a content area of its own for the content check,
   and the comparison as a crawl of the library.
 
 ## MCP server in the window

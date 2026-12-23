@@ -22,6 +22,14 @@ fn heading(name: &str, numbers: &[&str]) -> Vec<String> {
     std::iter::once(&name).chain(numbers).map(|h| h.to_string()).collect()
 }
 
+/// An issue in both crawls.
+pub struct Compared {
+    pub issue: Issue,
+    pub found: bool,
+    /// The place of its filter among [`Comparison::lines`].
+    pub line: Option<usize>,
+}
+
 impl Comparison {
     /// A filter's cells under [`NUMBERS`]; empty ones for what a crawl can't tell.
     pub(crate) fn cells(&self, line: &Line) -> Vec<String> {
@@ -67,25 +75,27 @@ impl Comparison {
         Table { headers: Vec::new(), rows }
     }
 
-    /// The issues found in either crawl, without those switched off in the crawl that has them. Their
-    /// kind and priority are those of the current crawl's settings.
+    /// Every issue there is a check for, and whether one of the crawls has it: one switched off in the
+    /// crawl that has it doesn't count. Kind and priority are those of the current crawl's settings.
+    pub fn issues(&self) -> Vec<Compared> {
+        let before = issues::all(&self.previous.counts, &self.previous.config);
+        let one = |mut issue: Issue| {
+            let was = before.iter().find(|b| (b.tab, b.filter) == (issue.tab, issue.filter));
+            let found = [Some(&issue), was].into_iter().flatten().any(|i| i.urls > 0 && !i.disabled);
+            issue.disabled = !found && (issue.disabled || was.is_some_and(|w| w.disabled));
+            let line = self.lines.iter().position(|l| l.tab == issue.tab && l.current == Some(issue.filter));
+            Compared { issue, found, line }
+        };
+        issues::all(&self.current.counts, &self.current.config).into_iter().map(one).collect()
+    }
+
+    /// The issues either crawl has.
     pub fn issues_report(&self) -> Table {
         let mut t = Table::new(&["Issue Name", "Issue Type", "Issue Priority"]);
         t.headers.extend(NUMBERS.iter().chain(&["Description", "How To Fix", "Help URL"]).map(|h| h.to_string()));
-        let before = issues::all(&self.previous.counts, &self.previous.config);
-        let found = |i: &Issue| i.urls > 0 && !i.disabled;
-        for issue in issues::all(&self.current.counts, &self.current.config) {
-            let was = before.iter().find(|b| (b.tab, b.filter) == (issue.tab, issue.filter));
-            if !found(&issue) && !was.is_some_and(found) {
-                continue;
-            }
-            let numbers = self.line(issue.tab, issue.filter, false).map(|l| self.cells(l));
+        for Compared { issue, line, .. } in self.issues().into_iter().filter(|c| c.found) {
             let mut row = vec![issue.name.clone(), issue.kind.label().into(), issue.priority.label().into()];
-            row.extend(numbers.unwrap_or_else(|| {
-                let mut cells = counted("", issue.urls, was.map_or(0, |w| w.urls)).split_off(1);
-                cells.resize(NUMBERS.len(), String::new());
-                cells
-            }));
+            row.extend(line.and_then(|l| self.lines.get(l)).map_or_else(|| vec![String::new(); NUMBERS.len()], |l| self.cells(l)));
             row.extend(issue.help_cells().map(String::from));
             t.rows.push(row);
         }

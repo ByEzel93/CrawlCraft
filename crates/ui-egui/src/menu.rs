@@ -680,7 +680,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         }
         A::FocusMode => shell.set_focus_mode(!shell.app.focus_mode),
         A::Mode(m) => crate::list_mode::set_mode(shell, m),
-        A::Compare => crate::compare::enter(shell),
+        A::Compare => _ = crate::compare::enter(shell),
         A::New => shell.run(Command::Clear),
         A::NewWindow => new_window(shell, &[]),
         A::Config(p) => crate::config_window::open(shell, p),
@@ -701,7 +701,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
                 crate::crawls::open(shell, id);
             }
         }
-        A::Close => crate::crawls::close(shell),
+        A::Close => _ = crate::crawls::close(shell),
         A::Rename => crate::crawls::ask_rename(shell),
         A::Delete => crate::crawls::ask_delete(shell),
         A::Import => {
@@ -805,7 +805,7 @@ fn draw(shell: &Shell, ui: &mut Ui, entries: &[Entry], chosen: &mut Option<MenuA
                 }
             }
             Entry::Check(label, a) => {
-                if ui.selectable_label(checked(shell, *a), label.as_str()).clicked() {
+                if ui.add_enabled(enabled(shell, *a), egui::Button::selectable(checked(shell, *a), label.as_str())).clicked() {
                     *chosen = Some(*a);
                 }
             }

@@ -149,18 +149,19 @@ pub fn hint(shown: Shown) -> &'static str {
     }
 }
 
-/// Mode › Compare: the crawl shown is saved and closed, as another mode does.
-pub fn enter(shell: &mut Shell) {
+/// Mode › Compare: the crawl shown is saved and closed. False when it couldn't be saved; it stays then.
+pub fn enter(shell: &mut Shell) -> bool {
     if shell.compare.on {
-        return;
+        return true;
     }
-    if shell.session.progress().total > 0 {
-        crate::crawls::close(shell);
+    if shell.session.progress().total > 0 && !crate::crawls::close(shell) {
+        return false;
     }
     shell.list_dialog = None;
     shell.show_config = false;
     shell.compare = Compare { on: true, ..Compare::default() };
     shell.message = Some((format!("{}: {}", tr("Mode"), tr("Compare")), false));
+    true
 }
 
 /// Leaves Compare mode with the window's own session in place again.
@@ -232,9 +233,10 @@ fn saved(p: &Pick) -> Option<&str> {
 
 /// Compares the crawls saved in two files.
 pub fn open(shell: &mut Shell, current: PathBuf, previous: PathBuf, ctx: &egui::Context) {
-    enter(shell);
-    shell.compare.picks = [current, previous].map(|p| Some(Pick::from_file(p)));
-    start(shell, ctx);
+    if enter(shell) {
+        shell.compare.picks = [current, previous].map(|p| Some(Pick::from_file(p)));
+        start(shell, ctx);
+    }
 }
 
 /// Opens and compares the two crawls picked, on a thread of their own: large ones take a while.

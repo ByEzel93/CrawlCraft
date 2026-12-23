@@ -142,27 +142,35 @@ pub fn run(shell: &mut Shell, make: impl FnOnce(PathBuf) -> Command) -> bool {
 }
 
 /// Saves the crawl shown to the library if it changed since it was last saved (with library
-/// storage only, and never while it runs).
-pub fn save_if_changed(shell: &mut Shell) {
+/// storage only, and never while it runs). False when that failed: the crawl is then nowhere but in the window.
+pub fn save_if_changed(shell: &mut Shell) -> bool {
     // A compared crawl is in the library as it is.
     if shell.compare.on || shell.app.storage != StorageChoice::Library || shell.state() == SpiderState::Active {
-        return;
+        return true;
     }
     let generation = data_generation(shell);
     if shell.library.saved_generation == Some(generation) || shell.session.with_data(|d| d.records.is_empty()) {
-        return;
+        return true;
     }
     let id = shell.library.id.clone().unwrap_or_else(library::new_id);
-    let Some(dir) = shell.app.library_folder() else { return };
+    let Some(dir) = shell.app.library_folder() else {
+        shell.message = Some((tr("There is no folder for the crawl library."), true));
+        return false;
+    };
     // Saving quietly: the message line keeps what the person last did.
-    match shell.session.dispatch(Command::LibrarySave { dir, id: id.clone(), headless: false }) {
+    let saved = match shell.session.dispatch(Command::LibrarySave { dir, id: id.clone(), headless: false }) {
         Ok(_) => {
             shell.library.id = Some(id);
             shell.library.saved_generation = Some(generation);
+            true
         }
-        Err(e) => shell.message = Some((format!("{} {e}", tr("The crawl couldn't be saved to the library:")), true)),
-    }
+        Err(e) => {
+            shell.message = Some((format!("{} {e}", tr("The crawl couldn't be saved to the library:")), true));
+            false
+        }
+    };
     changed();
+    saved
 }
 
 /// After a command ran: a new or cleared crawl isn't the library crawl any more; one opened from
@@ -176,10 +184,12 @@ pub fn after_command(shell: &mut Shell, cmd_id: &str, library_id: Option<String>
             shell.library.id = library_id;
             shell.library.saved_generation = Some(data_generation(shell));
         }
-        "crawl.start" | "crawl.list" | "crawl.sitemap_list" | "crawl.clear" | "crawl.open" => {
+        "crawl.open" => {
             shell.library.id = None;
             shell.library.saved_generation = Some(data_generation(shell));
         }
+        // Nothing of it is saved, even if a short list is through by now.
+        "crawl.start" | "crawl.list" | "crawl.sitemap_list" | "crawl.clear" => (shell.library.id, shell.library.saved_generation) = (None, None),
         _ => {}
     }
 }
@@ -240,10 +250,14 @@ pub fn tick(shell: &mut Shell, ctx: &Context) {
     ask_window(shell, ctx);
 }
 
-/// File › Close: saves the crawl (with library storage) and clears the window.
-pub fn close(shell: &mut Shell) {
-    save_if_changed(shell);
-    shell.run(Command::Clear);
+/// File › Close: saves the crawl (with library storage) and clears the window. A crawl that couldn't be saved stays, and
+/// this is false.
+pub fn close(shell: &mut Shell) -> bool {
+    let saved = save_if_changed(shell);
+    if saved {
+        shell.run(Command::Clear);
+    }
+    saved
 }
 
 /// File › Rename...: renames the crawl shown (once it is in the library).
@@ -272,10 +286,11 @@ pub fn may_open(shell: &Shell) -> bool {
     }
 }
 
-/// Opens library crawl `id` in the window (saving the one shown first).
+/// Opens library crawl `id` in the window, once the one shown is saved.
 pub fn open(shell: &mut Shell, id: String) {
-    save_if_changed(shell);
-    run(shell, |dir| Command::LibraryOpen { dir, id });
+    if save_if_changed(shell) {
+        run(shell, |dir| Command::LibraryOpen { dir, id });
+    }
 }
 
 /// How long a headless crawl has to take a request to pause.
@@ -533,6 +548,31 @@ fn delete_confirmed(shell: &mut Shell, key: Key) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crawl_that_cannot_be_saved_stays_in_the_window() {
+        let dir = crawlcraft_engine::private_temp::folder("unsaved").expect("folder");
+        let file = dir.join("a-file");
+        std::fs::write(&file, "x").expect("file");
+        let mut shell = Shell::default();
+        // Port 1 answers nobody; the URL is in the crawl all the same.
+        shell.run(Command::StartList("http://127.0.0.1:1/a".into()));
+        shell.session.wait(|_| {});
+        shell.app.storage = StorageChoice::Library;
+        // A folder can't be made inside a file.
+        shell.app.library_dir = file.join("library").display().to_string();
+        let ways: [fn(&mut Shell); 3] = [|s| _ = close(s), |s| open(s, "another".into()), |s| _ = crate::compare::enter(s)];
+        for way in ways {
+            shell.message = None;
+            way(&mut shell);
+            assert_eq!((shell.session.progress().total, shell.compare.on), (1, false));
+            assert!(shell.message.as_ref().is_some_and(|m| m.1), "the failure is shown as an error");
+        }
+        shell.app.library_dir = dir.join("library").display().to_string();
+        assert!(crate::compare::enter(&mut shell) && shell.compare.on, "once it is saved the mode changes");
+        assert_eq!(library::list(&dir.join("library")).len(), 1);
+        std::fs::remove_dir_all(dir).expect("removed");
+    }
 
     #[test]
     fn a_failed_library_delete_keeps_the_crawl_shown() {

@@ -43,7 +43,7 @@ struct Args {
     #[arg(conflicts_with_all = ["crawl", "list", "open"])]
     file: Option<PathBuf>,
     /// Compare two saved crawls (.crawlcraft), the current one and then the previous one, as Mode › Compare does.
-    #[arg(long, num_args = 2, value_names = ["CURRENT", "PREVIOUS"], conflicts_with_all = ["crawl", "list", "open", "file"])]
+    #[arg(long, num_args = 2, value_names = ["CURRENT", "PREVIOUS"], conflicts_with_all = ["crawl", "list", "open", "file", "library_crawl", "task", "resume_crawl"])]
     compare: Option<Vec<PathBuf>>,
     /// Open this crawl of the crawl library, by its id.
     #[arg(long, value_name = "ID", conflicts_with_all = ["crawl", "list", "open", "file"])]

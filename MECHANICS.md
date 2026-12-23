@@ -1837,7 +1837,7 @@ From the original's settings classes, its texts and its checker's bytecode; the 
   down or to the end; two more undo the window's changes and bring back the usual columns. A
   double-click moves a column across, Alt with the up and down arrows moves it in its list. What is
   shown again goes to the end. Every change counts at once (jar).
-- Dragging a heading moves its column (jar).
+- Dragging a heading moves its column (jar). Its context menu sends it to the start or to the end (ours).
 - Order, hidden columns and widths are kept between starts in `columns.json`, apart for the list and the
   tree, and for filters that have columns of their own (jar). A column that wasn't there before
   comes after the one it usually follows; a later one of a series is hidden when the first is.

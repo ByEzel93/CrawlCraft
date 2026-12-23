@@ -362,6 +362,8 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
     let mut state = tables.remove(&tab).unwrap_or_default();
     state.follow(&headers, &widths);
     state.widths.copy_from_slice(&widths);
+    // A tree is in name order, and its own columns stay first.
+    (state.unsorted, state.fixed) = (tree.is_some(), lead_cols);
     let value = |d: &crawlcraft_engine::CrawlData, row: usize, col: usize| -> String {
         if let Some(line) = tree.as_ref().and_then(|t| t.get(row)) {
             match col {
@@ -378,6 +380,11 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
             .and_then(|i| d.records.get(i))
             .and_then(|r| cols.get(col).map(|c| crate::i18n::cell(*c, c.value(r, &a))))
             .unwrap_or_default()
+    };
+    let segments = cols.iter().position(|c| *c == crawlcraft_core::Column::Segments).map(|at| at + lead_cols);
+    let tags = |d: &crawlcraft_engine::CrawlData, row: usize, col: usize| {
+        let record = records.get(row).copied().flatten().filter(|_| Some(col) == segments).and_then(|i| d.records.get(i));
+        record.map(|r| crate::segments_pane::tags(&a, &r.address)).unwrap_or_default()
     };
     let tree_cell = |row: usize| {
         tree.as_ref()
@@ -405,7 +412,7 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
                 tree: tree.is_some().then_some(&tree_cell as &dyn Fn(usize) -> TreeCell),
                 marks: None,
             }
-            .show(&mut child, &mut state, |row, col| value(d, row, col))
+            .show_tagged(&mut child, &mut state, |row, col| value(d, row, col), |row, col| tags(d, row, col))
         })
     };
     let menu_cell = state.menu_cell;
@@ -415,9 +422,9 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
             shell.columns.set_width(&view.name(), &places, id, *now);
         }
     }
-    if let Some((from, to)) = ev.moved_column.filter(|(from, _)| *from >= lead_cols) {
+    if let Some((from, to)) = ev.moved_column {
         let mut order: Vec<String> = shown.iter().filter_map(|s| places.get(s.place)).map(|p| p.id.clone()).collect();
-        let (from, to) = (from - lead_cols, to.max(lead_cols) - lead_cols);
+        let (from, to) = (from - lead_cols, to - lead_cols);
         let moved = order.remove(from);
         order.insert(if to > from { to - 1 } else { to }, moved);
         shell.columns.set_order(&view.name(), &places, &order);
@@ -426,8 +433,6 @@ fn table(shell: &mut Shell, ui: &mut Ui) {
         column_chooser::menu(shell, button, view, &places);
     }
     if tree.is_some() {
-        // A tree is in name order; a column sort doesn't apply to it.
-        state.sort = None;
         shell.tree_tables.insert(tab, state);
     } else {
         shell.tables.insert(tab, state);

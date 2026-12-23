@@ -411,7 +411,8 @@ fn results(shell: &mut Shell, ui: &mut Ui) {
 }
 
 fn table(shell: &mut Shell, ui: &mut Ui, rect: Rect, view: Listed) {
-    let segments = !shell.analysis().segments.is_empty();
+    let a = shell.analysis();
+    let segments = !a.segments.is_empty();
     let busy = shell.semantic.running.is_some();
     let ran = shell.semantic.list(view).ran;
     let empty = match view {
@@ -440,6 +441,8 @@ fn table(shell: &mut Shell, ui: &mut Ui, rect: Rect, view: Listed) {
     let place = columns.iter().position(|h| *h == "Address").unwrap_or(0);
     let selected = list.selected.as_ref().and_then(|s| list.rows.iter().position(|r| r.get(place) == Some(s)));
     let cell = |r: usize, c: usize| list.rows.get(r).and_then(|r| r.get(c)).cloned().unwrap_or_default();
+    let tagged = columns.iter().position(|h| *h == "Segments");
+    let tags = |r: usize, c: usize| if Some(c) == tagged { crate::segments_pane::tags(&a, &cell(r, place)) } else { Vec::new() };
     let name = tr(view_label(view));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     let ev = DataTable {
@@ -456,7 +459,7 @@ fn table(shell: &mut Shell, ui: &mut Ui, rect: Rect, view: Listed) {
         tree: None,
         marks: None,
     }
-    .show(&mut child, &mut state, cell);
+    .show_tagged(&mut child, &mut state, cell, tags);
     if let Some(resp) = &ev.response
         && let Some((row, col)) = state.menu_cell
     {

@@ -33,6 +33,12 @@ fn anywhere(pattern: &str) -> Result<Regex, String> {
     Regex::new(pattern).map_err(|e| format!("{pattern}: {e}"))
 }
 
+/// Says of a text whether `pattern` is found in it.
+pub fn finder(pattern: &str) -> Result<impl Fn(&str) -> bool, String> {
+    let pattern = anywhere(pattern)?;
+    Ok(move |text: &str| pattern.is_match(text))
+}
+
 /// A match of the whole text.
 pub(crate) fn whole(pattern: &str) -> Result<Regex, String> {
     Regex::new(&format!("^(?:{pattern})$")).map_err(|e| format!("{pattern}: {e}"))

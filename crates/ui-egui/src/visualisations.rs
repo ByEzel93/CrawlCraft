@@ -1,0 +1,323 @@
+//! What the windows of the Visualisations menu share: their settings file, the rows of their settings
+//! panels, finding a point, moving around, and saving the picture.
+
+use std::path::Path;
+
+use crawlcraft_core::clusters::ClusterSettings;
+use egui::{Pos2, Rect, RichText, Stroke, Ui, pos2, vec2};
+use serde::{Deserialize, Serialize};
+
+use crate::cluster_chart::Look;
+use crate::i18n::{settings_file, tr};
+use crate::picture::{Bounds, Rgb, View, colour};
+use crate::theme::Theme;
+use crate::tree_chart::TreeLook;
+use crate::widgets::{self, Glyph, icon_button, icon_button_if, search_field};
+
+/// What is kept between runs.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+    pub clusters: ClusterSettings,
+    pub look: Look,
+    pub crawl_tree: TreeLook,
+    pub directory_tree: TreeLook,
+}
+
+impl Kept {
+    const FILE: &'static str = "visualisations.json";
+
+    pub fn load() -> (Kept, Option<String>) {
+        let (mut kept, problem): (Kept, _) = settings_file(Self::FILE).map(|p| crate::saved_file::load_json(&p)).unwrap_or_default();
+        kept.clusters = kept.clusters.in_range();
+        kept.crawl_tree = kept.crawl_tree.in_range();
+        kept.directory_tree = kept.directory_tree.in_range();
+        (kept, problem)
+    }
+
+    /// Changes the file. The windows open beside each other each write their own part.
+    pub fn change(how: impl FnOnce(&mut Kept)) -> Result<(), String> {
+        let path = settings_file(Self::FILE).ok_or("No home folder to save the settings in.")?;
+        let mut kept = Kept::load().0;
+        how(&mut kept);
+        crawlcraft_engine::session::write_whole(&path, serde_json::to_string_pretty(&kept).map_err(|e| e.to_string())?.as_bytes())
+    }
+}
+
+/// The parts of a window, from the top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Bar,
+    Body,
+    Foot,
+}
+
+/// Draws a window; `add` fills each of its parts.
+pub fn window(ctx: &egui::Context, id: egui::Id, title: String, open: &mut bool, mut add: impl FnMut(&mut Ui, Part)) {
+    let room = ctx.content_rect().size() - vec2(40.0, 60.0);
+    let dialog = widgets::dialog(title, ctx).id(id).default_size(vec2(1024.0, 768.0).min(room)).min_size([400.0, 300.0]);
+    dialog.content_margin(egui::Margin::ZERO).open(open).show(ctx, |ui| {
+        add(ui, Part::Bar);
+        let area = ui.available_rect_before_wrap();
+        let (body, foot) = area.split_top_bottom_at_y((area.bottom() - Theme::CONTROL_HEIGHT).max(area.top()));
+        for (rect, part) in [(body, Part::Body), (foot, Part::Foot)] {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            child.set_clip_rect(rect.intersect(ui.clip_rect()));
+            add(&mut child, part);
+        }
+        ui.allocate_rect(area, egui::Sense::hover());
+    });
+}
+
+/// A panel under one of a window's buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Panel {
+    Find,
+    About,
+    Settings,
+}
+
+/// The panel that is open, and where.
+pub type Open = Option<(Panel, Pos2)>;
+
+/// The button of a panel; returns whether it was pressed.
+pub fn panel_button(ui: &mut Ui, open: &mut Open, panel: Panel) -> bool {
+    let (glyph, name) = match panel {
+        Panel::Find => (Glyph::Search, "Find a Page"),
+        Panel::About => (Glyph::Info, "About this Diagram"),
+        Panel::Settings => (Glyph::Gear, "Diagram Settings"),
+    };
+    let button = icon_button(ui, glyph, &tr(name));
+    if button.clicked() {
+        *open = if open.is_some_and(|p| p.0 == panel) { None } else { Some((panel, button.rect.left_bottom() + vec2(0.0, 6.0))) };
+    }
+    button.clicked()
+}
+
+/// Draws the panel open under a button of the window `id`. It stays until its button or Escape is pressed.
+pub fn panel(ctx: &egui::Context, id: egui::Id, open: &mut Open, add: impl FnOnce(&mut Ui, Panel)) {
+    let Some((panel, at)) = *open else { return };
+    let area = egui::Area::new(id.with(panel as u8)).order(egui::Order::Foreground).constrain(true).fixed_pos(at);
+    area.show(ctx, |ui| {
+        egui::Frame::popup(ui.style()).inner_margin(10.0).show(ui, |ui| add(ui, panel));
+    });
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        *open = None;
+    }
+}
+
+/// Texts under headings, for the About panel.
+pub fn explain(ui: &mut Ui, parts: &[(&str, &str)]) {
+    ui.set_max_width(400.0);
+    for (title, text) in parts {
+        if !title.is_empty() {
+            ui.add_space(6.0);
+            ui.label(RichText::new(tr(title)).font(Theme::bold(Theme::FONT)));
+        }
+        ui.add(egui::Label::new(tr(text)).wrap());
+    }
+}
+
+/// Looks for points by their URL.
+pub struct Find {
+    pub text: String,
+    /// The points found, the shortest URL first.
+    found: Vec<usize>,
+    at: Option<usize>,
+    pub centre: bool,
+    /// The panel was just opened: its field takes the keyboard.
+    pub fresh: bool,
+}
+
+impl Default for Find {
+    fn default() -> Self {
+        Find { text: String::new(), found: Vec::new(), at: None, centre: true, fresh: false }
+    }
+}
+
+/// What was asked in the find panel.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sought {
+    Changed,
+    Next,
+    Previous,
+}
+
+impl Find {
+    pub fn clear(&mut self) {
+        (self.found, self.at) = Default::default();
+    }
+
+    /// Looks for the text among these points.
+    pub fn search<'a>(&mut self, points: impl Iterator<Item = (usize, &'a str)>) {
+        let text = self.text.trim().to_lowercase();
+        let mut found: Vec<(usize, usize)> =
+            points.filter(|(_, address)| !text.is_empty() && address.to_lowercase().contains(&text)).map(|(i, address)| (address.len(), i)).collect();
+        found.sort_unstable();
+        (self.found, self.at) = (found.into_iter().map(|f| f.1).collect(), None);
+    }
+
+    /// The point found that is shown.
+    pub fn current(&self) -> Option<usize> {
+        self.found.get(self.at?).copied()
+    }
+
+    /// Goes to the next point found, or the one before.
+    pub fn step(&mut self, back: bool) -> Option<usize> {
+        let n = self.found.len();
+        self.at = match (self.at, back) {
+            _ if n == 0 => None,
+            (None, false) => Some(0),
+            (None, true) => Some(n - 1),
+            (Some(i), false) => Some((i + 1) % n),
+            (Some(i), true) => Some((i + n - 1) % n),
+        };
+        self.current()
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, id: &str) -> Option<Sought> {
+        let mut sought = None;
+        ui.horizontal(|ui| {
+            let field = search_field(ui, &mut self.text, 280.0, id, &tr("Find a URL..."));
+            if std::mem::take(&mut self.fresh) {
+                field.request_focus();
+            }
+            if field.changed() {
+                sought = Some(Sought::Changed);
+            }
+            if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                sought = Some(if ui.input(|i| i.modifiers.shift) { Sought::Previous } else { Sought::Next });
+                field.request_focus();
+            }
+            for (glyph, name, way) in [(Glyph::Up, "Previous", Sought::Previous), (Glyph::Down, "Next", Sought::Next)] {
+                if icon_button_if(ui, !self.found.is_empty(), glyph, &tr(name)).clicked() {
+                    sought = Some(way);
+                }
+            }
+            ui.label(format!("{}/{}", self.at.map_or(0, |i| i + 1), self.found.len()));
+        });
+        ui.add_space(4.0);
+        ui.checkbox(&mut self.centre, tr("Centre the page found"));
+        sought
+    }
+}
+
+/// The wheel and a pinch enlarge, dragging moves; so does a double click where `double` says so.
+pub fn travel(view: &mut View, ui: &Ui, resp: &egui::Response, bounds: Bounds, double: bool) {
+    if resp.dragged_by(egui::PointerButton::Primary) {
+        view.drag(resp.drag_delta(), bounds);
+    }
+    if let Some(at) = resp.hover_pos() {
+        let (wheel, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
+        let by = (wheel * 0.005).exp() * pinch * if double && resp.double_clicked() { 2.0 } else { 1.0 };
+        if by != 1.0 {
+            view.zoom(at - resp.rect.min.to_vec2(), by, bounds);
+        }
+    }
+}
+
+/// The button that saves the picture under a name with this start. `write` makes the file, a picture
+/// when the name ends in .svg (`true`), else a web page.
+pub fn save_button(ui: &mut Ui, on: bool, name: &str, write: impl FnOnce(bool) -> String) -> Result<(), String> {
+    if !icon_button_if(ui, on, Glyph::Save, &tr("Save as HTML or SVG")).clicked() {
+        return Ok(());
+    }
+    let dialog = rfd::FileDialog::new().add_filter("HTML", &["html"]).add_filter("SVG", &["svg"]);
+    let Some(path) = dialog.set_file_name(format!("{name}.html")).set_directory(crate::menu::downloads()).save_file() else { return Ok(()) };
+    let picture = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    crawlcraft_engine::session::write_whole(&path, write(picture).as_bytes())
+}
+
+/// The button that opens the diagram in the browser.
+pub fn browser_button(ui: &mut Ui, on: bool, name: &str, page: impl FnOnce() -> String) -> Result<(), String> {
+    if !icon_button_if(ui, on, Glyph::Globe, &tr("Open in Browser")).clicked() {
+        return Ok(());
+    }
+    let file = std::env::temp_dir().join(format!("crawlcraft-{}.html", name.replace('_', "-")));
+    crawlcraft_engine::session::write_whole(Path::new(&file), page().as_bytes())?;
+    let address = url::Url::from_file_path(&file).map_err(|()| file.display().to_string())?;
+    widgets::open_in_browser(ui.ctx(), &[address]);
+    Ok(())
+}
+
+/// The line at the bottom of a window with what it counted, the last at the right.
+pub fn footer(ui: &mut Ui, counts: &[String]) {
+    let rect = ui.max_rect();
+    ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, Theme::c().border_faint));
+    let room = Rect::from_min_max(pos2(rect.left() + 10.0, rect.top()), pos2(rect.right() - 20.0, rect.bottom()));
+    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(egui::Layout::right_to_left(egui::Align::Center)));
+    for (i, count) in counts.iter().rev().enumerate() {
+        if i > 0 {
+            widgets::separator(&mut row, 16.0);
+        }
+        row.label(count);
+    }
+}
+
+/// The rows of a settings panel, which scrolls when the window is too low for it.
+pub fn settings(ui: &mut Ui, id: &str, rows: impl FnOnce(&mut Ui)) {
+    let tall = (ui.ctx().content_rect().bottom() - ui.max_rect().top() - 80.0).max(120.0);
+    egui::ScrollArea::vertical().max_height(tall).show(ui, |ui| {
+        egui::Grid::new(id).num_columns(3).spacing(vec2(14.0, 7.0)).show(ui, rows);
+    });
+    ui.add_space(6.0);
+}
+
+/// One row of the settings: a name, a control and a button that puts the setting back.
+pub fn line<T: Clone + PartialEq>(ui: &mut Ui, (name, help): (&str, &str), value: &mut T, usual: &T, on: bool, add: impl FnOnce(&mut Ui, &mut T)) {
+    let label = ui.label(tr(name));
+    if !help.is_empty() {
+        label.on_hover_text(tr(help));
+    }
+    ui.add_enabled_ui(on, |ui| add(ui, value));
+    let reset = format!("{}: {}", tr("Reset"), tr(name));
+    if ui.add_enabled_ui(on && value != usual, |ui| icon_button(ui, Glyph::Reset, &reset)).inner.clicked() {
+        *value = usual.clone();
+    }
+    ui.end_row();
+}
+
+pub fn section(ui: &mut Ui, name: &str, help: &str) {
+    let title = ui.label(RichText::new(tr(name)).font(Theme::bold(Theme::FONT)));
+    if !help.is_empty() {
+        title.on_hover_text(tr(help));
+    }
+    ui.end_row();
+}
+
+pub fn check(ui: &mut Ui, on: &mut bool) {
+    ui.checkbox(on, "");
+}
+
+pub fn pick_colour(ui: &mut Ui, c: &mut Rgb) {
+    ui.color_edit_button_srgb(c);
+}
+
+/// The rows of the background and the text, which follow the light or dark theme until one is picked.
+pub fn theme_colours(ui: &mut Ui, background: &mut Option<Rgb>, text: &mut Option<Rgb>) {
+    for (name, value, now) in [("Background Colour", background, Theme::c().surface), ("Text Colour", text, Theme::c().text)] {
+        line(ui, (name, ""), value, &None, true, |ui, v| {
+            let [r, g, b, _] = v.map_or(now, colour).to_array();
+            let mut c = [r, g, b];
+            if ui.color_edit_button_srgb(&mut c).changed() {
+                *v = Some(c);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finding_goes_round_with_the_shortest_first() {
+        let mut f = Find { text: " BLOG ".into(), ..Find::default() };
+        let urls = ["https://a.test/blog/post", "https://a.test/", "https://a.test/blog/"];
+        f.search(urls.iter().enumerate().map(|(i, u)| (i, *u)));
+        assert_eq!([f.current(), f.step(false), f.step(false), f.step(false), f.step(true)], [None, Some(2), Some(0), Some(2), Some(0)]);
+        f.text.clear();
+        f.search(urls.iter().enumerate().map(|(i, u)| (i, *u)));
+        assert_eq!(f.step(true), None, "no text finds nothing");
+    }
+}

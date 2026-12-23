@@ -8,12 +8,14 @@ use std::sync::mpsc::Receiver;
 use crawlcraft_core::ai::{Answer, Provider};
 use crawlcraft_core::url_tree;
 use crawlcraft_core::{Column, FilterId, TabId};
+use crawlcraft_engine::graphs::Layout;
 use crawlcraft_engine::{Command, SpiderState, ai, analytics, pagespeed, reports, search_console};
 use egui::{Context, Ui};
 
 use crate::i18n::{tr, tr_args};
+use crate::menu::{self, MenuAction};
 use crate::widgets::{self, MAX_TABS};
-use crate::{DetailTab, Shell, details};
+use crate::{DetailTab, Shell, details, tree_window};
 
 /// From this many URLs on, opening them in the browser is asked about first.
 const ASK_FROM: usize = 10;
@@ -160,6 +162,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui, cell: &str) {
     services(ui, "Validate", &VALIDATORS, false, url);
     services(ui, "History", &[("Archived Copies", "https://web.archive.org/web/*/")], false, url);
     services(ui, "Speed", &[("Page Speed Test", "https://pagespeed.web.dev/report?url=")], false, url);
+    visualisations(shell, ui, url);
     let report = shell.session.with_data(|d| d.get(url).and_then(|r| r.inspection.as_ref()).map(|i| i.link.clone())).filter(|l| l.starts_with("https://"));
     if let Some(report) = report {
         ui.menu_button(tr("Inspect"), |ui| {
@@ -264,6 +267,20 @@ fn services(ui: &mut Ui, label: &str, list: &[Service], all: bool, url: &str) {
         let chosen = if all && ui.button(tr("All")).clicked() { list.iter().collect() } else { chosen };
         let pages: Vec<String> = chosen.iter().map(|(_, at)| address_at(at, url)).collect();
         widgets::open_in_browser(ui.ctx(), &pages);
+    });
+}
+
+/// The graphs that can begin with a page of the site.
+fn visualisations(shell: &mut Shell, ui: &mut Ui, url: &str) {
+    if !shell.session.with_data(|d| d.get(url).is_some_and(|r| r.internal)) || !menu::enabled(shell, MenuAction::Tree(Layout::Crawl)) {
+        return;
+    }
+    ui.menu_button(tr("Visualisations"), |ui| {
+        for layout in [Layout::Crawl, Layout::Directory] {
+            if ui.button(tr(tree_window::title(layout))).clicked() {
+                tree_window::open(shell, layout, Some(url));
+            }
+        }
     });
 }
 

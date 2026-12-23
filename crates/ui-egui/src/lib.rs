@@ -57,6 +57,7 @@ pub mod page_icons;
 pub mod pages_dialog;
 pub mod pagespeed;
 mod pagespeed_pane;
+pub mod picture;
 pub mod picture_pane;
 pub mod proofing_panes;
 pub mod recent;
@@ -88,12 +89,15 @@ pub mod throttle_panes;
 pub mod tick_rows;
 mod tool_account;
 pub mod toolbar;
+pub mod tree_chart;
+pub mod tree_window;
 mod try_url;
 pub mod update_window;
 pub mod updates;
 pub mod url_menu;
 pub mod usage;
 mod visual_window;
+pub mod visualisations;
 pub mod widgets;
 mod word_cloud;
 
@@ -340,6 +344,7 @@ pub struct Shell {
     pub semantic: semantic_pane::State,
     /// Visualisations › Content Cluster Diagram, while open.
     pub clusters: Option<cluster_window::ClusterWindow>,
+    pub trees: Vec<tree_window::TreeWindow>,
     pub settings: settings_window::SettingsState,
     /// The Sitemaps menu's export window, when open.
     pub sitemap: Option<sitemap_window::SitemapWindow>,
@@ -458,6 +463,7 @@ impl Default for Shell {
             proofing: Default::default(),
             semantic: Default::default(),
             clusters: None,
+            trees: Vec::new(),
             settings: settings_window::SettingsState::default(),
             sitemap: None,
             multi: None,
@@ -561,6 +567,7 @@ impl Shell {
         if let Some(w) = &mut self.clusters {
             w.forget();
         }
+        self.trees.iter_mut().for_each(tree_window::TreeWindow::forget);
     }
 
     /// Start: crawls from the address field, or in list mode the last upload.
@@ -950,6 +957,7 @@ impl Shell {
         multi_window::show(self, ui.ctx());
         scheduling::show(self, ui.ctx());
         cluster_window::show(self, ui.ctx());
+        tree_window::show(self, ui.ctx());
         column_chooser::show(self, ui.ctx());
         table_search::show(self, ui.ctx());
         update_window::show(self, ui.ctx());

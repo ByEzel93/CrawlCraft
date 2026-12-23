@@ -2,17 +2,14 @@
 //! the window and the saved picture are the same.
 
 use std::collections::{HashMap, HashSet};
-use std::fmt::Write as _;
 
 use crawlcraft_core::clusters::Point;
-use crawlcraft_engine::sitemap_export::escape;
-use egui::{Align2, Color32, Pos2, Rect, StrokeKind, Vec2, pos2, vec2};
+use egui::{Align2, Color32, Pos2, Rect, Vec2, pos2, vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::{tr, tr_args};
+use crate::picture::{Picture, Rgb, Shape, View, colour};
 use crate::theme::Theme;
-
-pub type Rgb = [u8; 3];
 
 /// A set of colours groups take in turn.
 pub struct Scheme {
@@ -75,10 +72,6 @@ impl Default for Look {
     }
 }
 
-pub fn colour([r, g, b]: Rgb) -> Color32 {
-    Color32::from_rgb(r, g, b)
-}
-
 impl Look {
     pub fn background(&self) -> Color32 {
         self.background.map_or(Theme::c().surface, colour)
@@ -89,63 +82,11 @@ impl Look {
     }
 }
 
-/// What part of the plane is seen: everything, or enlarged and moved.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct View {
-    pub scale: f32,
-    pub shift: Vec2,
-}
-
-impl Default for View {
-    fn default() -> Self {
-        View { scale: 1.0, shift: Vec2::ZERO }
-    }
-}
-
-impl View {
-    const MOST: f32 = 100.0;
-
-    /// Enlarges by `by` around `at` (from the corner of a chart of this size).
-    pub fn zoom(&mut self, at: Pos2, by: f32, size: Vec2) {
-        let scale = (self.scale * by).clamp(1.0, Self::MOST);
-        self.shift = at.to_vec2() - (at.to_vec2() - self.shift) * (scale / self.scale);
-        self.scale = scale;
-        self.keep_inside(size);
-    }
-
-    pub fn drag(&mut self, by: Vec2, size: Vec2) {
-        self.shift += by;
-        self.keep_inside(size);
-    }
-
-    /// Brings `at`, a place in the whole chart, to the middle.
-    pub fn centre(&mut self, at: Pos2, size: Vec2) {
-        self.shift = size / 2.0 - at.to_vec2() * self.scale;
-        self.keep_inside(size);
-    }
-
-    /// There is nothing to see beyond the whole chart.
-    fn keep_inside(&mut self, size: Vec2) {
-        self.shift = self.shift.clamp(size * (1.0 - self.scale), Vec2::ZERO);
-    }
-
-    fn apply(&self, at: Pos2) -> Pos2 {
-        (at.to_vec2() * self.scale + self.shift).to_pos2()
-    }
-}
-
 /// The pages whose links are drawn, with the points at their other ends.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Links {
     pub inlinks: Option<Vec<usize>>,
     pub outlinks: Option<Vec<usize>>,
-}
-
-pub enum Shape {
-    Box { rect: Rect, fill: Color32, edge: Option<(f32, Color32)>, round: f32 },
-    Line { from: Pos2, to: Pos2, colour: Color32 },
-    Dot { at: Pos2, radius: f32, colour: Color32, point: usize },
-    Text { at: Pos2, align: Align2, size: f32, colour: Color32, text: String },
 }
 
 /// Everything to draw on a chart, from its top left corner.
@@ -284,7 +225,15 @@ impl Chart<'_> {
         for (v, name) in ticks(ends) {
             let x = plot.left() + ((v - ends[0]) / (ends[1] - ends[0])) as f32 * plot.width();
             scene.around.push(Shape::Line { from: pos2(x, plot.bottom()), to: pos2(x, plot.bottom() + 6.0), colour });
-            scene.around.push(Shape::Text { at: pos2(x, plot.bottom() + 9.0), align: Align2::CENTER_TOP, size: FONT, colour, text: name });
+            scene.around.push(Shape::Text {
+                at: pos2(x, plot.bottom() + 9.0),
+                align: Align2::CENTER_TOP,
+                size: FONT,
+                colour,
+                text: name,
+                turn: 0.0,
+                behind: None,
+            });
         }
         let up = self.range(|p| p.y);
         let tall = plot.height() - MARGIN;
@@ -292,7 +241,15 @@ impl Chart<'_> {
         for (v, name) in ticks(ends) {
             let y = plot.bottom() - ((v - ends[0]) / (ends[1] - ends[0])) as f32 * tall;
             scene.around.push(Shape::Line { from: pos2(plot.left() - 6.0, y), to: pos2(plot.left(), y), colour });
-            scene.around.push(Shape::Text { at: pos2(plot.left() - 9.0, y), align: Align2::RIGHT_CENTER, size: FONT, colour, text: name });
+            scene.around.push(Shape::Text {
+                at: pos2(plot.left() - 9.0, y),
+                align: Align2::RIGHT_CENTER,
+                size: FONT,
+                colour,
+                text: name,
+                turn: 0.0,
+                behind: None,
+            });
         }
     }
 
@@ -306,7 +263,15 @@ impl Chart<'_> {
         let frame = Rect::from_min_size(pos2(size.x - LEGEND_BOX - MARGIN, size.y - tall - FOOT), vec2(LEGEND_BOX, tall));
         scene.around.push(Shape::Box { rect: frame, fill: self.look.background(), edge: Some((1.0, text)), round: 5.0 });
         let title = tr(if self.segments.is_empty() { "Clusters" } else { "Segments" });
-        scene.around.push(Shape::Text { at: pos2(frame.center().x, frame.top() + 16.0), align: Align2::CENTER_CENTER, size: FONT, colour: text, text: title });
+        scene.around.push(Shape::Text {
+            at: pos2(frame.center().x, frame.top() + 16.0),
+            align: Align2::CENTER_CENTER,
+            size: FONT,
+            colour: text,
+            text: title,
+            turn: 0.0,
+            behind: None,
+        });
         for (i, group) in groups.into_iter().enumerate() {
             let y = frame.top() + HEAD - 3.0 + line * i as f32;
             let on = !self.hidden.contains(&group);
@@ -316,81 +281,26 @@ impl Chart<'_> {
             scene.around.push(Shape::Box { rect: square, fill: faded(self.group_colour(group)), edge: Some(edge), round: 0.0 });
             let name = self.group_name(group);
             let short = if name.chars().count() > NAME { name.chars().take(NAME - 1).chain("...".chars()).collect() } else { name };
-            scene.around.push(Shape::Text { at: pos2(frame.left() + 25.0, y), align: Align2::LEFT_CENTER, size: FONT, colour: faded(text), text: short });
+            scene.around.push(Shape::Text {
+                at: pos2(frame.left() + 25.0, y),
+                align: Align2::LEFT_CENTER,
+                size: FONT,
+                colour: faded(text),
+                text: short,
+                turn: 0.0,
+                behind: None,
+            });
             scene.keys.push((Rect::from_center_size(pos2(frame.center().x, y), vec2(LEGEND_BOX - 10.0, line)), group));
         }
     }
 
-    /// The chart as an SVG picture. Holding the pointer over a point shows its URL and group.
-    pub fn svg(&self, size: Vec2, view: &View) -> String {
+    /// The chart as a picture or, with it, a web page. Holding the pointer over a point shows its URL and group.
+    pub fn saved(&self, size: Vec2, view: &View, picture: bool) -> String {
         let scene = self.scene(size, view);
-        let mut out = String::new();
-        let (w, h) = (size.x, size.y);
-        let _ = write!(out, r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" font-family="sans-serif">"#);
-        let p = scene.plot;
-        let _ = write!(out, r#"<clipPath id="plot"><rect x="{}" y="{}" width="{}" height="{}"/></clipPath>"#, p.left(), p.top(), p.width(), p.height());
-        let _ = write!(out, r#"<rect width="{w}" height="{h}" fill="{}"/><g clip-path="url(#plot)">"#, hex(self.look.background()));
-        scene.inside.iter().for_each(|s| self.write(&mut out, s));
-        out.push_str("</g>");
-        scene.around.iter().for_each(|s| self.write(&mut out, s));
-        out.push_str("</svg>");
-        out
+        let about = |point: usize| self.points.get(point).map(|p| format!("{}\n{}", p.address, self.group_name(p.group))).unwrap_or_default();
+        let whole = Picture { size, background: self.look.background(), clip: scene.plot, inside: &scene.inside, around: &scene.around, about: &about };
+        if picture { whole.svg() } else { whole.html(&tr("Content Cluster Diagram")) }
     }
-
-    fn write(&self, out: &mut String, shape: &Shape) {
-        let _ = match shape {
-            Shape::Box { rect, fill, edge, round } => {
-                let (thick, edge) = edge.unwrap_or((0.0, Color32::TRANSPARENT));
-                let (x, y, w, h) = (rect.left(), rect.top(), rect.width(), rect.height());
-                let (fill, see) = (hex(*fill), opacity(*fill));
-                write!(
-                    out,
-                    r#"<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{round}" fill="{fill}" fill-opacity="{see}" stroke="{}" stroke-width="{thick}"/>"#,
-                    hex(edge)
-                )
-            }
-            Shape::Line { from, to, colour } => {
-                write!(out, r#"<line x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{}"/>"#, from.x, from.y, to.x, to.y, hex(*colour))
-            }
-            Shape::Dot { at, radius, colour, point } => {
-                let about = self.points.get(*point).map(|p| format!("{}\n{}", p.address, self.group_name(p.group))).unwrap_or_default();
-                write!(out, r#"<circle cx="{:.1}" cy="{:.1}" r="{radius}" fill="{}"><title>{}</title></circle>"#, at.x, at.y, hex(*colour), escape(&about))
-            }
-            Shape::Text { at, align, size, colour, text } => {
-                let anchor = match align.x() {
-                    egui::Align::Min => "start",
-                    egui::Align::Center => "middle",
-                    egui::Align::Max => "end",
-                };
-                let base = if align.y() == egui::Align::Min { "hanging" } else { "central" };
-                write!(
-                    out,
-                    r#"<text x="{:.1}" y="{:.1}" font-size="{size}" text-anchor="{anchor}" dominant-baseline="{base}" fill="{}" fill-opacity="{}">{}</text>"#,
-                    at.x,
-                    at.y,
-                    hex(*colour),
-                    opacity(*colour),
-                    escape(text)
-                )
-            }
-        };
-    }
-
-    /// A web page with the picture.
-    pub fn html(&self, size: Vec2, view: &View) -> String {
-        let (title, back) = (escape(&tr("Content Cluster Diagram")), hex(self.look.background()));
-        let head = format!(r#"<!DOCTYPE html><html><head><meta charset="utf-8"><title>{title}</title></head><body style="margin:0;background:{back}">"#);
-        format!("{head}{}</body></html>\n", self.svg(size, view))
-    }
-}
-
-fn hex(c: Color32) -> String {
-    let [r, g, b, _] = c.to_srgba_unmultiplied();
-    format!("#{r:02x}{g:02x}{b:02x}")
-}
-
-fn opacity(c: Color32) -> f32 {
-    (f32::from(c.a()) / 2.55).round() / 100.0
 }
 
 /// About ten round numbers between the ends of a scale, with how each is written.
@@ -415,31 +325,10 @@ fn ticks([least, most]: [f64; 2]) -> Vec<(f64, String)> {
     (first..=last).map(|i| i as f64 * step + 0.0).map(|v| (v, format!("{v:.places$}"))).collect()
 }
 
-/// Draws shapes whose places count from `corner`.
-pub fn paint(painter: &egui::Painter, corner: Pos2, shapes: &[Shape]) {
-    let by = corner.to_vec2();
-    for shape in shapes {
-        match shape {
-            Shape::Box { rect, fill, edge, round } => {
-                let stroke = edge.map_or(egui::Stroke::NONE, |(w, c)| egui::Stroke::new(w, c));
-                painter.rect(rect.translate(by), *round, *fill, stroke, StrokeKind::Middle);
-            }
-            Shape::Line { from, to, colour } => {
-                painter.line_segment([*from + by, *to + by], egui::Stroke::new(1.0, *colour));
-            }
-            Shape::Dot { at, radius, colour, .. } => {
-                painter.circle_filled(*at + by, *radius, *colour);
-            }
-            Shape::Text { at, align, size, colour, text } => {
-                painter.text(*at + by, *align, text, Theme::font(*size), *colour);
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::picture::Bounds;
 
     fn points() -> Vec<Point> {
         let at = |address: &str, x: f64, y: f64, group| Point { address: address.into(), x, y, group };
@@ -461,7 +350,7 @@ mod tests {
         let (points, look, hidden, links) = (points(), Look::default(), HashSet::new(), HashMap::new());
         let chart = chart(&points, &look, &hidden, &links);
         let mut near = View::default();
-        near.zoom(pos2(400.0, 300.0), 4.0, SIZE);
+        near.zoom(pos2(400.0, 300.0), 4.0, Bounds::chart(SIZE));
         for view in [View::default(), near] {
             let scene = chart.scene(SIZE, &view);
             // The third page is at 0 across and 25 up: so are the marks with those numbers.
@@ -503,20 +392,9 @@ mod tests {
     #[test]
     fn the_picture_saved_is_well_formed() {
         let (points, look, hidden, links) = (points(), Look::default(), HashSet::new(), HashMap::new());
-        let svg = chart(&points, &look, &hidden, &links).svg(SIZE, &View::default());
+        let svg = chart(&points, &look, &hidden, &links).saved(SIZE, &View::default(), true);
         assert_eq!(svg.matches("<circle").count(), 3);
         assert!(svg.contains("a=1&amp;b=2") && svg.starts_with("<svg") && svg.ends_with("</svg>"));
-    }
-
-    #[test]
-    fn the_view_stays_on_the_chart() {
-        let mut view = View::default();
-        view.drag(vec2(50.0, 50.0), SIZE);
-        assert_eq!(view, View::default());
-        view.zoom(pos2(0.0, 0.0), 1000.0, SIZE);
-        assert_eq!((view.scale, view.shift), (100.0, Vec2::ZERO));
-        view.zoom(pos2(0.0, 0.0), 0.0001, SIZE);
-        assert_eq!(view, View::default());
     }
 
     #[test]

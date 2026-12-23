@@ -233,6 +233,14 @@ fn saved(p: &Pick) -> Option<&str> {
     p.entry.as_ref().map(|e| e.saved_at.as_str())
 }
 
+/// Compares two crawls of the library: what is shown is saved and closed for it.
+pub fn compare_saved(shell: &mut Shell, ids: &[String], ctx: &egui::Context) {
+    if enter(shell) {
+        chosen(shell, ids);
+        start(shell, ctx);
+    }
+}
+
 /// Compares the crawls saved in two files, with the settings open at `page` if one is given.
 pub fn open(shell: &mut Shell, current: PathBuf, previous: PathBuf, page: Option<ComparePage>, ctx: &egui::Context) {
     if enter(shell) {

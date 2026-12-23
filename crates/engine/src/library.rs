@@ -211,10 +211,19 @@ pub fn list(dir: &Path) -> Vec<(String, Entry)> {
     v
 }
 
+/// The crawls of `project`, the one saved last first. One being crawled now isn't among them.
+fn saved_in(dir: &Path, project: &str) -> impl Iterator<Item = String> {
+    list(dir).into_iter().filter(move |(_, e)| e.project.as_deref() == Some(project) && e.status != Status::Running).map(|(id, _)| id)
+}
+
+/// The file of the crawl of `project` that was saved last, but for crawl `id`.
+pub(crate) fn latest_but(dir: &Path, project: &str, id: &str) -> Option<PathBuf> {
+    saved_in(dir, project).find(|other| other != id).map(|other| file(dir, &other))
+}
+
 /// The files of the two crawls of `project` that were saved last. One being crawled now isn't among them.
 pub fn latest_two(dir: &Path, project: &str) -> Result<[PathBuf; 2], String> {
-    let saved = list(dir).into_iter().filter(|(_, e)| e.project.as_deref() == Some(project) && e.status != Status::Running);
-    let mut files = saved.map(|(id, _)| file(dir, &id));
+    let mut files = saved_in(dir, project).map(|id| file(dir, &id));
     files.next().zip(files.next()).map(|(a, b)| [a, b]).ok_or_else(|| format!("The project {project} needs two crawls to compare"))
 }
 

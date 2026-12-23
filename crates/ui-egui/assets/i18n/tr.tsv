@@ -4005,7 +4005,6 @@ A task that is off stays here but doesn't run.	Kapalı bir görev burada kalır 
 Auth Config	Kimlik Doğrulama Yapılandırması
 Auto Compare Crawls	Taramaları Otomatik Karşılaştır
 Clear the whole history of scheduled crawls?	Zamanlanmış taramaların tüm geçmişi temizlensin mi?
-Compares the crawl with the project's latest one.	Taramayı projenin en son taramasıyla karşılaştırır.
 Configure Task	Görevi Yapılandır
 Connected before the crawl starts.	Tarama başlamadan önce bağlanır.
 Copy Command	Komutu Kopyala
@@ -4445,3 +4444,5 @@ The page is the same in both crawls	Sayfa iki taramada da aynı
 What changed on the page, with the previous crawl on the left. Both crawls have to have its HTML.	Sayfada neyin değiştiği; önceki tarama solda. Sayfanın HTML'i iki taramada da saklanmış olmalı.
 Crawl Overview Comparison	Tarama Genel Bakışı Karşılaştırması
 Issues Comparison	Sorun Karşılaştırması
+Compares each crawl with the project's one before it, and writes what changed next to the exports.	Her taramayı projenin bir önceki taramasıyla karşılaştırır, değişenleri dışa aktarmaların yanına yazar.
+Select two crawls to compare them	Karşılaştırmak için iki tarama seçin

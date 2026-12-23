@@ -619,9 +619,8 @@ fn general(ui: &mut Ui, e: &mut Editor) {
             let edit = ui.add(egui::TextEdit::multiline(&mut t.description).desired_rows(3).desired_width(f32::INFINITY));
             edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Description")));
         });
-        field(ui, &tr("Auto Compare Crawls"), &tr("Compares the crawl with the project's latest one."), |ui| {
-            not_yet(ui, |ui: &mut Ui| crate::widgets::toggle(ui, &mut false, &tr("Auto Compare Crawls")));
-        });
+        let help = "Compares each crawl with the project's one before it, and writes what changed next to the exports.";
+        switch(ui, &mut t.compare, &tr("Auto Compare Crawls"), &tr(help));
     });
     pages_dialog::card_about(ui, "", "The first run, and how often it runs after.", None, |ui| {
         field(ui, &tr("Date/Time"), "", |ui| {

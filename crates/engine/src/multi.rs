@@ -298,7 +298,7 @@ pub struct Run {
     /// When the crawl started, to add rows to the files there are.
     add: Option<String>,
     skip_empty: bool,
-    format: Format,
+    pub(crate) format: Format,
     /// The workbook all tables go to, written after the last export.
     book: Option<RefCell<Book>>,
     crawl: CrawlNames,

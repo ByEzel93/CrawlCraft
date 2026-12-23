@@ -24,7 +24,7 @@ those are left out for now.
 | Right pane | Overview, Issues, Site Structure, Segments, Response Times, API, Spelling & Grammar. Overview is a tree of Summary and Crawl Data → tab → filter with URLs and % of Total; clicking a row opens that tab and filter. | jar |
 | Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
 
-Not available yet: every visualisation but the Content Cluster Diagram. Each shows a plain note or a
+Not available yet: the force-directed diagrams and the word clouds of the Visualisations menu. Each shows a plain note or a
 greyed-out item saying it isn't available.
 
 ## Theme
@@ -1378,6 +1378,25 @@ ones near each other. Steps, ranges and defaults are the original's (jar), unles
   links to the other points. Find goes to the URLs holding a text, the shortest first. Saves as HTML or SVG.
 - Work and memory grow with the square of the pages: 0.2 seconds for 1,000 pages of 1,536 numbers, 20
   seconds and 400 MB for 10,000 on an Apple M3.
+
+## Tree graphs
+
+Visualisations › Crawl Tree Graph and Directory Tree Graph draw the HTML pages of the segment shown, and the URLs that redirect,
+as a tree. Steps, ranges and defaults are the original's (jar), unless marked as ours.
+
+- Crawl tree: from the first page crawled, a page is under the page that led to it, one level up; each is there once. What a
+  redirect leads to is under it. Pages no link led to aren't in it.
+- Directory tree: by the parts of the URL. A folder that is a page itself is one node. Ours: a site is one node, not one for the
+  scheme and one for the host, and with one site there is nothing above it.
+- At most 10,000 nodes and 100 levels. Ours: when a page has more under it than there is room for, those that fit are drawn (the
+  original draws none of them) and the page has the colour of the text.
+- A click opens or closes a node; Shift and a click, the right-click menu or the address field start the tree at another, and
+  Back and Forward go through those. Visualisations in a row's menu starts it at that URL. Find goes to URLs holding a text, the shortest first, and opens what they are under (ours).
+- Node Label (crawl tree only), Orientation, Open Levels 10 (0 to 100), Level Spacing 200 (10 to 500), Node Spacing 15 (9 to 500),
+  Text Size 12 (1 to 50), Text Angle 0 (-90 to 90), Levels with Text 10 (0 to 500). The font is the app's (ours).
+- The first that applies gives a node's colour: highlighted by the regular expression, has pages left out, closed, then one of
+  indexability, response code or first segment (one choice, ours), then leaf when that is on.
+- Each graph has settings of its own in `visualisations.json`. Saves the whole tree as open now, as HTML or SVG (ours).
 
 ## Crawl Analysis
 

@@ -381,12 +381,7 @@ pub fn crawl_path(d: &CrawlData, url: &str) -> Table {
         inlinks.entry(&l.to).or_default().push(l);
     }
     let to = |page: &str| inlinks.get(page).into_iter().flatten().copied();
-    // What a redirect leads to is at the depth of the URL that redirected.
-    let above = |l: &LinkRecord| {
-        let (Some(from), Some(to)) = (d.crawled(&l.from), d.crawled(&l.to)) else { return false };
-        let redirects = l.kind.redirects();
-        from.crawl_depth + u32::from(!redirects) == to.crawl_depth
-    };
+    let above = |l: &LinkRecord| crate::graphs::leads_down(d, l);
     let orphan = d.crawled(url).is_some_and(|r| r.crawl_depth > 0) && !to(url).any(above);
     let (mut seen, mut pages) = (HashSet::from([url]), vec![url]);
     let mut levels: Vec<Vec<&LinkRecord>> = Vec::new();

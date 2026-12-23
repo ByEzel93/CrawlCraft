@@ -2,7 +2,6 @@
 //! are alike in meaning. The settings are kept in `visualisations.json` in the settings folder.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -10,48 +9,21 @@ use std::time::Duration;
 
 use crawlcraft_core::clusters::{self, ClusterSettings, Grouping, Halt, Point, Progress, Sampling, Step};
 use crawlcraft_engine::links::LinkTable;
-use egui::{Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
-use serde::{Deserialize, Serialize};
+use egui::{Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2, vec2};
 
 use crate::Shell;
-use crate::cluster_chart::{Chart, DOT_LARGE, Links, Look, Rgb, SCHEMES, Scene, View, colour, paint};
+use crate::cluster_chart::{Chart, DOT_LARGE, Links, Look, SCHEMES, Scene};
 use crate::custom_window::combo;
-use crate::i18n::{settings_file, tr, tr_args};
+use crate::i18n::{tr, tr_args};
 use crate::pages_dialog::spin;
+use crate::picture::{Bounds, Rgb, View, paint};
 use crate::segments_pane::bar;
 use crate::theme::Theme;
-use crate::widgets::{self, Glyph, icon_button, placeholder, search_field};
-
-/// What is kept between runs.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-struct Kept {
-    clusters: ClusterSettings,
-    look: Look,
-}
-
-impl Kept {
-    const FILE: &'static str = "visualisations.json";
-
-    fn load() -> (Kept, Option<String>) {
-        let (mut kept, problem): (Kept, _) = settings_file(Self::FILE).map(|p| crate::saved_file::load_json(&p)).unwrap_or_default();
-        kept.clusters = kept.clusters.in_range();
-        (kept, problem)
-    }
-
-    fn save(&self) -> Result<(), String> {
-        let path = settings_file(Self::FILE).ok_or("No home folder to save the settings in.")?;
-        crawlcraft_engine::session::write_whole(&path, serde_json::to_string_pretty(self).map_err(|e| e.to_string())?.as_bytes())
-    }
-}
-
-/// A panel under one of the window's buttons.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Panel {
-    Find,
-    About,
-    Settings,
-}
+use crate::visualisations::{
+    self, Find, Kept, Open, Panel, Part, Sought, browser_button, check, explain, footer, line, panel, panel_button, pick_colour, save_button, section,
+    theme_colours, travel, window,
+};
+use crate::widgets::{self, Glyph, icon_button, placeholder};
 
 type Plotted = Result<Vec<Point>, Halt>;
 
@@ -68,23 +40,13 @@ pub struct ClusterWindow {
     hidden: HashSet<usize>,
     links: HashMap<usize, Links>,
     view: View,
-    panel: Option<(Panel, Pos2)>,
+    panel: Open,
     find: Find,
     /// The point the right-click menu is about.
     menu: Option<usize>,
     /// The size the chart had last.
     size: Vec2,
     failed: Option<String>,
-}
-
-struct Find {
-    text: String,
-    /// The points found, the shortest URL first.
-    found: Vec<usize>,
-    at: Option<usize>,
-    centre: bool,
-    /// The panel was just opened: its field takes the keyboard.
-    fresh: bool,
 }
 
 impl Drop for ClusterWindow {
@@ -106,7 +68,7 @@ impl ClusterWindow {
             links: HashMap::new(),
             view: View::default(),
             panel: None,
-            find: Find { text: String::new(), found: Vec::new(), at: None, centre: true, fresh: false },
+            find: Find::default(),
             menu: None,
             size: vec2(900.0, 600.0),
             failed,
@@ -128,7 +90,7 @@ impl ClusterWindow {
 
     fn clear(&mut self) {
         (self.hidden, self.links, self.view, self.menu) = Default::default();
-        (self.find.found, self.find.at) = Default::default();
+        self.find.clear();
     }
 
     fn points(&self) -> &[Point] {
@@ -139,7 +101,7 @@ impl ClusterWindow {
     }
 
     fn chart(&self) -> Chart<'_> {
-        let found = self.find.at.and_then(|i| self.find.found.get(i)).copied();
+        let found = self.find.current();
         Chart { points: self.points(), look: &self.kept.look, segments: &self.segments, hidden: &self.hidden, links: &self.links, found }
     }
 
@@ -158,36 +120,24 @@ impl ClusterWindow {
 
     /// Looks for the find text among the points shown.
     fn search(&mut self) {
-        let text = self.find.text.trim().to_lowercase();
+        let mut find = std::mem::take(&mut self.find);
         let chart = self.chart();
-        let holds = |p: &Point| !text.is_empty() && chart.shown(p) && p.address.to_lowercase().contains(&text);
-        let mut found: Vec<usize> = self.points().iter().enumerate().filter(|(_, p)| holds(p)).map(|p| p.0).collect();
-        found.sort_by_key(|&i| self.points().get(i).map_or(0, |p| p.address.len()));
-        (self.find.found, self.find.at) = (found, None);
+        find.search(self.points().iter().enumerate().filter(|(_, p)| chart.shown(p)).map(|(i, p)| (i, p.address.as_str())));
+        self.find = find;
     }
 
     /// Goes to the next point found, or the one before.
     fn step(&mut self, back: bool) {
-        let n = self.find.found.len();
-        if n == 0 {
-            return;
-        }
-        let at = match (self.find.at, back) {
-            (None, false) => 0,
-            (None, true) => n - 1,
-            (Some(i), false) => (i + 1) % n,
-            (Some(i), true) => (i + n - 1) % n,
-        };
-        self.find.at = Some(at);
-        let place = self.find.found.get(at).and_then(|&i| self.chart().places(self.size).get(i).copied());
+        let place = self.find.step(back).and_then(|i| self.chart().places(self.size).get(i).copied());
         if let Some(place) = place.filter(|_| self.find.centre) {
-            self.view.centre(place, self.size);
+            self.view.centre(place, Bounds::chart(self.size));
         }
     }
 
     fn save_settings(&mut self) {
         if self.kept != self.saved {
-            self.failed = self.kept.save().err();
+            let kept = self.kept.clone();
+            self.failed = Kept::change(|file| (file.clusters, file.look) = (kept.clusters, kept.look)).err();
             self.saved = self.kept.clone();
         }
     }
@@ -248,18 +198,11 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
     };
     w.receive(ctx);
     let (mut open, mut wanted) = (true, Wanted::default());
-    let room = ctx.content_rect().size() - vec2(40.0, 60.0);
-    let dialog = widgets::dialog(tr("Content Cluster Diagram"), ctx).id(egui::Id::unique("cluster_window"));
-    let dialog = dialog.default_size(vec2(1024.0, 768.0).min(room)).min_size([400.0, 300.0]).content_margin(egui::Margin::ZERO).open(&mut open);
-    dialog.show(ctx, |ui| {
-        toolbar(&mut w, ui, &mut wanted);
-        let area = ui.available_rect_before_wrap();
-        let (body, foot) = area.split_top_bottom_at_y((area.bottom() - Theme::CONTROL_HEIGHT).max(area.top()));
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
-        child.set_clip_rect(body.intersect(ui.clip_rect()));
-        chart(&mut w, &mut child, missing, &mut wanted);
-        footer(&w, ui, foot);
-        ui.allocate_rect(area, Sense::hover());
+    let counts = counts(&w);
+    window(ctx, egui::Id::unique("cluster_window"), tr("Content Cluster Diagram"), &mut open, |ui, part| match part {
+        Part::Bar => toolbar(&mut w, ui, &mut wanted),
+        Part::Body => chart(&mut w, ui, missing, &mut wanted),
+        Part::Foot => footer(ui, if w.points().is_empty() { &[] } else { &counts }),
     });
     panels(&mut w, ctx, &mut wanted);
     if !ctx.input(|i| i.pointer.any_down()) {
@@ -285,43 +228,17 @@ fn toolbar(w: &mut ClusterWindow, ui: &mut Ui, wanted: &mut Wanted) {
     if icon_button(&mut row, Glyph::Reset, &tr("Redraw")).clicked() {
         wanted.run = true;
     }
-    for (panel, glyph, name) in
-        [(Panel::Find, Glyph::Search, "Find a Page"), (Panel::About, Glyph::Info, "About this Diagram"), (Panel::Settings, Glyph::Gear, "Diagram Settings")]
-    {
-        if panel == Panel::Settings {
-            files(w, &mut row);
-        }
-        let button = icon_button(&mut row, glyph, &tr(name));
-        if button.clicked() {
-            w.find.fresh = true;
-            w.panel = if w.panel.is_some_and(|p| p.0 == panel) { None } else { Some((panel, button.rect.left_bottom() + vec2(0.0, 6.0))) };
-        }
+    if panel_button(&mut row, &mut w.panel, Panel::Find) {
+        w.find.fresh = true;
     }
-    if row.add_enabled_ui(!w.points().is_empty(), |ui| icon_button(ui, Glyph::Globe, &tr("Open in Browser"))).inner.clicked() {
-        let file = std::env::temp_dir().join("crawlcraft-content-cluster-diagram.html");
-        match save(w, &file).and_then(|()| url::Url::from_file_path(&file).map_err(|()| file.display().to_string())) {
-            Ok(address) => widgets::open_in_browser(ui.ctx(), &[address]),
-            Err(why) => w.failed = Some(why),
-        }
+    panel_button(&mut row, &mut w.panel, Panel::About);
+    let any = !w.points().is_empty();
+    let saved = save_button(&mut row, any, "content_cluster_diagram", |picture| w.chart().saved(w.size, &w.view, picture));
+    panel_button(&mut row, &mut w.panel, Panel::Settings);
+    let opened = browser_button(&mut row, any, "content_cluster_diagram", || w.chart().saved(w.size, &w.view, false));
+    if let Err(why) = saved.and(opened) {
+        w.failed = Some(why);
     }
-}
-
-/// The button that saves the picture.
-fn files(w: &mut ClusterWindow, ui: &mut Ui) {
-    let button = ui.add_enabled_ui(!w.points().is_empty(), |ui| icon_button(ui, Glyph::Save, &tr("Save as HTML or SVG"))).inner;
-    if button.clicked() {
-        let dialog = rfd::FileDialog::new().add_filter("HTML", &["html"]).add_filter("SVG", &["svg"]);
-        if let Some(path) = dialog.set_file_name("content_cluster_diagram.html").set_directory(crate::menu::downloads()).save_file() {
-            w.failed = save(w, &path).err();
-        }
-    }
-}
-
-/// Writes the chart as it is seen: a picture when the name ends in .svg, else a web page.
-fn save(w: &ClusterWindow, path: &Path) -> Result<(), String> {
-    let (chart, picture) = (w.chart(), path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")));
-    let text = if picture { chart.svg(w.size, &w.view) } else { chart.html(w.size, &w.view) };
-    crawlcraft_engine::session::write_whole(&PathBuf::from(path), text.as_bytes())
 }
 
 /// Why no points are drawn, in English (for `tr`).
@@ -355,7 +272,7 @@ fn chart(w: &mut ClusterWindow, ui: &mut Ui, missing: Option<&'static str>, want
     let resp = ui.interact(rect, ui.scope_id().with("cluster_chart"), Sense::click_and_drag());
     let about = format!("{}: {}", tr("Content Cluster Diagram"), counts(w).join(", "));
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &about));
-    travel(w, ui, &resp);
+    travel(&mut w.view, ui, &resp, Bounds::chart(rect.size()), true);
     let scene = w.chart().scene(rect.size(), &w.view);
     paint(&ui.painter_at(scene.plot.translate(rect.min.to_vec2())), rect.min, &scene.inside);
     paint(ui.painter(), rect.min, &scene.around);
@@ -376,21 +293,6 @@ fn chart(w: &mut ClusterWindow, ui: &mut Ui, missing: Option<&'static str>, want
     }
     if let Some(point) = w.menu {
         resp.context_menu(|ui| point_menu(w, ui, point, wanted));
-    }
-}
-
-/// The wheel and a double click enlarge, dragging moves.
-fn travel(w: &mut ClusterWindow, ui: &Ui, resp: &egui::Response) {
-    let size = resp.rect.size();
-    if resp.dragged_by(egui::PointerButton::Primary) {
-        w.view.drag(resp.drag_delta(), size);
-    }
-    if let Some(at) = resp.hover_pos() {
-        let (wheel, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
-        let by = (wheel * 0.005).exp() * pinch * if resp.double_clicked() { 2.0 } else { 1.0 };
-        if by != 1.0 {
-            w.view.zoom(at - resp.rect.min.to_vec2(), by, size);
-        }
     }
 }
 
@@ -509,63 +411,22 @@ fn counts(w: &ClusterWindow) -> [String; 2] {
     [tr_args("Total URLs: {0}", &[&w.points().len().to_string()]), tr_args("Clusters: {0}", &[&groups.len().to_string()])]
 }
 
-fn footer(w: &ClusterWindow, ui: &mut Ui, rect: Rect) {
-    ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, Theme::c().border_faint));
-    if w.points().is_empty() {
-        return;
-    }
-    let room = Rect::from_min_max(pos2(rect.left() + 10.0, rect.top()), pos2(rect.right() - 20.0, rect.bottom()));
-    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(egui::Layout::right_to_left(egui::Align::Center)));
-    let [pages, groups] = counts(w);
-    row.label(groups);
-    widgets::separator(&mut row, 16.0);
-    row.label(pages);
-}
-
-/// The panel open under a button. It stays until its button or Escape is pressed.
+/// The panel open under a button.
 fn panels(w: &mut ClusterWindow, ctx: &egui::Context, wanted: &mut Wanted) {
-    let Some((panel, at)) = w.panel else { return };
-    let area = egui::Area::new(egui::Id::unique("cluster_panel").with(panel as u8)).order(egui::Order::Foreground).constrain(true).fixed_pos(at);
-    area.show(ctx, |ui| {
-        egui::Frame::popup(ui.style()).inner_margin(10.0).show(ui, |ui| match panel {
-            Panel::Find => find(w, ui),
-            Panel::About => about(ui),
-            Panel::Settings => settings(w, ui, wanted),
-        });
+    let mut open = w.panel;
+    panel(ctx, egui::Id::unique("cluster_panel"), &mut open, |ui, panel| match panel {
+        Panel::Find => match w.find.show(ui, "cluster_find") {
+            Some(Sought::Changed) => w.search(),
+            Some(way) => w.step(way == Sought::Previous),
+            None => {}
+        },
+        Panel::About => about(ui),
+        Panel::Settings => settings(w, ui, wanted),
     });
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        w.panel = None;
-    }
-}
-
-fn find(w: &mut ClusterWindow, ui: &mut Ui) {
-    ui.horizontal(|ui| {
-        let field = search_field(ui, &mut w.find.text, 280.0, "cluster_find", &tr("Find a URL..."));
-        if std::mem::take(&mut w.find.fresh) {
-            field.request_focus();
-        }
-        if field.changed() {
-            w.search();
-        }
-        if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-            w.step(ui.input(|i| i.modifiers.shift));
-            field.request_focus();
-        }
-        let any = !w.find.found.is_empty();
-        for (glyph, name, back) in [(Glyph::Up, "Previous", true), (Glyph::Down, "Next", false)] {
-            if ui.add_enabled_ui(any, |ui| icon_button(ui, glyph, &tr(name))).inner.clicked() {
-                w.step(back);
-            }
-        }
-        let at = w.find.at.map_or(0, |i| i + 1);
-        ui.label(format!("{at}/{}", w.find.found.len()));
-    });
-    ui.add_space(4.0);
-    ui.checkbox(&mut w.find.centre, tr("Centre the page found"));
+    w.panel = open;
 }
 
 fn about(ui: &mut Ui) {
-    ui.set_max_width(400.0);
     let parts = [
         (
             "",
@@ -579,52 +440,15 @@ fn about(ui: &mut Ui) {
         ),
         ("Clustering", "Each page belongs to a cluster, which has a colour. Click a cluster in the legend to hide it."),
     ];
-    for (title, text) in parts {
-        if !title.is_empty() {
-            ui.add_space(6.0);
-            ui.label(RichText::new(tr(title)).font(Theme::bold(Theme::FONT)));
-        }
-        ui.add(egui::Label::new(tr(text)).wrap());
-    }
-}
-
-/// One row of the settings: a name, a control and a button that puts the setting back.
-fn line<T: Clone + PartialEq>(ui: &mut Ui, (name, help): (&str, &str), value: &mut T, usual: &T, on: bool, add: impl FnOnce(&mut Ui, &mut T)) {
-    let label = ui.label(tr(name));
-    if !help.is_empty() {
-        label.on_hover_text(tr(help));
-    }
-    ui.add_enabled_ui(on, |ui| add(ui, value));
-    let reset = format!("{}: {}", tr("Reset"), tr(name));
-    if ui.add_enabled_ui(on && value != usual, |ui| icon_button(ui, Glyph::Reset, &reset)).inner.clicked() {
-        *value = usual.clone();
-    }
-    ui.end_row();
-}
-
-fn section(ui: &mut Ui, name: &str, help: &str) {
-    ui.label(RichText::new(tr(name)).font(Theme::bold(Theme::FONT))).on_hover_text(tr(help));
-    ui.end_row();
-}
-
-fn check(ui: &mut Ui, on: &mut bool) {
-    ui.checkbox(on, "");
-}
-
-fn pick_colour(ui: &mut Ui, c: &mut Rgb) {
-    ui.color_edit_button_srgb(c);
+    explain(ui, &parts);
 }
 
 fn settings(w: &mut ClusterWindow, ui: &mut Ui, wanted: &mut Wanted) {
-    let tall = (ui.ctx().content_rect().bottom() - ui.max_rect().top() - 80.0).max(120.0);
-    egui::ScrollArea::vertical().max_height(tall).show(ui, |ui| {
-        egui::Grid::new("cluster_settings").num_columns(3).spacing(vec2(14.0, 7.0)).show(ui, |ui| {
-            points_settings(&mut w.kept.clusters, ui);
-            let segments = w.kept.clusters.grouping == Grouping::Segments;
-            look_settings(&mut w.kept.look, segments, ui);
-        });
+    visualisations::settings(ui, "cluster_settings", |ui| {
+        points_settings(&mut w.kept.clusters, ui);
+        let segments = w.kept.clusters.grouping == Grouping::Segments;
+        look_settings(&mut w.kept.look, segments, ui);
     });
-    ui.add_space(6.0);
     ui.horizontal(|ui| {
         if ui.button(tr("Redraw")).on_hover_text(tr("Draws the diagram again with these settings")).clicked() {
             wanted.run = true;
@@ -704,13 +528,5 @@ fn look_settings(look: &mut Look, segments: bool, ui: &mut Ui) {
     line(ui, ("Unsegmented Colour", ""), &mut look.unsegmented, &d.unsegmented, segments, pick_colour);
     line(ui, ("Inlink Colour", ""), &mut look.inlinks, &d.inlinks, true, pick_colour);
     line(ui, ("Outlink Colour", ""), &mut look.outlinks, &d.outlinks, true, pick_colour);
-    for (name, value, now) in [("Background Colour", &mut look.background, Theme::c().surface), ("Text Colour", &mut look.text, Theme::c().text)] {
-        line(ui, (name, ""), value, &None, true, |ui, v| {
-            let [r, g, b, _] = v.map_or(now, colour).to_array();
-            let mut c = [r, g, b];
-            if ui.color_edit_button_srgb(&mut c).changed() {
-                *v = Some(c);
-            }
-        });
-    }
+    theme_colours(ui, &mut look.background, &mut look.text);
 }

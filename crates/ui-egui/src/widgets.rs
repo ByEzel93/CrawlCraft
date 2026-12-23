@@ -1532,6 +1532,8 @@ pub enum Glyph {
     More,
     ArrowUp,
     ArrowDown,
+    ArrowLeft,
+    ArrowRight,
     /// Two arrows, one each way.
     Exchange,
 }
@@ -1561,10 +1563,16 @@ pub fn glyph(p: &egui::Painter, g: Glyph, c: Pos2, color: Color32) {
             }
         }
         Glyph::More => (-1..=1).for_each(|k| _ = p.circle_filled(c + vec2(4.5 * k as f32, 0.0), 1.5, color)),
-        Glyph::ArrowUp | Glyph::ArrowDown => {
-            let way = if g == Glyph::ArrowUp { -1.0 } else { 1.0 };
-            p.line_segment([c - vec2(0.0, 5.5 * way), c + vec2(0.0, 5.5 * way)], s);
-            p.add(egui::Shape::line(vec![c + vec2(-4.0, 1.5 * way), c + vec2(0.0, 5.5 * way), c + vec2(4.0, 1.5 * way)], s));
+        Glyph::ArrowUp | Glyph::ArrowDown | Glyph::ArrowLeft | Glyph::ArrowRight => {
+            let way = match g {
+                Glyph::ArrowUp => vec2(0.0, -1.0),
+                Glyph::ArrowLeft => vec2(-1.0, 0.0),
+                Glyph::ArrowRight => vec2(1.0, 0.0),
+                _ => vec2(0.0, 1.0),
+            };
+            let (tip, side) = (c + way * 5.5, way.rot90() * 4.0);
+            p.line_segment([c - way * 5.5, tip], s);
+            p.add(egui::Shape::line(vec![c + way * 1.5 + side, tip, c + way * 1.5 - side], s));
         }
         Glyph::Exchange => {
             for way in [1.0, -1.0] {

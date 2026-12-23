@@ -523,7 +523,7 @@ fn start(s: &mut Session, task: &Task) -> Result<(), String> {
     let start = match (task.mode, task.source) {
         (Mode::Spider, _) => Command::Start(seed),
         (Mode::List, ListSource::Sitemap) => Command::StartSitemapList(seed),
-        (Mode::List, ListSource::File) => Command::StartList(std::fs::read_to_string(&seed).map_err(|e| format!("Couldn't read {seed}: {e}"))?),
+        (Mode::List, ListSource::File) => Command::StartList(crate::list_file::read(Path::new(&seed)).map_err(|e| format!("Couldn't read {seed}: {e}"))?),
     };
     s.dispatch(start).map(drop)
 }

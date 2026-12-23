@@ -404,13 +404,7 @@ fn main() -> eframe::Result<()> {
             }
             if let Some(file) = list {
                 crawlcraft_ui_egui::list_mode::set_mode(&mut shell, crawlcraft_engine::CrawlMode::List);
-                match std::fs::read_to_string(&file) {
-                    Ok(text) => crawlcraft_ui_egui::list_mode::crawl_text(&mut shell, text),
-                    Err(e) => {
-                        shell.message =
-                            Some((crawlcraft_ui_egui::i18n::tr_args("Couldn't read {0}: {1}", &[&file.display().to_string(), &e.to_string()]), true))
-                    }
-                }
+                crawlcraft_ui_egui::list_mode::crawl_file(&mut shell, &file);
             }
             // On macOS the menus go in the system menu bar at the top of the screen.
             #[cfg(target_os = "macos")]

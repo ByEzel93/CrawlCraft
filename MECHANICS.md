@@ -180,8 +180,8 @@ Mode › List crawls only an uploaded list. Starting a list crawl sets the crawl
 links on listed pages are not followed (the original's list-crawl entry point sets the depth to 0 on a copy of the
 configuration; `seo.spider.config.SpiderCrawlConfig`). Redirect and canonical targets are followed only with
 "Always Follow Redirects" / "Always Follow Canonicals". The list keeps its first-seen order; repeated URLs are
-dropped and counted, and lines without a web address are counted. Upload offers a file (text, CSV/TSV, or a
-sitemap .xml on disk; workbooks are refused with a message), typed URLs, the clipboard, and downloading an XML
+dropped and counted, and lines without a web address are counted. Upload offers a file (text, CSV/TSV, an Excel
+workbook .xlsx or .xls, whose every sheet is read (jar), or a sitemap .xml on disk), typed URLs, the clipboard, and downloading an XML
 sitemap (an index is followed); the text of a sitemap is read as one wherever it comes from. Export next to Upload writes the Internal columns in upload order, with an empty
 row for a URL not crawled. Switching mode clears the crawl. A text list holds one URL a line,
 commas and semicolons included, and a CSV is read by its cells (jar: one reader per file type). CrawlCraft reads every

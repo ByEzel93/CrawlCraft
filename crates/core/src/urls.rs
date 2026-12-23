@@ -111,6 +111,22 @@ pub fn list_file_text(path: &std::path::Path, text: String) -> String {
     lines.join("\n")
 }
 
+/// The text of a list kept in a workbook: the `http(s)://` cells of its rows, one a line. A row without
+/// one is a line too, so that it is read as a bare host or counted.
+pub fn list_rows_text<'a, R: IntoIterator<Item = &'a str>>(rows: impl IntoIterator<Item = R>) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for row in rows {
+        let cells: Vec<&str> = row.into_iter().map(str::trim).filter(|c| !c.is_empty()).collect();
+        let before = lines.len();
+        lines.extend(cells.iter().filter(|c| starts_as_url(c)).map(|c| c.to_string()));
+        if lines.len() == before && !cells.is_empty() {
+            // Without what would make the lines after it cells of an export.
+            lines.push(cells.join(" ").replace(['"', ',', ';', '\t', '\n', '\r'], " "));
+        }
+    }
+    lines.join("\n")
+}
+
 /// Resolves `href` against `base`, dropping the fragment. Only http(s) results are kept.
 pub fn resolve(base: &Url, href: &str) -> Option<Url> {
     resolve_link(base, href, false)
@@ -377,6 +393,11 @@ mod tests {
         let got = |text: &str| read_url_list(text).urls.iter().map(key).collect::<Vec<_>>();
         assert_eq!(got("https://a.test/?ids=1,2\nhttps://a.test/x;jsessionid=abc"), ["https://a.test/?ids=1,2", "https://a.test/x;jsessionid=abc"]);
         assert_eq!(got("Address,Status Code,Status\nhttps://a.test/x,200,OK"), ["https://a.test/x"], "an export is read by its cells");
+        let rows = [vec!["Address", "Status, code"], vec!["https://a.test/x?ids=1,2", "200"], vec![" ", ""], vec!["b.test"], vec!["1", "https://a.test/"]];
+        let list = read_url_list(&list_rows_text(rows));
+        assert_eq!(list.urls.iter().map(Url::as_str).collect::<Vec<_>>(), ["https://a.test/x?ids=1,2", "https://b.test/", "https://a.test/"]);
+        assert_eq!(list.invalid.len(), 1, "the headings: {:?}", list.invalid);
+
         let file = |name: &str| list_file_text(std::path::Path::new(name), "https://a.test/x,200,OK\na.test".into());
         assert_eq!(got(&file("list.CSV")), ["https://a.test/x", "https://a.test/"]);
         assert_eq!(got(&file("list.txt")).len(), 2);

@@ -429,8 +429,8 @@ fn main() -> ExitCode {
                 }
             };
             let source = match (url, list, sitemap_list) {
-                (_, Some(file), _) => match std::fs::read_to_string(&file) {
-                    Ok(text) => Source::List(crawlcraft_core::urls::list_file_text(&file, text)),
+                (_, Some(file), _) => match crawlcraft_engine::list_file::read(&file) {
+                    Ok(text) => Source::List(text),
                     Err(e) => {
                         eprintln!("Couldn't read {}: {e}", file.display());
                         return ExitCode::FAILURE;

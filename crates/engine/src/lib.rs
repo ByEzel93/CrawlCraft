@@ -28,6 +28,7 @@ pub mod headless;
 pub mod issues;
 pub mod library;
 pub mod links;
+pub mod list_file;
 pub mod locate;
 pub mod login;
 pub mod mail;
@@ -64,6 +65,7 @@ pub mod url_inspection;
 pub mod visual;
 mod warc;
 mod wire;
+pub mod workbook;
 
 pub use commands::{COMMANDS, Command, CommandInfo};
 pub use issues::{Issue, IssueKind, Priority};

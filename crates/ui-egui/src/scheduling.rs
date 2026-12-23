@@ -846,10 +846,7 @@ pub fn start(shell: &mut Shell, task: &Task) {
             crate::list_mode::set_mode(shell, crawlcraft_engine::CrawlMode::List);
             match source {
                 ListSource::Sitemap => shell.run(Command::StartSitemapList(seed)),
-                ListSource::File => match std::fs::read_to_string(&seed) {
-                    Ok(text) => crate::list_mode::crawl_text(shell, text),
-                    Err(e) => shell.message = Some((tr_args("Couldn't read {0}: {1}", &[&seed, &e.to_string()]), true)),
-                },
+                ListSource::File => crate::list_mode::crawl_file(shell, std::path::Path::new(&seed)),
             }
         }
     }

@@ -1289,7 +1289,7 @@ impl CrawlConfig {
     pub fn with_private_of(self, current: &CrawlConfig) -> CrawlConfig {
         let mut apis = current.apis.clone();
         // A key goes only to the server it was entered for: a file may name another one.
-        apis.ai_keys.retain(|p, _| self.ai.of(*p).server.trim() == current.ai.of(*p).server.trim());
+        apis.ai_keys.retain(|p, _| self.ai.server(*p) == current.ai.server(*p));
         CrawlConfig { auth: current.auth.clone(), apis, system: current.system.clone(), ..self }
     }
 
@@ -1438,6 +1438,9 @@ mod tests {
         let read = file.clone().with_private_of(&mine);
         assert_eq!(read.apis.ai_keys.keys().collect::<Vec<_>>(), [&Provider::Gemini], "only the one whose server is the same");
         mine.ai.openai.server = " https://other.test ".into();
+        assert_eq!(file.clone().with_private_of(&mine).apis, mine.apis);
+        // The provider's own server is the same one, named or not.
+        (mine.ai.openai.server, file.ai.openai.server) = (String::new(), format!("{}/", Provider::OpenAi.server()));
         assert_eq!(file.with_private_of(&mine).apis, mine.apis);
     }
 

@@ -673,6 +673,12 @@ impl AiConfig {
         }
     }
 
+    /// The server `p` is asked at: the one named, else its own.
+    pub fn server(&self, p: Provider) -> &str {
+        let named = self.of(p).server.trim().trim_end_matches('/');
+        if named.is_empty() { p.server() } else { named }
+    }
+
     pub fn of_mut(&mut self, p: Provider) -> &mut Connection {
         match p {
             Provider::OpenAi => &mut self.openai,

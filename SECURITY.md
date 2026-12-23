@@ -21,15 +21,16 @@ within a week, agree a date for the fix and its disclosure with you, and credit 
   own server, so a configuration that names another server doesn't get it.
 - **AI prompts** send the page content they name to the provider chosen, and only once it is connected.
 - **Exports:** text from a crawled site can't run as a formula in a spreadsheet.
-- **Updates:** an update is downloaded only from this repository's own release, checked against
-  the release's `SHA256SUMS.txt` and, on macOS, against the app's bundle id and version, before
-  it replaces the installed copy.
+- **Updates:** an update is downloaded only from this repository's own release. The release's
+  `SHA256SUMS.txt` must be signed with a key that only the owner has and that isn't on GitHub, and the
+  download must match it, so somebody who can change the releases can't pass off a file as an update.
+  On macOS the app's bundle id and version are checked too. Versions up to 0.1.10 check the sums only.
 
 ## What it doesn't
 
-- **A release that isn't ours:** the checksums an update is checked against come from the same GitHub release as the
-  update. They show that the download is whole, not who made it: somebody who can change this repository's releases could
-  change both. The releases aren't signed yet ([#190](https://github.com/ByEzel93/CrawlCraft/issues/190)).
+- **A file you download by hand:** the app checks its updates, but nothing checks a file taken from the releases page.
+  To do it yourself, check `SHA256SUMS.txt` against `SHA256SUMS.txt.sig` (Ed25519) with the key in
+  `crates/ui-egui/assets/release-keys.txt`, and then your file against the sums.
 - **Your own network:** a crawled page can link to an address only your computer reaches, such as
   `localhost` or a router, and the crawler asks it like any other link, so that internal sites can be
   crawled. To crawl a site you don't trust, switch off checking external links.

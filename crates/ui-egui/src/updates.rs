@@ -4,7 +4,9 @@
 //!   compares its version with this build's.
 //! - An install downloads this platform's file of that release, but only from that release's own
 //!   download address.
-//! - The file is checked against the release's `SHA256SUMS.txt` before anything is unpacked.
+//! - The release's `SHA256SUMS.txt` must carry the owner's signature (`SHA256SUMS.txt.sig`), made with a key
+//!   that is not on GitHub, so whoever can change a release still can't pass off a file as ours.
+//! - The file is checked against those sums before anything is unpacked.
 //! - Then the new copy replaces this one, and the program starts again:
 //!   - macOS: the app is copied out of the disk image beside the running `CrawlCraft.app`, its
 //!     bundle id and version are checked, and it takes the old one's place.
@@ -30,6 +32,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The macOS bundle id a downloaded app must carry.
 #[cfg(target_os = "macos")]
 const BUNDLE_ID: &str = "io.github.byezel93.crawlcraft";
+/// The public halves of the keys releases are signed with, one Base64 line each: a second one while the key changes.
+const RELEASE_KEYS: &str = include_str!("../assets/release-keys.txt");
+/// The checksums of a release's files, and the signature over that file.
+const SUMS: &str = "SHA256SUMS.txt";
+const SUMS_SIGNATURE: &str = "SHA256SUMS.txt.sig";
 /// The largest download accepted.
 const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
 
@@ -193,6 +200,15 @@ pub fn checksum_for(sums: &str, name: &str) -> Option<String> {
     })
 }
 
+/// Whether `signature` (Base64) is an Ed25519 signature over `sums` by one of `keys`.
+fn is_signed(sums: &[u8], signature: &str, keys: &str) -> bool {
+    use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
+    use base64::Engine as _;
+    let bytes = |text: &str| base64::engine::general_purpose::STANDARD.decode(text.trim()).unwrap_or_default();
+    let signature = bytes(signature);
+    keys.lines().any(|key| UnparsedPublicKey::new(&ED25519, bytes(key)).verify(sums, &signature).is_ok())
+}
+
 /// A download is accepted only from the release's own address in [`REPO`].
 pub fn is_release_download(release: &Release, asset: &Asset) -> bool {
     asset.url == format!("https://github.com/{REPO}/releases/download/{}/{}", release.tag, asset.name)
@@ -255,13 +271,22 @@ pub fn install(release: &Release, status: &Mutex<Status>, cancel: &AtomicBool) {
     set(status, outcome.unwrap_or_else(Status::Failed));
 }
 
+const NOT_SIGNED: &str = "The release isn't signed with CrawlCraft's key, so it wasn't installed.";
+
 fn install_steps(release: &Release, status: &Mutex<Status>, cancel: &AtomicBool) -> Result<Status, String> {
     let asset = platform_asset(release).ok_or("This release has no file for this system.")?;
-    let sums = release.assets.iter().find(|a| a.name == "SHA256SUMS.txt").ok_or("The release has no checksums.")?;
-    if !is_release_download(release, asset) || !is_release_download(release, sums) {
+    let named = |name: &str| release.assets.iter().find(|a| a.name == name);
+    let sums = named(SUMS).ok_or("The release has no checksums.")?;
+    let signature = named(SUMS_SIGNATURE).ok_or(NOT_SIGNED)?;
+    if ![asset, sums, signature].iter().all(|a| is_release_download(release, a)) {
         return Err("The release's download addresses aren't its own.".into());
     }
-    let sums_text = agent().get(&sums.url).call().map_err(|e| e.to_string())?.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    let text = |a: &Asset| agent().get(&a.url).call().map_err(|e| e.to_string())?.body_mut().read_to_string().map_err(|e| e.to_string());
+    let sums_text = text(sums)?;
+    // The sums name each file with its version, so those of an older release don't fit this one.
+    if !is_signed(sums_text.as_bytes(), &text(signature)?, RELEASE_KEYS) {
+        return Err(NOT_SIGNED.into());
+    }
     let want = checksum_for(&sums_text, &asset.name).ok_or("The checksums don't list this system's file.")?;
     // Nobody else can change the file here between its check and its installation.
     let dir = crawlcraft_engine::private_temp::folder("update").map_err(|e| e.to_string())?;
@@ -689,6 +714,30 @@ mod tests {
         assert_eq!(checksum_for(&sums, "CrawlCraft-0.2.0-macos-universal.dmg"), Some("b".repeat(64)));
         assert_eq!(checksum_for(&sums, "CrawlCraft-0.2.0-windows-x64.zip"), Some(a));
         assert_eq!(checksum_for(&sums, "CrawlCraft-0.2.0-macos-universal.dmg.zip"), None);
+    }
+
+    #[test]
+    fn checksums_count_only_with_a_signature_by_our_key() {
+        use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
+        use base64::Engine as _;
+        let base64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+        let key = || Ed25519KeyPair::generate().unwrap_or_else(|e| panic!("{e}"));
+        let (ours, next, theirs) = (key(), key(), key());
+        let keys = format!("{}\n{}\n", base64(ours.public_key().as_ref()), base64(next.public_key().as_ref()));
+        // The hashes are fine in every case: only who signed them differs.
+        let sums = format!("{}  CrawlCraft-0.2.0-macos-universal.dmg\n", "a".repeat(64));
+        let by = |k: &Ed25519KeyPair| format!("{}\n", base64(k.sign(sums.as_bytes()).as_ref()));
+        assert!(is_signed(sums.as_bytes(), &by(&ours), &keys) && is_signed(sums.as_bytes(), &by(&next), &keys));
+        assert!(!is_signed(sums.as_bytes(), &by(&theirs), &keys), "somebody else's key");
+        assert!(!is_signed(sums.replace('a', "b").as_bytes(), &by(&ours), &keys), "other sums");
+        assert!(!is_signed(sums.as_bytes(), "", &keys) && !is_signed(sums.as_bytes(), &by(&ours), "\n"), "no signature, no key");
+    }
+
+    #[test]
+    fn the_program_holds_a_key_to_check_releases_with() {
+        use base64::Engine as _;
+        let length = |k: &str| base64::engine::general_purpose::STANDARD.decode(k).map_or(0, |b| b.len());
+        assert!(!RELEASE_KEYS.trim().is_empty() && RELEASE_KEYS.lines().all(|k| length(k) == 32), "made by scripts/release-key.sh");
     }
 
     #[test]

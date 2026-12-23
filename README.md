@@ -100,7 +100,7 @@ The builds are not signed yet, so macOS and Windows ask before running them the 
 
 </details>
 
-CrawlCraft checks for new versions when it starts and can install them; every download is checked against the release's `SHA256SUMS.txt`. Help › Auto Check for Updates turns this off.
+CrawlCraft checks for new versions when it starts and can install them; every download is checked against the release's signed `SHA256SUMS.txt`. Help › Auto Check for Updates turns this off.
 
 JavaScript rendering needs an installed Chrome or Chromium; everything else works without it. The Linux builds need glibc 2.28 or later. CrawlCraft is developed on macOS, so the Windows and Linux builds have had less testing.
 

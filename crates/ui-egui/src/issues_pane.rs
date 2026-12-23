@@ -248,6 +248,14 @@ fn keep(shell: &mut Shell, config: crawlcraft_core::CrawlConfig) {
 /// The row menu: switch the selected issues off or on, set their type or priority, or go back to
 /// the defaults.
 fn row_menu(shell: &mut Shell, ui: &mut Ui, picked: &[&Issue], text: &dyn Fn() -> String) {
+    if shell.compare.on {
+        // The settings of a compared crawl stay as they are.
+        if ui.button(tr("Copy")).clicked() {
+            ui.ctx().copy_text(text());
+            ui.close();
+        }
+        return;
+    }
     let changes = shell.session.config().issue_changes;
     let of = |i: &&Issue| changes.get(&i.key());
     let n = picked.len();

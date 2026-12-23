@@ -4289,3 +4289,30 @@ One text file for each page, in the folder chosen for files	Her sayfa için bir 
 The page's images, in the folder chosen for files	Sayfanın görselleri; dosyalar için seçilen klasörde
 Move to Start	En Başa Taşı
 Move to End	En Sona Taşı
+Compare Mode:	Karşılaştırma Modu:
+Comparison:	Karşılaştırma:
+Comparing...	Karşılaştırılıyor...
+Compared	Karşılaştırıldı
+Current	Mevcut
+Current URLs	Mevcut URL'ler
+Previous URLs	Önceki URL'ler
+Change	Değişim
+Change %	Değişim %
+Added	Eklenen
+Removed	Çıkan
+Select Crawl	Tarama Seç
+Select Crawls	Taramaları Seç
+Showing: {0}	Gösterilen: {0}
+Cleared	Temizlendi
+Not available in Compare mode	Karşılaştırma modunda kullanılamaz
+The crawls couldn't be compared	Taramalar karşılaştırılamadı
+A crawl can't be compared with itself	Bir tarama kendisiyle karşılaştırılamaz
+Exchange the current and previous crawls	Mevcut ve önceki taramanın yerini değiştir
+The URLs in the current crawl	Mevcut taramadaki URL'ler
+The URLs in the previous crawl	Önceki taramadaki URL'ler
+In both crawls, and only now in the filter	İki taramada da var, filtreye yeni girdi
+In the filter now, and not in the previous crawl	Şimdi filtrede, önceki taramada yoktu
+In both crawls, and no longer in the filter	İki taramada da var, artık filtrede değil
+In the filter before, and not in the current crawl	Önceden filtredeydi, mevcut taramada yok
+How many more URLs the current crawl has than the previous one	Mevcut taramada öncekinden kaç URL fazla olduğu
+The change in percent of the previous crawl's URLs	Önceki taramanın URL sayısına göre yüzde değişim

@@ -41,7 +41,9 @@ impl ListDialog {
 /// Switches between spider and list mode. The crawl data belongs to one mode, so it is cleared
 /// (a running crawl is stopped first).
 pub fn set_mode(shell: &mut Shell, mode: CrawlMode) {
-    if shell.mode == mode {
+    if shell.compare.on {
+        crate::compare::leave(shell);
+    } else if shell.mode == mode {
         return;
     }
     if shell.session.progress().total > 0 || shell.state() != SpiderState::Idle {

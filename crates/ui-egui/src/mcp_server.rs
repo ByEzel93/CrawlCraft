@@ -177,10 +177,14 @@ pub fn tick(shell: &mut Shell, ctx: &egui::Context) {
         let message: Value = serde_json::from_str(&call.body).unwrap_or_default();
         let replaces = tool(&message).and_then(|(name, args)| crawlcraft_mcp::replaces(name, args));
         if replaces.is_some() {
+            if shell.compare.on {
+                crate::compare::leave(shell);
+            }
             crate::crawls::save_if_changed(shell);
         }
         let Some(server) = &mut shell.mcp else { return };
-        if server.answer(call, &mut shell.session)
+        // Two crawls being compared aren't an agent's to change: it has the window's own session.
+        if server.answer(call, shell.compare.own().unwrap_or(&mut shell.session))
             && let Some(r) = replaces
         {
             // The id counts only in the library the window saves in.

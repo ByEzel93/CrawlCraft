@@ -50,13 +50,15 @@ const LIST_X: f32 = 431.5;
 const LIST_START_W: f32 = 95.5;
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
-    let state = shell.state();
     let bar = ui.max_rect();
     let h = Theme::TOOLBAR_CONTROL_HEIGHT;
     let top = bar.top() + (Theme::TOOLBAR_HEIGHT - h) / 2.0;
     mark(ui, Rect::from_min_size(pos2(bar.left() + 12.0, top), vec2(200.0, h)));
-    let list = shell.mode == CrawlMode::List;
-    let left = if list {
+    let list = shell.mode == CrawlMode::List && !shell.compare.on;
+    let compare = shell.compare.on;
+    let left = if compare {
+        bar.left() + FIELD_X
+    } else if list {
         bar.left() + LIST_X
     } else {
         let right_part = 4.0 + SCOPE_W + 4.5 + START_W + 10.0 + CLEAR_W + 10.0 + PROGRESS_W + NAME_W;
@@ -70,6 +72,34 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     );
     let ui = &mut child;
     ui.spacing_mut().item_spacing.x = 0.0;
+    if compare {
+        crate::compare::bar(shell, ui, bar.right() - NAME_W - 70.0);
+    } else {
+        crawl_controls(shell, ui, list);
+    }
+    ui.add_space(10.0);
+    let (frac, label) = if compare { shell.compare.progress() } else { progress(shell) };
+    // What wider buttons take comes off the progress bar.
+    let progress_w = (bar.right() - NAME_W - ui.cursor().left()).clamp(60.0, PROGRESS_W);
+    progress_bar(ui, vec2(progress_w, h), frac, &label, Theme::c().toolbar_control, Theme::accent(), Color32::WHITE);
+    let name = Rect::from_min_size(pos2(bar.right() - NAME_W, top), vec2(NAME_W, h));
+    let painter = ui.painter();
+    let r = painter.text(pos2(name.left() + 22.0, name.center().y), Align2::LEFT_CENTER, "SEO", Theme::font(Theme::FONT_TOOLBAR + 1.0), Theme::accent());
+    painter.text(pos2(r.right() + 4.0, name.center().y), Align2::LEFT_CENTER, "Crawler", Theme::font(Theme::FONT_TOOLBAR + 1.0), Color32::WHITE);
+}
+
+/// The progress box: how far the crawl is, and the words in it.
+fn progress(shell: &Shell) -> (f32, String) {
+    let p = shell.session.progress();
+    if p.total == 0 {
+        return (0.0, tr("Crawl"));
+    }
+    (p.percent() / 100.0, tr(&format!("Crawl {:.0}%", p.percent())))
+}
+
+/// What starts, pauses and clears a crawl, with the list's own buttons before it in list mode.
+fn crawl_controls(shell: &mut Shell, ui: &mut Ui, list: bool) {
+    let state = shell.state();
     if list {
         // Upload and the order-keeping Export stand where the address field is (DESIGN.md).
         list_mode::upload_button(shell, ui);
@@ -107,17 +137,6 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     if bar_button(ui, &tr("Clear"), CLEAR_W, BarColors { fill, hover: Theme::c().toolbar_control_hover, text }, Some(Glyph::Eraser), clear_ok).clicked() {
         shell.run(Command::Clear);
     }
-    ui.add_space(10.0);
-    let p = shell.session.progress();
-    let frac = if p.total == 0 { 0.0 } else { p.percent() / 100.0 };
-    let label = if p.total == 0 { tr("Crawl") } else { tr(&format!("Crawl {:.0}%", p.percent())) };
-    // What wider buttons take comes off the progress bar.
-    let progress_w = (bar.right() - NAME_W - ui.cursor().left()).clamp(60.0, PROGRESS_W);
-    progress_bar(ui, vec2(progress_w, h), frac, &label, Theme::c().toolbar_control, Theme::accent(), Color32::WHITE);
-    let name = Rect::from_min_size(pos2(bar.right() - NAME_W, top), vec2(NAME_W, h));
-    let painter = ui.painter();
-    let r = painter.text(pos2(name.left() + 22.0, name.center().y), Align2::LEFT_CENTER, "SEO", Theme::font(Theme::FONT_TOOLBAR + 1.0), Theme::accent());
-    painter.text(pos2(r.right() + 4.0, name.center().y), Align2::LEFT_CENTER, "Crawler", Theme::font(Theme::FONT_TOOLBAR + 1.0), Color32::WHITE);
 }
 
 fn scope_dropdown(shell: &mut Shell, ui: &mut Ui) {

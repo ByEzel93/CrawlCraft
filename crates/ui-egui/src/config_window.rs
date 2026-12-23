@@ -457,6 +457,10 @@ pub fn draft_values(shell: &mut Shell) -> Arc<DraftValues> {
 
 /// Opens the dialog at `page`, editing a copy of the current configuration.
 pub fn open(shell: &mut Shell, page: Page) {
+    if shell.compare.on {
+        crate::compare::refuse(shell);
+        return;
+    }
     shell.config_draft = shell.session.config();
     shell.config_ui.opened_with = shell.config_draft.clone();
     shell.config_ui.page = page;

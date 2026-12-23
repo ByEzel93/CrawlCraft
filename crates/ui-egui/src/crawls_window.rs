@@ -11,6 +11,7 @@ use egui::{Context, Ui, vec2};
 
 use crate::Shell;
 use crate::app_settings::StorageChoice;
+use crate::compare::Slot;
 use crate::crawls::{Ask, Listing, listed, run, size};
 use crate::i18n::{decimal, search_matches, tr, tr_args};
 use crate::theme::Theme;
@@ -27,6 +28,8 @@ pub enum Key {
 #[derive(Default)]
 pub struct CrawlsWindow {
     pub open: bool,
+    /// The crawl of Compare mode's two that is being picked here, when the window is open for that.
+    pub picking: Option<Slot>,
     table: TableState,
     /// The table's width the columns were last made to fill.
     fitted: f32,
@@ -40,6 +43,13 @@ pub struct CrawlsWindow {
 }
 
 impl CrawlsWindow {
+    /// Opens the window to pick a crawl to compare.
+    pub fn pick(&mut self, slot: Slot) {
+        self.open = true;
+        self.picking = Some(slot);
+        self.selection.clear();
+    }
+
     /// Forgets rows that are gone.
     fn forget(&mut self, there: impl Fn(&Key) -> bool) {
         self.selection.retain(&there);
@@ -245,6 +255,8 @@ fn of_project(list: &Listing, name: &str, project: &Project, branch: bool, open:
 enum Action {
     Fold(String),
     Open(String),
+    /// One or two crawls to compare.
+    Pick(Vec<String>),
     OpenNew(String),
     Duplicate(String),
     Export(String, String),
@@ -265,6 +277,8 @@ struct Picked<'a> {
 /// What the window and the headless crawls are doing.
 #[derive(Clone, Copy, Default)]
 struct Now<'a> {
+    /// The window is open to pick crawls to compare.
+    picking: bool,
     /// A crawl can be opened in place of the one shown.
     idle: bool,
     /// The library crawl shown, and whether it is being crawled: then it can't be deleted.
@@ -304,7 +318,22 @@ impl Picked<'_> {
         !self.rows.is_empty() && !self.rows.iter().any(|r| holds_running(r))
     }
 
+    /// What the window's main button is called.
+    fn main_label(&self) -> &'static str {
+        match (self.now.picking, self.rows.len()) {
+            (false, _) => "Open",
+            (true, 2) => "Select Crawls",
+            (true, _) => "Select Crawl",
+        }
+    }
+
+    /// Opens the crawl selected, or takes the one or two selected to be compared.
     fn open(&self) -> Option<Action> {
+        if self.now.picking {
+            let ids = self.crawls();
+            let fit = ids.len() == self.rows.len() && matches!(ids.len(), 1 | 2) && !self.rows.iter().any(|r| is_running(r));
+            return fit.then_some(Action::Pick(ids));
+        }
         self.crawl().filter(|(_, e)| self.now.idle && e.status != Status::Running).map(|(id, _)| Action::Open(id.into()))
     }
 
@@ -337,6 +366,8 @@ pub fn show(shell: &mut Shell, ctx: &Context) {
         return;
     }
     let mut open = true;
+    let picking = shell.library.window.picking;
+    let title = tr(if picking.is_some() { "Select Crawl" } else { "Crawls" });
     crate::crawls::look_again(shell, ctx);
     let list = listed();
     let mut window = std::mem::take(&mut shell.library.window);
@@ -345,7 +376,7 @@ pub fn show(shell: &mut Shell, ctx: &Context) {
         Key::Crawl(id) => list.crawls.iter().any(|(i, _)| i == id),
     });
     let mut action = None;
-    crate::widgets::dialog(tr("Crawls"), ctx).open(&mut open).default_size([976.0, 500.0]).min_size([700.0, 260.0]).show(ctx, |ui| {
+    crate::widgets::dialog(title, ctx).open(&mut open).default_size([976.0, 500.0]).min_size([700.0, 260.0]).show(ctx, |ui| {
         bars(ui, &mut window, &list);
         if shell.app.storage == StorageChoice::Memory {
             let note = tr("Crawls are kept in memory only (Settings › Storage Mode), so new crawls aren't added here.");
@@ -355,6 +386,7 @@ pub fn show(shell: &mut Shell, ctx: &Context) {
         let under = 2.0 * Theme::CONTROL_HEIGHT + 24.0;
         let height = (ui.available_height() - under).max(120.0);
         let now = Now {
+            picking: picking.is_some(),
             idle: crate::crawls::may_open(shell),
             shown: shell.library.id.as_deref(),
             crawling: shell.state() == SpiderState::Active,
@@ -367,6 +399,7 @@ pub fn show(shell: &mut Shell, ctx: &Context) {
         action = action.take().or(buttons(ui, &picked));
     });
     window.open = open;
+    window.picking = window.picking.filter(|_| open);
     shell.library.window = window;
     if let Some(a) = action {
         act(shell, a);
@@ -565,7 +598,7 @@ fn menu(ui: &mut Ui, picked: &Picked<'_>, text: &dyn Fn() -> String) -> Option<A
     let one = picked.crawl();
     let still = !picked.rows.iter().any(|r| is_running(r));
     if let Some((id, e)) = one {
-        item(ui, out, "Open", picked.open());
+        item(ui, out, picked.main_label(), picked.open());
         let saved = |action: Action| still.then_some(action);
         item(ui, out, "Open in New Window...", saved(Action::OpenNew(id.into())));
         item(ui, out, "Rename", picked.rename());
@@ -662,7 +695,7 @@ fn buttons(ui: &mut Ui, picked: &Picked<'_>) -> Option<Action> {
             out = picked.rename();
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if primary_button(ui, &tr("Open"), picked.open().is_some()).clicked() {
+            if primary_button(ui, &tr(picked.main_label()), picked.open().is_some()).clicked() {
                 out = picked.open();
             }
             if ui.button(tr("New Project")).clicked() {
@@ -681,6 +714,10 @@ fn act(shell: &mut Shell, action: Action) {
             if !shell.message.as_ref().is_some_and(|m| m.1) {
                 shell.library.window.open = false;
             }
+        }
+        Action::Pick(ids) => {
+            crate::compare::chosen(shell, &ids);
+            shell.library.window.open = false;
         }
         Action::OpenNew(id) => crate::menu::new_window(shell, &["--library-crawl", &id]),
         Action::Duplicate(id) => {

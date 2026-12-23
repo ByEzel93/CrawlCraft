@@ -37,13 +37,6 @@ impl Side {
         }
     }
 
-    /// The crawl saved in `path`.
-    pub fn open(path: &Path) -> Result<Side, String> {
-        let mut session = Session::default();
-        session.open_crawl(path)?;
-        Ok(Side::of(&mut session))
-    }
-
     fn shows(&self, tab: TabId, filter: Option<FilterId>, r: &PageRecord) -> bool {
         filter.is_some_and(|f| matches(tab, f, r, &self.analysis, &self.config.thresholds))
     }
@@ -83,6 +76,35 @@ impl Move {
     }
 }
 
+/// Which of a filter's URLs a table lists while two crawls are compared.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Shown {
+    /// All it shows in the current crawl.
+    #[default]
+    Current,
+    /// All it showed in the previous crawl.
+    Previous,
+    Moved(Move),
+}
+
+impl Shown {
+    pub const ALL: [Shown; 6] =
+        [Shown::Current, Shown::Previous, Shown::Moved(Move::Added), Shown::Moved(Move::New), Shown::Moved(Move::Removed), Shown::Moved(Move::Missing)];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Shown::Current => "Current",
+            Shown::Previous => "Previous",
+            Shown::Moved(m) => m.label(),
+        }
+    }
+
+    /// Whether these URLs are shown as the previous crawl saw them.
+    pub fn previous(self) -> bool {
+        matches!(self, Shown::Previous | Shown::Moved(Move::Removed | Move::Missing))
+    }
+}
+
 /// A tab's filter in both crawls.
 #[derive(Clone, Debug)]
 pub struct Line {
@@ -96,6 +118,22 @@ pub struct Line {
     pub before: usize,
     /// How many of each [`Move`], in their order.
     pub moves: [usize; 4],
+}
+
+impl Line {
+    /// The filter in the previous crawl, or in the current one.
+    pub fn filter(&self, previous: bool) -> Option<FilterId> {
+        if previous { self.previous } else { self.current }
+    }
+
+    /// How many URLs `shown` lists.
+    pub fn count(&self, shown: Shown) -> usize {
+        match shown {
+            Shown::Current => self.now,
+            Shown::Previous => self.before,
+            Shown::Moved(m) => Move::ALL.iter().zip(self.moves).find(|(o, _)| **o == m).map_or(0, |(_, n)| n),
+        }
+    }
 }
 
 /// A page that changed in something, by its places in the two crawls.
@@ -159,14 +197,14 @@ impl Comparison {
     /// Compares the crawls saved in two files. The one that started later is the current one; when
     /// either doesn't say, the first is.
     pub fn open(one: &Path, other: &Path, options: CompareOptions) -> Result<Comparison, String> {
-        let (a, b) = both(one, other)?;
+        let [a, b] = both(one, other)?;
         let turned = a.started.as_ref().zip(b.started.as_ref()).is_some_and(|(a, b)| a < b);
         if turned { Comparison::new(b, a, options) } else { Comparison::new(a, b, options) }
     }
 
     /// Compares the crawls saved in two files, whichever of them started later.
     pub fn in_order(current: &Path, previous: &Path, options: CompareOptions) -> Result<Comparison, String> {
-        let (a, b) = both(current, previous)?;
+        let [a, b] = both(current, previous)?;
         Comparison::new(a, b, options)
     }
 
@@ -237,6 +275,24 @@ impl Comparison {
         out
     }
 
+    /// The line of a filter, by its id in the previous crawl or in the current one.
+    pub fn line(&self, tab: TabId, filter: FilterId, previous: bool) -> Option<&Line> {
+        self.lines.iter().find(|l| l.tab == tab && l.filter(previous) == Some(filter))
+    }
+
+    /// Where the URLs that moved so are, in the records of the crawl that shows them.
+    pub fn places(&self, line: &Line, how: Move) -> HashSet<usize> {
+        let mut out = HashSet::new();
+        self.each(line.tab, (line.current, line.previous), |is, was, moved| out.extend(is.or(was).filter(|_| moved == Some(how))));
+        out
+    }
+
+    /// Whether both crawls can tell what the filter shows: some need Crawl Analysis to have run.
+    pub fn known(&self, line: &Line) -> bool {
+        let waits = |side: &Side, f: Option<FilterId>| f.is_some_and(|f| side.analysis.waits_for(line.tab, f).is_some());
+        !waits(&self.current, line.current) && !waits(&self.previous, line.previous)
+    }
+
     /// The internal HTML pages both crawls have, and what changed on them.
     fn look_for_changes(&self) -> (usize, Vec<Changed>) {
         if self.options.checks.is_empty() {
@@ -280,14 +336,19 @@ impl Comparison {
         Ok(written)
     }
 
-    /// Every filter with its URLs now and before.
+    /// Every filter with its URLs now and before; no numbers for one a crawl can't tell.
     pub fn overview(&self) -> Table {
         let mut t = Table::new(&["Tab", "Filter", "Current URLs", "Previous URLs", "Change", "Change %", "Added", "New", "Removed", "Missing"]);
         t.rows = self
             .lines
             .iter()
             .map(|l| {
-                let mut row = vec![l.tab.title().to_string(), l.label.clone(), l.now.to_string(), l.before.to_string()];
+                let mut row = vec![l.tab.title().to_string(), l.label.clone()];
+                if !self.known(l) {
+                    row.resize(t.headers.len(), String::new());
+                    return row;
+                }
+                row.extend([l.now.to_string(), l.before.to_string()]);
                 row.push(difference(l.now, l.before).to_string());
                 row.push(format!("{:.2}", percent(l.now, l.before)));
                 row.extend(l.moves.iter().map(ToString::to_string));
@@ -327,15 +388,24 @@ impl Comparison {
     }
 }
 
-/// Opens two crawls, which must be two.
-fn both(one: &Path, other: &Path) -> Result<(Side, Side), String> {
+/// Opens two saved crawls, which must be two.
+pub fn open_two(one: &Path, other: &Path) -> Result<[Session; 2], String> {
     let same = one == other || one.canonicalize().ok().zip(other.canonicalize().ok()).is_some_and(|(a, b)| a == b);
     if same {
         return Err("A crawl can't be compared with itself".into());
     }
-    Ok((Side::open(one)?, Side::open(other)?))
+    let mut sessions = [Session::default(), Session::default()];
+    for (session, path) in sessions.iter_mut().zip([one, other]) {
+        session.open_crawl(path)?;
+    }
+    Ok(sessions)
 }
 
-fn difference(now: usize, before: usize) -> i64 {
+fn both(one: &Path, other: &Path) -> Result<[Side; 2], String> {
+    Ok(open_two(one, other)?.map(|mut s| Side::of(&mut s)))
+}
+
+/// How many more URLs there are now than before.
+pub fn difference(now: usize, before: usize) -> i64 {
     now as i64 - before as i64
 }

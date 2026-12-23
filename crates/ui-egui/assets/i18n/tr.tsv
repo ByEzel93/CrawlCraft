@@ -4430,3 +4430,16 @@ Current Unique External Outlinks	Mevcut Benzersiz Harici Giden Bağlantılar
 Previous Unique External Outlinks	Önceki Benzersiz Harici Giden Bağlantılar
 Current Unique Types	Mevcut Benzersiz Türler
 Previous Unique Types	Önceki Benzersiz Türler
+Auto	Otomatik
+As the crawl shown in the main table has it	Ana tabloda gösterilen taramadaki hâli
+As the current crawl has it	Mevcut taramadaki hâli
+As the previous crawl has it	Önceki taramadaki hâli
+Links only the current crawl has	Yalnızca mevcut taramada olan bağlantılar
+Links only the previous crawl has	Yalnızca önceki taramada olan bağlantılar
+Both crawls side by side	İki tarama yan yana
+The selected URL isn't in this crawl	Seçilen URL bu taramada yok
+Current Value	Mevcut Değer
+Previous Value	Önceki Değer
+Both crawls have the same links here	Buradaki bağlantılar iki taramada da aynı
+The page is the same in both crawls	Sayfa iki taramada da aynı
+What changed on the page, with the previous crawl on the left. Both crawls have to have its HTML.	Sayfada neyin değiştiği; önceki tarama solda. Sayfanın HTML'i iki taramada da saklanmış olmalı.

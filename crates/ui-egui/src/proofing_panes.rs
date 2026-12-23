@@ -91,7 +91,7 @@ pub fn cell(r: &OnPage, col: usize) -> String {
 pub fn why_none(shell: &Shell) -> String {
     let checked = shell.selected_url.as_ref().and_then(|u| shell.session.with_data(|d| d.get(u).map(|r| r.audit.language.as_ref().map(|l| l.no_dictionary))));
     match checked {
-        None => tr("No URL selected"),
+        None => crate::compare_lower::no_page(shell),
         Some(None) => tr("The spelling and grammar of this URL weren't checked."),
         Some(Some(true)) => tr("The spelling of this page wasn't checked: there's no dictionary for its language."),
         Some(Some(false)) => tr("No errors found"),

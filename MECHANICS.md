@@ -2303,8 +2303,18 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   says so (jar).
 - Leaving the mode, or opening or starting a crawl, brings the window's own settings back. An agent of the MCP server
   meanwhile has the window's own, empty session, not the two crawls (ours).
-- Not in ours yet (#527): the lower tabs for either crawl, the site
-  structure of both, a content area of its own for the content check, and the comparison as a crawl of the library.
+- Each lower tab but URL Details has a list of its own for which crawl it shows: Auto (the crawl the main table shows),
+  Current or Previous. Inlinks, Outlinks and Resources also have Added and Removed, View Source and Rendered Page also
+  Compare, both crawls side by side (jar). URL Details has a column for each crawl instead (jar).
+- The selected page is looked for in the other crawl by its mapped URL, and a page picked in the lower window is
+  picked in the main table by its own URL there (ours). When that crawl doesn't have it, the tab says so (jar).
+- Added lists the links only the current crawl has, Removed those only the previous one has. A link is the same when
+  everything kept about it is, after the URL mapping, and one that is there twice counts twice (jar; which fields count
+  is ours). Links by anchor text aren't offered for these two (ours).
+- View Source compares the rendered HTML when both crawls have it, else the original (ours). Show Differences has the
+  previous crawl on the left (ours).
+- Not in ours yet (#527): the site structure of both, a content area of its own for the content check, and the comparison
+  as a crawl of the library.
 
 ## MCP server in the window
 

@@ -85,6 +85,10 @@ green Compare button, the exchange button (36 pt), 20 pt and the settings button
 when the picked crawl was saved with its name under it. The overview's columns are 70 pt (URLs and the four kinds) and
 86 pt (Change, Change %) after names of at least 270 pt; it scrolls sideways when they don't fit. Its heading is 34 pt.
 
+The lower tabs start their toolbar with a 92 pt list for the crawl; "Showing:" stands at the left under the table, as it
+does in the main one. Compare splits the tab in two halves with the current crawl on the left. URL Details' columns are
+260, 450 and 450 pt.
+
 ## Dialogs
 
 Ours, not measured: the main window follows the original, its dialogs have a look of their own (#512). They are built from

@@ -45,6 +45,9 @@ pub fn act(shell: &mut Shell, ctx: &egui::Context, chosen: Show) {
         Show::InHtml(url, sought) => {
             shell.select_url(&url);
             shell.source.point_at(url, sought);
+            // The page of the crawl it was chosen in.
+            let seen = crate::compare_lower::seen(shell, shell.detail_tab);
+            shell.compare.lower.insert(DetailTab::ViewSource, seen);
             shell.detail_tab = DetailTab::ViewSource;
         }
     }

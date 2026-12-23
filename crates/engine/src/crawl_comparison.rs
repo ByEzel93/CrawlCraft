@@ -147,10 +147,19 @@ pub struct Numbers {
     pub moves: Option<[usize; 4]>,
 }
 
+fn map(rules: Option<&UrlRules>, address: &str) -> String {
+    match (rules, url::Url::parse(address)) {
+        (Some(rules), Ok(u)) => urls::key(&rules.rewrite(&u)),
+        _ => address.to_string(),
+    }
+}
+
 pub struct Comparison {
     pub current: Side,
     pub previous: Side,
     pub options: CompareOptions,
+    /// The mapping's rules, when it changes anything.
+    rules: Option<UrlRules>,
     /// Where each page of one crawl is in the other.
     before: Vec<Option<usize>>,
     now: Vec<Option<usize>>,
@@ -168,16 +177,12 @@ impl Comparison {
         let rules = (options.mapping != Default::default())
             .then(|| UrlRules::compile(&CrawlConfig { rewrite: options.mapping.clone(), ..CrawlConfig::default() }))
             .transpose()?;
-        let mapped = |address: &str| match (&rules, url::Url::parse(address)) {
-            (Some(rules), Ok(u)) => urls::key(&rules.rewrite(&u)),
-            _ => address.to_string(),
-        };
         let places: HashMap<&str, usize> = current.records.iter().enumerate().map(|(i, r)| (r.address.as_str(), i)).collect();
         let mut before = vec![None; current.records.len()];
         let mut now = Vec::with_capacity(previous.records.len());
         let (mut taken, mut skipped) = (HashSet::new(), HashSet::new());
         for (i, r) in previous.records.iter().enumerate() {
-            let address = mapped(&r.address);
+            let address = map(rules.as_ref(), &r.address);
             let place = places.get(address.as_str()).copied();
             if rules.is_some() && !taken.insert(address) {
                 skipped.insert(i);
@@ -190,10 +195,21 @@ impl Comparison {
             now.push(place);
         }
         let merged = skipped.len();
-        let mut c = Comparison { current, previous, options, before, now, merged, skipped, lines: Vec::new(), changes: Arc::default() };
+        let mut c = Comparison { current, previous, options, rules, before, now, merged, skipped, lines: Vec::new(), changes: Arc::default() };
         c.changes = Arc::new(c.look_for_changes());
         c.lines = c.count();
         Ok(c)
+    }
+
+    /// A URL of the previous crawl as the mapping makes it.
+    pub fn mapped(&self, address: &str) -> String {
+        map(self.rules.as_ref(), address)
+    }
+
+    /// The page the other crawl has for the one at `place`, of the previous crawl or of the current one.
+    pub fn other(&self, place: usize, previous: bool) -> Option<&PageRecord> {
+        let (places, there) = if previous { (&self.now, &self.current) } else { (&self.before, &self.previous) };
+        there.records.get((*places.get(place)?)?)
     }
 
     /// Compares the crawls saved in two files. The one that started later is the current one; when

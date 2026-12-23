@@ -1024,7 +1024,7 @@ fn cell_text(painter: &egui::Painter, inner: Rect, text: String, numeric: bool, 
 }
 
 /// Draws names as tags in their own colours, side by side in a cell's inner rectangle. The first is
-/// cut to fit; those there is no room for are counted ("+2").
+/// cut to fit; those there is no room for are counted ("+2"), all of them in a very narrow cell.
 fn cell_tags(painter: &egui::Painter, inner: Rect, tags: &[(String, Color32)]) {
     let p = painter.with_clip_rect(inner);
     let font = Theme::font(Theme::FONT_SMALL);
@@ -1035,7 +1035,7 @@ fn cell_tags(painter: &egui::Painter, inner: Rect, tags: &[(String, Color32)]) {
         let room = inner.right() - x - if left > 0 { 24.0 } else { 0.0 } - 2.0 * pad;
         let text = one_line(name);
         let whole = p.layout_no_wrap(text.clone(), font.clone(), *colour).size().x;
-        if i > 0 && whole > room {
+        if whole > room && left + i > 0 && (i > 0 || room < 12.0) {
             p.text(pos2(x, inner.center().y), Align2::LEFT_CENTER, format!("+{}", left + 1), font, Theme::c().text_muted);
             return;
         }
@@ -1973,6 +1973,24 @@ mod tests {
         assert_eq!(moves(150.0), [(1, 0), (1, 3)].into());
         assert_eq!(moves(50.0), [(0, 3)].into(), "the first one is at the start");
         assert_eq!(moves(250.0), [(2, 0)].into(), "the last one is at the end");
+    }
+
+    #[test]
+    fn tags_without_room_are_counted() {
+        let tags = ["News", "Shop", "Guides"].map(|n| (n.to_string(), egui::Color32::BLUE));
+        let drawn = |width: f32, n: usize| -> Vec<String> {
+            let ctx = egui::Context::default();
+            ctx.run_ui(egui::RawInput::default(), |ui| crate::theme::Theme::apply(ui.ctx())).textures_delta.clear();
+            let cell = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(width, 20.0));
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| super::cell_tags(ui.painter(), cell, &tags[..n]));
+            out.textures_delta.clear();
+            let texts = out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t) } else { None });
+            texts.filter(|t| t.pos.x < cell.right()).map(|t| t.galley.text().to_string()).collect()
+        };
+        assert_eq!(drawn(400.0, 3), ["News", "Shop", "Guides"]);
+        assert_eq!(drawn(90.0, 3), ["News", "+2"]);
+        assert_eq!(drawn(10.0, 3), ["+3"]);
+        assert_eq!(drawn(10.0, 1).len(), 1);
     }
 
     #[test]

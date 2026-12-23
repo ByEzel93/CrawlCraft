@@ -75,6 +75,8 @@ struct List {
     hits: Vec<Hit>,
     /// The lines of the table, in the order shown.
     rows: Vec<Vec<String>>,
+    /// The view's generation `rows` were made in: a page's segments can change.
+    made: u64,
     /// The sort `rows` are in.
     sorted: Option<(usize, bool)>,
     ranges: Vec<(String, Vec<usize>)>,
@@ -92,6 +94,7 @@ impl Default for List {
             ran: false,
             hits: Vec::new(),
             rows: Vec::new(),
+            made: 0,
             sorted: None,
             ranges: Vec::new(),
             table: TableState::default(),
@@ -431,7 +434,12 @@ fn table(shell: &mut Shell, ui: &mut Ui, rect: Rect, view: Listed) {
         "Segments" => 136.0,
         _ => 150.0,
     });
+    let made = shell.session.view_generation();
     let list = shell.semantic.list(view);
+    if list.made != made {
+        list.rows = view.table(&list.hits, &a).rows;
+        (list.made, list.sorted) = (made, None);
+    }
     let mut state = std::mem::take(&mut list.table);
     state.ensure(&widths.collect::<Vec<f32>>());
     if state.sort != list.sorted {

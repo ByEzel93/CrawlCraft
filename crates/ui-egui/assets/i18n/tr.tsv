@@ -4345,7 +4345,7 @@ Sources and Licences	Kaynaklar ve Lisanslar
 Connect With	Bağlanma Yolu
 ChatGPT Plan	ChatGPT Planı
 Runs every type of prompt, also in scheduled crawls. You pay for what you use.	Her türden istemi çalıştırır, zamanlanmış taramalarda da. Kullandığınız kadar ödersiniz.
-Sign in with your ChatGPT account; no key is needed. Runs prompts of the type Text, not in scheduled crawls or the command line.	ChatGPT hesabınızla oturum açın, anahtar gerekmez. Metin türündeki istemleri çalıştırır; zamanlanmış taramalarda ve komut satırında çalışmaz.
+Sign in with a ChatGPT account that has a paid plan; no key is needed. Runs prompts of the type Text, not in scheduled crawls or the command line.	Ücretli planı olan bir ChatGPT hesabıyla oturum açın, anahtar gerekmez. Metin türündeki istemleri çalıştırır; zamanlanmış taramalarda ve komut satırında çalışmaz.
 Runs your prompts on the internal pages, PDFs and images they are for as they're crawled. The content they name is sent to {0} and counts towards your plan's limits.	İstemlerinizi, ait oldukları dahili sayfa, PDF ve görsellerde tarama sırasında çalıştırır. Adını verdikleri içerik {0} hizmetine gönderilir ve planınızın sınırlarından düşer.
 Continue with ChatGPT	ChatGPT ile Devam Et
 Use another account	Başka hesap kullanın
@@ -4354,6 +4354,7 @@ Manage Usage	Kullanımı Yönet
 Chosen under Account	Hesap bölümünde seçilir
 ChatGPT isn't signed in	ChatGPT oturumu açık değil
 ChatGPT no longer accepts this sign-in. Sign in again.	ChatGPT bu oturumu artık kabul etmiyor. Yeniden oturum açın.
+ChatGPT didn't complete the sign-in. It needs an account with a paid plan; if yours has one, try again.	ChatGPT oturum açmayı tamamlamadı. Ücretli planı olan bir hesap gerekiyor; hesabınızda varsa yeniden deneyin.
 CrawlCraft wasn't allowed to use the ChatGPT plan	CrawlCraft'ın ChatGPT planını kullanmasına izin verilmedi
 Choose the model that answers	Yanıtlayacak modeli seçin
 ChatGPT didn't register this app. Try again.	ChatGPT bu uygulamayı kaydetmedi. Yeniden deneyin.

@@ -2822,6 +2822,9 @@ fn serve_chatgpt(asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String
                     let (n, e) = (encode(n.big_endian_without_leading_zero()), encode(e.big_endian_without_leading_zero()));
                     ("200 OK", json!({"keys": [{"kty": "RSA", "kid": "k", "n": n, "e": e}]}).to_string())
                 }
+                "/auth.openai.com/api/accounts/oauth/token" if given("code").ends_with("-refused") => {
+                    ("400 Bad Request", json!({"error": "invalid_grant"}).to_string())
+                }
                 // The code stands for the nonce, as this server doesn't see the page the browser opens.
                 "/auth.openai.com/api/accounts/oauth/token" if given("grant_type") == "authorization_code" => {
                     let claims = json!({"iss": "https://auth.openai.com", "aud": given("client_id"), "exp": 4_000_000_000_u32, "nonce": given("code"), "sub": "me", "email": "me@a.test"});
@@ -2900,7 +2903,10 @@ fn a_chatgpt_plan_answers_prompts_in_place_of_a_key() {
     };
     let new = chatgpt::Registration::default().named().expect("name");
     assert!(sign_in(&c, new.clone(), "").1.is_err(), "nothing was registered");
-    let (kept, got) = sign_in(&c, new.clone(), "&client_id=mine");
+    let (kept, got) = sign_in(&c, new.clone(), "-refused&client_id=mine");
+    assert_eq!(got.err().as_deref(), Some(chatgpt::NOT_COMPLETED));
+    assert_eq!((kept.client_id.as_str(), kept.subject.as_str()), ("mine", ""), "trying again registers no second app");
+    let (kept, got) = sign_in(&c, kept, "&client_id=mine");
     let got = got.expect("signed in");
     assert_eq!((kept.host.as_str(), kept.client_id.as_str(), kept.subject.as_str()), (new.host.as_str(), "mine", "me"));
     assert_eq!((got.account.email.as_str(), got.models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()), ("me@a.test", vec!["quick", "deep"]));

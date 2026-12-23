@@ -1691,6 +1691,8 @@ OpenAI's use the person's ChatGPT plan. It uses OpenAI's "Sign in with ChatGPT" 
 
 - Continue with ChatGPT opens the browser. Signing in connects at once, with the first model the plan lists; one
   chosen before stays while the plan has it. That model answers all of OpenAI's prompts, whatever model they name.
+- The account needs a paid plan: OpenAI doesn't let a free one use its plan in other apps. It says so in the browser, or
+  refuses to complete the sign-in without a reason, and then the settings name the plan as the likely one.
 - Images go along where a prompt sends them. A server, paths and headers of one's own don't count: the account's pass goes to OpenAI alone.
 - The sign-in is kept in memory until CrawlCraft quits and never written down, so scheduled crawls and the command
   line can't use it. `chatgpt.json` in the settings folder holds only the names by which OpenAI knows this

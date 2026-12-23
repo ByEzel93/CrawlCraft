@@ -42,7 +42,7 @@ const COLUMNS: [(&str, f32); 5] = [("Task", 360.0), ("Interval", 130.0), ("Next 
 
 /// The folder of the tasks.
 fn folder() -> Result<PathBuf, String> {
-    crawlcraft_engine::library::app_folder().map(|a| schedule::folder(&a)).ok_or_else(|| "There is no folder for scheduled tasks.".to_string())
+    crate::i18n::app_folder().map(|a| schedule::folder(&a)).ok_or_else(|| "There is no folder for scheduled tasks.".to_string())
 }
 
 /// The program the system's scheduler starts. An AppImage runs from a folder that is gone once it

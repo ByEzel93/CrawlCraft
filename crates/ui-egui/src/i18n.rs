@@ -112,7 +112,14 @@ fn settings_path() -> Option<PathBuf> {
 
 /// A file in the app's settings folder.
 pub fn settings_file(name: &str) -> Option<PathBuf> {
-    crawlcraft_engine::library::app_folder().map(|d| d.join(name))
+    app_folder().map(|d| d.join(name))
+}
+
+/// The app's own folder. Tests have one of their own, so that they leave the person's files alone.
+pub(crate) fn app_folder() -> Option<PathBuf> {
+    #[cfg(test)]
+    crawlcraft_engine::library::set_app_folder(std::env::temp_dir().join(format!("crawlcraft-app-{}", std::process::id())));
+    crawlcraft_engine::library::app_folder()
 }
 
 type Catalog = HashMap<&'static str, &'static str>;
@@ -317,6 +324,14 @@ pub fn search_matches(text: &str, query: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tests_keep_out_of_the_persons_own_files() {
+        let shell = crate::Shell::default();
+        for folder in [settings_file("recent.json"), shell.app.library_folder()] {
+            assert!(folder.as_ref().is_some_and(|f| f.starts_with(std::env::temp_dir())), "{folder:?}");
+        }
+    }
 
     #[test]
     fn a_translation_can_reorder_the_numbers() {

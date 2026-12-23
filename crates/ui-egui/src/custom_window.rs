@@ -86,8 +86,9 @@ fn kind(ui: &mut Ui, id: usize, s: &mut CustomSearch) {
     combo(ui, ("kind", id), &mut s.regex, &[false, true], kind_name, 70.0);
 }
 
-const SEARCHES: NamedList<CustomSearch> = NamedList { max: MAX_CUSTOM, bad: None, name: |s| &mut s.name, indent: 10.0, delete_all: true };
-pub(crate) const EXTRACTORS: NamedList<Extractor> = NamedList { max: MAX_CUSTOM, bad: None, name: |e| &mut e.name, indent: 10.0, delete_all: true };
+const SEARCHES: NamedList<CustomSearch> = NamedList { max: MAX_CUSTOM, bad: None, name: |s| &mut s.name, indent: 10.0, delete_all: true, taken: Vec::new() };
+pub(crate) const EXTRACTORS: NamedList<Extractor> =
+    NamedList { max: MAX_CUSTOM, bad: None, name: |e| &mut e.name, indent: 10.0, delete_all: true, taken: Vec::new() };
 
 /// The help of a name, of a search or an extractor.
 const NAMED: &str = "The heading of its column, and the name of its filter.";

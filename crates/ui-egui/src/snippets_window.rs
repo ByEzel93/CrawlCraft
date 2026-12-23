@@ -52,7 +52,7 @@ fn list(shell: &mut Shell, ui: &mut Ui) {
         if snippets.is_empty() {
             crate::pages_dialog::empty(ui, crate::page_icons::Icon::Lines, &tr("No snippets yet. Add an empty one, or add one from the library."));
         }
-        NamedList { max: MAX_SNIPPETS, bad, name: |s: &mut Snippet| &mut s.name, indent: 10.0, delete_all: false }.show(
+        NamedList { max: MAX_SNIPPETS, bad, name: |s: &mut Snippet| &mut s.name, indent: 10.0, delete_all: false, taken: Vec::new() }.show(
             ui,
             snippets,
             &mut shell.config_ui.row,

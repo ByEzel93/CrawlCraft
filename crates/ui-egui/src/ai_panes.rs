@@ -176,10 +176,19 @@ fn prompts_part(ui: &mut Ui, st: &mut State, c: &mut CrawlConfig, p: Provider) {
     library(ui.ctx(), st, c, p);
 }
 
+/// Which of the provider's own prompts can't be used as it is, when the first such prompt is one of them.
+fn unusable(c: &CrawlConfig, p: Provider) -> Option<usize> {
+    let (at, _) = crawlcraft_core::ai::problem(c)?;
+    c.ai.prompts.get(at).filter(|x| x.provider == p)?;
+    c.ai.prompts.iter().take(at).filter(|x| x.provider == p).count().into()
+}
+
 /// The provider's prompts by name, each with what it is, and the buttons that add, order and remove them.
 fn list(ui: &mut Ui, st: &mut State, c: &CrawlConfig, p: Provider, own: &mut Vec<Prompt>) {
     let others = c.ai.prompts.len() - own.len();
-    let bad = crawlcraft_core::ai::problem(c).and_then(|(i, _)| c.ai.prompts.iter().take(i + 1).filter(|x| x.provider == p).count().checked_sub(1));
+    let bad = unusable(c, p);
+    // One set of names for the prompts of every provider.
+    let taken = c.ai.prompts.iter().filter(|x| x.provider != p).map(|x| x.name.clone()).collect();
     let max = MAX_PROMPTS.saturating_sub(others);
     section(ui, "", None, |ui| {
         if own.is_empty() {
@@ -187,7 +196,7 @@ fn list(ui: &mut Ui, st: &mut State, c: &CrawlConfig, p: Provider, own: &mut Vec
         }
         let State { open, library, .. } = st;
         let picked = open.unwrap_or_default();
-        let prompts = NamedList { max, bad, name: |x: &mut Prompt| &mut x.name, indent: 10.0, delete_all: false };
+        let prompts = NamedList { max, bad, name: |x: &mut Prompt| &mut x.name, indent: 10.0, delete_all: false, taken };
         prompts.show(
             ui,
             own,
@@ -497,5 +506,20 @@ fn server(ui: &mut Ui, a: &mut Connection, p: Provider) {
     };
     for (label, path, own) in paths.iter_mut() {
         typed(ui, label, "", path, own);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prompt_is_marked_only_on_the_page_of_its_provider() {
+        let mut c = CrawlConfig::default();
+        let prompt = |name: &str, p: Provider| Prompt { text: "Sum up {page_text}".into(), model: "m".into(), ..Prompt::new(name.into(), p) };
+        c.ai.prompts = vec![prompt("a", Provider::OpenAi), prompt("b", Provider::Gemini), prompt("", Provider::Gemini)];
+        assert_eq!((unusable(&c, Provider::OpenAi), unusable(&c, Provider::Gemini)), (None, Some(1)), "{:?}", crawlcraft_core::ai::problem(&c));
+        c.ai.prompts.pop();
+        assert_eq!((unusable(&c, Provider::OpenAi), unusable(&c, Provider::Gemini)), (None, None));
     }
 }

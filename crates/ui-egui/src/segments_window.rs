@@ -42,7 +42,7 @@ fn list(shell: &mut Shell, ui: &mut Ui, bad: Option<usize>) {
         if segments.is_empty() {
             crate::pages_dialog::empty(ui, crate::page_icons::Icon::Pie, &tr("No segments yet."));
         }
-        NamedList { max: MAX_SEGMENTS, bad, name: |s: &mut Segment| &mut s.name, indent: 30.0, delete_all: false }.show(
+        NamedList { max: MAX_SEGMENTS, bad, name: |s: &mut Segment| &mut s.name, indent: 30.0, delete_all: false, taken: Vec::new() }.show(
             ui,
             segments,
             &mut shell.config_ui.row,

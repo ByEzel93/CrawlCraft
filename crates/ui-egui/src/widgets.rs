@@ -1779,9 +1779,10 @@ pub fn icon_button_if(ui: &mut Ui, enabled: bool, g: Glyph, name: &str) -> Respo
 
 /// A button that opens a list of several things to tick: it looks as a drop-down does.
 pub fn menu_button(ui: &mut Ui, shown: &str, width: f32) -> Response {
-    let text = egui::Button::new((shown, egui::Atom::grow())).truncate();
-    // The text ends before the arrow.
     let padding = ui.spacing().button_padding.x;
+    // The text ends before the arrow, which is 10 wide.
+    let arrow = egui::Atom::custom(egui::IdSalt::new("arrow"), vec2(10.0, 0.0));
+    let text = egui::Button::new((shown, egui::Atom::grow(), arrow)).truncate();
     let resp = ui.add_sized([width, Theme::CONTROL_HEIGHT], text);
     let c = pos2(resp.rect.right() - padding - 5.0, resp.rect.center().y);
     let arrow = vec![c + vec2(-5.0, -3.0), c + vec2(5.0, -3.0), c + vec2(0.0, 3.0)];

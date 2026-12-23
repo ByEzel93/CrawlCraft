@@ -79,7 +79,7 @@ pub fn custom(shell: &mut Shell, ui: &mut Ui) {
                 &tr("No sites yet. Each site without a file here is crawled by its own robots.txt."),
             );
         }
-        NamedList { max: MAX_SITES, bad, name: |s: &mut CustomRobots| &mut s.site, indent: 10.0, delete_all: false }.show(
+        NamedList { max: MAX_SITES, bad, name: |s: &mut CustomRobots| &mut s.site, indent: 10.0, delete_all: false, taken: Vec::new() }.show(
             ui,
             &mut c.custom_robots,
             &mut shell.config_ui.row,

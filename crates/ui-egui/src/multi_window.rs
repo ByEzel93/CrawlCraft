@@ -456,7 +456,7 @@ fn presets(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
         }
     };
     let (draft, picked) = (&mut w.draft, &mut w.row);
-    let list = NamedList { max: MAX_PRESETS, bad: None, name: |p: &mut Preset| &mut p.name, indent: 10.0, delete_all: false };
+    let list = NamedList { max: MAX_PRESETS, bad: None, name: |p: &mut Preset| &mut p.name, indent: 10.0, delete_all: false, taken: Vec::new() };
     let mut message = None;
     let add = |ui: &mut Ui, presets: &[Preset]| {
         let room = presets.len() < MAX_PRESETS;

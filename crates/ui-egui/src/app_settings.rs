@@ -345,11 +345,11 @@ impl AppSettings {
             if m.account.host.trim().is_empty() {
                 e.push("Enter the e-mail server's host.");
             }
-        }
-        match crawlcraft_engine::mail::addresses(&m.to) {
-            Err(_) => e.push("An e-mail address to send to isn't valid."),
-            Ok(to) if to.is_empty() && m.on_finish => e.push("Enter the e-mail addresses to send to."),
-            Ok(_) => {}
+            match crawlcraft_engine::mail::addresses(&m.to) {
+                Err(_) => e.push("An e-mail address to send to isn't valid."),
+                Ok(to) if to.is_empty() && m.on_finish => e.push("Enter the e-mail addresses to send to."),
+                Ok(_) => {}
+            }
         }
         e
     }
@@ -447,6 +447,19 @@ mod tests {
         let mine = json!({"a": 1});
         assert_eq!(merge(None, Some(json!({"a": 2})), &mine), mine);
         assert_eq!(merge(Some(&json!({"a": 0})), None, &mine), mine);
+    }
+
+    #[test]
+    fn addresses_are_checked_only_while_e_mails_are_sent() {
+        use crawlcraft_engine::mail::Method;
+        let mut s = AppSettings::default();
+        s.email.to = "nobody".into();
+        s.email.method = Method::Off;
+        let before = s.errors().len();
+        s.email.method = Method::Smtp;
+        assert!(s.errors().contains(&"An e-mail address to send to isn't valid."));
+        s.email.method = Method::Off;
+        assert_eq!((before, s.errors().len()), (AppSettings::default().errors().len(), before), "the field isn't shown then");
     }
 
     #[test]

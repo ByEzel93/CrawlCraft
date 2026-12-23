@@ -614,6 +614,8 @@ pub struct NamedList<T> {
     pub indent: f32,
     /// Whether there is a button that empties the list.
     pub delete_all: bool,
+    /// Names used elsewhere, which a new one can't have either.
+    pub taken: Vec<String>,
 }
 
 impl<T: Clone> NamedList<T> {
@@ -734,7 +736,8 @@ impl<T: Clone> NamedList<T> {
 
     /// Adds a number to a name another one has.
     pub fn rename(&self, items: &mut [T], new: &mut T) {
-        let taken: Vec<String> = items.iter_mut().map(|t| (self.name)(t).trim().to_lowercase()).collect();
+        let mut taken: Vec<String> = items.iter_mut().map(|t| (self.name)(t).trim().to_lowercase()).collect();
+        taken.extend(self.taken.iter().map(|name| name.trim().to_lowercase()));
         let name = (self.name)(new);
         let base = name.trim().to_string();
         for i in 2.. {
@@ -755,7 +758,7 @@ mod tests {
     fn a_list_copies_orders_sorts_and_empties() {
         let hand = Hand::new();
         let (mut items, mut row) = (["b", "c", "a"].map(String::from).to_vec(), Some(0));
-        let list = NamedList { max: 4, bad: None, name: |s: &mut String| s, indent: 10.0, delete_all: true };
+        let list = NamedList { max: 4, bad: None, name: |s: &mut String| s, indent: 10.0, delete_all: true, taken: Vec::new() };
         let mut after = |names: &[&str]| {
             for name in names {
                 hand.click(name, &mut |ui| list.show(ui, &mut items, &mut row, |_, _, _| {}, |_, _| None));
@@ -768,5 +771,13 @@ mod tests {
         assert_eq!(after(&["More", "Sort by Name"]), ("a,b,b 2,c".into(), Some(0)), "the same one stays picked");
         assert_eq!(after(&["c", "Remove"]), ("a,b,b 2".into(), Some(2)));
         assert_eq!(after(&["More", "Delete All"]), (String::new(), None));
+    }
+
+    #[test]
+    fn a_name_used_elsewhere_is_taken_too() {
+        let list = NamedList { max: 9, bad: None, name: |s: &mut String| s, indent: 10.0, delete_all: false, taken: vec!["Prompt".into(), "prompt 3".into()] };
+        let mut new = "Prompt".to_string();
+        list.rename(&mut ["Prompt 2".to_string()], &mut new);
+        assert_eq!(new, "Prompt 4");
     }
 }

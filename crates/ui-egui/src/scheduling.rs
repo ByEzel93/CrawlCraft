@@ -850,6 +850,7 @@ pub fn start(shell: &mut Shell, task: &Task) {
             }
         }
     }
+    shell.session.started_by_task();
 }
 
 #[cfg(test)]

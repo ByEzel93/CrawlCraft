@@ -258,6 +258,8 @@ pub(crate) struct Shared {
     pub(crate) modified_at: Option<String>,
     /// The library folder and id the crawl is saved as, once it is in the library.
     pub(crate) in_library: Option<(std::path::PathBuf, String)>,
+    /// Whether a scheduled task started the crawl.
+    pub(crate) by_task: bool,
     /// When the crawl stopped or ran out of URLs; the clock stops there.
     pub(crate) ended: Option<Instant>,
     paused_for: Duration,
@@ -342,6 +344,7 @@ impl Shared {
             started_at: None,
             modified_at: None,
             in_library: None,
+            by_task: false,
             ended: None,
             paused_for: Duration::ZERO,
             paused_at: None,

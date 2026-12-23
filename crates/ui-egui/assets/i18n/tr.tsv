@@ -3103,6 +3103,8 @@ Run as:	Çalıştırma:
 Trigger:	Tetikleyen:
 Headless	Penceresiz
 GUI	Pencereli
+Scheduled	Zamanlanmış
+Manual	Elle
 Interrupted	Yarıda Kaldı
 Finished	Bitti
 Modified	Değiştirilme

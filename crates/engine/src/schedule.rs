@@ -567,6 +567,7 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
         }
         None => start(&mut s, task)?,
     }
+    s.started_by_task();
     drop(closed);
     going.started()?;
     let paused = s.wait_unless(|p, left| {

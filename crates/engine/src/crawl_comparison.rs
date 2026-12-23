@@ -37,9 +37,9 @@ impl Side {
             analysis,
             config: session.config(),
             start: session.start_url(),
-            // A file can hold any text there: only a time decides which crawl is the later one.
             encountered: session.progress().total,
             counts: session.filter_counts(),
+            // A file can hold any text there: only a time decides which crawl is the later one.
             started: session.started_at().filter(|t| chrono::NaiveDateTime::parse_from_str(t, STARTED_AT).is_ok()),
         }
     }

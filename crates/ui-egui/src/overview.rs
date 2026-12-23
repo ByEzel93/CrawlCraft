@@ -10,8 +10,8 @@ use crate::theme::Theme;
 use crate::widgets::{TabSpec, bold_text, header_background, header_cell, overflow_button, row_rule, search_field, tab_strip, triangle_down, triangle_right};
 use crate::{OverviewTab, Shell};
 use crawlcraft_core::{FilterId, Side, TabId, changes};
+use crawlcraft_engine::FilterCounts;
 use crawlcraft_engine::crawl_comparison::{Move, Shown, difference};
-use crawlcraft_engine::{FilterCounts, Progress};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::c().background);
@@ -99,15 +99,15 @@ fn both(now: usize, before: usize) -> Vec<String> {
 }
 
 /// The Summary's lines: the name, the number and what it is a share of.
-fn summary(p: &Progress, c: &FilterCounts) -> [(&'static str, usize, usize); 8] {
+fn summary(total: usize, c: &FilterCounts) -> [(&'static str, usize, usize); 8] {
     // Indexable and non-indexable are shares of the internal URLs; the rest of the total.
     [
-        ("Total URLs Encountered", p.total, p.total),
-        ("Total Internal Blocked by robots.txt", c.blocked_internal, p.total),
-        ("Total External Blocked by robots.txt", c.blocked_external, p.total),
-        ("Total URLs Crawled", c.crawled, p.total),
-        ("Total Internal URLs", c.internal, p.total),
-        ("Total External URLs", c.external, p.total),
+        ("Total URLs Encountered", total, total),
+        ("Total Internal Blocked by robots.txt", c.blocked_internal, total),
+        ("Total External Blocked by robots.txt", c.blocked_external, total),
+        ("Total URLs Crawled", c.crawled, total),
+        ("Total Internal URLs", c.internal, total),
+        ("Total External URLs", c.external, total),
         ("Total Internal Indexable URLs", c.internal_indexable, c.internal),
         ("Total Internal Non-Indexable URLs", c.internal_non_indexable, c.internal),
     ]
@@ -166,14 +166,15 @@ fn overview(shell: &mut Shell, ui: &mut Ui) {
     };
     if group(&mut rows, 0, tr("Summary"), "summary".into(), None) {
         let line = |label: &str, cells| TreeRow { depth: 1, label: tr(label), cells, group: None, target: None, selected: false };
-        if let Some([now, before]) = shell.compare.totals() {
-            let lines = summary(&now.0, &now.1).into_iter().zip(summary(&before.0, &before.1));
+        if let Some(c) = shell.compare.comparison() {
+            let [now, before] = [&c.current, &c.previous].map(|side| summary(side.encountered, &side.counts));
+            let lines = now.into_iter().zip(before);
             rows.extend(lines.map(|((label, n, _), (_, old, _))| line(label, both(n, old))));
         } else {
-            let (progress, counts) = (shell.session.progress(), shell.counts());
+            let (total, counts) = (shell.session.progress().total, shell.counts());
             // The summary shows one decimal, the crawl data two (as the original does).
             let share = |n: usize, of: usize| (n as f32 * 1000.0 / of.max(1) as f32).round() / 10.0;
-            rows.extend(summary(&progress, &counts).map(|(label, n, of)| line(label, vec![n.to_string(), percent(share(n, of))])));
+            rows.extend(summary(total, &counts).map(|(label, n, of)| line(label, vec![n.to_string(), percent(share(n, of))])));
         }
     }
     if group(&mut rows, 0, tr("Crawl Data"), "crawl_data".into(), None) {

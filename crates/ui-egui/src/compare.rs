@@ -4,7 +4,6 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -12,7 +11,7 @@ use crawlcraft_core::changes::{CompareOptions, When};
 use crawlcraft_core::{FilterId, TabId};
 use crawlcraft_engine::crawl_comparison::{self, Comparison, Move, Shown, Side};
 use crawlcraft_engine::library::{self, Entry, OpenHold};
-use crawlcraft_engine::{Command, FilterCounts, Progress, Session};
+use crawlcraft_engine::{Command, Session};
 use egui::{Align2, Color32, Sense, Ui, pos2, vec2};
 
 use crate::Shell;
@@ -69,16 +68,11 @@ struct Loaded {
     /// The current crawl and the previous one.
     sessions: [Session; 2],
     comparison: Comparison,
-    totals: Totals,
     holds: Vec<OpenHold>,
 }
 
-/// The progress and counts of the current crawl and of the previous one.
-pub type Totals = [(Progress, Arc<FilterCounts>); 2];
-
 struct Found {
     comparison: Comparison,
-    totals: Totals,
     /// The crawl of the two that isn't in the window's session now.
     other: Session,
     /// The window's own session, which comes back when Compare mode is left.
@@ -112,10 +106,6 @@ impl Compare {
     /// The crawl of the two that isn't in the window now.
     pub fn other(&self) -> Option<&Session> {
         self.found.as_ref().map(|f| &f.other)
-    }
-
-    pub fn totals(&self) -> Option<&Totals> {
-        self.found.as_ref().map(|f| &f.totals)
     }
 
     /// The window's own session, while a compared crawl stands in its place.
@@ -275,8 +265,7 @@ fn load(current: &Pick, previous: &Pick, options: CompareOptions) -> Result<Load
     for (session, when) in sessions.iter_mut().zip(When::BOTH) {
         session.show_changes(comparison.shown_changes(when));
     }
-    let totals = sessions.each_mut().map(|s| (s.progress(), s.filter_counts()));
-    Ok(Loaded { sessions, comparison, totals, holds })
+    Ok(Loaded { sessions, comparison, holds })
 }
 
 /// Each frame: shows the comparison once it is made.
@@ -309,9 +298,15 @@ fn put(shell: &mut Shell, l: Loaded) {
     let [current, other] = l.sessions;
     let own = std::mem::replace(&mut shell.session, current);
     (shell.compare.picks, shell.compare.lower) = (picks, lower);
-    shell.compare.found = Some(Found { comparison: l.comparison, totals: l.totals, other, own, _holds: l.holds });
+    shell.compare.found = Some(Found { comparison: l.comparison, other, own, _holds: l.holds });
     shell.forget_picks();
     shell.library.window.open = false;
+}
+
+/// The current crawl and the previous one, when two are compared.
+pub fn crawls(shell: &Shell) -> Option<[&Session; 2]> {
+    let f = shell.compare.found.as_ref()?;
+    Some(if shell.compare.shown.previous() { [&f.other, &shell.session] } else { [&shell.session, &f.other] })
 }
 
 /// Puts the other of the two crawls in the window. Whoever does it has to put it back.

@@ -19,14 +19,16 @@ const MOST_LINKED: usize = 20;
 /// What was crawled, and when.
 const ABOUT: [&str; 8] = ["Site Crawled", "Start Date", "Start Time", "Last Modified Date", "Last Modified Time", "Elapsed", "Report Date", "Report Time"];
 /// Counts of the URLs found, and of those in the results.
-const FOUND: [&str; 4] = ["Total URLs Encountered", "Total URLs Crawled", "Total Internal Blocked by robots.txt", "Total External Blocked by robots.txt"];
-const SHOWN: [&str; 5] = ["URLs Displayed", "Total Internal URLs", "Total External URLs", "Total Internal Indexable URLs", "Total Internal Non-Indexable URLs"];
+pub(crate) const FOUND: [&str; 4] =
+    ["Total URLs Encountered", "Total URLs Crawled", "Total Internal Blocked by robots.txt", "Total External Blocked by robots.txt"];
+pub(crate) const SHOWN: [&str; 5] =
+    ["URLs Displayed", "Total Internal URLs", "Total External URLs", "Total Internal Indexable URLs", "Total Internal Non-Indexable URLs"];
 
-fn found(c: &FilterCounts, encountered: usize) -> [usize; 4] {
+pub(crate) fn found(c: &FilterCounts, encountered: usize) -> [usize; 4] {
     [encountered, c.crawled, c.blocked_internal, c.blocked_external]
 }
 
-fn shown(c: &FilterCounts) -> [usize; 5] {
+pub(crate) fn shown(c: &FilterCounts) -> [usize; 5] {
     [c.total, c.internal, c.external, c.internal_indexable, c.internal_non_indexable]
 }
 

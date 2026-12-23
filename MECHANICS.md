@@ -2280,8 +2280,8 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   duplicates are found with. Texts under five words have none: next to a longer text they are wholly different, and two of them
   never count as changed (ours).
 - Ignoring non-indexable pages keeps only those indexable in both crawls (jar).
-- `crawlcraft-cli compare` writes `comparison_overview`, `comparison_urls` (every move) and `change_detection`, the last
-  with no rows when nothing was looked for (ours).
+- `crawlcraft-cli compare` writes `comparison_overview`, `comparison_issues`, `comparison_urls` (every move) and
+  `change_detection`, the last with no rows when nothing was looked for (ours).
 - A filter that waits for Crawl Analysis in either crawl has no numbers (ours).
 - Mode › Compare: the top bar picks the two crawls from the library, one at a time or both at once (jar); of two the
   later saved is the current one (ours). Exchange only swaps the picks, and Compare then runs (jar). It runs beside the
@@ -2289,8 +2289,13 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
 - The overview has the columns above, and a click on a number lists its URLs. The list beside a tab's filters does the
   same: Current, Previous, Added, New, Removed, Missing. Current, Added and New show the page as the current crawl has
   it, the other three as the previous one has it, with "Showing" under the table (jar).
-- Nothing of the two crawls can be changed there, their settings included (jar). Exports write what is shown, so those
-  of the menus are of the crawl shown; the original asks for which (ours).
+- Nothing of the two crawls can be changed there, their settings included (jar). Bulk Export and Reports have a Current
+  and a Previous menu (jar), and `_current` or `_previous` in the file's name (ours). Multi-Export and the sitemaps are of
+  the crawl shown (ours).
+- Reports also has Crawl Overview Comparison (the site, date and time, the totals, every tab's filters, the depths and the
+  response times) and Issues Comparison: every issue that is in one of the crawls and not switched off in that crawl's
+  settings (jar), with the kind and priority the current crawl gives it (ours). A filter a crawl can't tell has no numbers
+  in either (ours).
 - Change Detection is the last tab, there only in this mode. All lists the pages looked at, and each other filter those that
   changed in one thing (jar), as the current crawl or the previous one has them. The columns are the thing itself in both
   crawls; Change and Change % when it is a number, Similarity Match % and Change % for the content; the indexability in
@@ -2313,8 +2318,8 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   is ours). Links by anchor text aren't offered for these two (ours).
 - View Source compares the rendered HTML when both crawls have it, else the original (ours). Show Differences has the
   previous crawl on the left (ours).
-- Not in ours yet (#527): the site structure of both, a content area of its own for the content check, and the comparison
-  as a crawl of the library.
+- Not in ours yet (#527): the Issues tab and the site structure of both, a content area of its own for the content check,
+  and the comparison as a crawl of the library.
 
 ## MCP server in the window
 

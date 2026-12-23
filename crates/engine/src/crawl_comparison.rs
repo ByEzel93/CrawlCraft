@@ -10,6 +10,8 @@ use crawlcraft_core::rules::UrlRules;
 use crawlcraft_core::tabs::matches;
 use crawlcraft_core::{Analysis, CrawlConfig, FilterId, Indexability, PageRecord, TabId, urls};
 
+use crate::comparison_reports::NUMBERS;
+use crate::overview::FilterCounts;
 use crate::reports::Table;
 use crate::session::{STARTED_AT, Session};
 use crate::sheet::{self, Dest, Format};
@@ -22,6 +24,9 @@ pub struct Side {
     pub start: Option<String>,
     /// When it started, "YYYY-MM-DD HH:MM:SS".
     pub started: Option<String>,
+    /// How many URLs were found, crawled or not.
+    pub encountered: usize,
+    pub counts: Arc<FilterCounts>,
 }
 
 impl Side {
@@ -32,6 +37,8 @@ impl Side {
             analysis,
             config: session.config(),
             start: session.start_url(),
+            encountered: session.progress().total,
+            counts: session.filter_counts(),
             // A file can hold any text there: only a time decides which crawl is the later one.
             started: session.started_at().filter(|t| chrono::NaiveDateTime::parse_from_str(t, STARTED_AT).is_ok()),
         }
@@ -370,13 +377,18 @@ impl Comparison {
         self.options.checks.iter().copied().filter(|c| self.not_kept(*c).is_some()).collect()
     }
 
-    /// Writes the comparison's tables to `folder`: every filter's numbers, the URLs that moved, and
-    /// what changed on the pages. That one is written with no rows too, so that an earlier
+    /// Writes the comparison's tables to `folder`: every filter's numbers, the issues, the URLs that
+    /// moved, and what changed on the pages. That one is written with no rows too, so that an earlier
     /// comparison's isn't left beside the others.
     pub fn write(&self, folder: &Path, format: Format) -> Result<Vec<PathBuf>, String> {
         std::fs::create_dir_all(folder).map_err(|e| format!("Couldn't create {}: {e}", folder.display()))?;
         let to = Dest { path: folder, format, book: None, add: None };
-        let tables = [("comparison_overview", self.overview()), ("comparison_urls", self.moves()), ("change_detection", self.changes())];
+        let tables = [
+            ("comparison_overview", self.overview()),
+            ("comparison_issues", self.issues_report()),
+            ("comparison_urls", self.moves()),
+            ("change_detection", self.changes()),
+        ];
         let mut written = Vec::new();
         for (name, t) in tables {
             let path = to.table(name);
@@ -388,20 +400,9 @@ impl Comparison {
 
     /// Every filter with its URLs now and before; no numbers for one a crawl can't tell.
     pub fn overview(&self) -> Table {
-        let mut t = Table::new(&["Tab", "Filter", "Current URLs", "Previous URLs", "Change", "Change %", "Added", "New", "Removed", "Missing"]);
-        t.rows = self
-            .lines
-            .iter()
-            .map(|l| {
-                let mut row = vec![l.tab.title().to_string(), l.label.clone()];
-                if let Some(n) = self.numbers(l) {
-                    row.extend([n.now.to_string(), n.before.to_string(), n.change.to_string(), format!("{:.2}", n.percent)]);
-                    row.extend(n.moves.iter().flatten().map(ToString::to_string));
-                }
-                row.resize(t.headers.len(), String::new());
-                row
-            })
-            .collect();
+        let mut t = Table::new(&["Tab", "Filter"]);
+        t.headers.extend(NUMBERS.map(String::from));
+        t.rows = self.lines.iter().map(|l| [l.tab.title().to_string(), l.label.clone()].into_iter().chain(self.cells(l)).collect()).collect();
         t
     }
 

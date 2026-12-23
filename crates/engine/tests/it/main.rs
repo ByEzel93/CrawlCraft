@@ -4135,12 +4135,8 @@ fn a_headless_run_pauses_on_request_and_is_resumed_with_its_task() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[test]
-fn a_comparison_sorts_urls_by_how_they_moved_and_finds_what_changed() {
-    use crawlcraft_core::changes::{Check, CompareOptions};
-    use crawlcraft_core::config::UrlRewrite;
-    use crawlcraft_core::{FilterId, TabId};
-    use crawlcraft_engine::crawl_comparison::{Comparison, Move, Side};
+/// A site before and after some changes: the same pages at two addresses.
+fn two_versions() -> [String; 2] {
     /// `body` is the words of a page; without a title when `title` is empty.
     fn page(title: &str, head: &str, body: &str) -> String {
         let title = if title.is_empty() { String::new() } else { format!("<title>{title}</title>") };
@@ -4164,14 +4160,96 @@ fn a_comparison_sorts_urls_by_how_they_moved_and_finds_what_changed() {
         "/hidden" => page("After", HIDDEN, ""),
         _ => String::new(),
     });
-    let crawl = |base: &str| {
-        let mut s = Session::default();
-        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-        s.wait(|_| {});
-        Side::of(&mut s)
+    [old, new]
+}
+
+/// The whole site at `base`, crawled.
+fn crawled(base: &str) -> Session {
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    s
+}
+
+/// Every check, with the old site's URLs mapped to the new one's.
+fn mapped(old: &str, new: &str) -> crawlcraft_core::changes::CompareOptions {
+    use crawlcraft_core::changes::{Check, CompareOptions};
+    let mapping = crawlcraft_core::config::UrlRewrite { replace: vec![(old.into(), new.into())], ..Default::default() };
+    CompareOptions { checks: Check::ALL.into(), mapping, ..CompareOptions::default() }
+}
+
+#[test]
+fn a_comparisons_reports_have_the_overviews_numbers_and_the_issues_of_either_crawl() {
+    use crawlcraft_engine::crawl_comparison::{Comparison, Side};
+    let [old, new] = two_versions();
+    let crawl = |base: &str| Side::of(&mut crawled(base));
+    let options = mapped(&old, &new);
+    let c = Comparison::new(crawl(&new), crawl(&old), options.clone()).expect("compare");
+    let report = c.overview_report();
+    let line = |name: &str| report.rows.iter().find(|r| r.first().is_some_and(|n| n == name)).expect("the line").clone();
+    let sizes = [c.current.records.len(), c.previous.records.len()].map(|n| n.to_string());
+    assert_eq!(line("Total URLs Encountered")[1..3], sizes);
+    for section in ["Page Titles", "Change Detection", "Depth (Clicks from Start URL)", "Response Time (Seconds)"] {
+        let at = report.rows.iter().position(|r| r.first().is_some_and(|n| n == section)).expect("the section");
+        assert!(report.rows[at - 1].is_empty(), "{section} is set apart");
+    }
+    let deep: [usize; 2] = [1, 2].map(|i| {
+        let from = report.rows.iter().position(|r| r.first().is_some_and(|n| n.starts_with("Depth"))).expect("depths");
+        report.rows[from + 1..].iter().take_while(|r| !r.is_empty()).map(|r| r[i].parse::<usize>().expect("a number")).sum()
+    });
+    assert_eq!(deep, [&c.current, &c.previous].map(|s| s.records.iter().filter(|r| r.is_html()).count()), "every page has a depth");
+    let issue = |c: &Comparison, name: &str| c.issues_report().rows.into_iter().find(|r| r[0] == name);
+    let missing = issue(&c, "Page Titles: Missing").expect("in both crawls");
+    let numbers = c.overview().rows.into_iter().find(|r| r[..2] == ["Page Titles", "Missing"]).expect("the filter");
+    assert_eq!(missing[3..11], numbers[2..], "the overview's numbers");
+    let off = |mut side: Side| {
+        side.config.issue_changes.change("page_titles:Missing", |i| i.disabled = true);
+        side
     };
-    let mapping = UrlRewrite { replace: vec![(old.clone(), new.clone())], ..UrlRewrite::default() };
-    let options = CompareOptions { checks: Check::ALL.into(), mapping, ..CompareOptions::default() };
+    let one = Comparison::new(off(crawl(&new)), crawl(&old), options.clone()).expect("compare");
+    assert!(issue(&one, "Page Titles: Missing").is_some(), "the previous crawl still has it");
+    let none = Comparison::new(off(crawl(&new)), off(crawl(&old)), options.clone()).expect("compare");
+    assert!(issue(&none, "Page Titles: Missing").is_none(), "switched off in both");
+}
+
+#[test]
+fn links_only_one_of_two_crawls_has_are_found_by_their_mapped_urls() {
+    use crawlcraft_engine::crawl_comparison::{Comparison, Side};
+    let [old, new] = two_versions();
+    let crawl = |base: &str| Side::of(&mut crawled(base));
+    let c = Comparison::new(crawl(&new), crawl(&old), mapped(&old, &new)).expect("compare");
+    let only = |mapped: bool| {
+        use crawlcraft_engine::links::{Of, only_in};
+        let (now, before) = (crawled(&new), crawled(&old));
+        let (own, theirs) = (|u: &str| u.to_string(), |u: &str| if mapped { c.mapped(u) } else { u.to_string() });
+        let homes = [&new, &old].map(|b| vec![format!("{b}/")]);
+        let ends = |links: Vec<crawlcraft_engine::LinkRow>| links.iter().map(|l| l.link.to.rsplit('/').next().unwrap_or("").to_string()).collect::<Vec<_>>();
+        now.with_data(|a| {
+            before.with_data(|b| {
+                let (a, b) = (Of { d: a, urls: &homes[0], name: &own }, Of { d: b, urls: &homes[1], name: &theirs });
+                let (table, view) = (crawlcraft_engine::LinkTable::Outlinks, crawlcraft_engine::LinkView::default());
+                [only_in(a, b, table, &view, usize::MAX), only_in(b, a, table, &view, usize::MAX)].map(ends)
+            })
+        })
+    };
+    assert_eq!(only(true), [["fresh"], ["gone"]]);
+    assert_eq!(only(false).map(|l| l.len()), [4, 4], "without the mapping no link is the same");
+    for (i, r) in c.previous.records.iter().enumerate() {
+        let there = c.other(i, true);
+        assert_eq!(there.is_none(), r.address.ends_with("/gone"), "{}", r.address);
+        assert!(there.is_none_or(|t| t.address == c.mapped(&r.address)));
+    }
+}
+
+#[test]
+fn a_comparison_sorts_urls_by_how_they_moved_and_finds_what_changed() {
+    use crawlcraft_core::changes::{Check, CompareOptions};
+    use crawlcraft_core::config::UrlRewrite;
+    use crawlcraft_core::{FilterId, TabId};
+    use crawlcraft_engine::crawl_comparison::{Comparison, Move, Side};
+    let [old, new] = two_versions();
+    let crawl = |base: &str| Side::of(&mut crawled(base));
+    let options = mapped(&old, &new);
     let c = Comparison::new(crawl(&new), crawl(&old), options.clone()).expect("compare");
     let line = c.lines.iter().find(|l| (l.tab, l.current) == (TabId::PageTitles, Some(FilterId::Missing))).expect("the filter");
     let mut moved: Vec<(Move, &str)> = c.moved(line).into_iter().map(|(how, r)| (how, r.address.rsplit('/').next().unwrap_or(""))).collect();
@@ -4196,39 +4274,8 @@ fn a_comparison_sorts_urls_by_how_they_moved_and_finds_what_changed() {
     assert_eq!((titles.now, titles.before, titles.change, titles.moves), (3, 3, 3, None));
     assert!((titles.percent - 300.0 / all.now as f64).abs() < 0.001, "{} out of the pages looked at", titles.percent);
 
-    // The home page's links that only one of the crawls has, by the names the mapping gives them.
-    let run = |base: &str| {
-        let mut s = Session::default();
-        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
-        s.wait(|_| {});
-        s
-    };
-    let only = |mapped: bool| {
-        use crawlcraft_engine::links::{Of, only_in};
-        let (now, before) = (run(&new), run(&old));
-        let (own, theirs) = (|u: &str| u.to_string(), |u: &str| if mapped { c.mapped(u) } else { u.to_string() });
-        let homes = [&new, &old].map(|b| vec![format!("{b}/")]);
-        let ends = |links: Vec<crawlcraft_engine::LinkRow>| links.iter().map(|l| l.link.to.rsplit('/').next().unwrap_or("").to_string()).collect::<Vec<_>>();
-        now.with_data(|a| {
-            before.with_data(|b| {
-                let (a, b) = (Of { d: a, urls: &homes[0], name: &own }, Of { d: b, urls: &homes[1], name: &theirs });
-                let (table, view) = (crawlcraft_engine::LinkTable::Outlinks, crawlcraft_engine::LinkView::default());
-                [only_in(a, b, table, &view, usize::MAX), only_in(b, a, table, &view, usize::MAX)].map(ends)
-            })
-        })
-    };
-    assert_eq!(only(true), [["fresh"], ["gone"]]);
-    assert_eq!(only(false).map(|l| l.len()), [4, 4], "without the mapping no link is the same");
-    for (i, r) in c.previous.records.iter().enumerate() {
-        let there = c.other(i, true);
-        assert_eq!(there.is_none(), r.address.ends_with("/gone"), "{}", r.address);
-        assert!(there.is_none_or(|t| t.address == c.mapped(&r.address)));
-    }
-
     // The tab, in the tables of each of the two crawls.
-    let mut s = Session::default();
-    s.dispatch(Command::Start(format!("{old}/"))).expect("start");
-    s.wait(|_| {});
+    let mut s = crawled(&old);
     s.show_changes(c.shown_changes(crawlcraft_core::changes::When::Previous));
     let (a, th) = (s.analysis(), s.config().thresholds);
     let filter = FilterId::Changed(Check::PageTitles);

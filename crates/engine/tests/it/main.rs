@@ -1627,6 +1627,37 @@ fn pages_are_tested_by_pagespeed_before_the_crawl_ends() {
     assert!(s.with_data(|d| d.get(&format!("{base}/")).is_some_and(|r| r.pagespeed.is_some())));
 }
 
+#[test]
+fn apis_mode_asks_the_services_and_never_the_site() {
+    use crawlcraft_core::{ApiAccess, Secret, TabId};
+    let site = TcpListener::bind("127.0.0.1:0").expect("bind");
+    site.set_nonblocking(true).expect("nonblocking");
+    let base = format!("http://{}", site.local_addr().expect("addr"));
+    let list = format!("{base}/a\n{base}/linked\n{base}/file.pdf\n{base}/a\n");
+    let mut s = Session::default();
+    s.dispatch(Command::AskApis(list.clone())).expect_err("no service is on");
+    assert_eq!(s.with_data(|d| d.records.len()), 0);
+
+    let mut c = s.config();
+    c.pagespeed.enabled = true;
+    c.pagespeed.per_minute = 6000;
+    c.apis = ApiAccess { pagespeed_key: Secret("good".into()), pagespeed_endpoint: Some(serve_pagespeed()), ..ApiAccess::default() };
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::AskApis(list)).expect("start");
+    s.wait(|_| {});
+    assert_eq!(s.mode(), CrawlMode::Apis);
+    // The PDF is no page to test; the one asked twice is asked about once.
+    let p = s.pagespeed_progress();
+    assert_eq!((p.done, p.failed, p.total()), (1, 1, 2));
+    s.with_data(|d| {
+        assert_eq!(d.list_order.len(), 3);
+        assert!(d.records.iter().all(|r| r.is_unrequested() && TabId::LinkMetrics.includes(r)));
+        assert!(d.get(&format!("{base}/a")).is_some_and(|r| r.pagespeed.is_some()));
+    });
+    s.dispatch(Command::Respider(vec![format!("{base}/a")])).expect_err("nothing was crawled");
+    assert!(site.accept().is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock), "a request reached the site");
+}
+
 /// Run with `cargo test -p crawlcraft-engine -- --ignored` where Chrome or Chromium is installed.
 #[test]
 #[ignore = "needs Chrome or Chromium"]

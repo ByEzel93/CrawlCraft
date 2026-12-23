@@ -49,27 +49,34 @@ use crate::throttle::{Answer, GaveUp, Throttle, Throttling};
 use crate::warc::Warc;
 
 /// How URLs get into the crawl: by following links from a start URL, or from an uploaded list.
-/// Or no crawl at all, but titles and descriptions from a file.
+/// Or no crawl at all, but titles and descriptions from a file, or a list the services are asked about.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CrawlMode {
     #[default]
     Spider,
     List,
     Serp,
+    Apis,
 }
 
 /// How [`Shared::started_at`] and [`Shared::modified_at`] are written.
 pub(crate) const STARTED_AT: &str = "%Y-%m-%d %H:%M:%S";
 
 impl CrawlMode {
-    pub const ALL: [CrawlMode; 3] = [CrawlMode::Spider, CrawlMode::List, CrawlMode::Serp];
+    pub const ALL: [CrawlMode; 4] = [CrawlMode::Spider, CrawlMode::List, CrawlMode::Serp, CrawlMode::Apis];
 
     pub fn label(self) -> &'static str {
         match self {
             CrawlMode::Spider => "Spider",
             CrawlMode::List => "List",
             CrawlMode::Serp => "SERP",
+            CrawlMode::Apis => "APIs",
         }
+    }
+
+    /// Whether the URLs come from an uploaded list.
+    pub fn lists(self) -> bool {
+        matches!(self, CrawlMode::List | CrawlMode::Apis)
     }
 }
 
@@ -200,6 +207,8 @@ enum Role {
     /// Read robots.txt for `Sitemap:` lines (or fall back to `/sitemap.xml`); `url` is the start URL.
     Discover,
     Sitemap,
+    /// Not fetched at all: the services are asked about it.
+    Unrequested,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -410,6 +419,20 @@ impl Shared {
             adopt_settings(self, rules);
         }
         Ok(())
+    }
+
+    /// The settings its workers and services start with. APIs mode reads no page, so it has no use for
+    /// a browser, and what needs a crawled page or adds others isn't asked (Analytics, AI).
+    fn settings_of_run(&self) -> Arc<CrawlConfig> {
+        if self.mode != CrawlMode::Apis {
+            return self.run.clone();
+        }
+        let mut c = (*self.run).clone();
+        c.render.mode = crawlcraft_core::Rendering::TextOnly;
+        c.analytics.enabled = false;
+        c.search_console.matching.crawl_new = false;
+        c.ai.prompts.clear();
+        Arc::new(c)
     }
 
     /// Makes a finished crawl run again.
@@ -658,7 +681,7 @@ impl Session {
         let given = entry.as_ref().filter(|e| e.is_named()).map(|e| e.name.clone());
         CrawlNames {
             domain: match (mode, &start) {
-                (CrawlMode::List | CrawlMode::Serp, Some(_)) => mode.label().to_lowercase(),
+                (CrawlMode::List | CrawlMode::Serp | CrawlMode::Apis, Some(_)) => mode.label().to_lowercase(),
                 (_, start) => start.as_ref().and_then(Url::host_str).unwrap_or_default().to_string(),
             },
             name: given.or_else(|| start.map(|u| crate::export_name::crawl_name(u.as_str()))).unwrap_or_default(),
@@ -951,6 +974,30 @@ impl Session {
     /// to: the crawl depth is limited to 0, as the modelled program sets it for a list. Redirects
     /// and canonicals are followed only with `always_follow_redirects`/`always_follow_canonicals`.
     pub fn start_list(&mut self, text: &str) -> Result<ListSummary, String> {
+        self.start_listed(text, CrawlMode::List)
+    }
+
+    /// APIs mode: puts the URLs in `text` in the results without a request to them, and asks the
+    /// connected services about each.
+    pub fn ask_apis(&mut self, text: &str) -> Result<ListSummary, String> {
+        self.has_service()?;
+        self.start_listed(text, CrawlMode::Apis)
+    }
+
+    /// [`Session::ask_apis`] for the URLs the XML sitemaps in `text` list; the sitemaps are downloaded.
+    pub fn ask_apis_sitemap(&mut self, text: &str) -> Result<usize, String> {
+        self.has_service()?;
+        self.start_listed_sitemaps(text, CrawlMode::Apis)
+    }
+
+    /// Fails when no service that APIs mode asks is on.
+    fn has_service(&self) -> Result<(), String> {
+        let c = self.config();
+        let on = [c.search_console.enabled, c.pagespeed.enabled, c.majestic.enabled, c.ahrefs.enabled, c.moz.enabled];
+        if on.contains(&true) { Ok(()) } else { Err("Turn on a service first, under Configuration › API Access".into()) }
+    }
+
+    fn start_listed(&mut self, text: &str, mode: CrawlMode) -> Result<ListSummary, String> {
         if self.state() == SpiderState::Active {
             return Err("Pause or stop the crawl before starting a new list crawl".into());
         }
@@ -963,7 +1010,7 @@ impl Session {
         let mut summary = ListSummary { duplicates: list.duplicates, invalid: list.invalid.len(), ..Default::default() };
         {
             let mut s = self.lock();
-            begin(&mut s, CrawlMode::List, &first)?;
+            begin(&mut s, mode, &first)?;
             let max = s.config.max_urls;
             for u in &list.urls {
                 if max > 0 && s.seen.len() >= max {
@@ -988,6 +1035,10 @@ impl Session {
     /// then crawls the URLs they list, as [`Session::start_list`] does. Returns how many sitemaps
     /// were queued.
     pub fn start_sitemap_list(&mut self, text: &str) -> Result<usize, String> {
+        self.start_listed_sitemaps(text, CrawlMode::List)
+    }
+
+    fn start_listed_sitemaps(&mut self, text: &str, mode: CrawlMode) -> Result<usize, String> {
         if self.state() == SpiderState::Active {
             return Err("Pause or stop the crawl before starting a new sitemap crawl".into());
         }
@@ -999,7 +1050,7 @@ impl Session {
         self.clear();
         {
             let mut s = self.lock();
-            begin(&mut s, CrawlMode::List, &first)?;
+            begin(&mut s, mode, &first)?;
             for u in &list.urls {
                 let key = urls::key(u);
                 if s.seen.insert(key.clone()) {
@@ -1039,7 +1090,7 @@ impl Session {
     }
 
     fn spawn_workers(&mut self) -> Result<(), String> {
-        let config = self.lock().run.clone();
+        let config = self.lock().settings_of_run();
         match browser_for(&config) {
             Ok(renderer) => self.man(&config, renderer),
             Err(e) => {
@@ -1101,7 +1152,7 @@ impl Session {
                 let mut s = self.lock();
                 // Passwords and keys aren't in the file: they are those given since.
                 s.run = Arc::new((*s.run).clone().with_private_of(&s.config));
-                s.run.clone()
+                s.settings_of_run()
             };
             let renderer = browser_for(&config)?;
             self.workers.clear();
@@ -1255,7 +1306,7 @@ impl Session {
     pub fn respider(&mut self, addresses: &[String]) -> Result<usize, String> {
         let (queued, woke) = {
             let mut s = self.lock();
-            if s.start.is_none() || s.mode == CrawlMode::Serp {
+            if s.start.is_none() || matches!(s.mode, CrawlMode::Serp | CrawlMode::Apis) {
                 return Err("There is no crawl to crawl URLs again in".into());
             }
             s.take_settings()?;
@@ -1413,7 +1464,8 @@ fn queue_listed(s: &mut Shared, u: &Url) {
     let key = urls::key(u);
     if s.seen.insert(key.clone()) {
         s.data.list_order.push(key.clone());
-        s.queue.push_back(Job { url: key, role: Role::Page, depth: 0, internal: true, explore: true, hops: 0, tries: 0 });
+        let role = if s.mode == CrawlMode::Apis { Role::Unrequested } else { Role::Page };
+        s.queue.push_back(Job { url: key, role, depth: 0, internal: true, explore: true, hops: 0, tries: 0 });
     }
 }
 
@@ -1595,6 +1647,10 @@ fn again(shared: &Mutex<Shared>, job: &Job, fetched: &Result<Fetched, Failure>, 
 fn crawl_one(shared: &Mutex<Shared>, agent: &fetch::Client, job: &Job, config: &CrawlConfig, renderer: Option<&Renderer>) -> Option<Outcome> {
     let mut r = PageRecord::new(job.url.clone(), job.internal, job.depth);
     r.crawl_timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    if job.role == Role::Unrequested {
+        let record = PageRecord { crawl_timestamp: r.crawl_timestamp, ..PageRecord::unrequested(r.address) };
+        return Some(Outcome { record, scanned: None, sitemap: None });
+    }
     let url = match Url::parse(&job.url) {
         Ok(u) => u,
         Err(e) => {
@@ -2378,7 +2434,7 @@ fn apply(s: &mut Shared, job: Job, outcome: Outcome, config: &CrawlConfig, start
     }
     s.data.links.extend(links);
     // List mode reports only the uploaded URLs; the links stay, but their targets aren't added.
-    for (address, why) in invalid.into_iter().filter(|_| s.mode != CrawlMode::List) {
+    for (address, why) in invalid.into_iter().filter(|_| !s.mode.lists()) {
         if (config.max_urls > 0 && s.seen.len() >= config.max_urls) || !s.seen.insert(address.clone()) {
             continue;
         }
@@ -2639,7 +2695,7 @@ fn read_sitemap(s: &mut Shared, record: &PageRecord, sm: sitemap::Sitemap, confi
     let sitemaps = Arc::make_mut(&mut s.data.sitemaps);
     sitemaps.read = true;
     sitemaps.files.insert(record.address.clone(), SitemapFile { entries: sm.entries.len(), bytes: record.size_bytes });
-    if s.mode == CrawlMode::List {
+    if s.mode.lists() {
         // Downloaded sitemaps in list mode: what they list becomes the list, whatever its host.
         for entry in &sm.entries {
             let Ok(u) = Url::parse(&entry.loc) else { continue };
@@ -2701,7 +2757,7 @@ fn enqueue(s: &mut Shared, found: Found<'_>, config: &CrawlConfig, start: &Url) 
     if config.max_urls > 0 && s.seen.len() >= config.max_urls {
         return;
     }
-    if s.mode == CrawlMode::List {
+    if s.mode.lists() {
         // Depth is limited to 0 in list mode: only the chains the person asked for are followed.
         let follow = match kind {
             k if k.redirects() => config.always_follow_redirects,

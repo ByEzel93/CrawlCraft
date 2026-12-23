@@ -320,15 +320,10 @@ impl Summary {
         } else {
             ("Crawl Stopped: {0}", "Your crawl was stopped before it finished. What follows is about the part that was crawled.")
         };
-        let mode = match self.mode {
-            CrawlMode::Spider => "Spider",
-            CrawlMode::List => "List",
-            CrawlMode::Serp => "SERP",
-        };
         let n = |v: usize| v.to_string();
         let rows = [
             ("Crawl Name", self.site.clone()),
-            ("Crawl Mode", tr(mode)),
+            ("Crawl Mode", tr(self.mode.label())),
             ("Start URL", self.start.clone()),
             ("Internal HTML", n(self.internal_html)),
             ("Internal Indexable", n(self.indexable)),

@@ -189,7 +189,9 @@ pub fn after_command(shell: &mut Shell, cmd_id: &str, library_id: Option<String>
             shell.library.saved_generation = Some(data_generation(shell));
         }
         // Nothing of it is saved, even if a short list is through by now.
-        "crawl.start" | "crawl.list" | "crawl.sitemap_list" | "crawl.serp" | "crawl.clear" => (shell.library.id, shell.library.saved_generation) = (None, None),
+        "crawl.start" | "crawl.list" | "crawl.sitemap_list" | "crawl.serp" | "crawl.apis" | "crawl.apis_sitemap" | "crawl.clear" => {
+            (shell.library.id, shell.library.saved_generation) = (None, None)
+        }
         _ => {}
     }
 }

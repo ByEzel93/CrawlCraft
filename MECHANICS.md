@@ -24,7 +24,7 @@ those are left out for now.
 | Right pane | Overview, Issues, Site Structure, Segments, Response Times, API, Spelling & Grammar. Overview is a tree of Summary and Crawl Data → tab → filter with URLs and % of Total; clicking a row opens that tab and filter. | jar |
 | Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
 
-Not available yet: the APIs mode; every visualisation but the Content Cluster Diagram. Each shows a plain note or a
+Not available yet: every visualisation but the Content Cluster Diagram. Each shows a plain note or a
 greyed-out item saying it isn't available.
 
 ## Theme
@@ -202,6 +202,22 @@ Excel workbook (.xlsx, .xls); nothing is crawled and no page is requested. Sourc
 - Start reads the file again. What was read is kept in the crawl library with the mode SERP; it can't be compared (ours). Its
   entry is in `later_modes.json`, as 0.1.10 can't read an index with a mode it doesn't know (ours).
 - `crawl.serp`; the desktop app takes `--serp FILE`.
+
+## APIs mode
+
+Mode › APIs asks the connected services about an uploaded list and requests none of its pages. Source: jar, unless marked as ours.
+
+- Upload and Export are those of list mode. A downloaded sitemap is the only thing requested from a site.
+- Asked are Search Console with URL Inspection, PageSpeed, Majestic, Ahrefs and Moz. Analytics and the AI providers aren't,
+  whatever their settings, and Search Console adds no URLs of its own (ours).
+- With none of them on, the list isn't started and a message says so (ours).
+- A URL has the status "Not Requested" and no status code (ours). Each counts as a page, but for a `.pdf` address, which PageSpeed
+  isn't asked about (ours).
+- The main tabs are Internal, Search Console, Link Metrics and PageSpeed. Ours: no Analytics tab, as nothing would fill it; below
+  are URL Details and PageSpeed Details, on the right the Overview and API.
+- Off are the reports, sitemaps, Crawl Analysis and the Content Cluster Diagram. Bulk exports stay on.
+- `crawl.apis` and `crawl.apis_sitemap`. It is kept in the crawl library with the mode APIs; it can't be compared, and its URLs
+  can't be crawled again (ours).
 
 ## Automation
 

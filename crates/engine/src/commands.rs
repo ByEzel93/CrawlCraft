@@ -23,6 +23,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "crawl.list", description: "List mode: crawl only the given URLs (one a line, or a CSV export)" },
     CommandInfo { id: "crawl.sitemap_list", description: "List mode: download XML sitemaps and crawl only the URLs they list" },
     CommandInfo { id: "crawl.serp", description: "SERP mode: show the titles and descriptions in a CSV or Excel file, without crawling" },
+    CommandInfo { id: "crawl.apis", description: "APIs mode: ask the connected services about a list of URLs, without requesting the pages" },
+    CommandInfo { id: "crawl.apis_sitemap", description: "APIs mode: download XML sitemaps and ask the services about the URLs they list" },
     CommandInfo { id: "crawl.pause", description: "Pause the crawl" },
     CommandInfo { id: "crawl.resume", description: "Resume a paused crawl" },
     CommandInfo { id: "crawl.stop", description: "Stop the crawl and keep what was found" },
@@ -85,6 +87,10 @@ pub enum Command {
     Start(String),
     StartList(String),
     StartSitemapList(String),
+    /// APIs mode: asks the connected services about the URLs in this text.
+    AskApis(String),
+    /// The same for the URLs of these XML sitemaps.
+    AskApisSitemap(String),
     /// SERP mode: shows the titles and descriptions in this file.
     OpenSerp(PathBuf),
     Pause,
@@ -280,6 +286,8 @@ impl Command {
             Command::StartList(_) => "crawl.list",
             Command::StartSitemapList(_) => "crawl.sitemap_list",
             Command::OpenSerp(_) => "crawl.serp",
+            Command::AskApis(_) => "crawl.apis",
+            Command::AskApisSitemap(_) => "crawl.apis_sitemap",
             Command::Pause => "crawl.pause",
             Command::Resume => "crawl.resume",
             Command::Stop => "crawl.stop",
@@ -355,6 +363,8 @@ impl Session {
     pub fn dispatch(&mut self, cmd: Command) -> Result<String, String> {
         match cmd {
             Command::Start(url) => self.start(&url).map(|()| format!("Crawling {url}")),
+            Command::AskApis(text) => self.ask_apis(&text).map(|l| format!("URLs to ask about: {}", l.queued)),
+            Command::AskApisSitemap(text) => self.ask_apis_sitemap(&text).map(|n| format!("Reading sitemaps: {n}")),
             Command::StartList(text) => self.start_list(&text).map(|l| {
                 let mut msg = format!("URLs to crawl: {}", l.queued);
                 if l.duplicates > 0 {
@@ -480,7 +490,7 @@ impl Session {
             Command::ExportSitemap(path) => self.export_sitemap(false, &path),
             Command::ExportImagesSitemap(path) => self.export_sitemap(true, &path),
             Command::ExportList(path) => {
-                if self.mode() != crate::session::CrawlMode::List {
+                if !self.mode().lists() {
                     return Err("Export in upload order needs a list-mode crawl".into());
                 }
                 let a = self.analysis();

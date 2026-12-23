@@ -366,6 +366,7 @@ Enter one URL per line, or paste rows from a spreadsheet.	Her satıra bir URL ya
 XML sitemap address (a sitemap index is read too)	XML site haritası adresi (site haritası dizini de okunur)
 No valid URLs found	Geçerli URL bulunamadı
 URLs to crawl: {}	Taranacak URL: {}
+URLs to ask about: {}	Sorulacak URL: {}
 Repeats dropped: {}	Çıkarılan tekrar: {}
 URLs read: {}	Okunan URL: {}
 repeats dropped: {}	çıkarılan tekrar: {}
@@ -377,6 +378,9 @@ The clipboard holds no text	Panoda metin yok
 Exports the list's URLs in the order they were uploaded	Listedeki URL'leri yüklendikleri sırayla dışa aktarır
 List Mode:	Liste Modu:
 SERP Mode:	SERP Modu:
+APIs Mode:	API Modu:
+Turn on a service first, under Configuration › API Access	Önce Yapılandırma › API Erişimi altında bir hizmet açın
+Not Requested	İstek Yapılmadı
 Upload File	Dosya Yükle
 Titles and descriptions	Başlıklar ve açıklamalar
 A CSV or Excel file with the columns URL, Title and Description	URL, Title (Başlık) ve Description (Açıklama) sütunları olan bir CSV ya da Excel dosyası

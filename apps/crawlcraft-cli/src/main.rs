@@ -596,6 +596,7 @@ fn compare(a: CompareArgs) -> Result<(), String> {
         ignore_non_indexable: a.ignore_non_indexable,
         content_change: a.content_change,
         mapping: UrlRewrite { replace: a.maps.clone(), ..UrlRewrite::default() },
+        ..CompareOptions::default()
     };
     let c = if a.in_order { Comparison::in_order(&one, &other, options)? } else { Comparison::open(&one, &other, options)? };
     for (name, side) in [("Current", &c.current), ("Previous", &c.previous)] {

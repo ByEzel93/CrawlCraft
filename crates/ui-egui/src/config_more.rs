@@ -34,7 +34,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
         Page::Cdns => cdns(ui, c, &mut st.test_cdn),
         Page::Include => matcher(ui, c, &mut st.test_include, true),
         Page::ExcludeUrls => matcher(ui, c, &mut st.test_exclude, false),
-        Page::ContentArea => content_area(ui, c),
+        Page::ContentArea => content_area(ui, &mut c.content_area),
         Page::Duplicates => duplicates(ui, &mut c.duplicates),
         Page::Embeddings => embeddings(ui, c),
         Page::CrawlAnalysis => crawl_analysis(ui, &mut c.crawl_analysis),
@@ -239,7 +239,7 @@ fn named(edit: &egui::Response, name: &str) {
 }
 
 /// Content › Content Area: the elements, classes and ids whose text is, or isn't, content.
-fn content_area(ui: &mut Ui, c: &mut CrawlConfig) {
+pub fn content_area(ui: &mut Ui, area: &mut crawlcraft_core::config::ContentArea) {
     use crawlcraft_core::config::{ContentArea, ElementList};
     let lists = |ui: &mut Ui, l: &mut ElementList, hints: [&str; 3]| {
         let all = [("HTML Elements", &mut l.elements, hints[0]), ("Classes", &mut l.classes, hints[1]), ("IDs", &mut l.ids, hints[2])];
@@ -250,7 +250,6 @@ fn content_area(ui: &mut Ui, c: &mut CrawlConfig) {
             }
         });
     };
-    let area = &mut c.content_area;
     section(ui, "", None, |ui| {
         switch(ui, &mut area.alt_text, &tr("Count Alt Text"), &tr("Images' alt text is part of the content."));
         switch(ui, &mut area.hidden, &tr("Count Hidden Elements"), &tr("Elements with the HTML attribute hidden, such as closed tabs, count like any other."));

@@ -156,7 +156,16 @@ fn changes(ui: &mut Ui, o: &mut CompareOptions) {
                 let help = tr("A page counts as changed when at least this much of its text is different.");
                 setting_with(ui, &tr("Similarity Change %"), &help, Theme::NUMBER_FIELD, |ui| _ = spin(ui, &mut o.content_change, 0..=100));
             });
+            let mut own = o.content_area.is_some();
+            let help = tr("Reads the HTML both crawls kept again. Pages without it (Store HTML) are compared as they were crawled.");
+            switch(ui, &mut own, &tr("Use Another Content Area"), &help);
+            if own != o.content_area.is_some() {
+                o.content_area = own.then(Default::default);
+            }
         });
+        if let Some(area) = &mut o.content_area {
+            crate::config_more::content_area(ui, area);
+        }
     }
     card(ui, "", None, |ui| {
         switch(ui, &mut o.ignore_non_indexable, &tr("Ignore Non-Indexable URLs"), &tr("Only pages that are indexable in both crawls are looked at."));

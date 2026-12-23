@@ -4447,3 +4447,5 @@ Select two crawls to compare them	Karşılaştırmak için iki tarama seçin
 Show in the Internal Tab's Tree View (Current)	Dahili Sekmesinin Ağaç Görünümünde Göster (Mevcut)
 Show in the Internal Tab's Tree View (Previous)	Dahili Sekmesinin Ağaç Görünümünde Göster (Önceki)
 Average response time: {0} seconds, before {1}	Ortalama yanıt süresi: {0} saniye, önceki {1}
+Use Another Content Area	Başka Bir İçerik Alanı Kullan
+Reads the HTML both crawls kept again. Pages without it (Store HTML) are compared as they were crawled.	İki taramanın sakladığı HTML yeniden okunur. HTML'i olmayan sayfalar (HTML'yi Sakla) tarandıkları hâliyle karşılaştırılır.

@@ -4190,6 +4190,35 @@ fn a_comparison_sorts_urls_by_how_they_moved_and_finds_what_changed() {
     assert_eq!((titles.now, titles.before, titles.change, titles.moves), (3, 3, 3, None));
     assert!((titles.percent - 300.0 / all.now as f64).abs() < 0.001, "{} out of the pages looked at", titles.percent);
 
+    // The home page's links that only one of the crawls has, by the names the mapping gives them.
+    let run = |base: &str| {
+        let mut s = Session::default();
+        s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+        s.wait(|_| {});
+        s
+    };
+    let only = |mapped: bool| {
+        use crawlcraft_engine::links::{Of, only_in};
+        let (now, before) = (run(&new), run(&old));
+        let (own, theirs) = (|u: &str| u.to_string(), |u: &str| if mapped { c.mapped(u) } else { u.to_string() });
+        let homes = [&new, &old].map(|b| vec![format!("{b}/")]);
+        let ends = |links: Vec<crawlcraft_engine::LinkRow>| links.iter().map(|l| l.link.to.rsplit('/').next().unwrap_or("").to_string()).collect::<Vec<_>>();
+        now.with_data(|a| {
+            before.with_data(|b| {
+                let (a, b) = (Of { d: a, urls: &homes[0], name: &own }, Of { d: b, urls: &homes[1], name: &theirs });
+                let (table, view) = (crawlcraft_engine::LinkTable::Outlinks, crawlcraft_engine::LinkView::default());
+                [only_in(a, b, table, &view, usize::MAX), only_in(b, a, table, &view, usize::MAX)].map(ends)
+            })
+        })
+    };
+    assert_eq!(only(true), [["fresh"], ["gone"]]);
+    assert_eq!(only(false).map(|l| l.len()), [4, 4], "without the mapping no link is the same");
+    for (i, r) in c.previous.records.iter().enumerate() {
+        let there = c.other(i, true);
+        assert_eq!(there.is_none(), r.address.ends_with("/gone"), "{}", r.address);
+        assert!(there.is_none_or(|t| t.address == c.mapped(&r.address)));
+    }
+
     // The tab, in the tables of each of the two crawls.
     let mut s = Session::default();
     s.dispatch(Command::Start(format!("{old}/"))).expect("start");

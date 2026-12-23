@@ -2,6 +2,7 @@
 
 use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
+use crate::compare_lower;
 use crate::i18n::{tr, tr_args};
 use crate::show_element;
 use crate::table_search::{Place, RowSearch};
@@ -16,6 +17,10 @@ use crawlcraft_engine::reports::{self, DetailTable, Report};
 use crawlcraft_engine::{Command, IMAGE_HEADERS, LINK_HEADERS, LinkRow, LinkTable};
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
+    compare_lower::with_crawl(shell, |shell| pane(shell, ui));
+}
+
+fn pane(shell: &mut Shell, ui: &mut Ui) {
     crate::snippet_pane::settle(shell);
     ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::c().background);
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -23,15 +28,20 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let strip_h = Theme::TAB_HEIGHT + 4.0;
     // These two are no tables, and bring their own controls.
     let table = !matches!(shell.detail_tab, DetailTab::SerpSnippet | DetailTab::ViewSource);
-    let (bar_h, status_h) = if table { (Theme::FILTER_BAR_HEIGHT, Theme::TABLE_STATUS_HEIGHT) } else { (0.0, 0.0) };
+    let own_bar = shell.detail_tab == DetailTab::ViewSource;
+    let bar_h = if table || (compare_lower::has_choices(shell) && !own_bar) { Theme::FILTER_BAR_HEIGHT } else { 0.0 };
+    let status_h = if table { Theme::TABLE_STATUS_HEIGHT } else { 0.0 };
     let bar = Rect::from_min_size(full.min, vec2(full.width(), bar_h));
     let content = Rect::from_min_max(pos2(full.min.x, bar.bottom()), pos2(full.max.x, full.max.y - strip_h - status_h));
     let status = Rect::from_min_max(pos2(full.min.x, content.bottom()), pos2(full.max.x, content.bottom() + status_h));
     let strip = Rect::from_min_max(pos2(full.min.x, status.bottom()), full.max);
-    if table {
+    if bar_h > 0.0 {
         let mut child =
             ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.5, Theme::BAR_INSET))).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        toolbar(shell, &mut child);
+        compare_lower::toolbar(shell, &mut child);
+        if table {
+            toolbar(shell, &mut child);
+        }
     }
     ui.painter().line_segment([pos2(content.left(), content.top() - 0.5), pos2(content.right(), content.top() - 0.5)], Stroke::new(1.0, Theme::c().border));
     let shown = {
@@ -40,6 +50,10 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     };
     ui.painter().rect_filled(status, 0.0, Theme::c().surface);
     ui.painter().line_segment([pos2(status.left(), status.top() + 0.5), pos2(status.right(), status.top() + 0.5)], Stroke::new(1.0, Theme::c().border));
+    if let Some(crawl) = compare_lower::showing(shell).filter(|_| table) {
+        let text = tr_args("Showing: {0}", &[&tr(crawl)]);
+        ui.painter().text(pos2(status.left() + 8.0, status.center().y), Align2::LEFT_CENTER, text, Theme::font(Theme::FONT), Theme::c().text);
+    }
     if table {
         let selected = if shell.detail_tab == DetailTab::Ngrams { shell.ngrams.picked() } else { shell.detail_selection.rows.len() };
         ui.painter().text(
@@ -75,6 +89,10 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     let table = link_table(shell.detail_tab);
     let language = shell.detail_tab == DetailTab::SpellingDetails;
     if shell.detail_tab == DetailTab::RenderedPage {
+        if compare_lower::seen(shell, shell.detail_tab) == compare_lower::Seen::Both {
+            // Two pictures, with nothing to export or search.
+            return;
+        }
         crate::rendered_pane::toolbar(shell, ui, &urls);
         return search(shell, ui);
     }
@@ -94,7 +112,7 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     } else {
         tr("Exporting this table isn't available in this version yet.")
     };
-    if light_button(ui, &tr("Export"), 94.5, Glyph::Upload, exportable).on_hover_text(tip).clicked() {
+    if light_button(ui, &tr("Export"), 94.5, Glyph::Upload, exportable).on_hover_text(tip).clicked() && !compare_lower::export(shell, &urls) {
         export(shell, shell.detail_tab, &urls);
     }
     if language {
@@ -149,6 +167,7 @@ pub(crate) fn columns(shell: &Shell, place: Place) -> (Vec<&'static str>, &'stat
         DetailTab::Inlinks => (LINK_HEADERS.to_vec(), "From"),
         DetailTab::Outlinks | DetailTab::Resources => (LINK_HEADERS.to_vec(), "To"),
         DetailTab::ImageDetails => (IMAGE_HEADERS.to_vec(), "To"),
+        DetailTab::UrlDetails if shell.compare.comparison().is_some() => (compare_lower::DETAILS.to_vec(), "Name"),
         DetailTab::UrlDetails => (vec!["Name", "Value"], "Name"),
         DetailTab::RenderedPage => (reports::RESOURCE_HEADERS.to_vec(), "Resource"),
         DetailTab::ChromeConsoleLog => (reports::CONSOLE_HEADERS.to_vec(), "Description"),
@@ -302,7 +321,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             | DetailTab::Ngrams,
             None,
         ) => {
-            placeholder(ui, &tr("No URL selected"));
+            placeholder(ui, &compare_lower::no_page(shell));
             return 0;
         }
         (DetailTab::StructuredDataDetails, Some(r)) => return crate::structured_pane::show(shell, ui, r),
@@ -310,6 +329,7 @@ fn body(shell: &mut Shell, ui: &mut Ui) -> usize {
             let pages = shell.selected_urls().len();
             return crate::pagespeed_pane::show(shell, ui, r, pages);
         }
+        (DetailTab::UrlDetails, Some(_)) if shell.compare.comparison().is_some() => compare_lower::details(shell),
         (DetailTab::UrlDetails, Some(r)) => TabId::Internal
             .columns_in(crawlcraft_core::FilterId::All, &a)
             .into_iter()
@@ -340,6 +360,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
         _ if shell.detail_tab == DetailTab::PageSpeedDetails => audit_widths,
         2 => vec![260.0, 900.0],
         _ if shell.detail_tab == DetailTab::SpellingDetails => vec![80.0, 130.0, 330.0, 220.0, 260.0, 120.0, 300.0],
+        3 if shell.detail_tab == DetailTab::UrlDetails => vec![260.0, 450.0, 450.0],
         3 => vec![500.0, 160.0, 120.0],
         _ if names == reports::SIMILAR_HEADERS => vec![180.0, 180.0, 150.0, 120.0, 150.0],
         _ if shell.detail_tab == DetailTab::DuplicateDetails => vec![180.0, 180.0, 85.0, 120.0, 150.0, 130.0],
@@ -413,7 +434,7 @@ pub(crate) fn table_of(shell: &mut Shell, ui: &mut Ui, rows: &Rows, has_url: boo
 fn why_none(shell: &mut Shell, has_url: bool) -> String {
     let reasons = |title: &str, why: &[&str]| why.iter().fold(tr(title), |text, line| format!("{text}\n• {}", tr(line)));
     if !has_url {
-        return tr("No URL selected");
+        return compare_lower::no_page(shell);
     }
     if shell.lower_searched(shell.lower_place()).on() {
         return tr("Nothing matches the search");
@@ -427,6 +448,9 @@ fn why_none(shell: &mut Shell, has_url: bool) -> String {
         DetailTab::Cookies if not_kept => tr("Cookies weren't kept. Turn them on in Configuration > Crawl > Extraction."),
         DetailTab::Cookies => tr("No cookies found"),
         DetailTab::ChromeConsoleLog => console_missing(shell, &urls),
+        DetailTab::Inlinks | DetailTab::Outlinks | DetailTab::Resources if compare_lower::seen(shell, shell.detail_tab).moved() => {
+            tr("Both crawls have the same links here")
+        }
         DetailTab::Inlinks => reasons(
             "No inlinks found. Possible reasons:",
             &[

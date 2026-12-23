@@ -253,7 +253,7 @@ impl LinkOrigin {
 }
 
 /// How large an image is where a page uses it, as width and height in pixels.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ShownSize {
     /// What its `width` and `height` attributes say.
@@ -265,7 +265,7 @@ pub struct ShownSize {
 }
 
 /// One link from a crawled page to another URL.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct LinkRecord {
     pub from: String,
     pub to: String,

@@ -353,8 +353,39 @@ pub fn table(d: &CrawlData, table: LinkTable, urls: &[String], view: &LinkView, 
         let rows = anchors(d, table, urls, view, phrases).iter().map(AnchorRow::cells).collect();
         return Table { rows, ..Table::new(&anchor_headers(table)) };
     }
-    let rows = rows(d, table, urls, view, usize::MAX).iter().map(|r| table.headers().iter().map(|h| r.named(h).to_string()).collect()).collect();
+    listed(table, &rows(d, table, urls, view, usize::MAX))
+}
+
+/// `rows` as a file has them.
+pub fn listed(table: LinkTable, rows: &[LinkRow]) -> Table {
+    let rows = rows.iter().map(|r| table.headers().iter().map(|h| r.named(h).to_string()).collect()).collect();
     Table { rows, ..Table::new(table.headers()) }
+}
+
+/// Some pages' links in one of two crawls, and what its URLs are called when they are compared.
+#[derive(Clone, Copy)]
+pub struct Of<'a> {
+    pub d: &'a CrawlData,
+    pub urls: &'a [String],
+    pub name: &'a dyn Fn(&str) -> String,
+}
+
+/// The links `view` shows of `table` for the pages of `here` that `there` doesn't have. A link counts
+/// as the same when everything the pages say about it is, and one that is there twice, twice.
+pub fn only_in(here: Of<'_>, there: Of<'_>, table: LinkTable, view: &LinkView, limit: usize) -> Vec<LinkRow> {
+    let named = |of: Of<'_>, l: &LinkRecord| LinkRecord { from: (of.name)(&l.from), to: (of.name)(&l.to), ..l.clone() };
+    let mut others: HashMap<LinkRecord, usize> = HashMap::new();
+    for l in chosen(there.d, table, there.urls, view) {
+        *others.entry(named(there, l)).or_default() += 1;
+    }
+    let alone = |l: &&LinkRecord| match others.get_mut(&named(here, l)) {
+        Some(n) if *n > 0 => {
+            *n -= 1;
+            false
+        }
+        _ => true,
+    };
+    chosen(here.d, table, here.urls, view).into_iter().filter(alone).take(limit).map(|l| LinkRow::new(here.d, l)).collect()
 }
 
 /// Texts many links have in common, such as their path, each kept in memory once.

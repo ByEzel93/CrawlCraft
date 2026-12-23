@@ -16,6 +16,7 @@ pub mod cluster_window;
 pub mod code_view;
 pub mod column_chooser;
 pub mod compare;
+mod compare_lower;
 pub mod compare_window;
 pub mod config_more;
 pub mod config_pages;
@@ -290,6 +291,8 @@ pub struct Shell {
     /// The selected rows of the lower table, and what the table showed when they were picked.
     pub detail_selection: widgets::RowSelection,
     detail_context: Option<(DetailTab, Vec<String>, String)>,
+    /// The selected pages' addresses in the other crawl, while the lower window shows that one.
+    lower_urls: Option<Vec<String>>,
     /// The link tables of the lower window.
     pub links: link_panes::State,
     /// The lines a lower tab shows, kept while nothing they depend on changes.
@@ -413,6 +416,7 @@ impl Default for Shell {
             anchor_url: None,
             detail_selection: widgets::RowSelection::default(),
             detail_context: None,
+            lower_urls: None,
             links: Default::default(),
             detail_rows: None,
             cell_popup: None,
@@ -678,6 +682,9 @@ impl Shell {
 
     /// The selected URLs in table order; the focus row alone when no more are selected.
     pub fn selected_urls(&mut self) -> Vec<String> {
+        if let Some(urls) = &self.lower_urls {
+            return urls.clone();
+        }
         if self.selection.len() <= 1 {
             // A tree folder that wasn't crawled itself isn't a URL to act on.
             let url = self.selected_url.clone().filter(|u| self.session.with_data(|d| d.index.contains_key(u)));

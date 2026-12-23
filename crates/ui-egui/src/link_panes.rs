@@ -7,6 +7,7 @@ use crawlcraft_core::{LinkKind, LinkOrigin};
 use crawlcraft_engine::{LinkGroup, LinkRow, LinkTable, LinkView, links};
 use egui::{self, Rect, Ui, pos2};
 
+use crate::compare_lower::{self, Seen};
 use crate::details::{Rows, TextRows, arranged, link_table, table_of};
 use crate::i18n::tr;
 use crate::theme::Theme;
@@ -17,8 +18,8 @@ use crate::{DetailTab, Shell};
 const SHOWN: usize = 5000;
 
 /// What the rows depend on: view generation, table, URLs, search, view, the chosen anchor text and
-/// the sort.
-type Key = (u64, LinkTable, Vec<String>, String, LinkView, Option<String>, Option<(usize, bool)>);
+/// the sort; in Compare mode also which crawl's links.
+type Key = (u64, LinkTable, Vec<String>, String, LinkView, Option<String>, Option<(usize, bool)>, Seen);
 
 #[derive(Default)]
 pub struct State {
@@ -41,7 +42,7 @@ pub fn has_anchors(table: LinkTable) -> bool {
 
 /// Whether the tab lists anchor texts now.
 pub fn by_anchor(shell: &Shell, tab: DetailTab) -> bool {
-    link_table(tab).is_some_and(|t| has_anchors(t) && shell.links.view(t).by_anchor)
+    !compare_lower::seen(shell, tab).moved() && link_table(tab).is_some_and(|t| has_anchors(t) && shell.links.view(t).by_anchor)
 }
 
 /// A cell in the interface language: the page's own texts stay as they are.
@@ -64,8 +65,9 @@ pub(crate) fn combo(ui: &mut Ui, name: &str, shown: &str, width: f32, add: impl 
 pub fn toolbar(shell: &mut Shell, ui: &mut Ui, table: LinkTable) {
     let before = shell.links.view(table);
     let mut v = before;
+    let moved = compare_lower::seen(shell, shell.detail_tab).moved();
     ui.add_space(6.0);
-    if has_anchors(table) {
+    if has_anchors(table) && !moved {
         let name = |by_anchor: bool| tr(if by_anchor { "Anchors" } else { "All Links" });
         combo(ui, "View", &name(v.by_anchor), 84.0, |ui| {
             for by_anchor in [false, true] {
@@ -76,7 +78,7 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui, table: LinkTable) {
         });
     }
     // Anchor texts are those of hyperlinks, so there the kind has nothing to choose.
-    if !v.by_anchor && table != LinkTable::Images {
+    if (moved || !v.by_anchor) && table != LinkTable::Images {
         let name = |k: Option<LinkKind>| k.map_or_else(|| tr("All Link Types"), kind_name);
         let kinds = if table.kinds().is_empty() { &INLINK_KINDS } else { table.kinds() };
         combo(ui, "Type", &name(v.kind), 112.0, |ui| {
@@ -146,7 +148,16 @@ fn rows(shell: &mut Shell, table: LinkTable, urls: &[String], anchor: Option<&st
     let view = shell.links.view(table);
     let sort = if anchor.is_some() { shell.links.below.0.sort } else { shell.detail_table.sort };
     let place = shell.lower_place();
-    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.lower_text(place), view, anchor.map(str::to_string), sort);
+    let key: Key = (
+        shell.session.view_generation(),
+        table,
+        urls.to_vec(),
+        shell.lower_text(place),
+        view,
+        anchor.map(str::to_string),
+        sort,
+        compare_lower::seen(shell, shell.detail_tab),
+    );
     if let Some((k, rows)) = &shell.links.rows
         && *k == key
     {
@@ -155,20 +166,20 @@ fn rows(shell: &mut Shell, table: LinkTable, urls: &[String], anchor: Option<&st
     let search = shell.lower_searched(place);
     // The search field is that of the anchor texts when these are the links of one.
     let searching = anchor.is_none() && search.on();
-    let found = shell.session.with_data(|d| {
-        // The first rows of the whole list in this order, not the first rows put in order.
-        let limit = if sort.is_none() && !searching { SHOWN } else { usize::MAX };
-        let mut all = match anchor {
+    // The first rows of the whole list in this order, not the first rows put in order.
+    let limit = if sort.is_none() && !searching { SHOWN } else { usize::MAX };
+    let moved = compare_lower::moved(shell, table, urls, &view, limit);
+    let mut found = moved.unwrap_or_else(|| {
+        shell.session.with_data(|d| match anchor {
             Some(text) => links::with_anchor(d, table, urls, &view, text, limit),
             None => links::rows(d, table, urls, &view, limit),
-        };
-        if searching {
-            all.retain(|l| search.wants(|c| cell(l, table, c)));
-        }
-        widgets::sort_by_column(&mut all, sort, |l, c| cell(l, table, c));
-        all.truncate(SHOWN);
-        all
+        })
     });
+    if searching {
+        found.retain(|l| search.wants(|c| cell(l, table, c)));
+    }
+    widgets::sort_by_column(&mut found, sort, |l, c| cell(l, table, c));
+    found.truncate(SHOWN);
     let found = Arc::new(found);
     shell.links.rows = Some((key, found.clone()));
     found
@@ -177,7 +188,7 @@ fn rows(shell: &mut Shell, table: LinkTable, urls: &[String], anchor: Option<&st
 fn anchors(shell: &mut Shell, table: LinkTable, urls: &[String]) -> Arc<TextRows> {
     let view = shell.links.view(table);
     let place = shell.lower_place();
-    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.lower_text(place), view, None, shell.detail_table.sort);
+    let key: Key = (shell.session.view_generation(), table, urls.to_vec(), shell.lower_text(place), view, None, shell.detail_table.sort, Seen::Auto);
     if let Some((k, rows)) = &shell.links.anchors
         && *k == key
     {
@@ -203,7 +214,7 @@ fn anchors(shell: &mut Shell, table: LinkTable, urls: &[String]) -> Arc<TextRows
 /// Draws the link table of the open tab; returns how many rows it shows.
 pub fn body(shell: &mut Shell, ui: &mut Ui, table: LinkTable) -> usize {
     let urls = shell.selected_urls();
-    if !(shell.links.view(table).by_anchor && has_anchors(table)) {
+    if !by_anchor(shell, shell.detail_tab) {
         let links = rows(shell, table, &urls, None);
         let rows = Rows::Links(links.clone(), table);
         if table != LinkTable::Images {

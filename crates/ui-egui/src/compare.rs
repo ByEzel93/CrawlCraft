@@ -94,6 +94,8 @@ pub struct Compare {
     found: Option<Found>,
     /// Which of a filter's URLs the tables list.
     shown: Shown,
+    /// What the lower tabs show, where that isn't up to the main table.
+    pub(crate) lower: std::collections::HashMap<crate::DetailTab, crate::compare_lower::Seen>,
     working: Option<Receiver<Result<Loaded, String>>>,
 }
 
@@ -105,6 +107,11 @@ impl Compare {
 
     pub fn comparison(&self) -> Option<&Comparison> {
         self.found.as_ref().map(|f| &f.comparison)
+    }
+
+    /// The crawl of the two that isn't in the window now.
+    pub fn other(&self) -> Option<&Session> {
+        self.found.as_ref().map(|f| &f.other)
     }
 
     pub fn totals(&self) -> Option<&Totals> {
@@ -297,14 +304,21 @@ pub fn tick(shell: &mut Shell, ctx: &egui::Context) {
 
 fn put(shell: &mut Shell, l: Loaded) {
     // An earlier comparison goes, with its crawls; what was picked stays.
-    let picks = std::mem::take(&mut shell.compare.picks);
+    let (picks, lower) = (std::mem::take(&mut shell.compare.picks), std::mem::take(&mut shell.compare.lower));
     clear(shell);
     let [current, other] = l.sessions;
     let own = std::mem::replace(&mut shell.session, current);
-    shell.compare.picks = picks;
+    (shell.compare.picks, shell.compare.lower) = (picks, lower);
     shell.compare.found = Some(Found { comparison: l.comparison, totals: l.totals, other, own, _holds: l.holds });
     shell.forget_picks();
     shell.library.window.open = false;
+}
+
+/// Puts the other of the two crawls in the window. Whoever does it has to put it back.
+pub(crate) fn swap(shell: &mut Shell) {
+    if let Some(f) = &mut shell.compare.found {
+        std::mem::swap(&mut shell.session, &mut f.other);
+    }
 }
 
 /// Lists another kind of URLs. The tables then show the crawl that has them.
@@ -454,12 +468,20 @@ pub fn why_empty(shell: &Shell, filter: FilterId) -> Option<String> {
     })
 }
 
+/// Compares two files at once, for tests.
 #[cfg(test)]
-mod tests {
+pub(crate) fn compare_now(shell: &mut Shell, current: PathBuf, previous: PathBuf, options: CompareOptions) {
+    enter(shell);
+    let loaded = load(&Pick::from_file(current), &Pick::from_file(previous), options).expect("compare");
+    put(shell, loaded);
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
     use super::*;
 
     /// A saved list crawl whose URLs aren't answered: only which URLs it has counts here.
-    fn crawl(dir: &std::path::Path, name: &str, urls: &str) -> PathBuf {
+    pub(crate) fn crawl(dir: &std::path::Path, name: &str, urls: &str) -> PathBuf {
         let mut s = Session::default();
         s.dispatch(Command::StartList(urls.into())).expect("start");
         s.wait(|_| {});

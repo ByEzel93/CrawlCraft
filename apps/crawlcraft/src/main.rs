@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use clap::Parser;
+use crawlcraft_core::TabId;
 use crawlcraft_ui_egui::Shell;
 use crawlcraft_ui_egui::config_window::Page;
 
@@ -88,6 +89,9 @@ struct Args {
     /// Open the Settings dialog at this page (`language`, `licence`...).
     #[arg(long)]
     settings_page: Option<String>,
+    /// With `--compare`: open its settings at this page (`change-detection`, `url-mapping`).
+    #[arg(long, requires = "compare")]
+    compare_page: Option<String>,
     /// With `--menu sitemaps.xml` or `sitemaps.images`: the window's page (`pages`, `images`...).
     #[arg(long, requires = "menu")]
     sitemap_page: Option<String>,
@@ -279,14 +283,15 @@ fn main() -> eframe::Result<()> {
     let dark = args.dark;
     let url = args.url.clone();
     let list = args.list.clone();
-    let tab = match args.tab.as_deref().map(|t| (t, crawlcraft_core::TabId::from_id(t))) {
-        Some((t, None)) => {
-            eprintln!("Unknown tab {t}; opening on the default tab.");
-            None
-        }
-        Some((_, found)) => found,
-        None => None,
-    };
+    let tab =
+        match args.tab.as_deref().map(|t| (t, TabId::from_id(t).or_else(|| args.compare.as_ref().and(Some(TabId::ChangeDetection)).filter(|c| c.id() == t)))) {
+            Some((t, None)) => {
+                eprintln!("Unknown tab {t}; opening on the default tab.");
+                None
+            }
+            Some((_, found)) => found,
+            None => None,
+        };
     let crawl = args.crawl || list.is_some();
     let open = args.open.clone().or_else(|| args.file.clone());
     let library_crawl = args.library_crawl.clone();
@@ -309,6 +314,7 @@ fn main() -> eframe::Result<()> {
         None => None,
     };
     let tree = args.tree;
+    let compare_page = args.compare_page.as_deref().and_then(|id| crawlcraft_ui_egui::compare_window::ComparePage::ALL.into_iter().find(|p| p.id() == id));
     let sitemap_page = args.sitemap_page.as_deref().and_then(|id| crawlcraft_ui_egui::sitemap_window::SitemapPage::ALL.into_iter().find(|p| p.id() == id));
     let settings_page = args.settings_page.as_deref().and_then(|id| crawlcraft_ui_egui::settings_window::SettingsPage::ALL.into_iter().find(|p| p.id() == id));
     let config_page = match args.config_page.as_deref().map(|id| (id, Page::all().into_iter().find(|p| p.id() == id))) {
@@ -369,7 +375,7 @@ fn main() -> eframe::Result<()> {
                 shell.run(crawlcraft_engine::Command::OpenCrawl(file));
             }
             if let Some([current, previous]) = compare.as_deref() {
-                crawlcraft_ui_egui::compare::open(&mut shell, current.clone(), previous.clone(), &cc.egui_ctx);
+                crawlcraft_ui_egui::compare::open(&mut shell, current.clone(), previous.clone(), compare_page, &cc.egui_ctx);
             }
             if let Some(id) = library_crawl {
                 crawlcraft_ui_egui::crawls::open(&mut shell, id);

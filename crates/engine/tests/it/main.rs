@@ -4171,31 +4171,54 @@ fn a_comparison_sorts_urls_by_how_they_moved_and_finds_what_changed() {
     let mut moved: Vec<(Move, &str)> = c.moved(line).into_iter().map(|(how, r)| (how, r.address.rsplit('/').next().unwrap_or(""))).collect();
     moved.sort_by_key(|(how, _)| Move::ALL.iter().position(|m| m == how));
     assert_eq!(moved, [(Move::Added, "broken"), (Move::New, "fresh"), (Move::Removed, "fixed"), (Move::Missing, "gone")]);
-    for l in &c.lines {
+    for l in c.lines.iter().filter(|l| l.tab != TabId::ChangeDetection) {
         let [added, fresh, removed, missing] = l.moves;
         assert_eq!(l.now + removed + missing, l.before + added + fresh, "{} {} adds up: {l:?}", l.tab.title(), l.label);
     }
     let changed = |c: &Comparison, check: Check| -> Vec<String> {
-        let mut v: Vec<String> = c.changed.iter().filter(|x| x.check == check).map(|x| c.current.records[x.current].address.replace(&new, "")).collect();
+        let found = c.changes.pairs.iter().filter(|p| p.changed.contains(&check));
+        let mut v: Vec<String> = found.map(|p| c.current.records[p.at[0]].address.replace(&new, "")).collect();
         v.sort();
         v
     };
     assert_eq!(changed(&c, Check::PageTitles), ["/broken", "/fixed", "/hidden"]);
     assert_eq!(changed(&c, Check::Content), ["/broken"], "the same words are no change");
     assert!(changed(&c, Check::CrawlDepth).is_empty());
+    let numbers = |filter: FilterId| c.line(TabId::ChangeDetection, filter, false).and_then(|l| c.numbers(l)).expect("the filter's numbers");
+    let (all, titles) = (numbers(FilterId::All), numbers(FilterId::Changed(Check::PageTitles)));
+    assert_eq!((all.now, all.change), (c.changes.pairs.len(), 0), "All lists every page looked at");
+    assert_eq!((titles.now, titles.before, titles.change, titles.moves), (3, 3, 3, None));
+    assert!((titles.percent - 300.0 / all.now as f64).abs() < 0.001, "{} out of the pages looked at", titles.percent);
+
+    // The tab, in the tables of each of the two crawls.
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{old}/"))).expect("start");
+    s.wait(|_| {});
+    s.show_changes(c.shown_changes(crawlcraft_core::changes::When::Previous));
+    let (a, th) = (s.analysis(), s.config().thresholds);
+    let filter = FilterId::Changed(Check::PageTitles);
+    let columns = TabId::ChangeDetection.columns_in(filter, &a);
+    let at = |heading: &str| columns.iter().position(|c| c.header_in(&a) == heading).expect("the column");
+    let mut rows: Vec<[String; 3]> = s.with_data(|d| {
+        let listed = crawlcraft_engine::export::shown(d, &a, &th, TabId::ChangeDetection, filter);
+        let cells = listed.map(|r| crawlcraft_engine::export::cells(r, &columns, &a));
+        cells.map(|c| [at("Address"), at("Current Page Title"), at("Previous Page Title")].map(|i| c[i].replace(&old, ""))).collect()
+    });
+    rows.sort();
+    assert_eq!(rows, [["/broken", "", "Fine"], ["/fixed", "Titled", ""], ["/hidden", "After", "Before"]]);
 
     let c = Comparison::new(crawl(&new), crawl(&old), CompareOptions { ignore_non_indexable: true, ..options.clone() }).expect("compare");
     assert_eq!(changed(&c, Check::PageTitles), ["/broken", "/fixed"], "a page kept out of search engines doesn't count");
 
     let c = Comparison::new(crawl(&new), crawl(&old), CompareOptions { mapping: UrlRewrite::default(), ..options.clone() }).expect("compare");
-    assert_eq!((c.looked_at, c.changed.len()), (0, 0), "without the mapping no page is in both");
+    assert_eq!(c.changes.pairs, [], "without the mapping no page is in both");
     assert!(c.lines.iter().all(|l| l.moves[0] == 0 && l.moves[2] == 0), "so every URL is new or missing");
 
     // Every page of the old site becomes the new home page: one is it, the others are left out.
     let mapping = UrlRewrite { replace: vec![(".+".into(), format!("{new}/"))], ..UrlRewrite::default() };
     let c = Comparison::new(crawl(&new), crawl(&old), CompareOptions { mapping, ..options.clone() }).expect("compare");
     assert!(c.merged > 0 && c.merged + 1 == c.previous.records.len(), "{} left out", c.merged);
-    assert_eq!(c.looked_at, 1);
+    assert_eq!(c.changes.pairs.len(), 1);
 
     let mapping = UrlRewrite { replace: vec![("(".into(), String::new())], ..UrlRewrite::default() };
     assert!(Comparison::new(crawl(&new), crawl(&old), CompareOptions { mapping, ..options }).is_err(), "a broken regex is refused");

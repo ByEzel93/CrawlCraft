@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
-use crawlcraft_core::changes::CompareOptions;
+use crawlcraft_core::changes::{CompareOptions, When};
 use crawlcraft_core::{FilterId, TabId};
 use crawlcraft_engine::crawl_comparison::{self, Comparison, Move, Shown, Side};
 use crawlcraft_engine::library::{self, Entry, OpenHold};
@@ -16,9 +16,10 @@ use crawlcraft_engine::{Command, FilterCounts, Progress, Session};
 use egui::{Align2, Color32, Sense, Ui, pos2, vec2};
 
 use crate::Shell;
+use crate::compare_window::ComparePage;
 use crate::i18n::{tr, tr_args};
 use crate::theme::Theme;
-use crate::widgets::{BarColors, Glyph, NOT_YET, bar_button, elide_in, text_width};
+use crate::widgets::{BarColors, Glyph, bar_button, elide_in, text_width};
 
 /// Which of the two crawls something is about; also its place among them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,6 +169,10 @@ pub fn enter(shell: &mut Shell) -> bool {
 pub fn leave(shell: &mut Shell) {
     clear(shell);
     shell.compare = Compare::default();
+    shell.compare_window = None;
+    if shell.tab == TabId::ChangeDetection {
+        shell.tab = TabId::Internal;
+    }
     shell.library.window.picking = None;
 }
 
@@ -231,11 +236,14 @@ fn saved(p: &Pick) -> Option<&str> {
     p.entry.as_ref().map(|e| e.saved_at.as_str())
 }
 
-/// Compares the crawls saved in two files.
-pub fn open(shell: &mut Shell, current: PathBuf, previous: PathBuf, ctx: &egui::Context) {
+/// Compares the crawls saved in two files, with the settings open at `page` if one is given.
+pub fn open(shell: &mut Shell, current: PathBuf, previous: PathBuf, page: Option<ComparePage>, ctx: &egui::Context) {
     if enter(shell) {
         shell.compare.picks = [current, previous].map(|p| Some(Pick::from_file(p)));
         start(shell, ctx);
+        if let Some(page) = page {
+            crate::compare_window::open(shell, page);
+        }
     }
 }
 
@@ -243,26 +251,34 @@ pub fn open(shell: &mut Shell, current: PathBuf, previous: PathBuf, ctx: &egui::
 fn start(shell: &mut Shell, ctx: &egui::Context) {
     let [Some(current), Some(previous)] = shell.compare.picks.clone() else { return };
     let (send, receive) = std::sync::mpsc::channel();
-    let ctx = ctx.clone();
+    let (ctx, options) = (ctx.clone(), shell.app.compare.clone());
     std::thread::spawn(move || {
-        let _ = send.send(load(&current, &previous));
+        let _ = send.send(load(&current, &previous, options));
         ctx.request_repaint();
     });
     shell.compare.working = Some(receive);
     shell.message = None;
 }
 
-fn load(current: &Pick, previous: &Pick) -> Result<Loaded, String> {
+fn load(current: &Pick, previous: &Pick, options: CompareOptions) -> Result<Loaded, String> {
     let holds = [current, previous].iter().filter_map(|p| p.kept.as_ref()).filter_map(|(dir, id)| library::hold_open(dir, id)).collect();
     let mut sessions = crawl_comparison::open_two(&current.path, &previous.path)?;
     let [a, b] = sessions.each_mut().map(Side::of);
-    let comparison = Comparison::new(a, b, CompareOptions::default())?;
+    let comparison = Comparison::new(a, b, options)?;
+    for (session, when) in sessions.iter_mut().zip(When::BOTH) {
+        session.show_changes(comparison.shown_changes(when));
+    }
     let totals = sessions.each_mut().map(|s| (s.progress(), s.filter_counts()));
     Ok(Loaded { sessions, comparison, totals, holds })
 }
 
 /// Each frame: shows the comparison once it is made.
 pub fn tick(shell: &mut Shell, ctx: &egui::Context) {
+    if shell.tab == TabId::ChangeDetection
+        && let Some(shown @ Shown::Moved(_)) = shell.compare.shown()
+    {
+        turn(shell, if shown.previous() { Shown::Previous } else { Shown::Current });
+    }
     let Some(working) = &shell.compare.working else { return };
     let made = match working.try_recv() {
         Ok(made) => made,
@@ -310,7 +326,7 @@ pub fn turn(shell: &mut Shell, shown: Shown) {
 pub fn show(shell: &mut Shell, line: usize, shown: Shown) {
     let target = shell.compare.comparison().and_then(|c| c.lines.get(line)).and_then(|l| Some((l.tab, l.filter(shown.previous())?)));
     if let Some((tab, filter)) = target {
-        turn(shell, shown);
+        turn(shell, if tab == TabId::ChangeDetection && matches!(shown, Shown::Moved(_)) { Shown::Current } else { shown });
         shell.select(tab, filter);
         shell.overview_selected = Some((tab, filter));
     }
@@ -356,7 +372,9 @@ pub fn bar(shell: &mut Shell, ui: &mut Ui, right: f32) {
         shell.compare.picks.reverse();
     }
     ui.add_space(GAP);
-    icon(ui, Glyph::Gear, NOT_YET, grey(false), false);
+    if icon(ui, Glyph::Gear, "Compare settings", grey(idle), idle) {
+        crate::compare_window::open(shell, Default::default());
+    }
 }
 
 /// A button of the top bar with only a glyph; returns whether it was clicked.
@@ -398,9 +416,42 @@ fn pick_button(ui: &mut Ui, pick: Option<&Pick>, slot: &str, width: f32, enabled
     resp.clicked()
 }
 
-/// "Showing: Added", under the main table.
+/// "Showing: Added", under the main table, and whether the previous crawl's URLs were changed to find them.
 pub fn footer(shell: &Shell) -> Option<String> {
-    shell.compare.shown().map(|s| tr_args("Showing: {0}", &[&tr(s.label())]))
+    let showing = tr_args("Showing: {0}", &[&tr(shell.compare.shown()?.label())]);
+    let mapped = shell.compare.comparison()?.options.mapping != Default::default();
+    Some(if mapped { format!("{showing}   {}", tr("The previous crawl's URLs were mapped")) } else { showing })
+}
+
+/// Puts other settings to use: they are kept, and the two crawls shown are compared again.
+pub fn set_options(shell: &mut Shell, options: CompareOptions, ctx: &egui::Context) {
+    if shell.app.compare == options {
+        return;
+    }
+    shell.app.compare = options;
+    // One still being made has the old settings.
+    if shell.compare.found.is_some() || shell.compare.working.is_some() {
+        start(shell, ctx);
+    }
+    if let Err(e) = shell.app.save() {
+        shell.message = Some((format!("{} {e}", tr("The settings couldn't be saved:")), true));
+    }
+}
+
+/// Why a filter of the Change Detection tab lists nothing, when it isn't because nothing changed.
+pub fn why_empty(shell: &Shell, filter: FilterId) -> Option<String> {
+    let Some(c) = shell.compare.comparison() else { return Some(tr("Pick two crawls and press Compare.")) };
+    let FilterId::Changed(check) = filter else {
+        return c.options.checks.is_empty().then(|| tr("Choose what to look for in the Compare settings, the gear at the top."));
+    };
+    let name = tr(check.label());
+    if !c.options.checks.contains(&check) {
+        return Some(tr_args("Turn on {0} in the Compare settings, the gear at the top, to fill this filter.", &[&name]));
+    }
+    c.not_kept(check).map(|when| match when {
+        When::Current => tr_args("The current crawl didn't store {0}, so it can't be compared.", &[&name]),
+        When::Previous => tr_args("The previous crawl didn't store {0}, so it can't be compared.", &[&name]),
+    })
 }
 
 #[cfg(test)]
@@ -435,7 +486,7 @@ mod tests {
         own.max_urls = 77;
         shell.session.set_config(own);
         enter(&mut shell);
-        let loaded = load(&Pick::from_file(new.clone()), &Pick::from_file(old)).expect("compare");
+        let loaded = load(&Pick::from_file(new.clone()), &Pick::from_file(old), CompareOptions::default()).expect("compare");
         put(&mut shell, loaded);
         shell.select(TabId::ResponseCodes, FilterId::NoResponse);
         assert_eq!(listed(&mut shell).len(), 2, "the current crawl");
@@ -472,7 +523,7 @@ mod tests {
         let (new, old) = (crawl(&dir, "new", "http://127.0.0.1:1/new"), crawl(&dir, "old", "http://127.0.0.1:1/old"));
         let mut shell = Shell::default();
         enter(&mut shell);
-        let loaded = load(&Pick::from_file(new), &Pick::from_file(old)).expect("compare");
+        let loaded = load(&Pick::from_file(new), &Pick::from_file(old), CompareOptions::default()).expect("compare");
         put(&mut shell, loaded);
         let ctx = egui::Context::default();
         let size = vec2(1200.0, 1600.0);
@@ -498,6 +549,35 @@ mod tests {
     }
 
     #[test]
+    fn the_change_detection_tab_says_why_it_is_empty_and_goes_with_the_mode() {
+        use crawlcraft_core::changes::Check;
+        let dir = std::env::temp_dir().join(format!("crawlcraft-compare-changes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("folder");
+        let [a, b] = ["a", "b"].map(|n| Pick::from_file(crawl(&dir, n, &format!("http://127.0.0.1:1/{n}"))));
+        let mut shell = Shell::default();
+        assert!(!shell.main_tabs().contains(&TabId::ChangeDetection), "a crawl alone has no such tab");
+        enter(&mut shell);
+        assert!(shell.main_tabs().contains(&TabId::ChangeDetection));
+        let filter = FilterId::Changed(Check::H1);
+        assert!(why_empty(&shell, filter).is_some(), "nothing is compared yet");
+        let loaded = load(&a, &b, CompareOptions::default()).expect("compare");
+        put(&mut shell, loaded);
+        assert!(why_empty(&shell, filter).is_some() && why_empty(&shell, FilterId::All).is_some(), "nothing was looked for");
+        let loaded = load(&a, &b, CompareOptions { checks: [Check::H1].into(), ..CompareOptions::default() }).expect("compare");
+        put(&mut shell, loaded);
+        assert_eq!((why_empty(&shell, filter), why_empty(&shell, FilterId::All)), (None, None), "it was, and nothing changed");
+        assert!(why_empty(&shell, FilterId::Changed(Check::Content)).is_some());
+
+        turn(&mut shell, Shown::Moved(Move::Missing));
+        shell.select(TabId::ChangeDetection, filter);
+        tick(&mut shell, &egui::Context::default());
+        assert_eq!(shell.compare.shown(), Some(Shown::Previous), "a page that changed didn't come or go");
+        leave(&mut shell);
+        assert_eq!(shell.tab, TabId::Internal);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_own_settings_come_back() {
         let dir = std::env::temp_dir().join(format!("crawlcraft-compare-own-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("folder");
@@ -507,12 +587,12 @@ mod tests {
         own.max_urls = 77;
         shell.session.set_config(own);
         enter(&mut shell);
-        let loaded = load(&Pick::from_file(a.clone()), &Pick::from_file(b)).expect("compare");
+        let loaded = load(&Pick::from_file(a.clone()), &Pick::from_file(b), CompareOptions::default()).expect("compare");
         put(&mut shell, loaded);
         assert_ne!(shell.session.config().max_urls, 77, "a compared crawl is shown with its own");
         leave(&mut shell);
         assert_eq!(shell.session.config().max_urls, 77);
-        assert!(load(&Pick::from_file(a.clone()), &Pick::from_file(a)).is_err(), "a crawl isn't compared with itself");
+        assert!(load(&Pick::from_file(a.clone()), &Pick::from_file(a), CompareOptions::default()).is_err(), "a crawl isn't compared with itself");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -4378,3 +4378,53 @@ Antigravity CLI isn't signed in. Type this in a terminal, then try again	Antigra
 The tool didn't answer in time	Araç zamanında yanıt vermedi
 The tool ended without an answer	Araç yanıt vermeden kapandı
 The tool wanted to do more than answer, so it was stopped	Araç yanıt vermekten fazlasını yapmak istediği için durduruldu
+Change Detection	Değişiklik Algılama
+URL Mapping	URL Eşleme
+Compare Settings	Karşılaştırma Ayarları
+Compare settings	Karşılaştırma ayarları
+What to look for on the internal HTML pages that are in both crawls. The Change Detection tab lists the pages where it changed.	İki taramada da bulunan dahili HTML sayfalarında neyin karşılaştırılacağı. Değişen sayfalar Değişiklik Algılama sekmesinde listelenir.
+Compares a site with one whose URLs are different, such as a live site with its test copy.	Bir siteyi, URL'leri farklı olan başka bir siteyle karşılaştırır; örneğin canlı siteyi deneme kopyasıyla.
+Similarity Change %	Benzerlik Değişimi %
+A page counts as changed when at least this much of its text is different.	Metninin en az bu kadarı farklı olan sayfa değişmiş sayılır.
+Ignore Non-Indexable URLs	Dizinlenemeyen URL'leri Yok Say
+Only pages that are indexable in both crawls are looked at.	Yalnızca iki taramada da dizinlenebilen sayfalara bakılır.
+Lowercase URLs	URL'leri küçük harfe çevir
+Each URL of the previous crawl is rewritten with these rules, top to bottom, and then looked for in the current one.	Önceki taramanın her URL'si yukarıdan aşağıya bu kurallarla yeniden yazılır, sonra mevcut taramada aranır.
+The previous crawl's URLs were mapped	Önceki taramanın URL'leri eşlendi
+Pick two crawls and press Compare.	İki tarama seçip Karşılaştır'a basın.
+Choose what to look for in the Compare settings, the gear at the top.	Neye bakılacağını üstteki dişliden, Karşılaştırma ayarlarından seçin.
+Turn on {0} in the Compare settings, the gear at the top, to fill this filter.	Bu filtrenin dolması için üstteki dişliden, Karşılaştırma ayarlarından {0} seçeneğini açın.
+The current crawl didn't store {0}, so it can't be compared.	Mevcut tarama {0} bilgisini saklamamış, bu yüzden karşılaştırılamıyor.
+The previous crawl didn't store {0}, so it can't be compared.	Önceki tarama {0} bilgisini saklamamış, bu yüzden karşılaştırılamıyor.
+Similarity Match %	Benzerlik %
+Internal Outlinks	Dahili Giden Bağlantılar
+Unique Internal Outlinks	Benzersiz Dahili Giden Bağlantılar
+Structured Data Unique Types	Yapılandırılmış Veri Benzersiz Türler
+Current Page Title	Mevcut Sayfa Başlığı
+Previous Page Title	Önceki Sayfa Başlığı
+Current Meta Description	Mevcut Meta Açıklama
+Previous Meta Description	Önceki Meta Açıklama
+Current H1	Mevcut H1
+Previous H1	Önceki H1
+Current Indexability	Mevcut Dizinlenebilirlik
+Previous Indexability	Önceki Dizinlenebilirlik
+Current Indexability Status	Mevcut Dizinlenebilirlik Durumu
+Previous Indexability Status	Önceki Dizinlenebilirlik Durumu
+Current Word Count	Mevcut Kelime Sayısı
+Previous Word Count	Önceki Kelime Sayısı
+Current Crawl Depth	Mevcut Tarama Derinliği
+Previous Crawl Depth	Önceki Tarama Derinliği
+Current Inlinks	Mevcut Gelen Bağlantılar
+Previous Inlinks	Önceki Gelen Bağlantılar
+Current Unique Inlinks	Mevcut Benzersiz Gelen Bağlantılar
+Previous Unique Inlinks	Önceki Benzersiz Gelen Bağlantılar
+Current Outlinks	Mevcut Giden Bağlantılar
+Previous Outlinks	Önceki Giden Bağlantılar
+Current Unique Outlinks	Mevcut Benzersiz Giden Bağlantılar
+Previous Unique Outlinks	Önceki Benzersiz Giden Bağlantılar
+Current External Outlinks	Mevcut Harici Giden Bağlantılar
+Previous External Outlinks	Önceki Harici Giden Bağlantılar
+Current Unique External Outlinks	Mevcut Benzersiz Harici Giden Bağlantılar
+Previous Unique External Outlinks	Önceki Benzersiz Harici Giden Bağlantılar
+Current Unique Types	Mevcut Benzersiz Türler
+Previous Unique Types	Önceki Benzersiz Türler

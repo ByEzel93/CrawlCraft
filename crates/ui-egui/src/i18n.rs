@@ -212,6 +212,7 @@ pub fn cell(col: crawlcraft_core::Column, value: String) -> String {
     use crawlcraft_core::Column as C;
     use crawlcraft_core::url_inspection::Detail;
     match col {
+        C::Compared(_, c) => cell(*c, value),
         C::IndexabilityStatus => value.split(',').map(tr).collect::<Vec<_>>().join(", "),
         C::Indexability | C::Status | C::Readability | C::RedirectType if !value.is_empty() => tr(&value),
         C::PageSpeedStatus => message(&value),

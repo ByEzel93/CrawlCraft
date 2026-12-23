@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crawlcraft_core::changes::{Check, CompareOptions, Seen, percent, similarity};
+use crawlcraft_core::changes::{Changes, Check, CompareOptions, Crawled, ShownChanges, When, change, percent};
 use crawlcraft_core::rules::UrlRules;
 use crawlcraft_core::tabs::matches;
 use crawlcraft_core::{Analysis, CrawlConfig, FilterId, Indexability, PageRecord, TabId, urls};
@@ -45,8 +45,8 @@ impl Side {
         filter.label_in(tab, &self.config.thresholds, &self.analysis)
     }
 
-    fn seen<'a>(&'a self, page: &'a PageRecord) -> Seen<'a> {
-        Seen { page, analysis: &self.analysis, config: &self.config }
+    fn crawled(&self) -> Crawled {
+        Crawled { records: Arc::clone(&self.records), analysis: Arc::clone(&self.analysis), config: self.config.clone() }
     }
 }
 
@@ -136,12 +136,15 @@ impl Line {
     }
 }
 
-/// A page that changed in something, by its places in the two crawls.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Changed {
-    pub check: Check,
-    pub current: usize,
-    pub previous: usize,
+/// A line's numbers, as the overview shows them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Numbers {
+    pub now: usize,
+    pub before: usize,
+    pub change: i64,
+    pub percent: f64,
+    /// None for the pages that changed, which are in both crawls.
+    pub moves: Option<[usize; 4]>,
 }
 
 pub struct Comparison {
@@ -155,9 +158,8 @@ pub struct Comparison {
     pub merged: usize,
     skipped: HashSet<usize>,
     pub lines: Vec<Line>,
-    /// The pages looked at for changes, and those that changed.
-    pub looked_at: usize,
-    pub changed: Vec<Changed>,
+    /// The pages looked at for changes, and what was found.
+    pub changes: Arc<Changes>,
 }
 
 impl Comparison {
@@ -187,10 +189,10 @@ impl Comparison {
             }
             now.push(place);
         }
-        let mut c =
-            Comparison { current, previous, options, before, now, merged: skipped.len(), skipped, lines: Vec::new(), looked_at: 0, changed: Vec::new() };
+        let merged = skipped.len();
+        let mut c = Comparison { current, previous, options, before, now, merged, skipped, lines: Vec::new(), changes: Arc::default() };
+        c.changes = Arc::new(c.look_for_changes());
         c.lines = c.count();
-        (c.looked_at, c.changed) = c.look_for_changes();
         Ok(c)
     }
 
@@ -225,11 +227,17 @@ impl Comparison {
             }
             out.extend(before.into_iter().map(|(label, f)| (tab, label, None, Some(f))));
         }
+        let changes = TabId::ChangeDetection;
+        out.extend(changes.filters().into_iter().map(|f| (changes, self.current.label(changes, f), Some(f), Some(f))));
         out
     }
 
     /// Calls `found` with every URL `filter` shows or showed: its places, and how it moved if it did.
     fn each(&self, tab: TabId, filter: (Option<FilterId>, Option<FilterId>), mut found: impl FnMut(Option<usize>, Option<usize>, Option<Move>)) {
+        if tab == TabId::ChangeDetection {
+            // The pages that changed are in both crawls: none of them moved.
+            return;
+        }
         for (i, (r, &old)) in self.current.records.iter().zip(&self.before).enumerate() {
             let is = self.current.shows(tab, filter.0, r);
             let was = old.and_then(|o| self.previous.records.get(o)).is_some_and(|r| self.previous.shows(tab, filter.1, r));
@@ -250,8 +258,9 @@ impl Comparison {
     }
 
     fn count(&self) -> Vec<Line> {
-        let line = |(tab, label, current, previous)| {
-            let (mut now, mut before, mut moves) = (0, 0, [0; 4]);
+        let line = |(tab, label, current, previous): (TabId, String, Option<FilterId>, Option<FilterId>)| {
+            let changed = if tab == TabId::ChangeDetection { current.map_or(0, |f| self.changes.count(f)) } else { 0 };
+            let (mut now, mut before, mut moves) = (changed, changed, [0; 4]);
             self.each(tab, (current, previous), |is, was, how| {
                 now += usize::from(is.is_some());
                 before += usize::from(was.is_some());
@@ -287,37 +296,62 @@ impl Comparison {
         out
     }
 
-    /// Whether both crawls can tell what the filter shows: some need Crawl Analysis to have run.
-    pub fn known(&self, line: &Line) -> bool {
+    /// A line's numbers, when both crawls can tell what the filter shows.
+    pub fn numbers(&self, line: &Line) -> Option<Numbers> {
+        let &Line { now, before, moves, .. } = line;
+        if !self.known(line) {
+            None
+        } else if line.tab == TabId::ChangeDetection {
+            // The change is how many pages changed, out of all that were looked at.
+            let changed = if line.current == Some(FilterId::All) { 0 } else { now };
+            let all = self.changes.pairs.len();
+            let percent = if all == 0 { 0.0 } else { changed as f64 * 100.0 / all as f64 };
+            Some(Numbers { now, before, change: changed as i64, percent, moves: None })
+        } else {
+            Some(Numbers { now, before, change: difference(now, before), percent: percent(now, before), moves: Some(moves) })
+        }
+    }
+
+    /// Whether both crawls can tell what the filter shows: some need Crawl Analysis to have run, and a change has to have
+    /// been looked for.
+    fn known(&self, line: &Line) -> bool {
+        match (line.tab, line.current) {
+            (TabId::ChangeDetection, Some(FilterId::Changed(c))) => return self.options.checks.contains(&c) && self.not_kept(c).is_none(),
+            (TabId::ChangeDetection, _) => return !self.options.checks.is_empty(),
+            _ => {}
+        }
         let waits = |side: &Side, f: Option<FilterId>| f.is_some_and(|f| side.analysis.waits_for(line.tab, f).is_some());
         !waits(&self.current, line.current) && !waits(&self.previous, line.previous)
     }
 
     /// The internal HTML pages both crawls have, and what changed on them.
-    fn look_for_changes(&self) -> (usize, Vec<Changed>) {
+    fn look_for_changes(&self) -> Changes {
         if self.options.checks.is_empty() {
-            return (0, Vec::new());
+            return Changes::default();
         }
         let html = |side: &Side, r: &PageRecord| side.shows(TabId::Internal, Some(FilterId::Html), r);
-        let (mut looked_at, mut changed) = (0, Vec::new());
-        for (i, (new, old)) in self.current.records.iter().zip(&self.before).enumerate() {
-            let Some((o, old)) = old.and_then(|o| Some((o, self.previous.records.get(o)?))) else { continue };
+        let both = self.current.records.iter().zip(&self.before).enumerate().filter_map(|(i, (new, old))| {
+            let (o, old) = old.and_then(|o| Some((o, self.previous.records.get(o)?)))?;
             let indexable = [new, old].iter().all(|r| r.indexability == Indexability::Indexable);
-            if !html(&self.current, new) || !html(&self.previous, old) || (self.options.ignore_non_indexable && !indexable) {
-                continue;
-            }
-            looked_at += 1;
-            let (a, b) = (self.current.seen(new), self.previous.seen(old));
-            let found = self.options.checks.iter().filter(|c| c.changed(a, b, self.options.content_change));
-            changed.extend(found.map(|&check| Changed { check, current: i, previous: o }));
-        }
-        changed.sort_by_key(|c| c.check);
-        (looked_at, changed)
+            let looked_at = html(&self.current, new) && html(&self.previous, old) && (indexable || !self.options.ignore_non_indexable);
+            looked_at.then_some([i, o])
+        });
+        Changes::look([self.current.crawled(), self.previous.crawled()], both, &self.options)
+    }
+
+    /// What was found, for the tables of one of the two crawls. Nothing when nothing was looked for.
+    pub fn shown_changes(&self, when: When) -> Option<ShownChanges> {
+        (!self.options.checks.is_empty()).then(|| ShownChanges { changes: Arc::clone(&self.changes), when })
+    }
+
+    /// The crawl that has nothing kept for a check, so that it finds no change.
+    pub fn not_kept(&self, check: Check) -> Option<When> {
+        [(&self.current, When::Current), (&self.previous, When::Previous)].into_iter().find(|(side, _)| !check.known_with(&side.config)).map(|(_, when)| when)
     }
 
     /// The chosen checks one of the crawls has nothing kept for, so that they find no change.
     pub fn unknown(&self) -> Vec<Check> {
-        self.options.checks.iter().copied().filter(|c| ![&self.current, &self.previous].iter().all(|s| c.known_with(&s.config))).collect()
+        self.options.checks.iter().copied().filter(|c| self.not_kept(*c).is_some()).collect()
     }
 
     /// Writes the comparison's tables to `folder`: every filter's numbers, the URLs that moved, and
@@ -344,14 +378,11 @@ impl Comparison {
             .iter()
             .map(|l| {
                 let mut row = vec![l.tab.title().to_string(), l.label.clone()];
-                if !self.known(l) {
-                    row.resize(t.headers.len(), String::new());
-                    return row;
+                if let Some(n) = self.numbers(l) {
+                    row.extend([n.now.to_string(), n.before.to_string(), n.change.to_string(), format!("{:.2}", n.percent)]);
+                    row.extend(n.moves.iter().flatten().map(ToString::to_string));
                 }
-                row.extend([l.now.to_string(), l.before.to_string()]);
-                row.push(difference(l.now, l.before).to_string());
-                row.push(format!("{:.2}", percent(l.now, l.before)));
-                row.extend(l.moves.iter().map(ToString::to_string));
+                row.resize(t.headers.len(), String::new());
                 row
             })
             .collect();
@@ -370,19 +401,17 @@ impl Comparison {
     /// What changed on which page.
     pub fn changes(&self) -> Table {
         let mut t = Table::new(&["Change Detection", "Address", "Previous Address", "Current", "Previous", "Change", "Change %"]);
-        for c in &self.changed {
-            let (Some(new), Some(old)) = (self.current.records.get(c.current), self.previous.records.get(c.previous)) else { continue };
-            let (a, b) = (self.current.seen(new), self.previous.seen(old));
-            let (change, share) = match (c.check, c.check.number(a), c.check.number(b)) {
-                (Check::Content, ..) => (String::new(), similarity(new, old).map(|s| format!("{:.2}", 100.0 - s)).unwrap_or_default()),
-                (_, Some(a), Some(b)) => {
-                    let (a, b) = (a as usize, b as usize);
-                    (difference(a, b).to_string(), format!("{:.2}", percent(a, b)))
-                }
-                _ => Default::default(),
-            };
-            let cells = [c.check.label().into(), new.address.clone(), old.address.clone(), c.check.value(a), c.check.value(b), change, share];
-            t.rows.push(cells.to_vec());
+        for &check in &self.options.checks {
+            for pair in self.changes.pairs.iter().filter(|p| p.changed.contains(&check)) {
+                let Some(two) = self.changes.both(pair) else { continue };
+                let (changed, share) = change(check, two);
+                let mut row = vec![check.label().to_string()];
+                row.extend(two.map(|s| s.page.address.clone()));
+                row.extend(two.map(|s| check.value(s)));
+                row.push(changed.map(|n| n.to_string()).unwrap_or_default());
+                row.push(share.map(|n| format!("{n:.2}")).unwrap_or_default());
+                t.rows.push(row);
+            }
         }
         t
     }

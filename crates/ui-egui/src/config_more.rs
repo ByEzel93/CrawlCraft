@@ -9,7 +9,7 @@ use crate::pages_dialog::{field, number, number_with, switch};
 use crate::row_list::{self, RowList, pattern_problem};
 use crate::theme::Theme;
 use crawlcraft_core::CrawlConfig;
-use crawlcraft_core::config::{AGENT_PRESETS, Normalise, default_agent};
+use crawlcraft_core::config::{AGENT_PRESETS, Normalise, UrlRewrite, default_agent};
 use crawlcraft_core::rules::UrlRules;
 use egui::Ui;
 
@@ -30,7 +30,7 @@ pub fn content(shell: &mut Shell, ui: &mut Ui, page: Page) {
     let st = &mut shell.config_ui;
     match page {
         Page::RobotsSettings => crate::robots_window::settings(ui, c),
-        Page::UrlRewriting => rewriting(ui, c, &mut st.test_rewrite),
+        Page::UrlRewriting => rewriting(ui, &mut c.rewrite, false, &mut st.test_rewrite),
         Page::Cdns => cdns(ui, c, &mut st.test_cdn),
         Page::Include => matcher(ui, c, &mut st.test_include, true),
         Page::ExcludeUrls => matcher(ui, c, &mut st.test_exclude, false),
@@ -72,10 +72,12 @@ fn normalise(ui: &mut Ui, id: &str, label: &str, help: &str, v: &mut Normalise) 
     });
 }
 
-fn rewriting(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
-    let r = &mut c.rewrite;
+/// The rules of URL Rewriting. Compare's URL Mapping has them too: they change the previous crawl's URLs there, so what
+/// they do to a crawl is left out.
+pub fn rewriting(ui: &mut Ui, r: &mut UrlRewrite, mapping: bool, test: &mut String) {
+    let help = |text: &'static str| if mapping { "" } else { text };
     section(ui, "Normalisation", None, |ui| {
-        normalise(ui, "cfg_www", "www.", "Choose the form the site redirects to. It is only added to a domain without a subdomain.", &mut r.www);
+        normalise(ui, "cfg_www", "www.", help("Choose the form the site redirects to. It is only added to a domain without a subdomain."), &mut r.www);
         normalise(
             ui,
             "cfg_slash",
@@ -86,7 +88,7 @@ fn rewriting(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
         field(
             ui,
             &tr("Percent Encoding Mode"),
-            &tr("Write %-escapes one way (%2F or %2f) and decode needless ones (%41 to A), so one URL isn't crawled twice."),
+            &tr(help("Write %-escapes one way (%2F or %2f) and decode needless ones (%41 to A), so one URL isn't crawled twice.")),
             |ui| {
                 use crawlcraft_core::config::PercentEncoding;
                 let shown = egui::ComboBox::from_id_salt("cfg_pct").selected_text(tr(r.percent_encoding.label())).width(Theme::FIELD).show_ui(ui, |ui| {
@@ -100,19 +102,29 @@ fn rewriting(ui: &mut Ui, c: &mut CrawlConfig, test: &mut String) {
                 shown.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &name));
             },
         );
-        switch(ui, &mut r.https, &tr("Convert HTTP to HTTPS"), &tr("Both forms of a page are crawled as one URL."));
-        switch(ui, &mut r.lowercase, &tr("Lowercase discovered URLs"), &tr("URLs that differ only in their capital letters are crawled as one."));
+        switch(ui, &mut r.https, &tr("Convert HTTP to HTTPS"), &tr(help("Both forms of a page are crawled as one URL.")));
+        switch(
+            ui,
+            &mut r.lowercase,
+            &tr(if mapping { "Lowercase URLs" } else { "Lowercase discovered URLs" }),
+            &tr(help("URLs that differ only in their capital letters are crawled as one.")),
+        );
     });
     section_about(ui, "Remove Parameters", "One parameter name a line", |ui| {
         lines(ui, &mut r.remove_params, 5, f32::INFINITY, "utm_source");
     });
-    section_about(ui, "Regex Replace", "Each discovered URL is rewritten with these rules, top to bottom.", |ui| {
+    let about = if mapping {
+        "Each URL of the previous crawl is rewritten with these rules, top to bottom, and then looked for in the current one."
+    } else {
+        "Each discovered URL is rewritten with these rules, top to bottom."
+    };
+    section_about(ui, "Regex Replace", about, |ui| {
         let rows = RowList { columns: &[("Regex", 1.0), ("Replace", 1.0)], empty: "No rewrite rules configured", ordered: true, copied: false };
         pairs(ui, &rows, &mut r.replace, ["Enter Regular Expression", "Enter Replacement Text"], |ui, _| {
             _ = ui.checkbox(&mut r.case_insensitive, tr("Case Insensitive"))
         });
     });
-    section(ui, "Test", None, |ui| rewrite_test(ui, c, test));
+    section(ui, "Test", None, |ui| rewrite_test(ui, r, test));
 }
 
 /// A list of pairs of texts, in the two columns of `rows`; `more` draws buttons after Add.
@@ -131,12 +143,12 @@ pub fn header_rows(ui: &mut Ui, list: &mut Vec<(String, String)>) {
     pairs(ui, &rows, list, ["Header Name", "Header Value"], |_, _| {});
 }
 
-fn rewrite_test(ui: &mut Ui, c: &CrawlConfig, test: &mut String) {
+fn rewrite_test(ui: &mut Ui, r: &UrlRewrite, test: &mut String) {
     field(ui, &tr("URL before rewriting"), "", |ui| {
         ui.add(egui::TextEdit::singleline(test).hint_text("https://www.example.com").desired_width(f32::INFINITY));
     });
     {
-        let after = match (url::Url::parse(test.trim()), UrlRules::compile(&CrawlConfig { rewrite: c.rewrite.clone(), ..CrawlConfig::default() })) {
+        let after = match (url::Url::parse(test.trim()), UrlRules::compile(&CrawlConfig { rewrite: r.clone(), ..CrawlConfig::default() })) {
             _ if test.trim().is_empty() => String::new(),
             (Err(_), _) => tr("Input URL invalid"),
             (Ok(_), Err(e)) => e,

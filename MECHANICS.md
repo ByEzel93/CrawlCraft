@@ -2289,9 +2289,19 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   it, the other three as the previous one has it, with "Showing" under the table (jar).
 - Nothing of the two crawls can be changed there, their settings included (jar). Exports write what is shown, so those
   of the menus are of the crawl shown; the original asks for which (ours).
+- Change Detection is the last tab, there only in this mode. All lists the pages looked at, and each other filter those that
+  changed in one thing (jar), as the current crawl or the previous one has them. The columns are the thing itself in both
+  crawls; Change and Change % when it is a number, Similarity Match % and Change % for the content; the indexability in
+  both for what is on the page itself; and the crawl's time. All has every one of them but the structured data (jar).
+- In the overview, Change of such a filter is how many pages changed and Change % their share of those looked at; nothing
+  moves (jar). A filter that wasn't chosen, or that one of the crawls stored nothing for, has no numbers, and the table says
+  why it is empty (the original shows 0; the texts are there too).
+- The gear opens the Compare settings: Change Detection, and URL Mapping with the rules of URL Rewriting (jar). They are kept
+  with the app's settings, and OK compares the two crawls shown again (ours). When URLs were mapped the line under the table
+  says so (jar).
 - Leaving the mode, or opening or starting a crawl, brings the window's own settings back. An agent of the MCP server
   meanwhile has the window's own, empty session, not the two crawls (ours).
-- Not in ours yet (#527): change detection and URL mapping in the window, the lower tabs for either crawl, the site
+- Not in ours yet (#527): the lower tabs for either crawl, the site
   structure of both, a content area of its own for the content check, and the comparison as a crawl of the library.
 
 ## MCP server in the window

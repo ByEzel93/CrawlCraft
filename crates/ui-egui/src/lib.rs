@@ -16,6 +16,7 @@ pub mod cluster_window;
 pub mod code_view;
 pub mod column_chooser;
 pub mod compare;
+pub mod compare_window;
 pub mod config_more;
 pub mod config_pages;
 pub mod config_window;
@@ -347,6 +348,8 @@ pub struct Shell {
     pub mode: CrawlMode,
     /// Compare mode, which takes the place of the other two while it is on.
     pub compare: compare::Compare,
+    /// The Compare settings, when open.
+    pub compare_window: Option<compare_window::CompareWindow>,
     /// The last list uploaded in list mode, crawled again by Start.
     pub list_source: Option<list_mode::ListSource>,
     pub list_dialog: Option<list_mode::ListDialog>,
@@ -454,6 +457,7 @@ impl Default for Shell {
             library: crawls::Library::default(),
             mode: CrawlMode::Spider,
             compare: Default::default(),
+            compare_window: None,
             list_source: None,
             list_dialog: None,
             hosts_dialog_closed: false,
@@ -711,11 +715,16 @@ impl Shell {
         rows
     }
 
+    /// The main tabs there are: a crawl's, and in Compare mode what changed.
+    pub(crate) fn tabs(&self) -> impl Iterator<Item = TabId> + use<> {
+        TabId::ALL.into_iter().chain(self.compare.on.then_some(TabId::ChangeDetection))
+    }
+
     /// The main tabs to show: the ticked ones, in focus mode only those the configuration fills. The
     /// open tab is always among them, however it was opened.
     pub(crate) fn main_tabs(&self) -> Vec<TabId> {
         let c = self.session.config();
-        TabId::ALL.into_iter().filter(|t| *t == self.tab || !self.hidden_tabs.contains(t) && (!self.app.focus_mode || t.in_use(&c))).collect()
+        self.tabs().filter(|t| *t == self.tab || !self.hidden_tabs.contains(t) && (!self.app.focus_mode || t.in_use(&c))).collect()
     }
 
     /// The lower tabs to show.
@@ -871,6 +880,7 @@ impl Shell {
         config_window::show(self, ui.ctx());
         settings_window::show(self, ui.ctx());
         sitemap_window::show(self, ui.ctx());
+        compare_window::show(self, ui.ctx());
         multi_window::show(self, ui.ctx());
         scheduling::show(self, ui.ctx());
         cluster_window::show(self, ui.ctx());

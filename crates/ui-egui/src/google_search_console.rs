@@ -56,7 +56,7 @@ impl State {
 pub fn page(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
     parts(ui, "search_console_parts", &["Account", "Search Analytics", "URL Inspection"].map(tr), &mut st.part);
     if st.part == 0 {
-        let about = "Sign in with a Google account that can see the site in Search Console. CrawlCraft only reads; the sign-in is kept until it quits.";
+        let about = "Sign in with a Google account that can see the site in Search Console. CrawlCraft only reads.";
         return section_about(ui, "", about, |ui| account(ui, c, st));
     }
     let c = &mut c.search_console;

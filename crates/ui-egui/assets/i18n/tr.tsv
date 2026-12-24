@@ -1136,7 +1136,7 @@ The user-agent sent with each request, and the one robots.txt is read for.	Her i
 Extra headers sent with each request.	Her istekle gönderilen ek başlıklar.
 Your own searches and extractions, run on every internal HTML page.	Her dahili HTML sayfasında çalışan kendi aramalarınız ve çıkarmalarınız.
 Sign in to sites that need it.	Giriş gerektiren sitelerde oturum açın.
-Save the configuration to a file, load one, or make it the default for new crawls. Passwords are never saved.	Yapılandırmayı bir dosyaya kaydedin, bir dosyadan yükleyin ya da yeni taramalar için varsayılan yapın. Parolalar hiçbir zaman kaydedilmez.
+Save the configuration to a file, load one, or make it the default for new crawls. Passwords and keys aren't part of it.	Yapılandırmayı bir dosyaya kaydedin, bir dosyadan yükleyin ya da yeni taramalar için varsayılan yapın. Parolalar ve anahtarlar buna dahil değildir.
 Fix the errors in the configuration before saving it.	Kaydetmeden önce yapılandırmadaki hataları düzeltin.
 Collapse	Daralt
 Expand	Genişlet
@@ -1250,7 +1250,6 @@ Use proxy credentials	Proxy kimlik bilgilerini kullan
 User name	Kullanıcı adı
 Password	Parola
 Port	Port
-The password is kept until CrawlCraft quits; it is never saved.	Parola CrawlCraft kapanana kadar tutulur; hiçbir zaman kaydedilmez.
 Use IPv4 only	Yalnızca IPv4 kullan
 File name	Dosya adı
 Add token	Etiket ekle
@@ -1713,7 +1712,16 @@ Forced Reflow	Zorunlu Yeniden Düzenleme
 Duplicated JavaScript	Yinelenen JavaScript
 Google tests each internal HTML page as it's crawled, so their addresses are sent to Google. A test takes up to a minute.	Google her dahili HTML sayfasını tarandıkça test eder, bu yüzden adresleri Google'a gönderilir. Bir test bir dakikayı bulabilir.
 API Key	API Anahtarı
-Kept until CrawlCraft quits; it is never saved.	CrawlCraft kapanana kadar tutulur, hiçbir zaman kaydedilmez.
+Kept until CrawlCraft quits, unless sign-ins are remembered (Settings › Storage Mode).	Oturumlar hatırlanmıyorsa (Ayarlar › Depolama Modu) CrawlCraft kapanana kadar tutulur.
+Scheduled crawls and the command line can also read it from {0}.	Zamanlanmış taramalar ve komut satırı {0} değişkeninden de okuyabilir.
+Sign-Ins and Keys	Oturumlar ve Anahtarlar
+Remember sign-ins and keys	Oturumları ve anahtarları hatırla
+They stay when CrawlCraft quits, and scheduled crawls use them too. They are encrypted, and this computer's password store has the key. The ChatGPT sign-in isn't remembered. Turning this off deletes them.	CrawlCraft kapanınca silinmez, zamanlanmış taramalar da bunları kullanır. Şifrelenerek saklanır; anahtarı bu bilgisayarın parola kasasındadır. ChatGPT oturumu hatırlanmaz. Bunu kapatırsanız hepsi silinir.
+The sign-ins aren't remembered:	Oturumlar hatırlanmıyor:
+The remembered sign-ins couldn't be deleted:	Hatırlanan oturumlar silinemedi:
+The file can't be read on this computer. Turn remembering off and on again to start anew.	Dosya bu bilgisayarda okunamıyor. Baştan başlamak için hatırlamayı kapatıp yeniden açın.
+The system's password store can't be used	Sistemin parola kasası kullanılamıyor
+The sign-ins couldn't be encrypted	Oturumlar şifrelenemedi
 Or set it in the environment variable {0}.	Ya da {0} ortam değişkenine yazın.
 Device	Cihaz
 Mobile tests with a slower phone and network, as Google ranks pages.	Mobil, daha yavaş bir telefon ve ağla test eder; Google sayfaları buna göre sıralar.
@@ -3436,7 +3444,7 @@ Date Range	Tarih Aralığı
 Dimensions	Boyutlar
 Filters	Filtreler
 General	Genel
-Sign in with a Google account that can read the site's Google Analytics {} property. CrawlCraft only reads; the sign-in is kept until it quits.	Sitenin Google Analytics {} mülkünü okuyabilen bir Google hesabıyla oturum açın. CrawlCraft yalnızca okur; oturum, program kapanana kadar tutulur.
+Sign in with a Google account that can read the site's Google Analytics {} property. CrawlCraft only reads.	Sitenin Google Analytics {} mülkünü okuyabilen bir Google hesabıyla oturum açın. CrawlCraft yalnızca okur.
 API Usage	API Kullanımı
 Client ID	İstemci Kimliği
 Client Secret	İstemci Sırrı
@@ -3600,7 +3608,7 @@ These pages showed in Google's results, but no crawled page links to them. They 
 Link to the pages that should rank from related ones. Use noindex for those that shouldn't show in search, or remove them.	Sıralanması gereken sayfalara ilgili sayfalardan bağlantı verin. Aramada görünmemesi gerekenlerde noindex kullanın ya da kaldırın.
 Add the clicks, impressions and position each page had in Google's results. Results show in the Search Console tab.	Her sayfanın Google sonuçlarında aldığı tıklama, gösterim ve konumu ekler. Sonuçlar Search Console sekmesinde görünür.
 Search Analytics	Arama Analizi
-Sign in with a Google account that can see the site in Search Console. CrawlCraft only reads; the sign-in is kept until it quits.	Siteyi Search Console'da görebilen bir Google hesabıyla oturum açın. CrawlCraft yalnızca okur; oturum, uygulama kapanana kadar açık kalır.
+Sign in with a Google account that can see the site in Search Console. CrawlCraft only reads.	Siteyi Search Console'da görebilen bir Google hesabıyla oturum açın. CrawlCraft yalnızca okur.
 Select a Property	Bir Mülk Seçin
 Search Console Property	Search Console Mülkü
 Crawl New URLs Discovered in Search Console	Search Console'da Bulunan Yeni URL'leri Tara
@@ -4130,7 +4138,7 @@ Exported to {0}	{0} konumuna dışa aktarıldı
 Headless Mode	Arka Plan Modu
 How the crawl starts: with or without a window, what it crawls and with which configuration.	Taramanın nasıl başladığı: pencereli ya da penceresiz, neyi ve hangi yapılandırmayla taradığı.
 Interval	Sıklık
-Keys are never saved, so a scheduled crawl uses an API only when its key is in its environment variable.	Anahtarlar hiç kaydedilmez; zamanlanmış bir tarama bir API'yi ancak anahtarı ortam değişkenindeyse kullanır.
+A scheduled crawl uses the sign-ins and keys that are remembered (Settings › Storage Mode) or in environment variables.	Zamanlanmış bir tarama, hatırlanan (Ayarlar › Depolama Modu) ya da ortam değişkenlerindeki oturumları ve anahtarları kullanır.
 List Source	Liste Kaynağı
 New Task	Yeni Görev
 Next Run	Sonraki Çalışma
@@ -4253,7 +4261,7 @@ Made when it isn't there. A / parts folders in folders.	Yoksa oluşturulur. İç
 Folder for Other Files	Diğer Dosyaların Klasörü
 Name a folder in Google Drive.	Google Drive'da bir klasör adı yazın.
 Google Account	Google Hesabı
-The spreadsheets go to this account's Google Drive. CrawlCraft sees only the files it made there; the sign-in is kept until it quits.	E-tablolar bu hesabın Google Drive'ına gider. CrawlCraft orada yalnızca kendi oluşturduğu dosyaları görür; oturum, program kapanana kadar açık kalır.
+The spreadsheets go to this account's Google Drive. CrawlCraft sees only the files it made there.	E-tablolar bu hesabın Google Drive'ına gider. CrawlCraft orada yalnızca kendi oluşturduğu dosyaları görür.
 Tables go to the folder CrawlCraft in Google Drive. A spreadsheet with the same name is written over.	Tablolar Google Drive'daki CrawlCraft klasörüne gider. Aynı adlı e-tablonun üzerine yazılır.
 Sending {0} to Google Sheets…	{0} Google E-Tablolar'a gönderiliyor…
 Exported to Google Sheets: {0}	Google E-Tablolar'a aktarıldı: {0}
@@ -4328,7 +4336,6 @@ No account: send no e-mail	Hesap yok: e-posta gönderme
 Google and Microsoft accounts can't be used directly yet: use their SMTP servers.	Google ve Microsoft hesapları henüz doğrudan kullanılamıyor: onların SMTP sunucularını kullanın.
 Use my own SMTP server	Kendi SMTP sunucumu kullan
 The e-mail address that signs in; e-mails come from it.	Oturum açan e-posta adresi; e-postalar ondan gönderilir.
-Kept until CrawlCraft quits. Set {0} to use it in scheduled crawls and the command line.	CrawlCraft kapanana kadar tutulur. Zamanlanmış taramalarda ve komut satırında kullanmak için {0} değişkenini ayarlayın.
 TLS starts plain and switches to encryption (STARTTLS); SSL is encrypted from the start.	TLS açık başlar ve şifrelemeye geçer (STARTTLS); SSL baştan şifrelidir.
 0 uses the usual port, {0}.	0 olağan bağlantı noktasını, {0} değerini kullanır.
 Send To	Alıcılar

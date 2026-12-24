@@ -99,7 +99,7 @@ impl SettingsPage {
             SettingsPage::Language => &["System"],
             SettingsPage::Network => &["Proxy", "Port", "IPv4", "Password"],
             SettingsPage::ExportFilename => &["Date", "Domain", "Report Name"],
-            SettingsPage::StorageMode => &["Crawl library", "Folder", "Memory only"],
+            SettingsPage::StorageMode => &["Crawl library", "Folder", "Memory only", "Remember sign-ins and keys", "Password"],
             SettingsPage::CrawlRetention => &["Delete crawls automatically after", "Custom number of days"],
             SettingsPage::EmbeddedBrowser => &["Chrome", "JavaScript"],
             SettingsPage::TrustedCertificates => &["Certificate", "HTTPS", "Intranet"],
@@ -424,7 +424,7 @@ fn network(shell: &mut Shell, ui: &mut Ui) {
         }
         field(ui, &tr("Address"), "", |ui| _ = row_list::text(ui, &mut d.proxy_host, "Address", "proxy.example.com"));
         pages_dialog::number(ui, &tr("Port"), &mut d.proxy_port, 1..=65535);
-        switch(ui, &mut d.proxy_credentials, &tr("Use proxy credentials"), &tr("The password is kept until CrawlCraft quits; it is never saved."));
+        switch(ui, &mut d.proxy_credentials, &tr("Use proxy credentials"), &crate::sign_ins::kept());
         if d.proxy_credentials {
             field(ui, &tr("User name"), "", |ui| _ = row_list::text(ui, &mut d.proxy_user, "User name", ""));
             field(ui, &tr("Password"), "", |ui| _ = row_list::secret(ui, &mut d.proxy_password, "Password"));
@@ -498,6 +498,12 @@ fn storage(shell: &mut Shell, ui: &mut Ui) {
         &tr("Crawls already in the library stay in the old folder when you choose another; move the files yourself to keep them listed."),
         |_| {},
     );
+    card(ui, "Sign-Ins and Keys", None, |ui| {
+        let help = tr(
+            "They stay when CrawlCraft quits, and scheduled crawls use them too. They are encrypted, and this computer's password store has the key. The ChatGPT sign-in isn't remembered. Turning this off deletes them.",
+        );
+        switch(ui, &mut d.remember_sign_ins, &tr("Remember sign-ins and keys"), &help);
+    });
 }
 
 fn retention(shell: &mut Shell, ui: &mut Ui) {
@@ -768,7 +774,7 @@ fn email(ui: &mut Ui, s: &mut SettingsState) {
         field(ui, &tr("Username"), &tr("The e-mail address that signs in; e-mails come from it."), |ui| {
             row_list::text(ui, &mut a.username, "Username", "me@example.com");
         });
-        let kept = tr_args("Kept until CrawlCraft quits. Set {0} to use it in scheduled crawls and the command line.", &[PASSWORD_VARIABLE]);
+        let kept = crate::sign_ins::kept_or(PASSWORD_VARIABLE);
         field(ui, &tr("Password"), &kept, |ui| _ = row_list::secret(ui, &mut d.smtp_password, "Password"));
         field(ui, &tr("Host"), "", |ui| _ = row_list::text(ui, &mut a.host, "Host", "smtp.example.com"));
         field(ui, &tr("Encryption"), &tr("TLS starts plain and switches to encryption (STARTTLS); SSL is encrypted from the start."), |ui| {

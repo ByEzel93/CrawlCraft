@@ -572,8 +572,8 @@ and writes one CSV per supported tab, then prints the issues.
     same site again replaces its login.
   - The crawl starts with those cookies, whatever Cookie Storage says; that decides about the ones set later.
     Pages rendered with JavaScript get the storages too, only on that very site.
-- Passwords and logins are kept in memory only and never saved. (The original can export them to an encrypted
-  file; ours can't.)
+- Passwords and logins are kept in memory, unless sign-ins are remembered (see Settings, Storage Mode). (The original
+  can export them to an encrypted file that the command line and scheduled crawls take, and load one at every start: jar.)
 - **Profiles:**
   - The configuration saves and loads as JSON (serde), without passwords. Missing settings take
     their defaults.
@@ -659,8 +659,19 @@ and writes one CSV per supported tab, then prints the issues.
       overview) and profiles are written only inside the write roots, profiles read only inside
       the read roots (craft-mcp's Roots). A reply over `--max-response-bytes` (100000) is
       refused with a hint to ask for less.
-    - The settings are kept in `settings.json` in the settings folder; the proxy password is kept
-      only until the app quits. The language keeps its own file; choosing System deletes it.
+    - Storage Mode also has Remember sign-ins and keys, off by default (ours). Off, all of them last until CrawlCraft
+      quits. On, the sites' passwords and logins, the API keys, the Google sign-ins and the passwords of the e-mail
+      account and the proxy are kept in the file `sign-ins` in the settings folder, encrypted with AES-256-GCM. Only the
+      system's password store has the key: Keychain, Credential Manager or the Secret Service.
+      - A new window fills in what it has none of; what is entered or signed out of later is written within a second or so.
+        Another window's changes stay.
+      - Scheduled and other headless crawls have them too. A system that doesn't give the key within a minute is a warning in
+        the history, and the crawl goes on without. The command line and the MCP server don't read them.
+      - An AI key is kept with the server it was entered for, and given only to settings that name the same one.
+      - Turning it off deletes the file and its key. A file that can't be read is never written over.
+      - The ChatGPT sign-in isn't in it: each use ends the permission before, so two programs would sign each other out.
+    - The settings are kept in `settings.json` in the settings folder; the proxy password isn't
+      in it. The language keeps its own file; choosing System deletes it.
   - Scheduling is the only File item that is disabled. Saved crawls (Crawls…, Close, Rename, Delete, Import, Export) are enabled.
   - Start, Pause, Stop and Clear are no longer in File (the original has them only on the toolbar).
   - Stop doesn't wait for the answers under way: they are cut off, and those URLs count as not crawled.
@@ -1654,7 +1665,7 @@ API (version 5) and from the sample report in the Lighthouse repository.
 - The tab lists the pages that were asked about (the original: every internal HTML page with 2xx).
 - Issues: every audit is an opportunity of medium priority; a large DOM and hidden text are low (jar).
 
-Ours: the API key is sent in a header, never in the address, is kept in memory only and can come
+Ours: the API key is sent in a header, never in the address, is kept as all sign-ins are and can come
 from the environment variable `CRAWLCRAFT_PAGESPEED_KEY`. Not there yet: running Lighthouse on this
 computer.
 
@@ -1704,7 +1715,7 @@ property yet: the tests use a stand-in for Google.
   (conversions, now key events).
 
 Ours: signing in happens in the person's browser, which comes back to a port of this computer
-(OAuth with PKCE), and only reading is asked for. The permission is kept in memory until the app quits;
+(OAuth with PKCE), and only reading is asked for. The permission is kept as all sign-ins are;
 the original stores several accounts.
 
 Signing in needs an app registered with Google. Until CrawlCraft comes with its own, make one: in
@@ -1832,7 +1843,7 @@ another way:
   keeps every conversation, so each is deleted once it answered; the person's own `GEMINI.md` applies.
 - The sign-in stays with the tool, so scheduled crawls and the command line can use it too.
 
-Keys are kept in memory only and sent in headers. They can come from `CRAWLCRAFT_OPENAI_KEY`,
+Keys are kept as all sign-ins are and sent in headers. They can come from `CRAWLCRAFT_OPENAI_KEY`,
 `CRAWLCRAFT_GEMINI_KEY` and `CRAWLCRAFT_ANTHROPIC_KEY`, but then go only to the provider's own server.
 An entered key stays with the server it was entered for: a profile, a crawl or an agent that names another one
 gets neither.
@@ -1916,8 +1927,8 @@ files and the wording).
   goes without it and says so (jar). It gives the number of files and the zip's size (jar).
 - A crawl that was paused is said to be paused, not stopped (jar).
 - The settings are kept in `email.json` in the settings folder, which the command line and scheduled
-  crawls read too. The password is never saved: the window keeps it until it quits, and the command
-  line and scheduled crawls read `CRAWLCRAFT_SMTP_PASSWORD` (ours; the original keeps it, encrypted).
+  crawls read too. The password isn't in it: it is kept as all sign-ins are, and the command line and
+  scheduled crawls also read `CRAWLCRAFT_SMTP_PASSWORD` (ours; the original keeps it, encrypted).
 - `--email-on-complete` fails the run when the e-mail can't be sent; a scheduled run records it as a
   warning in its history.
 
@@ -2348,8 +2359,8 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   success with something left undone, such as an API that stopped, or error) and message.
 - Ours: the task is a JSON file in the app folder's `scheduling` folder, and the system entry runs
   `crawlcraft --task <file>`, so the command line stays short. The exports are a Multi-Export. `crawlcraft-cli
-  task <file>` runs a task at once. API keys are never saved, so a scheduled run can use an API only when its
-  key is in its environment variable. A run that opens a window isn't written in the history.
+  task <file>` runs a task at once. A scheduled run has the remembered sign-ins and keys, and those in
+  environment variables, which come first. A run that opens a window isn't written in the history.
 - The window (File › Scheduling, Command+T or Ctrl+T): a search over the tasks; a table of Task, Interval, Next
   Run (N/A when it won't run again), Valid and Enabled; under it Add, Duplicate, Edit, Enable or Disable, Run Now
   and Delete at the left, Import, Export and History at the right. The context menu adds Copy Command. Run Now

@@ -35,7 +35,7 @@ pub fn key(ui: &mut Ui, key: &mut String, from: &str, page: &str, variable: &str
 /// [`key`] under another name, such as an access token.
 pub fn secret(ui: &mut Ui, name: &str, key: &mut String, from: &str, page: &str, variable: &str) {
     let link = tr_args("Get a key from {0}", &[from]);
-    let help = tr_args("Kept until CrawlCraft quits. Set {0} to use it in scheduled crawls and the command line.", &[variable]);
+    let help = crate::sign_ins::kept_or(variable);
     entry(ui, &tr(name), &help, |ui| {
         let room = crate::widgets::text_width(ui.painter(), &link, &Theme::font(Theme::FONT)) + 2.0 * ui.spacing().item_spacing.x;
         let edit = ui.add(TextEdit::singleline(key).password(true).desired_width(ui.available_width() - room));

@@ -1,5 +1,7 @@
 //! The cookies a response sets, read from its `Set-Cookie` headers.
 
+use serde::{Deserialize, Serialize};
+
 /// One cookie from a `Set-Cookie` header.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cookie {
@@ -79,7 +81,8 @@ pub struct Jar {
 }
 
 /// A cookie as a browser keeps it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Kept {
     pub name: String,
     pub value: String,

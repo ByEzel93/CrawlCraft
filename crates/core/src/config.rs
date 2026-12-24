@@ -332,7 +332,8 @@ pub struct UrlRewrite {
 }
 
 /// One set of credentials for standards based (HTTP) authentication.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Credential {
     /// A URL prefix or a host name.
     pub target: String,
@@ -348,7 +349,8 @@ impl std::fmt::Debug for Credential {
 }
 
 /// What a browser held once the person had logged in to a site through its own form.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SiteLogin {
     /// The site logged in to, as an origin (`https://www.example.com`).
     pub site: String,
@@ -365,8 +367,9 @@ impl std::fmt::Debug for SiteLogin {
     }
 }
 
-/// Configuration > Authentication. Never saved with a profile.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Configuration > Authentication. Never saved with a profile: only encrypted, for a person who wants it remembered.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Authentication {
     /// Answer HTTP authentication, and ask for a password that isn't known.
     pub allow: bool,
@@ -499,6 +502,10 @@ pub enum GoogleService {
     SearchConsole,
     /// Writing exports to spreadsheets.
     Sheets,
+}
+
+impl GoogleService {
+    pub const ALL: [GoogleService; 3] = [GoogleService::Analytics, GoogleService::SearchConsole, GoogleService::Sheets];
 }
 
 /// The connection to a person's Google account. Google asks the person in the browser, for the app

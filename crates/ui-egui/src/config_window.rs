@@ -232,7 +232,7 @@ impl Page {
                 "Answer a site's sign-in request (HTTP Basic or Digest) with the credentials entered here. Passwords are kept only while the app is open."
             }
             P::FormsAuth => "Log in to a site in a browser window, and crawl it as you see it there.",
-            P::Profiles => "Save the configuration to a file, load one, or make it the default for new crawls. Passwords are never saved.",
+            P::Profiles => "Save the configuration to a file, load one, or make it the default for new crawls. Passwords and keys aren't part of it.",
         }
     }
 

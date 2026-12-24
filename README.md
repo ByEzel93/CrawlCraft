@@ -22,7 +22,7 @@ CrawlCraft crawls a website the way a search engine does and shows you what to f
 
 - **Native and fast.** Written in Rust from scratch. There is no runtime to install, and big crawls stay responsive.
 - **Free, without limits.** No licence key and no cap on the number of URLs. The code is MIT or Apache-2.0.
-- **Yours.** It runs on your computer and keeps passwords in memory only. Nothing is sent anywhere except to the sites you crawl and the services you connect.
+- **Yours.** It runs on your computer and forgets passwords when it quits, unless you ask it to remember them, encrypted. Nothing is sent anywhere except to the sites you crawl and the services you connect.
 - **Made to automate.** The menus, the command line, scheduled crawls and AI assistants all run the same commands, so anything you can click you can also script.
 
 ## Features

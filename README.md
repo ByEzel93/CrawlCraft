@@ -30,18 +30,18 @@ CrawlCraft crawls a website the way a search engine does and shows you what to f
 <table>
 <tr>
 <td width="25%" valign="top"><img src="docs/images/icons/crawl.svg" width="44" alt=""><br><b>Crawl anything</b><br>A whole site, a list of URLs or an XML sitemap, at the speed you set and within robots.txt.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/issues.svg" width="44" alt=""><br><b>Find what’s broken</b><br>Broken links, redirects, duplicates, missing tags, hreflang and accessibility problems, ranked by priority.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/issues.svg" width="44" alt=""><br><b>Find what’s broken</b><br>Broken links, redirects, duplicates, missing tags, hreflang and accessibility problems, ranked by priority. Compare two crawls to see what changed.</td>
 <td width="25%" valign="top"><img src="docs/images/icons/inspect.svg" width="44" alt=""><br><b>Inspect every URL</b><br>Its links, images, headers, structured data, search snippet and source.</td>
 <td width="25%" valign="top"><img src="docs/images/icons/render.svg" width="44" alt=""><br><b>Render JavaScript</b><br>Open pages in Chrome and compare the result with the raw HTML.</td>
 </tr>
 <tr>
 <td width="25%" valign="top"><img src="docs/images/icons/extract.svg" width="44" alt=""><br><b>Extract your data</b><br>Custom search and extraction with text, regex, CSS and XPath, picked on a live page if you like.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/ai.svg" width="44" alt=""><br><b>Ask AI about each page</b><br>Run your own prompts on pages, PDFs and images with OpenAI, Gemini, Anthropic or Ollama.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/ai.svg" width="44" alt=""><br><b>Ask AI about each page</b><br>Run your own prompts on pages, PDFs and images with OpenAI, Gemini, Anthropic or Ollama, by API key or with a plan you already pay for.</td>
 <td width="25%" valign="top"><img src="docs/images/icons/connect.svg" width="44" alt=""><br><b>Bring in your data</b><br>Google Analytics 4, Search Console, PageSpeed Insights and link metrics, next to every URL.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/visualise.svg" width="44" alt=""><br><b>See the structure</b><br>Crawl and directory trees, and a map of your content grouped by meaning.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/visualise.svg" width="44" alt=""><br><b>See the structure</b><br>Crawl and directory trees, link diagrams in 3D, word clouds, and a map of your content grouped by meaning.</td>
 </tr>
 <tr>
-<td width="25%" valign="top"><img src="docs/images/icons/export.svg" width="44" alt=""><br><b>Export and report</b><br>CSV and Excel files, ready-made reports, XML sitemaps, Markdown and web archives.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/export.svg" width="44" alt=""><br><b>Export and report</b><br>CSV, Excel and Google Sheets, ready-made reports, XML sitemaps, Markdown and web archives.</td>
 <td width="25%" valign="top"><img src="docs/images/icons/schedule.svg" width="44" alt=""><br><b>Schedule crawls</b><br>Run crawls and exports by themselves, daily, weekly or monthly, with a history of every run.</td>
 <td width="25%" valign="top"><img src="docs/images/icons/automate.svg" width="44" alt=""><br><b>Automate it</b><br>A command-line crawler, and an MCP server so an AI assistant can crawl for you.</td>
 <td width="25%" valign="top"><img src="docs/images/icons/private.svg" width="44" alt=""><br><b>Keep it private</b><br>It runs on your computer. Pages go to an AI or Google service only if you connect one.</td>

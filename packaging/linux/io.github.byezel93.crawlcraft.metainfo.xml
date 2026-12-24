@@ -16,19 +16,19 @@
   <screenshots>
     <screenshot type="default">
       <caption>CrawlCraft after a crawl: the list of URLs on the left, and the issues it found, ranked by priority, on the right</caption>
-      <image type="source">https://raw.githubusercontent.com/ByEzel93/CrawlCraft/v0.1.10/docs/images/issues-light.png</image>
+      <image type="source">https://raw.githubusercontent.com/ByEzel93/CrawlCraft/v0.1.11/docs/images/issues-light.png</image>
     </screenshot>
     <screenshot>
       <caption>The Overview: how many URLs each tab and filter holds, with a chart</caption>
-      <image type="source">https://raw.githubusercontent.com/ByEzel93/CrawlCraft/v0.1.10/docs/images/overview-light.png</image>
+      <image type="source">https://raw.githubusercontent.com/ByEzel93/CrawlCraft/v0.1.11/docs/images/overview-light.png</image>
     </screenshot>
     <screenshot>
       <caption>The Crawl Config dialog on its Spider › Crawl page</caption>
-      <image type="source">https://raw.githubusercontent.com/ByEzel93/CrawlCraft/v0.1.10/docs/images/config-light.png</image>
+      <image type="source">https://raw.githubusercontent.com/ByEzel93/CrawlCraft/v0.1.11/docs/images/config-light.png</image>
     </screenshot>
   </screenshots>
   <releases>
-    <release version="0.1.10" date="2026-12-21"/>
+    <release version="0.1.11" date="2026-12-24"/>
     <release version="0.1.9" date="2026-12-20"/>
     <release version="0.1.8" date="2026-12-19"/>
     <release version="0.1.7" date="2026-12-19"/>

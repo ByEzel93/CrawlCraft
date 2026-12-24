@@ -233,11 +233,7 @@ fn chart(shell: &mut Shell, ui: &mut Ui, body: Rect, tab: TabId, reach: Reach) {
         empty(ui, body);
         return;
     }
-    let clicked = if tab == TabId::ResponseCodes {
-        donut_with(ui, body, &parts, &|i| Theme::RESPONSE_COLOURS.get(i % Theme::RESPONSE_COLOURS.len()).copied().unwrap_or(Color32::TRANSPARENT))
-    } else {
-        donut(ui, body, &parts)
-    };
+    let clicked = donut(ui, body, tab, &parts);
     if let Some(&f) = clicked.and_then(|i| filters.get(i)) {
         shell.overview_selected = Some((tab, f));
         shell.select(tab, f);

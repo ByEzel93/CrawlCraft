@@ -98,6 +98,7 @@ pub mod toolbar;
 pub mod tree_chart;
 pub mod tree_window;
 mod try_url;
+mod type_marks;
 pub mod update_window;
 pub mod updates;
 pub mod url_menu;

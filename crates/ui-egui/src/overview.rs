@@ -475,11 +475,7 @@ pub(crate) fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
     ui.painter().rect_filled(rect, 0.0, Theme::c().chart_data);
     if matches!(tab, TabId::Internal | TabId::External | TabId::ResponseCodes) {
         // These filters split the URLs without overlap, so the graph is a ring of shares.
-        let clicked = if tab == TabId::ResponseCodes {
-            donut_with(ui, rect, &bars, &|i| Theme::RESPONSE_COLOURS.get(i % Theme::RESPONSE_COLOURS.len()).copied().unwrap_or(egui::Color32::TRANSPARENT))
-        } else {
-            donut(ui, rect, &bars)
-        };
+        let clicked = donut(ui, rect, tab, &bars);
         if let Some(i) = clicked {
             pick(i);
         }
@@ -520,13 +516,25 @@ pub(crate) fn chart(shell: &mut Shell, ui: &mut Ui) -> Option<String> {
 /// A ring of shares with a legend box at the left (sizes measured on the original: outer radius
 /// 0.446 of the graph height, ring 47/146 of it; first slice from three o'clock, clockwise; only
 /// non-empty shares are listed). A slice or legend line under the pointer stands out and shows
-/// its count; returns the index (in `parts`) of the one clicked.
-pub(crate) fn donut(ui: &mut Ui, rect: Rect, parts: &[(String, usize)]) -> Option<usize> {
-    donut_with(ui, rect, parts, &|i| Theme::CHART_SERIES.get(i % Theme::CHART_SERIES.len()).copied().unwrap_or(egui::Color32::TRANSPARENT))
+/// its count; returns the index (in `parts`) of the one clicked. The parts are the filters of `tab`, in order.
+pub(crate) fn donut(ui: &mut Ui, rect: Rect, tab: TabId, parts: &[(String, usize)]) -> Option<usize> {
+    let (colours, sign): (&[Color32], Option<Sign>) = match tab {
+        TabId::Internal | TabId::External => (&Theme::TYPE_COLOURS, Some(crate::type_marks::mark)),
+        TabId::ResponseCodes => (&Theme::RESPONSE_COLOURS, None),
+        _ => (&Theme::CHART_SERIES, None),
+    };
+    ring(ui, rect, parts, &|i| colours.get(i % colours.len()).copied().unwrap_or(Color32::TRANSPARENT), sign)
 }
 
 /// [`donut`] with the colour of each part given.
 pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], colour: &dyn Fn(usize) -> Color32) -> Option<usize> {
+    ring(ui, rect, parts, colour, None)
+}
+
+/// Draws a part's sign in the legend, where a dot would be.
+type Sign = fn(&egui::Painter, usize, egui::Pos2);
+
+fn ring(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], colour: &dyn Fn(usize) -> Color32, sign: Option<Sign>) -> Option<usize> {
     let shown: Vec<(usize, &(String, usize))> = parts.iter().enumerate().filter(|(_, p)| p.1 > 0).collect();
     let total: usize = shown.iter().map(|(_, p)| p.1).sum();
     if total == 0 {
@@ -557,7 +565,11 @@ pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], col
             p.rect_filled(line, Theme::radius(), Theme::row_hover(Theme::c().chart_legend));
             hovered = Some(*i);
         }
-        p.circle_filled(pos2(legend.left() + 13.5, y), 6.5, colour(*i));
+        let dot = pos2(legend.left() + 13.5, y);
+        match sign {
+            Some(sign) => sign(&p, *i, dot),
+            None => _ = p.circle_filled(dot, 6.5, colour(*i)),
+        }
         p.text(pos2(legend.left() + 27.0, y), Align2::LEFT_CENTER, label, font.clone(), Theme::c().text);
         let name = format!("{label}: {}", share(*n));
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
@@ -599,11 +611,14 @@ pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], col
         let sweep = std::f32::consts::TAU * *n as f32 / total as f32;
         let steps = ((sweep / 0.02).ceil() as usize).max(2);
         let mut mesh = egui::Mesh::default();
+        let (mut far, mut near) = (Vec::new(), Vec::new());
         for s in 0..=steps {
             let a = start + sweep * s as f32 / steps as f32;
             let (sin, cos) = a.sin_cos();
             mesh.colored_vertex(c + vec2(cos, sin) * outer, colour(*i));
             mesh.colored_vertex(c + vec2(cos, sin) * inner, colour(*i));
+            far.push(c + vec2(cos, sin) * outer);
+            near.push(c + vec2(cos, sin) * inner);
             if s > 0 {
                 let b = (2 * s) as u32;
                 mesh.add_triangle(b - 2, b - 1, b);
@@ -611,6 +626,11 @@ pub(crate) fn donut_with(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], col
             }
         }
         p.add(egui::Shape::mesh(mesh));
+        if let Some(edge) = Theme::slice_edge(colour(*i), Theme::is_dark()) {
+            for arc in [far, near] {
+                p.add(egui::Shape::line(arc, Stroke::new(1.5, edge)));
+            }
+        }
         edges.push(start);
         start += sweep;
     }

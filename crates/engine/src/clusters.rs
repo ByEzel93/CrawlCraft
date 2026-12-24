@@ -1,7 +1,7 @@
 //! The Content Cluster Diagram's data: the points, worked out beside the window, and the links
 //! between the pages drawn.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
@@ -22,8 +22,8 @@ impl Session {
         })
     }
 
-    /// The pages that link to `url` (`Inlinks`) or that it links to (any other table), once each.
-    pub fn linked_pages(&self, url: &str, table: LinkTable) -> HashSet<String> {
-        self.with_data(|d| crate::links::linked(d, table, url))
+    /// The pages that link to each of `urls` (`Inlinks`) or that it links to (any other table), once each.
+    pub fn linked_pages(&self, urls: &[String], table: LinkTable) -> HashMap<String, HashSet<String>> {
+        self.with_data(|d| crate::links::linked(d, table, urls))
     }
 }

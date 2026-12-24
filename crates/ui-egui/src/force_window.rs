@@ -1,7 +1,7 @@
 //! Visualisations › the force-directed diagrams, flat and in 3D: the crawl's pages as nodes that push
 //! each other away and are held together by the crawl's links or by the folders.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use crawlcraft_engine::graphs::Layout;
@@ -14,7 +14,7 @@ use crate::custom_window::combo;
 use crate::force_chart::{self, Camera, Eye, ForceChart, ForceLook};
 use crate::forces::Forces;
 use crate::i18n::{tr, tr_args};
-use crate::page_graph::{self, Asked, Measure, PageGraph};
+use crate::page_graph::{self, Asked, Key, Measure, PageGraph};
 use crate::pages_dialog::spin;
 use crate::picture::{Bounds, View, paint};
 use crate::segments_pane::bar;
@@ -159,9 +159,15 @@ impl ForceWindow {
 
     /// Goes to the next node found, or the one before.
     fn step(&mut self, back: bool) {
-        let Some(found) = self.pages.step(back) else { return };
+        if let Some(found) = self.pages.step(back) {
+            self.go_to(found, self.pages.find.centre);
+        }
+    }
+
+    /// Goes to a node; what it is under may just have been opened.
+    fn go_to(&mut self, found: usize, centre: bool) {
         self.show_open();
-        let Some(place) = self.forces.place(found).filter(|_| self.pages.find.centre) else { return };
+        let Some(place) = self.forces.place(found).filter(|_| centre) else { return };
         self.moved = true;
         match &mut self.eye {
             Eye::Flat(view) => {
@@ -205,25 +211,30 @@ impl ForceWindow {
     }
 
     /// Shows the links of a node or of those under it, or hides them when all are shown.
-    fn show_links(&mut self, node: usize, which: LinksWanted, find: impl Fn(&str, LinkTable) -> std::collections::HashSet<String>) {
+    fn show_links(&mut self, node: usize, which: LinksWanted, find: impl Fn(&[String], LinkTable) -> HashMap<String, HashSet<String>>) {
         use LinksWanted as L;
         let Some(graph) = self.pages.graph() else { return };
         let nodes = if matches!(which, L::Inlinks | L::Outlinks | L::Both) { node..node + 1 } else { self.children(node) };
         let (inlinks, outlinks) =
             (matches!(which, L::Inlinks | L::Both | L::InlinksOfChildren), matches!(which, L::Outlinks | L::Both | L::OutlinksOfChildren));
         let hide = self.shows(nodes.clone(), inlinks, outlinks);
-        let ends = |address: &str, table| {
-            let ends = find(address, table);
-            graph.nodes.iter().enumerate().filter(|(_, n)| ends.contains(&n.address)).map(|n| n.0).collect::<Vec<usize>>()
+        let urls: Vec<String> = graph.nodes.get(nodes.clone()).into_iter().flatten().map(|n| n.address.clone()).collect();
+        let at: HashMap<&str, usize> = graph.nodes.iter().enumerate().map(|(i, n)| (n.address.as_str(), i)).collect();
+        let find = |on: bool, table| if on && !hide { find(&urls, table) } else { HashMap::new() };
+        let (to, from) = (find(inlinks, LinkTable::Inlinks), find(outlinks, LinkTable::Outlinks));
+        let ends = |of: &HashMap<String, HashSet<String>>, address: &str| {
+            let mut ends: Vec<usize> = of.get(address).into_iter().flatten().filter_map(|e| at.get(e.as_str()).copied()).collect();
+            ends.sort_unstable();
+            ends
         };
         let mut changed = Vec::new();
         for (i, n) in nodes.clone().filter_map(|i| Some((i, graph.nodes.get(i)?))) {
             let mut now = self.lines.get(&i).cloned().unwrap_or_default();
             if inlinks {
-                now.inlinks = (!hide).then(|| ends(&n.address, LinkTable::Inlinks));
+                now.inlinks = (!hide).then(|| ends(&to, &n.address));
             }
             if outlinks {
-                now.outlinks = (!hide).then(|| ends(&n.address, LinkTable::Outlinks));
+                now.outlinks = (!hide).then(|| ends(&from, &n.address));
             }
             changed.push((i, now));
         }
@@ -302,7 +313,7 @@ fn show_one(shell: &mut Shell, w: &mut ForceWindow, ctx: &egui::Context) -> bool
         w.weigh(shell);
     }
     if let Some((node, which)) = links {
-        w.show_links(node, which, |url, table| shell.session.linked_pages(url, table));
+        w.show_links(node, which, |urls, table| shell.session.linked_pages(urls, table));
     }
     if let Some(node) = asked.hovered.filter(|_| w.dragged.is_none()) {
         w.pages.hover_card(shell, ctx, node);
@@ -324,7 +335,7 @@ fn toolbar(w: &mut ForceWindow, ui: &mut Ui, asked: &mut Asked) {
     w.pages.navigate(&mut row, w.kind.id(), asked);
     let (title, size) = (tr(w.kind.title()), w.pages.size);
     let page = |picture: bool| w.chart().map(|c| c.saved(&title, size, picture)).unwrap_or_default();
-    let saved = save_buttons(&mut row, w.pages.graph().is_some(), w.kind.id(), page);
+    let saved = save_buttons(&mut row, w.pages.is_ready(), w.kind.id(), page);
     panel_button(&mut row, &mut w.pages.panel, Panel::Settings);
     if let Err(why) = saved {
         w.pages.failed = Some(why);
@@ -367,6 +378,11 @@ fn diagram(w: &mut ForceWindow, ui: &mut Ui, asked: &mut Asked, links: &mut Opti
     });
     if let Some(node) = node.filter(|_| toggled) {
         w.toggle(node);
+    }
+    match w.pages.keys(ui, &resp, asked) {
+        Some(Key::Go(node)) => w.go_to(node, true),
+        Some(Key::Toggle(node)) => w.toggle(node),
+        None => {}
     }
 }
 
@@ -500,7 +516,6 @@ fn shape_settings(look: &mut ForceLook, kind: Kind, bad: Option<&str>, ui: &mut 
 mod tests {
     use super::*;
     use crate::page_graph::tests::tree;
-    use std::collections::HashSet;
 
     /// A first page with three under it, the first of which has two.
     fn window(kind: Kind) -> ForceWindow {
@@ -533,7 +548,10 @@ mod tests {
     #[test]
     fn links_are_shown_and_hidden_again() {
         let mut w = window(Kind::ALL[0]);
-        let find = |url: &str, _: LinkTable| if url.contains("/1?") { HashSet::from(["https://a.test/3?a&b".to_string()]) } else { HashSet::new() };
+        let find = |urls: &[String], _: LinkTable| {
+            let first = urls.iter().find(|u| u.contains("/1?"));
+            first.map(|u| (u.clone(), HashSet::from(["https://a.test/3?a&b".to_string()]))).into_iter().collect::<HashMap<_, _>>()
+        };
         let names = |w: &ForceWindow, node| w.link_entries(node).into_iter().map(|e| e.0).collect::<Vec<_>>();
         assert_eq!(names(&w, 5).len(), 3, "nothing is under it");
         w.show_links(1, LinksWanted::Inlinks, find);

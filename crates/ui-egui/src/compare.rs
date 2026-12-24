@@ -359,6 +359,7 @@ pub fn turn(shell: &mut Shell, shown: Shown) {
         *filter = f.comparison.line(*tab, *filter, before.previous()).and_then(|l| l.filter(shown.previous())).unwrap_or(FilterId::All);
     }
     shell.overview_selected = Some((shell.tab, shell.filter()));
+    shell.forget_graphs();
     if shell.selected_url.as_ref().is_some_and(|u| !shell.session.with_data(|d| d.index.contains_key(u))) {
         shell.forget_picks();
     }

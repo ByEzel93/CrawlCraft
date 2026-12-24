@@ -262,9 +262,14 @@ fn chosen<'a>(d: &'a CrawlData, table: LinkTable, urls: &[String], view: &LinkVi
     found.into_iter().map(|(_, l)| l).collect()
 }
 
-/// The other ends of the links `table` lists for `url`, once each.
-pub fn linked(d: &CrawlData, table: LinkTable, url: &str) -> HashSet<String> {
-    chosen(d, table, &[url.to_string()], &LinkView::default()).into_iter().map(|l| table.ends(l).1.to_string()).collect()
+/// The other ends of the links `table` lists, once each, by the one of `urls` they belong to. The links
+/// are gone through once, however many URLs there are.
+pub fn linked(d: &CrawlData, table: LinkTable, urls: &[String]) -> HashMap<String, HashSet<String>> {
+    let mut found: HashMap<String, HashSet<String>> = HashMap::new();
+    for (own, other) in chosen(d, table, urls, &LinkView::default()).into_iter().map(|l| table.ends(l)) {
+        found.entry(own.to_string()).or_default().insert(other.to_string());
+    }
+    found
 }
 
 /// The rows of [`chosen`] links, at most `limit`.

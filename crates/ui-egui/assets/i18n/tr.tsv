@@ -3374,7 +3374,8 @@ Search Console Clicks	Search Console Tıklamaları
 Search Console Impressions	Search Console Gösterimleri
 Ahrefs URL Rating	Ahrefs URL Puanı
 Moz Page Authority	Moz Sayfa Otoritesi
-A graph has at most {0} nodes and {1} levels. A node with more under it than there is room for has the colour of the text: focus on it to see the rest.	Bir grafikte en çok {0} düğüm ve {1} seviye olur. Altındakilerin tümü sığmayan düğüm yazı renginde görünür; kalanını görmek için ona odaklanın.
+A graph has at most {0} nodes and {1} levels. While it is open, a node with more under it than there is room for has the colour of the text: focus on it to see the rest.	Bir grafikte en çok {0} düğüm ve {1} seviye olur. Altındakilerin tümü sığmayan düğüm, açıkken yazı renginde görünür; kalanını görmek için ona odaklanın.
+With the keyboard, the arrows go from node to node, Enter opens or closes one and Shift+Enter starts the graph at it.	Klavyede ok tuşları düğümden düğüme geçer, Enter düğümü açar veya kapatır, Shift+Enter grafiği o düğümden başlatır.
 Closed Node	Kapalı Düğüm
 Leaf	Uç Düğüm
 Highlighted	Vurgulanan

@@ -46,11 +46,12 @@ impl Scale {
     /// Where `uses` is between the least (0) and the most (1).
     fn share(self, uses: u32, (least, most): (u32, u32)) -> f32 {
         let at = |n: u32| match self {
-            Scale::Log => (n.max(1) as f32).ln(),
-            Scale::Linear => n as f32,
-            Scale::Sqrt => (n as f32).sqrt(),
+            Scale::Log => f64::from(n.max(1)).ln(),
+            Scale::Linear => f64::from(n),
+            Scale::Sqrt => f64::from(n).sqrt(),
         };
-        if most > least { (at(uses) - at(least)) / (at(most) - at(least)) } else { 0.5 }
+        let wide = at(most) - at(least);
+        if wide > 0.0 { ((at(uses) - at(least)) / wide) as f32 } else { 0.5 }
     }
 }
 
@@ -128,11 +129,13 @@ impl CloudLook {
     pub fn in_range(self) -> CloudLook {
         let d = CloudLook::default();
         let turn = |v: i32| v.clamp(*TURNS.start(), *TURNS.end());
+        let sizes = (real(self.sizes.0, d.sizes.0, SIZES), real(self.sizes.1, d.sizes.1, SIZES));
+        let turns = (turn(self.turns.0), turn(self.turns.1));
         CloudLook {
             words: self.words.clamp(*WORDS.start(), *WORDS.end()),
-            sizes: (real(self.sizes.0, d.sizes.0, SIZES), real(self.sizes.1, d.sizes.1, SIZES)),
+            sizes: (sizes.0.min(sizes.1), sizes.0.max(sizes.1)),
             angles: self.angles.clamp(*ANGLES.start(), *ANGLES.end()),
-            turns: (turn(self.turns.0), turn(self.turns.1)),
+            turns: (turns.0.min(turns.1), turns.0.max(turns.1)),
             fade: real(self.fade, d.fade, FADE),
             colours: if self.colours.is_empty() { d.colours } else { self.colours },
             ..self
@@ -213,8 +216,8 @@ struct Word {
     uses: u32,
     size: f32,
     turn: f32,
-    /// How strong its colour is.
-    strength: f32,
+    /// Where its uses are between the least (0) and the most (1).
+    share: f32,
     tile: Tile,
 }
 
@@ -238,10 +241,10 @@ impl Cloud {
             let measured = painter.layout_no_wrap(text.to_string(), word_font(MEASURED, look.bold), Color32::BLACK).size();
             let turn = look.turn(index);
             let tile = Tile::new(Pos2::ZERO, measured * vec2(1.0, LETTERS) * (size / MEASURED), turn);
-            let strength = egui::lerp(1.0 - look.fade..=1.0, Scale::Linear.share(uses, range));
+            let share = Scale::Linear.share(uses, range);
             if let Some(tile) = taken.free_place(tile, look.spiral, wide) {
                 taken.add(tile);
-                out.push(Word { text: text.to_string(), uses, size, turn, strength, tile });
+                out.push(Word { text: text.to_string(), uses, size, turn, share, tile });
             }
         }
         Cloud { words: out }
@@ -280,7 +283,7 @@ impl Cloud {
             size: w.size * view.scale,
             width: 2.0 * w.tile.half.x * view.scale,
             bold: look.bold,
-            colour: if lit == Some(i) { Theme::c().text } else { look.colour_of(i).gamma_multiply(w.strength) },
+            colour: if lit == Some(i) { Theme::c().text } else { look.colour_of(i).gamma_multiply(egui::lerp(1.0 - look.fade..=1.0, w.share)) },
             text: w.text.clone(),
             turn: w.turn,
             point: i,
@@ -431,7 +434,7 @@ pub(crate) mod tests {
     fn a_word_used_more_is_larger_and_stronger() {
         for scale in Scale::ALL {
             let c = cloud(20, &CloudLook { scale, ..CloudLook::default() }, vec2(800.0, 600.0));
-            assert!(c.words.windows(2).all(|w| w[0].size > w[1].size && w[0].strength > w[1].strength));
+            assert!(c.words.windows(2).all(|w| w[0].size > w[1].size && w[0].share > w[1].share));
             assert_eq!((c.words[0].size, c.words[19].size), (130.0, 10.0));
         }
         assert!(Scale::Log.share(10, (1, 100)) > Scale::Sqrt.share(10, (1, 100)));
@@ -444,6 +447,30 @@ pub(crate) mod tests {
         assert_eq!((odd.words, odd.angles, odd.sizes, odd.turns, odd.fade), (1, 1, (10.0, 200.0), (-90, 90), 1.0));
         assert!(!odd.colours.is_empty());
         assert_eq!(CloudLook::default().in_range(), CloudLook::default());
+        let d = CloudLook::default();
+        let turned = CloudLook { sizes: (d.sizes.1, d.sizes.0), turns: (d.turns.1, d.turns.0), ..d.clone() };
+        assert_eq!(turned.in_range(), d, "the least comes first");
+    }
+
+    #[test]
+    fn counts_close_to_each_other_have_a_place_on_every_scale() {
+        for scale in Scale::ALL {
+            let near = (u32::MAX - 1, u32::MAX);
+            assert!((0.0..=1.0).contains(&scale.share(near.1, near)), "{scale:?}");
+            assert_eq!(scale.share(5, (5, 5)), 0.5);
+        }
+    }
+
+    #[test]
+    fn the_fade_shows_without_laying_the_words_out_again() {
+        let look = CloudLook { fade: 0.0, ..CloudLook::default() };
+        let c = cloud(3, &look, vec2(300.0, 200.0));
+        let least = |fade| match c.shapes(&View::default(), &CloudLook { fade, ..look.clone() }, None).pop() {
+            Some(Shape::Word { colour, .. }) => colour,
+            _ => Color32::TRANSPARENT,
+        };
+        assert_eq!(least(0.0), look.colour_of(2));
+        assert!(least(0.5).a() < least(0.0).a());
     }
 
     #[test]

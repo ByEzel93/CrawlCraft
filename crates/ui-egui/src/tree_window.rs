@@ -7,7 +7,7 @@ use egui::{Sense, Ui};
 use crate::Shell;
 use crate::custom_window::combo;
 use crate::i18n::tr;
-use crate::page_graph::{self, Asked, PageGraph};
+use crate::page_graph::{self, Asked, Key, PageGraph};
 use crate::pages_dialog::spin;
 use crate::picture::{Bounds, View, paint};
 use crate::segments_pane::bar;
@@ -75,9 +75,15 @@ impl TreeWindow {
 
     /// Goes to the next node found, or the one before.
     fn step(&mut self, back: bool) {
-        let Some(found) = self.pages.step(back) else { return };
+        if let Some(found) = self.pages.step(back) {
+            self.go_to(found, self.pages.find.centre);
+        }
+    }
+
+    /// Goes to a node; what it is under may just have been opened.
+    fn go_to(&mut self, found: usize, centre: bool) {
         self.lay_out();
-        if let Some(place) = self.chart().and_then(|c| c.place(found)).filter(|_| self.pages.find.centre) {
+        if let Some(place) = self.chart().and_then(|c| c.place(found)).filter(|_| centre) {
             self.pages.view.scale = 1.0;
             self.pages.view.centre(place, Bounds::plane(self.pages.size));
         }
@@ -165,7 +171,7 @@ fn toolbar(w: &mut TreeWindow, ui: &mut Ui, asked: &mut Asked) {
     let name = id(w.pages.layout);
     w.pages.navigate(&mut row, name, asked);
     let title = tr(title(w.pages.layout));
-    let saved = save_buttons(&mut row, w.pages.graph().is_some(), name, |picture| w.chart().map(|c| c.saved(&title, picture)).unwrap_or_default());
+    let saved = save_buttons(&mut row, w.pages.is_ready(), name, |picture| w.chart().map(|c| c.saved(&title, picture)).unwrap_or_default());
     panel_button(&mut row, &mut w.pages.panel, Panel::Settings);
     if let Err(why) = saved {
         w.pages.failed = Some(why);
@@ -194,6 +200,11 @@ fn graph(w: &mut TreeWindow, ui: &mut Ui, asked: &mut Asked) {
         && let Some(node) = node
     {
         w.toggle(node);
+    }
+    match w.pages.keys(ui, &resp, asked) {
+        Some(Key::Go(node)) => w.go_to(node, true),
+        Some(Key::Toggle(node)) => w.toggle(node),
+        None => {}
     }
 }
 

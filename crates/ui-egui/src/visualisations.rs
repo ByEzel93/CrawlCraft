@@ -1,7 +1,7 @@
 //! What the windows of the Visualisations menu share: their settings file, the rows of their settings
 //! panels, finding a point, moving around, and saving the picture.
 
-use std::path::Path;
+use std::path::PathBuf;
 
 use crawlcraft_core::clusters::ClusterSettings;
 use egui::{Color32, Pos2, Rect, RichText, Stroke, Ui, pos2, vec2};
@@ -243,23 +243,24 @@ impl Find {
         self.current()
     }
 
-    pub fn show(&mut self, ui: &mut Ui, id: &str) -> Option<Sought> {
-        let mut sought = None;
+    /// Draws the panel. What was asked is in order: a slow frame can bring both a change and Enter.
+    pub fn show(&mut self, ui: &mut Ui, id: &str) -> Vec<Sought> {
+        let mut sought = Vec::new();
         ui.horizontal(|ui| {
             let field = search_field(ui, &mut self.text, 280.0, id, &tr("Find a URL..."));
             if std::mem::take(&mut self.fresh) {
                 field.request_focus();
             }
             if field.changed() {
-                sought = Some(Sought::Changed);
+                sought.push(Sought::Changed);
             }
             if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                sought = Some(if ui.input(|i| i.modifiers.shift) { Sought::Previous } else { Sought::Next });
+                sought.push(if ui.input(|i| i.modifiers.shift) { Sought::Previous } else { Sought::Next });
                 field.request_focus();
             }
             for (glyph, name, way) in [(Glyph::Up, "Previous", Sought::Previous), (Glyph::Down, "Next", Sought::Next)] {
                 if icon_button_if(ui, !self.found.is_empty(), glyph, &tr(name)).clicked() {
-                    sought = Some(way);
+                    sought.push(way);
                 }
             }
             ui.label(format!("{}/{}", self.at.map_or(0, |i| i + 1), self.found.len()));
@@ -306,11 +307,16 @@ fn browser_button(ui: &mut Ui, on: bool, name: &str, page: impl FnOnce() -> Stri
     if !icon_button_if(ui, on, Glyph::Globe, &tr("Open in Browser")).clicked() {
         return Ok(());
     }
-    let file = std::env::temp_dir().join(format!("crawlcraft-{}.html", name.replace('_', "-")));
-    crawlcraft_engine::session::write_whole(Path::new(&file), page().as_bytes())?;
-    let address = url::Url::from_file_path(&file).map_err(|()| file.display().to_string())?;
-    widgets::open_in_browser(ui.ctx(), &[address]);
-    Ok(())
+    widgets::open_own_page(ui.ctx(), &temporary_page(name, &page()).map_err(|e| e.to_string())?)
+}
+
+/// Writes a page for the browser. Each has a file of its own, so that a tab opened before keeps its page,
+/// and only the person can read it.
+fn temporary_page(name: &str, page: &str) -> std::io::Result<PathBuf> {
+    let start = format!("crawlcraft-{}-", name.replace('_', "-"));
+    let mut file = tempfile::Builder::new().prefix(&start).suffix(".html").tempfile()?;
+    std::io::Write::write_all(&mut file, page.as_bytes())?;
+    Ok(file.keep()?.1)
 }
 
 /// The line at the bottom of a window with what it counted, the last at the right.
@@ -409,6 +415,15 @@ pub fn theme_colours(ui: &mut Ui, background: &mut Option<Rgb>, text: &mut Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_page_for_the_browser_has_a_file_of_its_own() {
+        let files = ["one", "two"].map(|page| temporary_page("a_tree", page).expect("written"));
+        let read = files.each_ref().map(|f| std::fs::read_to_string(f).expect("there"));
+        files.iter().for_each(|f| std::fs::remove_file(f).expect("removed"));
+        assert_eq!(read, ["one", "two"]);
+        assert!(files.iter().all(|f| f.extension().is_some_and(|e| e == "html")));
+    }
 
     #[test]
     fn finding_goes_round_with_the_shortest_first() {

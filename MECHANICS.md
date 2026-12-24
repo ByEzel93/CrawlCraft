@@ -24,9 +24,6 @@ those are left out for now.
 | Right pane | Overview, Issues, Site Structure, Segments, Response Times, API, Spelling & Grammar. Overview is a tree of Summary and Crawl Data → tab → filter with URLs and % of Total; clicking a row opens that tab and filter. | jar |
 | Status bar | "Spider Mode: Idle/Active/Paused", "Average: x URL/s. Current: y URL/s.", "Completed n of m (p%) r Remaining". | jar (status strings) |
 
-Not available yet: the force-directed diagrams of the Visualisations menu. Each shows a plain note or a
-greyed-out item saying it isn't available.
-
 ## Theme
 
 | Token | Value | Source |
@@ -1397,6 +1394,26 @@ as a tree. Steps, ranges and defaults are the original's (jar), unless marked as
 - The first that applies gives a node's colour: highlighted by the regular expression, has pages left out, closed, then one of
   indexability, response code or first segment (one choice, ours), then leaf when that is on.
 - Each graph has settings of its own in `visualisations.json`. Saves the whole tree as open now, as HTML or SVG (ours).
+
+## Force-directed diagrams
+
+Visualisations › the four force-directed diagrams draw the same pages as the tree graphs, by the crawl or by the folders, flat or
+in 3D. Focus, Back and Forward, Find, the colours of nodes and what is left out are as in the tree graphs. Forces, ranges and
+defaults are the original's (jar), unless marked as ours.
+
+- Linked nodes pull each other to Link Length, all nodes push each other away by Node Separation, and the flat ones are drawn to
+  the middle. They cool down until they stand still, and warm up again when a node opens, closes or is dragged or a force changes.
+  Ours: nodes begin level by level around the first, one that opens comes out of its parent, and one in 3D is drawn to the middle a little.
+- Size by: Depth at first, or None, unique inlinks, outlinks or external outlinks, link score, structured data errors or types,
+  PageSpeed score, word count, or a number of Analytics, Search Console, Ahrefs or Moz. A node's size and the strength of its colour
+  are its part of the greatest value. In 3D its volume is, 1 to 40 times the smallest. Ours: response codes and segments keep their whole colour.
+- The right-click menu also shows and hides the inlinks and outlinks of a node, or of those right below it. The lines go to nodes that
+  show; the other nodes turn grey. In the flat diagrams the node's own links are twice as long.
+- Flat: Link Length 60, Node Separation 120, Node Size 20 (5 to 50), Text Size 10, Levels with Text 2. 3D: Link Length 30,
+  Node Separation 30, Node Size 4 (1 to 6), no text, Link Opacity 0.7, Link Width 1, on dark grey. All levels are open. Ours: both have one set of
+  settings with the same ranges.
+- Ours: 3D is drawn in the app (the original opens the browser). Dragging turns, Shift and dragging moves. All nodes are in sight
+  until the view is moved; a double click beside them brings that back. A picture of a 3D one is what is seen.
 
 ## Word clouds
 

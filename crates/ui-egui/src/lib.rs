@@ -31,6 +31,9 @@ pub mod dashboard_widgets;
 pub mod debug_window;
 pub mod details;
 pub mod duplicate_pane;
+pub mod force_chart;
+pub mod force_window;
+pub mod forces;
 pub mod google_account;
 pub mod google_analytics;
 pub mod google_search_console;
@@ -54,6 +57,7 @@ pub mod multi_window;
 pub mod ngram_pane;
 pub mod notify;
 pub mod overview;
+pub mod page_graph;
 pub mod page_icons;
 pub mod pages_dialog;
 pub mod pagespeed;
@@ -348,6 +352,8 @@ pub struct Shell {
     pub trees: Vec<tree_window::TreeWindow>,
     /// The word clouds of the Visualisations menu that are open.
     pub clouds: Vec<cloud_window::CloudWindow>,
+    /// The force-directed diagrams that are open.
+    pub forces: Vec<force_window::ForceWindow>,
     pub settings: settings_window::SettingsState,
     /// The Sitemaps menu's export window, when open.
     pub sitemap: Option<sitemap_window::SitemapWindow>,
@@ -468,6 +474,7 @@ impl Default for Shell {
             clusters: None,
             trees: Vec::new(),
             clouds: Vec::new(),
+            forces: Vec::new(),
             settings: settings_window::SettingsState::default(),
             sitemap: None,
             multi: None,
@@ -573,6 +580,7 @@ impl Shell {
         }
         self.trees.iter_mut().for_each(tree_window::TreeWindow::forget);
         self.clouds.iter_mut().for_each(cloud_window::CloudWindow::forget);
+        self.forces.iter_mut().for_each(force_window::ForceWindow::forget);
     }
 
     /// Start: crawls from the address field, or in list mode the last upload.
@@ -964,6 +972,7 @@ impl Shell {
         cluster_window::show(self, ui.ctx());
         tree_window::show(self, ui.ctx());
         cloud_window::show(self, ui.ctx());
+        force_window::show(self, ui.ctx());
         column_chooser::show(self, ui.ctx());
         table_search::show(self, ui.ctx());
         update_window::show(self, ui.ctx());

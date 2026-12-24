@@ -8,6 +8,7 @@ use egui::Ui;
 
 use crate::Shell;
 use crate::config_window::Page;
+use crate::force_window::Kind;
 use crate::i18n::{tr, tr_args};
 use crate::recent::{self, List};
 use crate::settings_window::SettingsPage;
@@ -61,6 +62,8 @@ pub enum MenuAction {
     ContentClusters,
     /// Visualisations › Crawl Tree Graph and Directory Tree Graph.
     Tree(Layout),
+    /// Visualisations › the force-directed diagrams.
+    Force(Kind),
     /// Visualisations › Inlink Anchor Text Word Cloud and Body Text Word Cloud.
     Cloud(Text),
     /// Crawl Analysis › Start.
@@ -219,6 +222,10 @@ impl MenuAction {
             A::Tree(Layout::Directory),
             A::Cloud(Text::Anchors),
             A::Cloud(Text::Body),
+            A::Force(Kind::ALL[0]),
+            A::Force(Kind::ALL[1]),
+            A::Force(Kind::ALL[2]),
+            A::Force(Kind::ALL[3]),
             A::Analyse,
             A::RequestApiData,
             A::About,
@@ -270,6 +277,7 @@ impl MenuAction {
             A::ImagesSitemap => "sitemaps.images".into(),
             A::ContentClusters => "visualisations.content_clusters".into(),
             A::Tree(l) => format!("visualisations.{}", crate::tree_window::id(l)),
+            A::Force(k) => format!("visualisations.{}", k.id()),
             A::Cloud(t) => format!("visualisations.{}", crate::cloud_window::id(t)),
             A::Analyse => "analysis.start".into(),
             A::RequestApiData => "api.request".into(),
@@ -674,15 +682,7 @@ pub fn model(shell: &Shell) -> Vec<(String, Vec<Entry>)> {
             [Layout::Crawl, Layout::Directory]
                 .into_iter()
                 .map(|l| act(crate::tree_window::title(l), A::Tree(l)))
-                .chain(
-                    [
-                        "Force-Directed Crawl Diagram",
-                        "Force-Directed Directory Tree Diagram",
-                        "3D Force-Directed Crawl Diagram",
-                        "3D Force-Directed Directory Tree Diagram",
-                    ]
-                    .map(off),
-                )
+                .chain(Kind::ALL.map(|k| act(k.title(), A::Force(k))))
                 .chain(crate::cloud_window::TEXTS.map(|t| act(crate::cloud_window::title(t), A::Cloud(t))))
                 .chain([act("Content Cluster Diagram", A::ContentClusters)])
                 .collect(),
@@ -738,6 +738,7 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
             | A::RequestApiData
             | A::ContentClusters
             | A::Tree(_)
+            | A::Force(_)
             | A::Cloud(_) => {
                 return false;
             }
@@ -749,7 +750,15 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
         && !shell.compare.on
         && matches!(
             a,
-            A::Write(Output::Report(_), _) | A::CrawlConfig | A::XmlSitemap | A::ImagesSitemap | A::Analyse | A::ContentClusters | A::Tree(_) | A::Cloud(_)
+            A::Write(Output::Report(_), _)
+                | A::CrawlConfig
+                | A::XmlSitemap
+                | A::ImagesSitemap
+                | A::Analyse
+                | A::ContentClusters
+                | A::Tree(_)
+                | A::Force(_)
+                | A::Cloud(_)
         )
     {
         return false;
@@ -906,6 +915,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::XmlSitemap => crate::sitemap_window::open(shell, false, Default::default()),
         A::ContentClusters => crate::cluster_window::open(shell),
         A::Tree(l) => crate::tree_window::open(shell, l, None),
+        A::Force(k) => crate::force_window::open(shell, k, None),
         A::Cloud(t) => crate::cloud_window::open(shell, t, None),
         A::Analyse => shell.run(Command::Analyse),
         A::RequestApiData => shell.request_api(),

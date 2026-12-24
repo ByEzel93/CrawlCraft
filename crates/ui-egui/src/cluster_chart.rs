@@ -159,9 +159,10 @@ impl Chart<'_> {
             radius: DOT,
             colour: self.group_colour(p.group),
             point,
+            round: false,
         }));
         if let Some((point, at)) = self.found.and_then(|i| Some((i, *places.get(i)?))) {
-            scene.inside.push(Shape::Dot { at, radius: DOT_LARGE, colour: text, point });
+            scene.inside.push(Shape::Dot { at, radius: DOT_LARGE, colour: text, point, round: false });
         }
         self.draw_axes(&mut scene, view, text);
         if self.look.legend {
@@ -178,14 +179,14 @@ impl Chart<'_> {
             let Some(&to) = place(page) else { continue };
             for (others, shade) in [(&links.inlinks, self.look.inlinks), (&links.outlinks, self.look.outlinks)] {
                 let ends = others.iter().flatten().filter_map(|&i| place(i));
-                scene.inside.extend(ends.map(|&from| Shape::Line { from, to, colour: colour(shade) }));
+                scene.inside.extend(ends.map(|&from| Shape::Line { from, to, colour: colour(shade), width: 1.0 }));
             }
         }
     }
 
     fn draw_axes(&self, scene: &mut Scene, view: &View, colour: Color32) {
         let plot = scene.plot;
-        let mut line = |from: Pos2, to: Pos2| scene.around.push(Shape::Line { from, to, colour });
+        let mut line = |from: Pos2, to: Pos2| scene.around.push(Shape::Line { from, to, colour, width: 1.0 });
         line(plot.left_bottom(), plot.right_bottom());
         line(pos2(plot.left(), MARGIN), plot.left_bottom());
         // The end of the scale at a place on the chart as it is seen.
@@ -197,7 +198,7 @@ impl Chart<'_> {
         let ends = [plot.left(), plot.right()].map(|x| value(x, view.shift.x, plot.left(), plot.width(), across));
         for (v, name) in ticks(ends) {
             let x = plot.left() + ((v - ends[0]) / (ends[1] - ends[0])) as f32 * plot.width();
-            scene.around.push(Shape::Line { from: pos2(x, plot.bottom()), to: pos2(x, plot.bottom() + 6.0), colour });
+            scene.around.push(Shape::Line { from: pos2(x, plot.bottom()), to: pos2(x, plot.bottom() + 6.0), colour, width: 1.0 });
             scene.around.push(Shape::Text {
                 at: pos2(x, plot.bottom() + 9.0),
                 align: Align2::CENTER_TOP,
@@ -213,7 +214,7 @@ impl Chart<'_> {
         let ends = [plot.bottom(), MARGIN].map(|y| value(plot.bottom() - y, plot.bottom() * (1.0 - view.scale) - view.shift.y, 0.0, tall, up));
         for (v, name) in ticks(ends) {
             let y = plot.bottom() - ((v - ends[0]) / (ends[1] - ends[0])) as f32 * tall;
-            scene.around.push(Shape::Line { from: pos2(plot.left() - 6.0, y), to: pos2(plot.left(), y), colour });
+            scene.around.push(Shape::Line { from: pos2(plot.left() - 6.0, y), to: pos2(plot.left(), y), colour, width: 1.0 });
             scene.around.push(Shape::Text {
                 at: pos2(plot.left() - 9.0, y),
                 align: Align2::RIGHT_CENTER,

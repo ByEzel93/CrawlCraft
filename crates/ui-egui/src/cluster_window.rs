@@ -20,8 +20,8 @@ use crate::picture::{Bounds, Rgb, View, paint};
 use crate::segments_pane::bar;
 use crate::theme::Theme;
 use crate::visualisations::{
-    self, Find, Kept, Open, Panel, Part, Sought, browser_button, check, explain, footer, line, panel, panel_button, pick_colour, save_button, scheme_line,
-    section, theme_colours, travel, window,
+    self, Find, Kept, Open, Panel, Part, Sought, check, explain, footer, line, panel, panel_button, pick_colour, save_buttons, scheme_line, section,
+    theme_colours, travel, window,
 };
 use crate::widgets::{self, Glyph, icon_button, placeholder};
 
@@ -233,10 +233,9 @@ fn toolbar(w: &mut ClusterWindow, ui: &mut Ui, wanted: &mut Wanted) {
     }
     panel_button(&mut row, &mut w.panel, Panel::About);
     let any = !w.points().is_empty();
-    let saved = save_button(&mut row, any, "content_cluster_diagram", |picture| w.chart().saved(w.size, &w.view, picture));
+    let saved = save_buttons(&mut row, any, "content_cluster_diagram", |picture| w.chart().saved(w.size, &w.view, picture));
     panel_button(&mut row, &mut w.panel, Panel::Settings);
-    let opened = browser_button(&mut row, any, "content_cluster_diagram", || w.chart().saved(w.size, &w.view, false));
-    if let Err(why) = saved.and(opened) {
+    if let Err(why) = saved {
         w.failed = Some(why);
     }
 }

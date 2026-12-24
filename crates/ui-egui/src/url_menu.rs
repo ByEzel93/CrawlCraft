@@ -15,7 +15,7 @@ use egui::{Context, Ui};
 use crate::i18n::{tr, tr_args};
 use crate::menu::{self, MenuAction};
 use crate::widgets::{self, MAX_TABS};
-use crate::{DetailTab, Shell, cloud_window, details, tree_window};
+use crate::{DetailTab, Shell, cloud_window, details, force_window, tree_window};
 
 /// From this many URLs on, opening them in the browser is asked about first.
 const ASK_FROM: usize = 10;
@@ -279,6 +279,11 @@ fn visualisations(shell: &mut Shell, ui: &mut Ui, url: &str) {
         for layout in [Layout::Crawl, Layout::Directory] {
             if ui.button(tr(tree_window::title(layout))).clicked() {
                 tree_window::open(shell, layout, Some(url));
+            }
+        }
+        for kind in force_window::Kind::ALL {
+            if ui.button(tr(kind.title())).clicked() {
+                force_window::open(shell, kind, Some(url));
             }
         }
         for text in cloud_window::TEXTS {

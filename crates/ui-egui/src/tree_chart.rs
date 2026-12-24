@@ -1,13 +1,14 @@
 //! What the tree graphs draw: the nodes that are open, laid out side by side level by level.
 
-use std::collections::HashSet;
+use std::ops::RangeInclusive;
 
 use crawlcraft_engine::graphs::{Graph, Node};
-use egui::{Align2, Color32, Pos2, Rect, Vec2, vec2};
+use egui::{Align2, Pos2, Rect, Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
-use crate::picture::{Picture, Rgb, Shape, View, colour};
-use crate::theme::Theme;
+use crate::page_graph::{FOUND, NodeLook, Nodes, READABLE, found_radius, text_size};
+use crate::picture::{Picture, Shape, View, colour};
+use crate::visualisations::real;
 
 /// Which way the tree grows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,125 +55,25 @@ impl Orientation {
     }
 }
 
-/// What is written beside a page.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Label {
-    #[default]
-    Name,
-    Title,
-    H1,
-    H2,
-}
-
-impl Label {
-    pub const ALL: [Label; 4] = [Label::Name, Label::Title, Label::H1, Label::H2];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Label::Name => "Last Part of the URL",
-            Label::Title => "Page Title",
-            Label::H1 => "H1",
-            Label::H2 => "H2",
-        }
-    }
-
-    fn of(self, node: &Node) -> &str {
-        match (self, &node.page) {
-            (Label::Name, _) => &node.name,
-            (_, None) => "",
-            (Label::Title, Some(p)) => &p.title,
-            (Label::H1, Some(p)) => &p.h1,
-            (Label::H2, Some(p)) => &p.h2,
-        }
-    }
-}
-
-/// What the colour of a page says.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Tint {
-    #[default]
-    Indexability,
-    Response,
-    Segment,
-}
-
-impl Tint {
-    pub const ALL: [Tint; 3] = [Tint::Indexability, Tint::Response, Tint::Segment];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Tint::Indexability => "Indexability",
-            Tint::Response => "Response Code",
-            Tint::Segment => "Segment",
-        }
-    }
-}
-
 /// The settings of a tree graph.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TreeLook {
-    pub label: Label,
+    pub nodes: NodeLook,
     pub orientation: Orientation,
     pub level_spacing: f32,
     pub node_spacing: f32,
-    /// How many levels have text.
-    pub text_levels: usize,
     /// In degrees.
     pub text_angle: i32,
-    pub text_size: f32,
-    /// How many levels are open at first.
-    pub open_levels: usize,
-    pub non_indexable: bool,
-    pub tint: Tint,
-    pub tint_leaves: bool,
-    /// A regular expression; the URLs it matches have a colour of their own.
-    pub highlight: String,
-    pub node: Rgb,
-    pub non_indexable_node: Rgb,
-    pub leaf: Rgb,
-    pub collapsed: Rgb,
-    pub highlighted: Rgb,
-    /// No response, then 2xx to 5xx.
-    pub responses: [Rgb; 5],
-    pub link: Rgb,
-    /// `None` follows the light or dark theme.
-    pub background: Option<Rgb>,
-    pub text: Option<Rgb>,
 }
 
-pub const LEVEL_SPACING: std::ops::RangeInclusive<f32> = 10.0..=500.0;
-pub const NODE_SPACING: std::ops::RangeInclusive<f32> = 9.0..=500.0;
-pub const TEXT_SIZE: std::ops::RangeInclusive<f32> = 1.0..=50.0;
-pub const TEXT_LEVELS: std::ops::RangeInclusive<usize> = 0..=500;
-pub const TEXT_ANGLE: std::ops::RangeInclusive<i32> = -90..=90;
-pub const OPEN_LEVELS: std::ops::RangeInclusive<usize> = 0..=crawlcraft_engine::graphs::LEVELS;
+pub const LEVEL_SPACING: RangeInclusive<f32> = 10.0..=500.0;
+pub const NODE_SPACING: RangeInclusive<f32> = 9.0..=500.0;
+pub const TEXT_ANGLE: RangeInclusive<i32> = -90..=90;
 
 impl Default for TreeLook {
     fn default() -> Self {
-        TreeLook {
-            label: Label::default(),
-            orientation: Orientation::default(),
-            level_spacing: 200.0,
-            node_spacing: 15.0,
-            text_levels: 10,
-            text_angle: 0,
-            text_size: 12.0,
-            open_levels: 10,
-            non_indexable: true,
-            tint: Tint::default(),
-            tint_leaves: false,
-            highlight: String::new(),
-            node: [0x45, 0x71, 0x18],
-            non_indexable_node: [0xc9, 0x2d, 0x2d],
-            leaf: [0, 0, 0],
-            collapsed: [0xfc, 0xbb, 0x31],
-            highlighted: [0x2a, 0x55, 0xb5],
-            responses: [[0xff, 0x8d, 0x8d], [0x73, 0xb7, 0x2b], [0xfc, 0xbb, 0x31], [0xc9, 0x2d, 0x2d], [0x7c, 0x14, 0x14]],
-            link: [0x90, 0x90, 0x90],
-            background: None,
-            text: None,
-        }
+        TreeLook { nodes: NodeLook::default(), orientation: Orientation::default(), level_spacing: 200.0, node_spacing: 15.0, text_angle: 0 }
     }
 }
 
@@ -180,29 +81,18 @@ impl TreeLook {
     /// A settings file may say anything.
     pub fn in_range(self) -> TreeLook {
         let d = TreeLook::default();
-        let real = |v: f32, usual: f32, range: std::ops::RangeInclusive<f32>| if v.is_finite() { v.clamp(*range.start(), *range.end()) } else { usual };
         TreeLook {
+            nodes: self.nodes.in_range(&d.nodes),
             level_spacing: real(self.level_spacing, d.level_spacing, LEVEL_SPACING),
             node_spacing: real(self.node_spacing, d.node_spacing, NODE_SPACING),
-            text_size: real(self.text_size, d.text_size, TEXT_SIZE),
-            text_levels: self.text_levels.min(*TEXT_LEVELS.end()),
             text_angle: self.text_angle.clamp(*TEXT_ANGLE.start(), *TEXT_ANGLE.end()),
-            open_levels: self.open_levels.min(*OPEN_LEVELS.end()),
             ..self
         }
     }
 
     /// About how wide a node's text is, with the room around it.
     pub fn text_room(&self, node: &Node) -> f32 {
-        self.label.of(node).chars().count() as f32 * self.text_size * 0.6 + 2.0 * TEXT_AT
-    }
-
-    pub fn background(&self) -> Color32 {
-        self.background.map_or(Theme::c().surface, colour)
-    }
-
-    pub fn text(&self) -> Color32 {
-        self.text.map_or(Theme::c().text, colour)
+        self.nodes.label.of(node).chars().count() as f32 * self.nodes.text_size * 0.6 + 2.0 * TEXT_AT
     }
 }
 
@@ -255,70 +145,30 @@ pub fn lay_out(graph: &Graph, open: &[bool]) -> Vec<Option<f32>> {
 }
 
 pub struct TreeChart<'a> {
-    pub graph: &'a Graph,
+    pub nodes: Nodes<'a>,
     pub look: &'a TreeLook,
-    pub open: &'a [bool],
     /// What [`lay_out`] gave.
     pub across: &'a [Option<f32>],
-    pub highlighted: &'a HashSet<usize>,
-    /// The segments' colours.
-    pub segments: &'a [Rgb],
-    /// The node found, drawn large.
-    pub found: Option<usize>,
 }
 
 const DOT: f32 = 4.5;
 /// How far a node's text is from its middle.
 const TEXT_AT: f32 = 10.0;
-/// Text drawn smaller than this can't be read, and larger isn't needed.
-const READABLE: std::ops::RangeInclusive<f32> = 4.0..=64.0;
-const FOUND: Color32 = Color32::from_rgb(0xfe, 0xfe, 0x51);
-
 impl TreeChart<'_> {
     /// Where a node is, when it shows.
     pub fn place(&self, i: usize) -> Option<Pos2> {
-        let (across, node) = (self.across.get(i).copied().flatten()?, self.graph.nodes.get(i)?);
+        let (across, node) = (self.across.get(i).copied().flatten()?, self.nodes.graph.nodes.get(i)?);
         Some(self.look.orientation.place(across * self.look.node_spacing, node.depth as f32 * self.look.level_spacing))
-    }
-
-    pub fn is_open(&self, i: usize) -> bool {
-        self.open.get(i) == Some(&true)
-    }
-
-    fn colour(&self, i: usize, node: &Node) -> Color32 {
-        let look = self.look;
-        let folded = !node.children.is_empty() && !self.is_open(i);
-        if self.highlighted.contains(&i) {
-            return colour(look.highlighted);
-        }
-        if node.truncated && !folded {
-            return look.text();
-        }
-        if folded {
-            return colour(look.collapsed);
-        }
-        let page = node.page.as_ref();
-        let tint = match look.tint {
-            Tint::Indexability => page.filter(|p| !p.indexable).map(|_| look.non_indexable_node),
-            Tint::Response => page.map(|p| match p.status_code / 100 {
-                2..=5 => look.responses.get(usize::from(p.status_code / 100) - 1).copied().unwrap_or(look.node),
-                0 => look.responses[0],
-                _ => look.node,
-            }),
-            Tint::Segment => page.and_then(|p| self.segments.get(p.segment?)).copied(),
-        };
-        let leaf = (look.tint_leaves && node.children.is_empty()).then_some(look.leaf);
-        colour(tint.or(leaf).unwrap_or(look.node))
     }
 
     /// The shapes to draw in a room of this size.
     pub fn shapes(&self, size: Vec2, view: &View) -> Vec<Shape> {
         let room = Rect::from_min_size(Pos2::ZERO, size);
-        let places: Vec<Option<Pos2>> = (0..self.graph.nodes.len()).map(|i| self.place(i).map(|p| view.apply(p))).collect();
+        let places: Vec<Option<Pos2>> = (0..self.nodes.graph.nodes.len()).map(|i| self.place(i).map(|p| view.apply(p))).collect();
         let at = |i: usize| places.get(i).copied().flatten();
-        let (way, link) = (self.look.orientation.way(), colour(self.look.link));
+        let (way, link) = (self.look.orientation.way(), colour(self.look.nodes.link));
         let mut shapes = Vec::new();
-        for (i, n) in self.graph.nodes.iter().enumerate() {
+        for (i, n) in self.nodes.graph.nodes.iter().enumerate() {
             let (Some(from), Some(to)) = (at(i), n.parent.and_then(at)) else { continue };
             if room.intersects(Rect::from_two_pos(from, to)) {
                 let half = way * ((to - from).dot(way) / 2.0);
@@ -326,19 +176,21 @@ impl TreeChart<'_> {
             }
         }
         let radius = DOT * view.scale;
-        let text = self.look.text_size * view.scale;
-        let found = self.found.into_iter();
+        let text = self.look.nodes.text_size * view.scale;
+        let found = self.nodes.found.into_iter();
         // The one found is on top of the others.
-        for (i, n) in (0..self.graph.nodes.len()).filter(|i| self.found != Some(*i)).chain(found).filter_map(|i| Some((i, self.graph.nodes.get(i)?))) {
+        for (i, n) in
+            (0..self.nodes.graph.nodes.len()).filter(|i| self.nodes.found != Some(*i)).chain(found).filter_map(|i| Some((i, self.nodes.graph.nodes.get(i)?)))
+        {
             let Some(at) = at(i) else { continue };
-            let (radius, colour) = if self.found == Some(i) { ((radius * 3.0).min(30.0).max(radius), FOUND) } else { (radius, self.colour(i, n)) };
+            let (radius, colour) = if self.nodes.found == Some(i) { (found_radius(radius), FOUND) } else { (radius, self.nodes.colour(i, n)) };
             if room.expand(radius).contains(at) {
-                shapes.push(Shape::Dot { at, radius, colour, point: i });
+                shapes.push(Shape::Dot { at, radius, colour, point: i, round: false });
             }
-            let written = self.look.label.of(n);
-            if n.depth < self.look.text_levels && !written.is_empty() && text >= *READABLE.start() {
+            let written = self.look.nodes.label.of(n);
+            if n.depth < self.look.nodes.text_levels && !written.is_empty() && text >= *READABLE.start() {
                 let text = self.text(at, view.scale, !n.children.is_empty(), written);
-                if room.expand(written.chars().count() as f32 * self.look.text_size * view.scale).contains(at) {
+                if room.expand(written.chars().count() as f32 * self.look.nodes.text_size * view.scale).contains(at) {
                     shapes.push(text);
                 }
             }
@@ -355,23 +207,22 @@ impl TreeChart<'_> {
             _ => Align2::CENTER_CENTER,
         };
         let turn = (self.look.text_angle as f32).to_radians();
-        // Half points are fine enough, and don't have the letters made anew for every step of the wheel.
-        let size = ((self.look.text_size * scale * 2.0).round() / 2.0).min(*READABLE.end());
+        let size = text_size(self.look.nodes.text_size * scale);
         let at = at + egui::emath::Rot2::from_angle(turn) * (side * TEXT_AT * scale);
-        Shape::Text { at, align, size, colour: self.look.text(), text: text.to_string(), turn, behind: Some(self.look.background()) }
+        Shape::Text { at, align, size, colour: self.look.nodes.text(), text: text.to_string(), turn, behind: Some(self.look.nodes.background()) }
     }
 
     /// The whole tree as a picture or, with it, a web page.
     pub fn saved(&self, title: &str, picture: bool) -> String {
-        let places = (0..self.graph.nodes.len()).filter_map(|i| self.place(i));
-        let shown = self.graph.nodes.iter().enumerate().filter(|(i, _)| self.across.get(*i).is_some_and(Option::is_some));
+        let places = (0..self.nodes.graph.nodes.len()).filter_map(|i| self.place(i));
+        let shown = self.nodes.graph.nodes.iter().enumerate().filter(|(i, _)| self.across.get(*i).is_some_and(Option::is_some));
         // Room for the text of the outermost nodes.
         let room = shown.map(|(_, n)| self.look.text_room(n)).fold(0.0, f32::max).min(600.0);
         let whole = places.fold(Rect::NOTHING, |r, p| r.union(Rect::from_min_max(p, p))).expand(room);
         let shapes = self.shapes(whole.size(), &View { scale: 1.0, shift: -whole.min.to_vec2() });
-        let about = |i: usize| self.graph.nodes.get(i).map(|n| n.address.clone()).unwrap_or_default();
+        let about = |i: usize| self.nodes.graph.nodes.get(i).map(|n| n.address.clone()).unwrap_or_default();
         let clip = Rect::from_min_size(Pos2::ZERO, whole.size());
-        let saved = Picture { size: whole.size(), background: self.look.background(), clip, inside: &shapes, around: &[], about: &about };
+        let saved = Picture { size: whole.size(), background: self.look.nodes.background(), clip, inside: &shapes, around: &[], about: &about };
         if picture { saved.svg() } else { saved.html(title) }
     }
 
@@ -379,40 +230,19 @@ impl TreeChart<'_> {
     pub fn near(&self, at: Pos2, view: &View) -> Option<usize> {
         let reach = (DOT * view.scale).max(6.0);
         let far = |i: usize| Some((i, view.apply(self.place(i)?).distance(at)));
-        (0..self.graph.nodes.len()).filter_map(far).filter(|n| n.1 <= reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|n| n.0)
+        (0..self.nodes.graph.nodes.len()).filter_map(far).filter(|n| n.1 <= reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|n| n.0)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crawlcraft_engine::graphs::Page;
+    use crate::page_graph::tests::tree;
     use egui::pos2;
-
-    /// A tree from the number of children of each node, level by level.
-    fn tree(children: &[usize]) -> Graph {
-        let mut nodes: Vec<Node> = Vec::new();
-        let mut next = 1;
-        for (i, n) in children.iter().enumerate() {
-            let parent = nodes.iter().position(|p| p.children.contains(&i));
-            let depth = parent.map_or(0, |p| nodes[p].depth + 1);
-            let page = Some(Page { status_code: 200, indexable: true, ..Page::default() });
-            nodes.push(Node {
-                address: format!("https://a.test/{i}?a&b"),
-                name: format!("n{i}"),
-                depth,
-                parent,
-                children: next..next + n,
-                truncated: false,
-                page,
-            });
-            next += n;
-        }
-        Graph { nodes }
-    }
+    use std::collections::HashSet;
 
     fn chart<'a>(graph: &'a Graph, look: &'a TreeLook, open: &'a [bool], across: &'a [Option<f32>], marked: &'a HashSet<usize>) -> TreeChart<'a> {
-        TreeChart { graph, look, open, across, highlighted: marked, segments: &[[1, 2, 3]], found: None }
+        TreeChart { nodes: Nodes { graph, look: &look.nodes, open, highlighted: marked, segments: &[], found: None }, look, across }
     }
 
     #[test]
@@ -449,24 +279,6 @@ mod tests {
     }
 
     #[test]
-    fn a_page_has_the_first_colour_that_applies() {
-        let mut g = tree(&[2, 0, 0]);
-        g.nodes[1].page = Some(Page { status_code: 404, segment: Some(0), ..Page::default() });
-        let across = lay_out(&g, &[true; 3]);
-        let of = |tint, open: &[bool], marked: &[usize], i: usize| {
-            let look = TreeLook { tint, ..TreeLook::default() };
-            chart(&g, &look, open, &across, &marked.iter().copied().collect()).colour(i, &g.nodes[i])
-        };
-        let (d, open) = (TreeLook::default(), [true; 3]);
-        assert_eq!(of(Tint::Indexability, &open, &[], 1), colour(d.non_indexable_node));
-        assert_eq!(of(Tint::Response, &open, &[], 1), colour(d.responses[3]));
-        assert_eq!(of(Tint::Segment, &open, &[], 1), colour([1, 2, 3]));
-        assert_eq!(of(Tint::Segment, &open, &[], 2), colour(d.node), "in no segment");
-        assert_eq!(of(Tint::Response, &open, &[1], 1), colour(d.highlighted));
-        assert_eq!(of(Tint::Response, &[false; 3], &[], 0), colour(d.collapsed));
-    }
-
-    #[test]
     fn the_picture_saved_has_the_whole_tree() {
         let (g, look, none) = (tree(&[2, 1, 0, 0]), TreeLook::default(), HashSet::new());
         let across = lay_out(&g, &[true; 4]);
@@ -482,8 +294,8 @@ mod tests {
 
     #[test]
     fn settings_from_a_file_are_kept_in_range() {
-        let odd = TreeLook { level_spacing: f32::NAN, node_spacing: 0.0, text_angle: 900, open_levels: 9999, ..TreeLook::default() }.in_range();
-        assert_eq!((odd.level_spacing, odd.node_spacing, odd.text_angle, odd.open_levels), (200.0, 9.0, 90, 100));
+        let odd = TreeLook { level_spacing: f32::NAN, node_spacing: 0.0, text_angle: 900, ..TreeLook::default() }.in_range();
+        assert_eq!((odd.level_spacing, odd.node_spacing, odd.text_angle), (200.0, 9.0, 90));
         assert_eq!(TreeLook::default().in_range(), TreeLook::default());
     }
 }

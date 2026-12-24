@@ -123,7 +123,7 @@ fn client(ui: &mut Ui, g: &mut GoogleAccess) {
             _ = if hidden { row_list::secret(ui, text, label) } else { row_list::text(ui, text, label, "") };
         });
     }
-    let kept = tr("Kept until CrawlCraft quits; it is never saved.");
+    let kept = crate::sign_ins::kept();
     let variables = tr_args("Or set them in the environment variables {0} and {1}.", &[CLIENT_ID_VARIABLE, CLIENT_SECRET_VARIABLE]);
     crate::pages_dialog::help_under(ui, &format!("{kept} {variables}"));
     crate::pages_dialog::under(ui, |ui| {

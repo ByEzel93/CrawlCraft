@@ -78,6 +78,8 @@ pub struct AppSettings {
     /// The e-mail settings, kept in a file of their own that the command line reads too.
     #[serde(skip)]
     pub email: Email,
+    /// Sign-ins, keys and passwords are remembered between runs, in the engine's vault.
+    pub remember_sign_ins: bool,
     /// The SMTP server's password. Kept in memory only.
     #[serde(skip)]
     pub smtp_password: String,
@@ -180,6 +182,7 @@ impl Default for AppSettings {
             trusted_certificates: Vec::new(),
             notify_on_finish: true,
             email: Email::default(),
+            remember_sign_ins: false,
             smtp_password: String::new(),
             mcp_read_root: String::new(),
             mcp_write_root: String::new(),

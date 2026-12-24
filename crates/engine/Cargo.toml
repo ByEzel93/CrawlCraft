@@ -51,6 +51,10 @@ lettre = { version = "0.11.26", default-features = false, features = ["smtp-tran
 # rust_xlsxwriter uses (MIT).
 zip = { version = "9.0", default-features = false, features = ["deflate"] }
 
+# The system's own password store, for the key of the remembered sign-ins: Keychain, Credential Manager
+# or the Secret Service (MIT OR Apache-2.0).
+keyring = "4.2"
+
 [dev-dependencies]
 # Also gives the public half of a key, for the stand-in of ChatGPT's sign-in.
 aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "ring-io"] }

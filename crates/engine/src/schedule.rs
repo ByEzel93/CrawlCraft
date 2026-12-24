@@ -545,6 +545,16 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
     };
     let mut s = Session::default();
     s.dispatch(Command::SetConfig(Box::new(config_of(task, resume.is_some())?)))?;
+    let (sign_ins, unread) = match crate::vault::unattended() {
+        Ok(kept) => (kept, None),
+        Err(why) => (Default::default(), Some(format!("Remembered sign-ins: {why}"))),
+    };
+    // Given once the settings are the crawl's own: a key goes only to the server it was entered for.
+    let give = |s: &mut Session| {
+        let mut c = s.config();
+        sign_ins.give(&mut c);
+        s.set_config(c);
+    };
     let id = resume.map_or_else(crate::library::new_id, str::to_string);
     // Held until the crawl is loaded, so it isn't opened or deleted meanwhile.
     let closed = match resume {
@@ -561,12 +571,16 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
         // Only now that no other run can save over it.
         Some(id) => {
             s.open_crawl(&crate::library::file(&library, id))?;
+            give(&mut s);
             if s.state() != SpiderState::Paused {
                 return Err("This crawl can't be resumed: it is done, or was saved without the URLs that were left".into());
             }
             s.dispatch(Command::Resume)?;
         }
-        None => start(&mut s, task)?,
+        None => {
+            give(&mut s);
+            start(&mut s, task)?;
+        }
     }
     s.started_by_task();
     drop(closed);
@@ -584,7 +598,8 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
         ("Ahrefs", s.ahrefs_progress()),
         ("Moz", s.moz_progress()),
     ];
-    let mut left: Vec<String> = apis.into_iter().filter_map(|(api, p)| p.halted.map(|why| format!("{api}: {why}"))).collect();
+    let halted = apis.into_iter().filter_map(|(api, p)| p.halted.map(|why| format!("{api}: {why}")));
+    let mut left: Vec<String> = unread.into_iter().chain(halted).collect();
     s.save_to_library(&library, &id, true)?;
     going.saved(paused.is_some());
     if let Some(project) = Some(task.project.trim()).filter(|p| !p.is_empty() && resume.is_none()) {
@@ -620,7 +635,7 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
             Err(why) => left.push(format!("E-mail: {why}")),
         }
         let mail = about.mail(str::to_string);
-        if let Err(why) = crate::mail::Settings::load().and_then(|m| m.send("", &task.emails, &mail)) {
+        if let Err(why) = crate::mail::Settings::load().and_then(|m| m.send(sign_ins.key(crate::mail::PASSWORD_VARIABLE), &task.emails, &mail)) {
             left.push(format!("E-mail: {why}"));
         }
     }

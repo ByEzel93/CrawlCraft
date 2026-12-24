@@ -71,8 +71,7 @@ const CRAWL_NEW: [&str; 2] =
 
 fn account(ui: &mut Ui, c: &mut CrawlConfig, st: &mut State) {
     let mut signed_in = false;
-    let about =
-        "Sign in with a Google account that can read the site's Google Analytics 4 property. CrawlCraft only reads; the sign-in is kept until it quits.";
+    let about = "Sign in with a Google account that can read the site's Google Analytics 4 property. CrawlCraft only reads.";
     section_about(ui, "", about, |ui| match st.sign_in.show(ui, c) {
         Login::Out => {}
         Login::JustLeft => {

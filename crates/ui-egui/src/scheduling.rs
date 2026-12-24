@@ -672,7 +672,12 @@ fn spider(ui: &mut Ui, t: &mut Task) {
 }
 
 fn apis(ui: &mut Ui, t: &mut Task) {
-    note(ui, Note::Info, &tr("Keys are never saved, so a scheduled crawl uses an API only when its key is in its environment variable."), |_| {});
+    note(
+        ui,
+        Note::Info,
+        &tr("A scheduled crawl uses the sign-ins and keys that are remembered (Settings › Storage Mode) or in environment variables."),
+        |_| {},
+    );
     card(ui, "", None, |ui| {
         for api in Api::ALL {
             let mut on = t.apis.contains(&api);

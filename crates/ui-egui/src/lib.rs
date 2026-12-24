@@ -78,6 +78,7 @@ pub mod semantic_pane;
 pub mod serp_mode;
 pub mod settings_window;
 pub mod show_element;
+mod sign_ins;
 pub mod site_pane;
 pub mod sitemap_window;
 pub mod snippet_pane;
@@ -361,6 +362,7 @@ pub struct Shell {
     pub multi: Option<multi_window::MultiWindow>,
     /// The sign-in to Google Sheets, for the windows that need it.
     pub sheets_sign_in: google_account::SignIn,
+    pub(crate) remembered: sign_ins::Remembered,
     /// Exports on their way to Google Sheets.
     pub outbox: crawlcraft_engine::google_sheets::Outbox,
     /// File › Scheduling and the windows it opens.
@@ -482,6 +484,7 @@ impl Default for Shell {
             settings: settings_window::SettingsState::default(),
             sitemap: None,
             multi: None,
+            remembered: sign_ins::Remembered::default(),
             sheets_sign_in: google_account::SignIn::to(crawlcraft_core::config::GoogleService::Sheets),
             outbox: Default::default(),
             scheduling: scheduling::Scheduling::default(),
@@ -934,6 +937,7 @@ impl Shell {
         }
         compare::tick(self, ui.ctx());
         self.sheets_tick(ui.ctx());
+        sign_ins::tick(self, ui.ctx());
         let state = self.state();
         // A crawl that ends clears the last command's message: the progress box says it all,
         // as in the original.

@@ -291,7 +291,7 @@ pub(crate) fn other_files(ui: &mut Ui, m: &mut MultiExport) {
 
 /// The account whose Google Drive the spreadsheets go to.
 pub(crate) fn google(shell: &mut Shell, ui: &mut Ui) {
-    let about = "The spreadsheets go to this account's Google Drive. CrawlCraft sees only the files it made there; the sign-in is kept until it quits.";
+    let about = "The spreadsheets go to this account's Google Drive. CrawlCraft sees only the files it made there.";
     card_about(ui, "Google Account", about, None, |ui| {
         let before = shell.session.config();
         let mut c = before.clone();

@@ -3,7 +3,8 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crawlcraft_core::a11y::RULES;
 use crawlcraft_core::segments::Pick;
@@ -13,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::bulk::Bulk;
 use crate::crawl_overview::Column;
 use crate::export_name::{self, CrawlNames, NameParts};
+use crate::google_sheets::{Sending, Table};
 use crate::reports::Report;
 use crate::session::Session;
 use crate::sheet::{Book, Dest, Format};
@@ -35,7 +37,7 @@ pub struct MultiExport {
     pub folder: String,
     /// Writes into the folder itself, over files of the same name; a new folder named after the time otherwise.
     pub overwrite: bool,
-    /// Writes into the folder itself too, but adds to the CSV files there: each crawl's rows go under the earlier ones',
+    /// Writes into the folder itself too, but adds to the CSV files or Google spreadsheets there: each crawl's rows go under the earlier ones',
     /// with the time it started in front. Other files are replaced.
     pub append: bool,
     /// How each file is named (see [`export_name::TOKENS`]).
@@ -44,8 +46,10 @@ pub struct MultiExport {
     pub skip_empty: bool,
     /// The kind of file each table goes to.
     pub format: Format,
-    /// With Excel: every table is a sheet of one workbook.
+    /// With Excel and Google Sheets: every table is a sheet of one workbook.
     pub one_workbook: bool,
+    /// With Google Sheets: the folder in Google Drive the spreadsheets go to; `/` parts the folders in it.
+    pub drive_folder: String,
 }
 
 impl Default for MultiExport {
@@ -65,6 +69,7 @@ impl Default for MultiExport {
             skip_empty: false,
             format: Format::Csv,
             one_workbook: false,
+            drive_folder: DRIVE_FOLDER.into(),
         }
     }
 }
@@ -74,6 +79,9 @@ pub const CRAWL_OVERVIEW: &str = "crawl_overview";
 pub const ISSUES_OVERVIEW: &str = "issues_overview";
 /// The file name of the overview with chosen columns.
 const CUSTOM_OVERVIEW: &str = "custom_crawl_overview";
+
+/// The folder in Google Drive, unless another is chosen.
+pub const DRIVE_FOLDER: &str = "CrawlCraft";
 
 /// What the one workbook is called, in place of a report's name.
 pub const WORKBOOK: &str = "crawlcraft_exports";
@@ -85,6 +93,9 @@ fn report_step(id: &str) -> Option<Step> {
         _ => Report::from_id(id).map(Step::Report),
     }
 }
+
+/// How long a window can wait for Google between two of its pictures.
+const A_GLANCE: Duration = Duration::from_millis(15);
 
 /// Whether `id` can be one of [`MultiExport::reports`].
 pub fn is_report(id: &str) -> bool {
@@ -147,18 +158,31 @@ impl MultiExport {
         lists.iter().all(|l| l.is_empty()) && !self.sitemap && !self.images_sitemap && !self.save_crawl
     }
 
+    /// Whether something goes to a folder of this computer. With Google Sheets the tables don't.
+    pub fn needs_folder(&self) -> bool {
+        let files = self.bulk.iter().any(|id| Bulk::from_id(id).is_some_and(Bulk::is_files));
+        self.format != Format::Sheets || files || self.sitemap || self.images_sitemap || self.save_crawl
+    }
+
+    fn drive_folders(&self) -> Vec<String> {
+        self.drive_folder.split('/').map(str::trim).filter(|f| !f.is_empty()).map(str::to_string).collect()
+    }
+
     /// Why it can't run (in English, for `tr`).
     pub fn errors(&self) -> Vec<&'static str> {
         let mut e = Vec::new();
-        if self.folder.trim().is_empty() {
+        if self.folder.trim().is_empty() && self.needs_folder() {
             e.push("Choose a folder for the exports.");
+        }
+        if self.format == Format::Sheets && self.drive_folders().is_empty() {
+            e.push("Name a folder in Google Drive.");
         }
         let pattern = self.pattern.trim();
         if !pattern.is_empty() && !pattern.to_ascii_lowercase().contains(export_name::REPORT) {
             e.push("The file name must hold {report}, or every export would be written to the same file.");
         }
-        if self.append && self.format != Format::Csv {
-            e.push("Rows can be added to CSV files only.");
+        if self.append && self.format == Format::Xlsx {
+            e.push("Rows can't be added to Excel files.");
         }
         if self.append && ["{date}", "{datetime}"].iter().any(|token| pattern.to_ascii_lowercase().contains(token)) {
             e.push("The file name can't hold {date} or {datetime} when rows are added, as every crawl must write to the same file.");
@@ -288,6 +312,15 @@ impl Step {
     }
 }
 
+/// Where in Google Drive the tables go.
+struct Drive {
+    folders: Vec<String>,
+    /// The one spreadsheet all of them go to.
+    one: Option<String>,
+    /// Whether other exports go to the folder.
+    and_folder: bool,
+}
+
 /// A Multi-Export under way. Each [`Run::step`] writes one export, so a window can show progress.
 pub struct Run {
     steps: VecDeque<(String, Step)>,
@@ -301,6 +334,8 @@ pub struct Run {
     pub(crate) format: Format,
     /// The workbook all tables go to, written after the last export.
     book: Option<RefCell<Book>>,
+    /// The tables on their way to Google, and where to.
+    sheets: Option<(Sending, Drive)>,
     crawl: CrawlNames,
     pub total: usize,
     pub written: usize,
@@ -321,12 +356,25 @@ impl Run {
         let now = chrono::Local::now();
         let mut folder = PathBuf::from(m.folder.trim());
         let in_place = m.overwrite || m.append;
+        let mut drive = Drive { folders: m.drive_folders(), one: None, and_folder: m.needs_folder() };
         if !in_place {
-            folder.push(now.format("%Y.%m.%d.%H.%M.%S").to_string());
+            let new = now.format("%Y.%m.%d.%H.%M.%S").to_string();
+            folder.push(&new);
+            drive.folders.push(new);
         }
-        std::fs::create_dir_all(&folder).map_err(|e| format!("Couldn't write {}: {e}", folder.display()))?;
+        if m.needs_folder() {
+            std::fs::create_dir_all(&folder).map_err(|e| format!("Couldn't write {}: {e}", folder.display()))?;
+        }
         let (steps, unknown) = m.steps(&s.analysis(), &s.config().thresholds);
         let crawl = s.names();
+        let add = m.append.then(|| crawl.started.format("%Y-%m-%d %H:%M:%S").to_string());
+        let sheets = match m.format {
+            Format::Sheets => {
+                drive.one = m.one_workbook.then(|| export_name::file_name(&m.pattern, &NameParts { report: WORKBOOK, crawl: &crawl }, ""));
+                Some((Sending::start(&s.config(), add.clone())?, drive))
+            }
+            _ => None,
+        };
         let failed: Vec<_> = unknown.into_iter().map(|id| (id, "This version doesn't have this export".to_string())).collect();
         Ok(Run {
             total: steps.len() + failed.len(),
@@ -334,10 +382,11 @@ impl Run {
             folder,
             pattern: m.pattern.clone(),
             overwrite: in_place,
-            add: m.append.then(|| crawl.started.format("%Y-%m-%d %H:%M:%S").to_string()),
+            add,
             skip_empty: m.skip_empty,
             format: m.format,
             book: (m.one_workbook && m.format == Format::Xlsx).then(|| RefCell::new(Book::new(m.skip_empty))),
+            sheets,
             crawl,
             written: 0,
             files: Vec::new(),
@@ -348,14 +397,16 @@ impl Run {
 
     /// How many exports are done with, whatever came of them.
     pub fn done(&self) -> usize {
-        self.total - self.steps.len()
+        self.total - self.steps.len() - self.sheets.as_ref().map_or(0, |(s, _)| s.left)
     }
 
-    /// Writes the next export; false when there is none left.
+    /// Writes the next export; false when there is none left and all are sent.
     pub fn step(&mut self, s: &mut Session) -> bool {
-        let Some((id, step)) = self.steps.pop_front() else { return false };
+        self.hear(if self.steps.is_empty() { A_GLANCE } else { Duration::ZERO });
+        let Some((id, step)) = self.steps.pop_front() else { return self.sheets.as_ref().is_some_and(|(s, _)| s.left > 0) };
         let (report, ext) = step.file(self.format);
-        let path = self.path(&report, ext);
+        let waiting = self.sheets.as_ref().filter(|_| step.is_tables()).map(|(s, _)| s.waiting.clone());
+        let path = self.path(waiting.as_ref().unwrap_or(&self.folder), &report, ext);
         // A sheet is named after the export alone.
         let sheet = PathBuf::from(format!("{report}.{ext}"));
         let book = self.book.as_ref().filter(|_| step.is_tables());
@@ -370,6 +421,7 @@ impl Run {
                 // What was just written holds headings at most. A folder goes only when nothing is in it.
                 let _ = if path.is_dir() { std::fs::remove_dir(&path) } else { std::fs::remove_file(&path) };
             }
+            Ok(_) if waiting.is_some() => self.send(report, &path),
             Ok(_) => {
                 self.written += 1;
                 if to.book.is_none() {
@@ -381,7 +433,7 @@ impl Run {
         if self.steps.is_empty()
             && let Some(book) = &self.book
         {
-            let path = self.path(WORKBOOK, Format::Xlsx.extension());
+            let path = self.path(&self.folder, WORKBOOK, Format::Xlsx.extension());
             if let Err(e) = book.borrow_mut().save(&path) {
                 self.failed.push((WORKBOOK.into(), format!("Couldn't write {}: {e}", path.display())));
             }
@@ -389,13 +441,48 @@ impl Run {
         true
     }
 
-    fn path(&self, report: &str, ext: &str) -> PathBuf {
-        self.folder.join(export_name::file_name(&self.pattern, &NameParts { report, crawl: &self.crawl }, ext))
+    /// Sends the table at `path`, or the tables in it, to Google.
+    fn send(&mut self, report: String, path: &Path) {
+        let Some((sending, drive)) = &mut self.sheets else { return };
+        let stem = |p: &Path| p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let to = |names: &[String]| [&drive.folders[..], drive.one.as_slice(), if drive.one.is_none() { names } else { &[] }].concat();
+        let tables = if path.is_dir() {
+            let folder = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let mut files: Vec<PathBuf> = std::fs::read_dir(path).into_iter().flatten().flatten().map(|f| f.path()).collect();
+            files.sort();
+            files.into_iter().map(|file| Table { name: stem(&file), to: to(&[folder.clone(), stem(&file)]), file }).collect()
+        } else {
+            vec![Table { name: report.clone(), to: to(&[stem(path)]), file: path.into() }]
+        };
+        sending.send(report, tables);
+    }
+
+    /// Takes in what became of the exports sent to Google, waiting for the first at most this long.
+    fn hear(&mut self, wait: Duration) {
+        let Some((sending, _)) = &mut self.sheets else { return };
+        let mut next = sending.next(wait);
+        while let Some((report, sent)) = next {
+            match sent {
+                Ok(()) => self.written += 1,
+                Err(why) => self.failed.push((report, why)),
+            }
+            next = sending.next(Duration::ZERO);
+        }
+    }
+
+    fn path(&self, folder: &Path, report: &str, ext: &str) -> PathBuf {
+        folder.join(export_name::file_name(&self.pattern, &NameParts { report, crawl: &self.crawl }, ext))
     }
 
     /// What came of it, in a sentence.
     pub fn summary(&self) -> String {
-        let mut text = format!("Wrote {} exports to {}", self.written, self.folder.display());
+        let folder = self.folder.display();
+        let mut text = match &self.sheets {
+            // The sitemaps, pages and the crawl went to the folder.
+            Some((_, drive)) if drive.and_folder => format!("Wrote {} exports to Google Drive ({}) and {folder}", self.written, drive.folders.join("/")),
+            Some((_, drive)) => format!("Wrote {} exports to Google Drive ({})", self.written, drive.folders.join("/")),
+            None => format!("Wrote {} exports to {folder}", self.written),
+        };
         if self.empty > 0 {
             text.push_str(&format!(", empty ones left out: {}", self.empty));
         }

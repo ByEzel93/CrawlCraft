@@ -1023,6 +1023,9 @@ impl Crawler {
             "multi_export" => {
                 let path = self.path(args, Access::Write)?;
                 let mut m: MultiExport = serde_json::from_value(args.clone()).map_err(|e| format!("Those exports don't fit: {e}"))?;
+                if m.format == Format::Sheets {
+                    return Err("This tool writes files only: choose csv or xlsx".into());
+                }
                 m.folder = path.display().to_string();
                 command(&mut self.session, Command::ExportMulti(Box::new(m)))
             }

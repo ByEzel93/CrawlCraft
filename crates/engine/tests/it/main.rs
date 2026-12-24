@@ -2547,7 +2547,7 @@ fn exports_of_several_crawls_are_added_to_the_same_files() {
     let said = crawl(&m).expect_err("nothing could be written");
     assert!(said.contains("nothing was added") && read("custom_crawl_overview.csv") == overview, "{said}");
     m.format = Format::Xlsx;
-    assert!(!m.errors().is_empty(), "only CSV files can be added to");
+    assert!(!m.errors().is_empty(), "Excel files can't be added to");
     (m.format, m.pattern) = (Format::Csv, "{date}_{report}".into());
     assert!(!m.errors().is_empty(), "every day would have a file of its own");
     let _ = std::fs::remove_dir_all(&dir);
@@ -4449,4 +4449,194 @@ fn a_comparison_of_a_project_takes_its_two_latest_crawls_and_the_later_one_is_cu
     }
     assert!(Comparison::open(&a, &a, CompareOptions::default()).is_err(), "a crawl isn't compared with itself");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What a stand-in for Google Drive holds: each file's name, folder and kind, and the sheets of each spreadsheet.
+#[derive(Default)]
+struct FakeDrive {
+    files: Vec<[String; 3]>,
+    books: std::collections::BTreeMap<String, Vec<FakeSheet>>,
+}
+
+#[derive(Default)]
+struct FakeSheet {
+    id: u64,
+    title: String,
+    grid: [u64; 2],
+    rows: Vec<Vec<serde_json::Value>>,
+}
+
+impl FakeDrive {
+    /// The sheets of the spreadsheet at `path`, as their titles and rows of plain values.
+    fn at(&self, path: &str) -> Vec<(String, Vec<Vec<serde_json::Value>>)> {
+        let id = path.split('/').fold("root".to_string(), |at, name| self.find(name, &at).expect(name));
+        self.books[&id].iter().map(|s| (s.title.clone(), s.rows.clone())).collect()
+    }
+
+    fn find(&self, name: &str, folder: &str) -> Option<String> {
+        self.files.iter().position(|f| f[0] == name && f[1] == folder).map(|i| format!("file{i}"))
+    }
+
+    fn answer(&mut self, path: &str, ask: &serde_json::Value) -> Option<serde_json::Value> {
+        use serde_json::json;
+        let url = url::Url::parse(&format!("http://x{path}")).ok()?;
+        let place = url::form_urlencoded::parse(format!("at={}", url.path()).as_bytes()).next()?.1.into_owned();
+        if place == "/www.googleapis.com/drive/v3/files" {
+            if let Some((_, q)) = url.query_pairs().find(|(k, _)| k == "q") {
+                let words: Vec<&str> = q.split('\'').collect();
+                let found = self.find(words[1], words[3]).map(|id| json!({"id": id}));
+                return Some(json!({"files": found.into_iter().collect::<Vec<_>>()}));
+            }
+            let id = format!("file{}", self.files.len());
+            let kind = ask["mimeType"].as_str()?.to_string();
+            if kind.ends_with("spreadsheet") {
+                self.books.insert(id.clone(), vec![FakeSheet { title: "Sayfa1".into(), grid: [1000, 26], ..FakeSheet::default() }]);
+            }
+            self.files.push([ask["name"].as_str()?.into(), ask["parents"][0].as_str()?.into(), kind]);
+            return Some(json!({"id": id}));
+        }
+        let rest = place.strip_prefix("/sheets.googleapis.com/v4/spreadsheets/")?;
+        let (book, what) = rest.split_once([':', '/']).unwrap_or((rest, ""));
+        let sheets = self.books.get_mut(book)?;
+        if let Some(range) = what.strip_prefix("values/") {
+            let title = range.strip_prefix('\'')?.strip_suffix("'!1:1")?;
+            let first = sheets.iter().find(|s| s.title == title)?.rows.first().cloned();
+            return Some(first.map_or(json!({}), |r| json!({"values": [r]})));
+        }
+        if what.is_empty() {
+            let all: Vec<_> = sheets
+                .iter()
+                .map(|s| json!({"properties": {"sheetId": s.id, "title": s.title, "gridProperties": {"rowCount": s.grid[0], "columnCount": s.grid[1]}}}))
+                .collect();
+            return Some(json!({"sheets": all}));
+        }
+        for r in ask["requests"].as_array()? {
+            let (kind, r) = r.as_object()?.iter().next()?;
+            let named = |r: &serde_json::Value| r["sheetId"].as_u64();
+            let grid = |p: &serde_json::Value, old: [u64; 2]| {
+                ["rowCount", "columnCount"].map(|n| p["gridProperties"][n].as_u64()).iter().zip(old).map(|(n, o)| n.unwrap_or(o)).collect::<Vec<_>>()
+            };
+            match kind.as_str() {
+                "deleteSheet" => sheets.retain(|s| Some(s.id) != named(r)),
+                "updateCells" => sheets.iter_mut().find(|s| Some(s.id) == named(&r["range"]))?.rows.clear(),
+                "addSheet" | "updateSheetProperties" => {
+                    let p = &r["properties"];
+                    if kind == "addSheet" {
+                        assert!(sheets.iter().all(|s| Some(s.id) != named(p) && Some(s.title.as_str()) != p["title"].as_str()), "taken: {p}");
+                        sheets.push(FakeSheet { id: named(p)?, ..FakeSheet::default() });
+                    }
+                    let sheet = sheets.iter_mut().find(|s| Some(s.id) == named(p))?;
+                    sheet.title = p["title"].as_str().unwrap_or(&sheet.title).into();
+                    sheet.grid = grid(p, sheet.grid).try_into().ok()?;
+                }
+                "appendCells" => {
+                    let sheet = sheets.iter_mut().find(|s| Some(s.id) == named(r))?;
+                    for row in r["rows"].as_array()? {
+                        let cells: Vec<_> = row["values"]
+                            .as_array()?
+                            .iter()
+                            .map(|c| c["userEnteredValue"].as_object().and_then(|v| v.values().next().cloned()).unwrap_or_default())
+                            .collect();
+                        assert!(cells.len() as u64 <= sheet.grid[1], "wider than the sheet");
+                        sheet.rows.push(cells);
+                    }
+                }
+                _ => return None,
+            }
+        }
+        Some(json!({"spreadsheetId": book}))
+    }
+}
+
+/// Google's Drive and Sheets for one signed-in person.
+fn serve_drive(drive: std::sync::Arc<std::sync::Mutex<FakeDrive>>) -> String {
+    use std::io::Read;
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(&stream);
+            let head: Vec<String> = (&mut reader).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
+            let value = |name: &str| head.iter().find_map(|l| l.to_ascii_lowercase().strip_prefix(name).map(|v| v.trim().to_string()));
+            let mut body = vec![0; value("content-length:").and_then(|n| n.parse().ok()).unwrap_or(0)];
+            let _ = reader.read_exact(&mut body);
+            let path = head.first().and_then(|l| l.split(' ').nth(1)).unwrap_or_default();
+            let answer = if path == "/oauth2.googleapis.com/token" {
+                Some(serde_json::json!({"access_token": "pass", "expires_in": 3600}))
+            } else if value("authorization:").as_deref() == Some("bearer pass") {
+                drive.lock().expect("lock").answer(path, &serde_json::from_slice(&body).unwrap_or_default())
+            } else {
+                None
+            };
+            let status = if answer.is_some() { "200 OK" } else { "400 Bad Request" };
+            let (mut s, answer) = (&stream, answer.unwrap_or_default().to_string());
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn a_multi_export_writes_its_tables_to_google_sheets() {
+    use crawlcraft_core::config::{GoogleService, Secret};
+    use crawlcraft_engine::google::not_signed_in;
+    use crawlcraft_engine::multi::MultiExport;
+    let base = serve_with(|path| match path {
+        "/" => "<title>=1+1</title><a href=\"/a\">A</a>".into(),
+        _ => "no title".into(),
+    });
+    let mut s = Session::default();
+    s.dispatch(Command::Start(format!("{base}/"))).expect("start");
+    s.wait(|_| {});
+    let mut m = MultiExport { format: Format::Sheets, overwrite: true, skip_empty: true, ..Default::default() };
+    m.tabs = ["page_titles", "page_titles:Missing", "h1:Multiple"].map(String::from).to_vec();
+    assert_eq!(s.multi_export(&m), Err(not_signed_in(GoogleService::Sheets).into()));
+
+    let drive = std::sync::Arc::<std::sync::Mutex<FakeDrive>>::default();
+    let mut c = s.config();
+    c.apis.google.client_id = "app".into();
+    c.apis.google.permissions.insert(GoogleService::Sheets, Secret("lasting".into()));
+    c.apis.google.endpoint = Some(serve_drive(std::sync::Arc::clone(&drive)));
+    s.set_config(c);
+    let at = |path: &str| drive.lock().expect("lock").at(path);
+    let files = || drive.lock().expect("lock").files.len();
+
+    let said = s.multi_export(&m).expect("export");
+    assert!(said.contains("Wrote 2 exports to Google Drive (CrawlCraft)") && said.contains("empty"), "no folder of this computer is needed: {said}");
+    let titles = at("CrawlCraft/page_titles_all");
+    let (name, rows) = &titles[0];
+    assert_eq!((titles.len(), name.as_str(), rows.len()), (1, "1 - page_titles_all", 3));
+    assert!(rows[0].contains(&"Title 1 Length".into()) && rows[1..].iter().flatten().any(|c| c == "=1+1"), "text stays text: {rows:?}");
+    assert!(rows[1].iter().any(|c| c.as_f64() == Some(4.0)), "numbers are numbers: {rows:?}");
+    let made = files();
+    s.multi_export(&m).expect("again");
+    assert_eq!((files(), at("CrawlCraft/page_titles_all")), (made, titles.clone()), "the same spreadsheet is written over");
+
+    // One spreadsheet, in a folder of its own: the tables of an export of several are sheets too.
+    let one = MultiExport { one_workbook: true, drive_folder: " Reports / a.test ".into(), bulk: vec!["issues.all".into()], ..m.clone() };
+    s.multi_export(&one).expect("one spreadsheet");
+    let sheets = at("Reports/a.test/crawlcraft_exports");
+    assert!(sheets.len() > 3 && sheets.iter().any(|(n, _)| n.ends_with(" - page_titles_missing")), "{:?}", sheets.iter().map(|s| &s.0).collect::<Vec<_>>());
+    s.multi_export(&one).expect("again");
+    assert_eq!(at("Reports/a.test/crawlcraft_exports"), sheets, "none is left over or missing");
+
+    // Adding: under the rows there are, with the crawl's start in front.
+    let add = MultiExport { overwrite: false, append: true, drive_folder: "Over time".into(), ..m.clone() };
+    for _ in 0..2 {
+        s.multi_export(&add).expect("add");
+    }
+    let (_, rows) = &at("Over time/page_titles_all")[0];
+    assert_eq!((rows.len(), rows[0][0].as_str()), (5, Some("Crawl Start Timestamp")));
+    assert!(rows[1][0] == rows[3][0] && rows[1][1..] == titles[0].1[1][..], "{rows:?}");
+    let other = MultiExport { pattern: "page_titles_all{report}".into(), ..add.clone() };
+    assert!(s.multi_export(&other).is_ok(), "another name is another spreadsheet");
+
+    // What isn't a table goes to a folder of this computer.
+    assert!(!MultiExport { sitemap: true, ..m.clone() }.errors().is_empty(), "which must be chosen");
+    let dir = std::env::temp_dir().join(format!("crawlcraft-sheets-{}", std::process::id()));
+    let both = MultiExport { sitemap: true, folder: dir.display().to_string(), ..m };
+    s.multi_export(&both).expect("both");
+    let names: Vec<_> = std::fs::read_dir(&dir).expect("folder").flatten().map(|f| f.file_name()).collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(names, ["sitemap.xml"]);
 }

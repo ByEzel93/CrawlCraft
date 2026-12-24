@@ -4245,6 +4245,17 @@ CSV	CSV
 Excel (.xlsx)	Excel (.xlsx)
 One Workbook	Tek Çalışma Kitabı
 Every table is a sheet of the same Excel file.	Her tablo aynı Excel dosyasında bir sayfa olur.
+Google Sheets	Google E-Tablolar
+One Spreadsheet	Tek E-Tablo
+Every table is a sheet of the same spreadsheet.	Her tablo aynı e-tabloda bir sayfa olur.
+Google Drive Folder	Google Drive Klasörü
+Made when it isn't there. A / parts folders in folders.	Yoksa oluşturulur. İç içe klasörler / ile ayrılır.
+Folder for Other Files	Diğer Dosyaların Klasörü
+Name a folder in Google Drive.	Google Drive'da bir klasör adı yazın.
+Google Account	Google Hesabı
+The spreadsheets go to this account's Google Drive. CrawlCraft sees only the files it made there; the sign-in is kept until it quits.	E-tablolar bu hesabın Google Drive'ına gider. CrawlCraft orada yalnızca kendi oluşturduğu dosyaları görür; oturum, program kapanana kadar açık kalır.
+Google Sheets isn't signed in	Google E-Tablolar'da oturum açılmamış
+A Google spreadsheet can't hold more than 10,000,000 cells: choose CSV	Bir Google e-tablosu en çok 10.000.000 hücre tutabilir: CSV seçin
 Keeps each file and its text: for View Source, the exports and the word count.	Her dosyayı ve metnini saklar: Kaynağı Görüntüle, dışa aktarmalar ve kelime sayısı için.
 Subject, author, dates and page count.	Konu, yazar, tarihler ve sayfa sayısı.
 The words each link is on. It takes longer.	Her bağlantının üzerinde durduğu sözcükler. Daha uzun sürer.
@@ -4371,8 +4382,8 @@ The {0} reports aren't attached: packed they are over {1} MB, more than many mai
 The e-mail can bring reports. Choose a folder and CSV exports for this task first; they can be ticked here then.	E-posta rapor da getirebilir. Önce bu görev için bir klasör ve CSV dışa aktarımları seçin; sonra burada işaretlenebilirler.
 Reports to attach to the e-mail, in one zip file:	E-postaya tek zip dosyasında eklenecek raporlar:
 This folder, adding to its files	Bu klasör, dosyalarına ekleyerek
-CSV only. Each crawl's rows go under the earlier ones', with the time it started in front. The columns must stay the same.	Yalnızca CSV. Her taramanın satırları öncekilerin altına, başında tarama başlangıç zamanıyla eklenir. Sütunlar aynı kalmalı.
-Rows can be added to CSV files only.	Satırlar yalnızca CSV dosyalarına eklenebilir.
+Not for Excel. Each crawl's rows go under the earlier ones', with the time it started in front. The columns must stay the same.	Excel için değil. Her taramanın satırları öncekilerin altına, başında tarama başlangıç zamanıyla eklenir. Sütunlar aynı kalmalı.
+Rows can't be added to Excel files.	Excel dosyalarına satır eklenemez.
 The file name can't hold {date} or {datetime} when rows are added, as every crawl must write to the same file.	Satır eklenirken dosya adında {date} ya da {datetime} olamaz; her tarama aynı dosyaya yazmalı.
 No snippets yet. Add an empty one, or add one from the library.	Henüz kod parçası yok. Boş bir tane ekleyin ya da kitaplıktan alın.
 Add a snippet the program comes with, or one you saved	Programla gelen ya da sizin kaydettiğiniz bir kod parçasını ekleyin

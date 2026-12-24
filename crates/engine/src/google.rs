@@ -42,6 +42,7 @@ pub fn variable(service: GoogleService) -> &'static str {
     match service {
         GoogleService::Analytics => "CRAWLCRAFT_ANALYTICS_TOKEN",
         GoogleService::SearchConsole => "CRAWLCRAFT_SEARCH_CONSOLE_TOKEN",
+        GoogleService::Sheets => "CRAWLCRAFT_GOOGLE_SHEETS_TOKEN",
     }
 }
 
@@ -49,6 +50,7 @@ pub fn not_signed_in(service: GoogleService) -> &'static str {
     match service {
         GoogleService::Analytics => "Google Analytics isn't signed in",
         GoogleService::SearchConsole => "Search Console isn't signed in",
+        GoogleService::Sheets => "Google Sheets isn't signed in",
     }
 }
 
@@ -78,11 +80,13 @@ pub struct SignIn {
 }
 
 impl SignIn {
-    /// Gets ready to be called back with the permission to read `service`.
+    /// Gets ready to be called back with the permission for `service`.
     pub fn new(config: &CrawlConfig, service: GoogleService) -> Result<SignIn, String> {
         let scope = match service {
             GoogleService::Analytics => "https://www.googleapis.com/auth/analytics.readonly",
             GoogleService::SearchConsole => "https://www.googleapis.com/auth/webmasters.readonly",
+            // Only the files CrawlCraft makes; the rest of the person's Drive stays out of reach.
+            GoogleService::Sheets => "https://www.googleapis.com/auth/drive.file",
         };
         let g = &config.apis.google;
         let (id, _) = client(g).ok_or(NO_CLIENT)?;

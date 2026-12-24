@@ -30,6 +30,7 @@ struct Cli {
 enum Google {
     Analytics,
     SearchConsole,
+    Sheets,
 }
 
 #[derive(Subcommand)]
@@ -274,7 +275,8 @@ struct CrawlArgs {
     /// CRAWLCRAFT_MOZ_TOKEN.
     #[arg(long)]
     moz: bool,
-    /// Write the tables as Excel workbooks (`xlsx`) instead of CSV files. `--multi` keeps the format its file names.
+    /// Write the tables as Excel workbooks (`xlsx`) instead of CSV files. `--multi` keeps the format its file names; one
+    /// with `sheets` needs a permission in the environment variable CRAWLCRAFT_GOOGLE_SHEETS_TOKEN.
     #[arg(long, value_name = "FORMAT", default_value = "csv", value_parser = table_format)]
     format: Format,
     /// Also write every URL's links: `all_inlinks.csv`, `all_outlinks.csv`, `all_images.csv` and
@@ -549,6 +551,7 @@ fn google_sign_in(service: Google) -> Result<(), String> {
     let service = match service {
         Google::Analytics => GoogleService::Analytics,
         Google::SearchConsole => GoogleService::SearchConsole,
+        Google::Sheets => GoogleService::Sheets,
     };
     let config = crawlcraft_core::CrawlConfig::default();
     let wait =
@@ -690,7 +693,7 @@ struct Options {
 }
 
 fn table_format(name: &str) -> Result<Format, String> {
-    Format::ALL.into_iter().find(|f| f.extension() == name).ok_or_else(|| "choose csv or xlsx".into())
+    Format::FILES.into_iter().find(|f| f.extension() == name).ok_or_else(|| "choose csv or xlsx".into())
 }
 
 /// The Multi-Export in `file`, checked before the crawl starts.

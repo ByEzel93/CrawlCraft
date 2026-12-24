@@ -11,6 +11,7 @@ pub mod api_pane;
 pub mod app_settings;
 mod browser_sign_in;
 mod chatgpt_account;
+pub mod cloud_window;
 pub mod cluster_chart;
 pub mod cluster_window;
 pub mod code_view;
@@ -345,6 +346,8 @@ pub struct Shell {
     /// Visualisations › Content Cluster Diagram, while open.
     pub clusters: Option<cluster_window::ClusterWindow>,
     pub trees: Vec<tree_window::TreeWindow>,
+    /// The word clouds of the Visualisations menu that are open.
+    pub clouds: Vec<cloud_window::CloudWindow>,
     pub settings: settings_window::SettingsState,
     /// The Sitemaps menu's export window, when open.
     pub sitemap: Option<sitemap_window::SitemapWindow>,
@@ -464,6 +467,7 @@ impl Default for Shell {
             semantic: Default::default(),
             clusters: None,
             trees: Vec::new(),
+            clouds: Vec::new(),
             settings: settings_window::SettingsState::default(),
             sitemap: None,
             multi: None,
@@ -568,6 +572,7 @@ impl Shell {
             w.forget();
         }
         self.trees.iter_mut().for_each(tree_window::TreeWindow::forget);
+        self.clouds.iter_mut().for_each(cloud_window::CloudWindow::forget);
     }
 
     /// Start: crawls from the address field, or in list mode the last upload.
@@ -958,6 +963,7 @@ impl Shell {
         scheduling::show(self, ui.ctx());
         cluster_window::show(self, ui.ctx());
         tree_window::show(self, ui.ctx());
+        cloud_window::show(self, ui.ctx());
         column_chooser::show(self, ui.ctx());
         table_search::show(self, ui.ctx());
         update_window::show(self, ui.ctx());

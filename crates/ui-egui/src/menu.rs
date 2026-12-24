@@ -17,6 +17,7 @@ use crawlcraft_core::{FilterId, TabId};
 use crawlcraft_engine::bulk::{self, Bulk};
 use crawlcraft_engine::graphs::Layout;
 use crawlcraft_engine::multi;
+use crawlcraft_engine::ngrams::Text;
 use crawlcraft_engine::reports::Report;
 use crawlcraft_engine::{Command, CrawlMode, Session, SpiderState};
 
@@ -60,6 +61,8 @@ pub enum MenuAction {
     ContentClusters,
     /// Visualisations › Crawl Tree Graph and Directory Tree Graph.
     Tree(Layout),
+    /// Visualisations › Inlink Anchor Text Word Cloud and Body Text Word Cloud.
+    Cloud(Text),
     /// Crawl Analysis › Start.
     Analyse,
     RequestApiData,
@@ -214,6 +217,8 @@ impl MenuAction {
             A::ContentClusters,
             A::Tree(Layout::Crawl),
             A::Tree(Layout::Directory),
+            A::Cloud(Text::Anchors),
+            A::Cloud(Text::Body),
             A::Analyse,
             A::RequestApiData,
             A::About,
@@ -265,6 +270,7 @@ impl MenuAction {
             A::ImagesSitemap => "sitemaps.images".into(),
             A::ContentClusters => "visualisations.content_clusters".into(),
             A::Tree(l) => format!("visualisations.{}", crate::tree_window::id(l)),
+            A::Cloud(t) => format!("visualisations.{}", crate::cloud_window::id(t)),
             A::Analyse => "analysis.start".into(),
             A::RequestApiData => "api.request".into(),
             A::About => "help.about".into(),
@@ -674,11 +680,10 @@ pub fn model(shell: &Shell) -> Vec<(String, Vec<Entry>)> {
                         "Force-Directed Directory Tree Diagram",
                         "3D Force-Directed Crawl Diagram",
                         "3D Force-Directed Directory Tree Diagram",
-                        "Inlink Anchor Text Word Cloud",
-                        "Body Text Word Cloud",
                     ]
                     .map(off),
                 )
+                .chain(crate::cloud_window::TEXTS.map(|t| act(crate::cloud_window::title(t), A::Cloud(t))))
                 .chain([act("Content Cluster Diagram", A::ContentClusters)])
                 .collect(),
         ),
@@ -732,7 +737,8 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
             | A::Analyse
             | A::RequestApiData
             | A::ContentClusters
-            | A::Tree(_) => {
+            | A::Tree(_)
+            | A::Cloud(_) => {
                 return false;
             }
             _ => {}
@@ -741,7 +747,10 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
     // Of the pages themselves nothing is known where only services are asked.
     if shell.mode == CrawlMode::Apis
         && !shell.compare.on
-        && matches!(a, A::Write(Output::Report(_), _) | A::CrawlConfig | A::XmlSitemap | A::ImagesSitemap | A::Analyse | A::ContentClusters | A::Tree(_))
+        && matches!(
+            a,
+            A::Write(Output::Report(_), _) | A::CrawlConfig | A::XmlSitemap | A::ImagesSitemap | A::Analyse | A::ContentClusters | A::Tree(_) | A::Cloud(_)
+        )
     {
         return false;
     }
@@ -897,6 +906,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::XmlSitemap => crate::sitemap_window::open(shell, false, Default::default()),
         A::ContentClusters => crate::cluster_window::open(shell),
         A::Tree(l) => crate::tree_window::open(shell, l, None),
+        A::Cloud(t) => crate::cloud_window::open(shell, t, None),
         A::Analyse => shell.run(Command::Analyse),
         A::RequestApiData => shell.request_api(),
         A::ImagesSitemap => crate::sitemap_window::open(shell, true, Default::default()),

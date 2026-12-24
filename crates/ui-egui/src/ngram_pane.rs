@@ -18,7 +18,7 @@ use crate::i18n::{tr, tr_args};
 use crate::table_search::{self, Place, RowSearch};
 use crate::theme::Theme;
 use crate::widgets::{self, DataTable, Glyph, RowSelection, TabSpec, TableState, placeholder};
-use crate::word_cloud::{self, Cloud};
+use crate::word_cloud::{CloudLook, Shown};
 
 /// The time a frame spends on counting.
 const FRAME: Duration = Duration::from_millis(12);
@@ -84,7 +84,7 @@ pub struct State {
     pages: Rows,
     page_selection: RowSelection,
     page_table: TableState,
-    cloud: Cloud,
+    cloud: Shown,
     /// The cloud has to be laid out again.
     fresh: bool,
 }
@@ -115,7 +115,7 @@ impl Default for State {
             pages: Rows::default(),
             page_selection: RowSelection::default(),
             page_table: TableState { widths: PAGE_WIDTHS.to_vec(), sort: Some((2, false)), ..TableState::default() },
-            cloud: Cloud::default(),
+            cloud: Shown::default(),
             fresh: true,
         }
     }
@@ -357,9 +357,10 @@ fn show_cloud(s: &mut State, ui: &mut Ui) {
         .filter(|w| w.2 > 0)
         .collect();
     words.sort_by(|a, b| b.2.cmp(&a.2).then(a.1.cmp(b.1)));
-    words.truncate(word_cloud::WORDS);
+    let look = CloudLook::beside();
+    words.truncate(look.words);
     let given: Vec<(&str, u32)> = words.iter().map(|w| (w.1, w.2)).collect();
-    if let Some(picked) = s.cloud.show(ui, &given, std::mem::take(&mut s.fresh)).and_then(|i| words.get(i)) {
+    if let Some(picked) = s.cloud.show(ui, &given, &look, std::mem::take(&mut s.fresh)).and_then(|i| words.get(i)) {
         s.selection.rows = std::iter::once(picked.0).collect();
         (s.selection.focus, s.selection.anchor) = (Some(picked.0), Some(picked.0));
         s.table.scroll_to = Some(picked.0);

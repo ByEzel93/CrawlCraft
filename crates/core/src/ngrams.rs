@@ -85,32 +85,46 @@ impl Counter {
         self.words
     }
 
-    /// The n-grams of a page whose HTML was kept, and of the anchor and alt texts that lead to it.
-    pub fn count(&mut self, page: &PageRecord, anchors: &[&str], alts: &[&str]) -> Option<HashMap<String, Counts>> {
-        let dom = Dom::parse(page.html()?);
+    fn reader(&mut self, page: &PageRecord) -> Reader<'_> {
         let tag = page.language.as_deref().map(normal_tag).unwrap_or_default();
         let language = primary(&tag);
         let stop = self.stop.entry(language.to_string()).or_insert_with(|| {
             let words = stop_words::lookup(language).or_else(|| stop_words::lookup("en"));
             words.unwrap_or_default().iter().copied().collect()
         });
-        let reader = Reader { words: self.words, turkish: matches!(language, "tr" | "az"), stop };
+        Reader { words: self.words, turkish: matches!(language, "tr" | "az"), stop }
+    }
+
+    /// The n-grams of the body text alone, of a page whose HTML was kept.
+    pub fn body(&mut self, page: &PageRecord) -> Option<HashMap<String, Counts>> {
+        let text = plain_text_of(&Dom::parse(page.html()?), &self.area);
+        let mut found = HashMap::new();
+        self.reader(page).note(&mut found, Source::Body, &mut std::iter::once(text.as_str()));
+        Some(found)
+    }
+
+    /// The n-grams of the anchor texts that lead to a page alone.
+    pub fn anchors(&mut self, page: &PageRecord, anchors: &[&str]) -> HashMap<String, Counts> {
+        let mut found = HashMap::new();
+        self.reader(page).note(&mut found, Source::Anchors, &mut anchors.iter().copied());
+        found
+    }
+
+    /// The n-grams of a page whose HTML was kept, and of the anchor and alt texts that lead to it.
+    pub fn count(&mut self, page: &PageRecord, anchors: &[&str], alts: &[&str]) -> Option<HashMap<String, Counts>> {
+        let dom = Dom::parse(page.html()?);
+        let area = self.area.clone();
+        let reader = self.reader(page);
         let mut found: HashMap<String, Counts> = HashMap::new();
-        let mut note = |source: Source, texts: &mut dyn Iterator<Item = &str>| {
-            for gram in texts.flat_map(|t| reader.ngrams(t)) {
-                if let Some(uses) = found.entry(gram).or_default().0.get_mut(source as usize) {
-                    *uses += 1;
-                }
-            }
-        };
-        note(Source::Body, &mut std::iter::once(plain_text_of(&dom, &self.area).as_str()));
+        let mut note = |source: Source, texts: &mut dyn Iterator<Item = &str>| reader.note(&mut found, source, texts);
+        note(Source::Body, &mut std::iter::once(plain_text_of(&dom, &area).as_str()));
         note(Source::Headings, &mut page.h1.iter().chain(&page.h2).map(String::as_str));
         note(Source::Title, &mut page.titles.iter().map(String::as_str));
         note(Source::Anchors, &mut anchors.iter().copied());
         note(Source::Alts, &mut alts.iter().copied());
         // A link takes one use of each of its n-grams.
         let mut linked: HashMap<String, u32> = HashMap::new();
-        for a in dom.by_tag("a").filter(|&a| dom.attr(a, "href").is_some() && self.area.holds(&dom, a)) {
+        for a in dom.by_tag("a").filter(|&a| dom.attr(a, "href").is_some() && area.holds(&dom, a)) {
             for gram in reader.ngrams(&dom.text_of(a)).into_iter().collect::<HashSet<_>>() {
                 *linked.entry(gram).or_default() += 1;
             }
@@ -133,6 +147,14 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    fn note(&self, found: &mut HashMap<String, Counts>, source: Source, texts: &mut dyn Iterator<Item = &str>) {
+        for gram in texts.flat_map(|t| self.ngrams(t)) {
+            if let Some(uses) = found.entry(gram).or_default().0.get_mut(source as usize) {
+                *uses += 1;
+            }
+        }
+    }
+
     /// The n-grams of a text. None goes over the end of a sentence or a line.
     fn ngrams(&self, text: &str) -> Vec<String> {
         // A constant pattern: it compiles, and the unit tests below run it.
@@ -206,6 +228,21 @@ mod tests {
         );
         let two = count(2, &p, &[]);
         assert!(two.contains_key("türkiye'de 2026") && two.contains_key("2026 gül") && two.contains_key("don’t tırnak"), "{two:?}");
+    }
+
+    #[test]
+    fn one_source_alone_has_the_same_uses() {
+        let mut p = page("<html lang=en><h1>Tea</h1><p>Green tea and <a href=/b>black tea</a>");
+        let all = count(1, &p, &["our tea", "tea"]);
+        let mut counter = Counter::new(1, &ContentArea::default());
+        let (body, anchors) = (counter.body(&p).expect("the HTML is kept"), counter.anchors(&p, &["our tea", "tea"]));
+        for (found, source) in [(body, Source::Body), (anchors, Source::Anchors)] {
+            assert_eq!(found["tea"].total(), all["tea"].of(source));
+            assert!(found.iter().all(|(gram, c)| c.of(source) == all[gram].of(source)));
+        }
+        p.source = None;
+        assert!(counter.body(&p).is_none());
+        assert_eq!(counter.anchors(&p, &["tea"]).len(), 1, "what links say needs no HTML");
     }
 
     #[test]

@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use crawlcraft_core::clusters::ClusterSettings;
-use egui::{Pos2, Rect, RichText, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Pos2, Rect, RichText, Stroke, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::cluster_chart::Look;
@@ -13,6 +13,7 @@ use crate::picture::{Bounds, Rgb, View, colour};
 use crate::theme::Theme;
 use crate::tree_chart::TreeLook;
 use crate::widgets::{self, Glyph, icon_button, icon_button_if, search_field};
+use crate::word_cloud::CloudLook;
 
 /// What is kept between runs.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -22,6 +23,7 @@ pub struct Kept {
     pub look: Look,
     pub crawl_tree: TreeLook,
     pub directory_tree: TreeLook,
+    pub word_cloud: CloudLook,
 }
 
 impl Kept {
@@ -32,6 +34,7 @@ impl Kept {
         kept.clusters = kept.clusters.in_range();
         kept.crawl_tree = kept.crawl_tree.in_range();
         kept.directory_tree = kept.directory_tree.in_range();
+        kept.word_cloud = kept.word_cloud.in_range();
         (kept, problem)
     }
 
@@ -41,6 +44,34 @@ impl Kept {
         let mut kept = Kept::load().0;
         how(&mut kept);
         crawlcraft_engine::session::write_whole(&path, serde_json::to_string_pretty(&kept).map_err(|e| e.to_string())?.as_bytes())
+    }
+}
+
+/// A set of colours groups take in turn.
+pub struct Scheme {
+    pub name: &'static str,
+    pub colours: &'static [u32],
+}
+
+/// The schemes of ColorBrewer (Cynthia Brewer, Apache-2.0) and the ten colours of d3 (ISC).
+pub const SCHEMES: [Scheme; 9] = [
+    Scheme { name: "Category10", colours: &[0x1f77b4, 0xff7f0e, 0x2ca02c, 0xd62728, 0x9467bd, 0x8c564b, 0xe377c2, 0x7f7f7f, 0xbcbd22, 0x17becf] },
+    Scheme { name: "Accent", colours: &[0x7fc97f, 0xbeaed4, 0xfdc086, 0xffff99, 0x386cb0, 0xf0027f, 0xbf5b17, 0x666666] },
+    Scheme { name: "Dark2", colours: &[0x1b9e77, 0xd95f02, 0x7570b3, 0xe7298a, 0x66a61e, 0xe6ab02, 0xa6761d, 0x666666] },
+    Scheme {
+        name: "Paired",
+        colours: &[0xa6cee3, 0x1f78b4, 0xb2df8a, 0x33a02c, 0xfb9a99, 0xe31a1c, 0xfdbf6f, 0xff7f00, 0xcab2d6, 0x6a3d9a, 0xffff99, 0xb15928],
+    },
+    Scheme { name: "Pastel1", colours: &[0xfbb4ae, 0xb3cde3, 0xccebc5, 0xdecbe4, 0xfed9a6, 0xffffcc, 0xe5d8bd, 0xfddaec, 0xf2f2f2] },
+    Scheme { name: "Pastel2", colours: &[0xb3e2cd, 0xfdcdac, 0xcbd5e8, 0xf4cae4, 0xe6f5c9, 0xfff2ae, 0xf1e2cc, 0xcccccc] },
+    Scheme { name: "Set1", colours: &[0xe41a1c, 0x377eb8, 0x4daf4a, 0x984ea3, 0xff7f00, 0xffff33, 0xa65628, 0xf781bf, 0x999999] },
+    Scheme { name: "Set2", colours: &[0x66c2a5, 0xfc8d62, 0x8da0cb, 0xe78ac3, 0xa6d854, 0xffd92f, 0xe5c494, 0xb3b3b3] },
+    Scheme { name: "Set3", colours: &[0x8dd3c7, 0xffffb3, 0xbebada, 0xfb8072, 0x80b1d3, 0xfdb462, 0xb3de69, 0xfccde5, 0xd9d9d9, 0xbc80bd, 0xccebc5, 0xffed6f] },
+];
+
+impl Scheme {
+    pub fn rgb(&self) -> Vec<Rgb> {
+        self.colours.iter().map(|c| [(c >> 16) as u8, (c >> 8) as u8, *c as u8]).collect()
     }
 }
 
@@ -293,17 +324,44 @@ pub fn pick_colour(ui: &mut Ui, c: &mut Rgb) {
     ui.color_edit_button_srgb(c);
 }
 
-/// The rows of the background and the text, which follow the light or dark theme until one is picked.
-pub fn theme_colours(ui: &mut Ui, background: &mut Option<Rgb>, text: &mut Option<Rgb>) {
-    for (name, value, now) in [("Background Colour", background, Theme::c().surface), ("Text Colour", text, Theme::c().text)] {
-        line(ui, (name, ""), value, &None, true, |ui, v| {
-            let [r, g, b, _] = v.map_or(now, colour).to_array();
-            let mut c = [r, g, b];
-            if ui.color_edit_button_srgb(&mut c).changed() {
-                *v = Some(c);
-            }
+/// The row of a set of colours, by its name and as changed here.
+pub fn scheme_line(ui: &mut Ui, help: &str, (name, colours): (&mut String, &mut Vec<Rgb>), usual: (&str, &[Rgb]), on: bool) {
+    let mut scheme = (name.clone(), colours.clone());
+    line(ui, ("Colour Scheme", help), &mut scheme, &(usual.0.to_string(), usual.1.to_vec()), on, |ui, v| {
+        ui.vertical(|ui| {
+            egui::ComboBox::from_id_salt("scheme").width(160.0).selected_text(&v.0).show_ui(ui, |ui| {
+                for s in &SCHEMES {
+                    if widgets::dropdown_item(ui, s.name == v.0, s.name, None).clicked() {
+                        *v = (s.name.to_string(), s.rgb());
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(170.0);
+                ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
+                ui.spacing_mut().interact_size = vec2(22.0, 16.0);
+                v.1.iter_mut().for_each(|c| pick_colour(ui, c));
+            });
         });
-    }
+    });
+    (*name, *colours) = scheme;
+}
+
+/// The row of a colour that is `now` as the theme goes, until one is picked.
+pub fn theme_colour(ui: &mut Ui, name: &str, value: &mut Option<Rgb>, now: Color32, on: bool) {
+    line(ui, (name, ""), value, &None, on, |ui, v| {
+        let [r, g, b, _] = v.map_or(now, colour).to_array();
+        let mut c = [r, g, b];
+        if ui.color_edit_button_srgb(&mut c).changed() {
+            *v = Some(c);
+        }
+    });
+}
+
+/// The rows of the background and the text.
+pub fn theme_colours(ui: &mut Ui, background: &mut Option<Rgb>, text: &mut Option<Rgb>) {
+    theme_colour(ui, "Background Colour", background, Theme::c().surface, true);
+    theme_colour(ui, "Text Colour", text, Theme::c().text, true);
 }
 
 #[cfg(test)]

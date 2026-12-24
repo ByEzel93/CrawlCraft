@@ -3374,6 +3374,33 @@ Top to Bottom	Yukarıdan Aşağıya
 Bottom to Top	Aşağıdan Yukarıya
 Last Part of the URL	URL'nin Son Bölümü
 Response Code	Yanıt Kodu
+Counting words...	Kelimeler sayılıyor...
+No words found	Kelime bulunamadı
+Words: {0}	Kelime: {0}
+The words of the links that lead to the pages shown. The more often a word is used, the larger it is.	Gösterilen sayfalara götüren bağlantıların kelimeleri. Bir kelime ne kadar çok kullanılırsa o kadar büyük yazılır.
+The words in the content area of the pages shown. The more often a word is used, the larger it is. It needs pages whose HTML was stored.	Gösterilen sayfaların içerik alanındaki kelimeler. Bir kelime ne kadar çok kullanılırsa o kadar büyük yazılır. HTML'si saklanmış sayfalar gerekir.
+Words that say little, like "and" and "the", are left out in the language of the page.	"Ve", "bir" gibi az şey anlatan kelimeler, sayfanın diline göre dışarıda bırakılır.
+The wheel enlarges and dragging moves.	Tekerlek büyütür, sürüklemek kaydırır.
+Max Number of Words	En Fazla Kelime Sayısı
+The most used are drawn.	En çok kullanılanlar çizilir.
+Bold	Kalın
+Of the least and of the most used word. The cloud is then made to fit the window.	En az ve en çok kullanılan kelimenin boyutu. Bulut sonra pencereye sığdırılır.
+Size Scale	Boyut Ölçeği
+How the uses of a word make its size.	Kullanım sayısının kelimenin boyutunu nasıl belirlediği.
+Logarithmic	Logaritmik
+Linear	Doğrusal
+Square Root	Karekök
+Number of Angles	Açı Sayısı
+How many ways words are turned, evenly spread over the angles.	Kelimelerin kaç ayrı yöne döndürüleceği; açılar arasına eşit dağıtılır.
+Angles	Açılar
+Spiral	Sarmal
+The way words go looking for room, from the middle out.	Kelimelerin ortadan dışa doğru yer ararken izlediği yol.
+Archimedean	Arşimet
+Rectangular	Dikdörtgen
+One Colour	Tek Renk
+Word Colour	Kelime Rengi
+Fade Out	Solma
+How much of its colour the least used word loses.	En az kullanılan kelimenin renginden ne kadar kaybedeceği.
 Search Again	Yeniden Ara
 Please wait…	Lütfen bekleyin…
 Date Range	Tarih Aralığı

@@ -121,7 +121,8 @@ pub fn has_actions(dir: &Path, id: &str) -> bool {
 
 /// The folder the run of crawl `id` writes its task's exports to, if it makes any.
 pub fn exports_to(dir: &Path, id: &str) -> Option<PathBuf> {
-    note(dir, id).and_then(|n| n.task).filter(Task::exports_wanted).map(|t| PathBuf::from(t.exports.folder.trim()))
+    let task = note(dir, id).and_then(|n| n.task).filter(|t| t.exports_wanted() && !t.exports.folder.trim().is_empty());
+    task.map(|t| PathBuf::from(t.exports.folder.trim()))
 }
 
 /// Asks the run of crawl `id` to pause. It has once [`running`] says no.

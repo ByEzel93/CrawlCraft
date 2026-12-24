@@ -357,6 +357,13 @@ From a File...	Bir Dosyadan...
 Enter Manually...	Manuel Olarak Girin...
 Paste	Yapıştır
 Download XML Sitemap...	XML Site Haritası İndir...
+From Google Sheets...	Google E-Tablolar'dan...
+Download from Google Sheets	Google E-Tablolar'dan İndir
+Reading the Google Sheet	Google E-Tablosu okunuyor
+The address of a Google Sheet that anyone with the link can view, or that CrawlCraft made	Bağlantıya sahip herkesin görebildiği ya da CrawlCraft'ın oluşturduğu bir Google E-Tablosunun adresi
+Google doesn't show this spreadsheet to everyone. In Google Sheets, choose Share and let anyone with the link view it	Google bu e-tabloyu herkese göstermiyor. Google E-Tablolar'da Paylaş'ı seçip bağlantıya sahip herkesin görüntülemesine izin verin
+This isn't the address of a Google spreadsheet	Bu bir Google E-Tablosu adresi değil
+Google gave no answer	Google yanıt vermedi
 Download XML Sitemap	XML Site Haritası İndir
 URL List	URL Listesi
 Upload URL List	URL Listesi Yükle
@@ -4116,7 +4123,9 @@ Asking Moz: {}	Moz'a soruluyor: {}
 A configuration saved with File › Configuration › Save As...; the default one when empty.	Dosya › Yapılandırma › Farklı Kaydet... ile kaydedilmiş bir yapılandırma; boşsa varsayılan yapılandırma.
 A file of URLs, one a line, or a CSV export.	Her satırda bir URL olan bir dosya ya da bir CSV dışa aktarımı.
 A task that is off stays here but doesn't run.	Kapalı bir görev burada kalır ama çalışmaz.
-Auth Config	Kimlik Doğrulama Yapılandırması
+Log In to Sites	Sitelerde Oturum Aç
+Uses the sites' passwords and logins that are remembered (Settings › Storage Mode). The crawl then follows every link that you could.	Sitelerin hatırlanan parolalarını ve oturumlarını kullanır (Ayarlar › Depolama Modu). Tarama o zaman sizin tıklayabildiğiniz her bağlantıyı izler.
+The task can sign in to Google only when sign-ins are remembered. Turn that on in Settings › Storage Mode.	Görev Google'da ancak oturumlar hatırlanıyorsa oturum açabilir. Ayarlar › Depolama Modu'nda açın.
 Auto Compare Crawls	Taramaları Otomatik Karşılaştır
 Clear the whole history of scheduled crawls?	Zamanlanmış taramaların tüm geçmişi temizlensin mi?
 Configure Task	Görevi Yapılandır
@@ -4151,6 +4160,7 @@ Running	Çalışıyor
 Scheduled Tasks	Zamanlanmış Görevler
 Scheduling History	Zamanlama Geçmişi
 Sitemap URL	Site Haritası URL'si
+Google Sheet	Google E-Tablosu
 Task	Görev
 Task Name	Görev Adı
 The APIs connected before the crawl starts.	Tarama başlamadan önce bağlanan API'ler.

@@ -46,6 +46,11 @@ pub fn variable(service: GoogleService) -> &'static str {
     }
 }
 
+/// Whether the environment holds a permission for `service`.
+pub fn from_environment(service: GoogleService) -> bool {
+    requests::key("", variable(service)).is_some()
+}
+
 pub fn not_signed_in(service: GoogleService) -> &'static str {
     match service {
         GoogleService::Analytics => "Google Analytics isn't signed in",

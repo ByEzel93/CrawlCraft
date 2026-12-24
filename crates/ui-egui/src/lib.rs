@@ -387,6 +387,7 @@ pub struct Shell {
     /// The last file opened in SERP mode, read again by Start.
     pub serp_source: Option<std::path::PathBuf>,
     pub list_dialog: Option<list_mode::ListDialog>,
+    pub sheet_reading: Option<list_mode::Reading>,
     /// The "Crawl Paused" window was closed for this pause.
     pub hosts_dialog_closed: bool,
     /// The password a site is asking for.
@@ -502,6 +503,7 @@ impl Default for Shell {
             list_source: None,
             serp_source: None,
             list_dialog: None,
+            sheet_reading: None,
             hosts_dialog_closed: false,
             password: None,
             lower_height: Theme::LOWER_PANE,
@@ -938,6 +940,8 @@ impl Shell {
         compare::tick(self, ui.ctx());
         self.sheets_tick(ui.ctx());
         sign_ins::tick(self, ui.ctx());
+        scheduling::start_waiting(self);
+        list_mode::tick(self, ui.ctx());
         let state = self.state();
         // A crawl that ends clears the last command's message: the progress box says it all,
         // as in the original.

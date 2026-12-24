@@ -1258,6 +1258,14 @@ Multi-Export can write its tables to spreadsheets in a person's Google Drive. On
   CrawlCraft and over a spreadsheet of the same name (ours; the original asks where to at each export).
 - Not yet: scheduled tasks and lists read from a spreadsheet.
 
+**A list from a Google Sheet** (Upload › From Google Sheets... in list and APIs mode, and a task's list source: jar):
+
+- The address is one of `docs.google.com/spreadsheets`, and its `gid` says which sheet is read, the first without one.
+- A sheet that anyone with the link can view is read without a sign-in, as the CSV Google gives everyone. One CrawlCraft made
+  is read with the Google Sheets sign-in (ours: reading the account's
+  other spreadsheets needs a permission that Google has to approve first).
+- The rows are read as those of a CSV export are. Start reads the sheet again.
+
 ## Custom Link Positions
 
 - Configuration › Custom › Link Positions names the areas of a page: a name and a regex each,
@@ -2367,10 +2375,15 @@ Weekday for weekly and Day for monthly), the user's crontab on Linux, and the Ta
   starts a headless task in the background and any other in a new window. Export writes the picked task to a
   `.task` file; Import adds a file's tasks as new ones.
 - Configure Task has the pages General (name, project, description, Auto Compare Crawls, date and time with the
-  interval, Enabled), Spider (headless mode, crawler mode, list source in list mode, crawl seed, crawl config, auth config),
+  interval, Enabled), Spider (headless mode, crawler mode, list source in list mode, crawl seed, crawl config, Log In to Sites),
   APIs (a switch each), Exports with Tabs, Bulk Export and Reports under it, and Notifications. Exports and
   Notifications are for headless tasks only; their addresses get the e-mail about the crawl, with
-  the CSV exports ticked there. Not in ours yet: auth configs.
+  the CSV exports ticked there.
+- Log In to Sites, on by default, gives the crawl the sites' passwords and logins that are remembered (ours). The original
+  takes them from an encrypted file chosen as the task's Auth Config, or from the default one (jar).
+- A task that crawls in a window has the window's network settings, keys and sign-ins, and waits for the remembered ones.
+- The exports can go to Google Sheets, with the remembered sign-in (jar: with the account chosen). Pages, sitemaps, the
+  crawl itself and a comparison still need a folder.
 - Auto Compare Crawls compares each crawl with the project's one before it (jar). Ours: it looks for every change there is
   to look for and writes the tables of `crawlcraft-cli compare` next to the exports, so it needs a headless task with a
   project and a folder for them. The project's first crawl has nothing to be compared with, which is no error.

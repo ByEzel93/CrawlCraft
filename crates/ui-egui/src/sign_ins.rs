@@ -85,6 +85,11 @@ fn stop(shell: &mut Shell, why: &str) {
     shell.remembered.state = State::Stopped;
 }
 
+/// Whether what is remembered is still to come.
+pub fn awaited(shell: &Shell) -> bool {
+    shell.app.remember_sign_ins && shell.remembered.vault.is_some() && matches!(shell.remembered.state, State::Off | State::Reading(_))
+}
+
 /// Starts writing what changed, if anything did.
 fn look(shell: &mut Shell, vault: &Arc<Vault>, known: SignIns) {
     let mine = mine(shell);

@@ -5,13 +5,27 @@ use egui::{Align2, Rect, Sense, Ui, pos2};
 use crate::Shell;
 use crate::i18n::{decimal, tr};
 use crate::theme::Theme;
+use crate::widgets::text_width;
+
+/// Between the parts in the middle, and before the progress bar.
+const GAP: f32 = 14.0;
+
+/// Where the crawl speed and the progress bar begin. The speed is in the middle. In a narrow window
+/// it moves left, though not over what ends at `left`, so that the mark of a throttled crawl after
+/// it (`mark` wide) doesn't reach the bar; if that isn't enough, the bar is shorter.
+fn places(rect: Rect, left: f32, speed: f32, mark: Option<f32>) -> (f32, f32) {
+    let bar = rect.right() - 330.0;
+    let taken = speed + mark.map_or(0.0, |w| GAP + w) + GAP;
+    let start = (rect.center().x - 60.0 - speed / 2.0).min(bar - taken).max(left);
+    (start, bar.max(start + taken))
+}
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let rect = ui.available_rect_before_wrap();
     let p = shell.session.progress();
     let state = shell.state();
     let throttling = shell.session.throttling();
-    let painter = ui.painter();
+    let painter = ui.painter().clone();
     let y = rect.center().y;
     let mode = match shell.mode {
         _ if shell.compare.on => "Compare Mode:",
@@ -31,33 +45,27 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         live(ui, r, "status_mcp", &text, false);
         left = left.max(r.right() + 16.0);
     }
+    // Idle with nothing crawled: only the spider mode, as in the original.
+    let idle = p.total == 0 && shell.message.is_none();
+    let rate = |rate| format!("{} {}", decimal(rate, 2), tr("URL/s."));
+    let speed = if idle { String::new() } else { format!("{} {} {} {}", tr("Average:"), rate(p.average_rate), tr("Current:"), rate(p.current_rate)) };
+    let mark = throttling.as_ref().map(|_| crate::throttle_panes::mark_width(&painter));
+    let (start, bar) = places(rect, left, text_width(&painter, &speed, &Theme::font(Theme::FONT)), mark);
+    // The other parts begin and end where this one leaves room.
+    let speed = painter.text(pos2(start, y), Align2::LEFT_CENTER, speed, Theme::font(Theme::FONT), Theme::c().text);
     let pick = shell.session.pick();
     if pick != crawlcraft_core::segments::Pick::All {
         // Said here too: the list that chose it isn't on the Dashboard.
         let a = shell.analysis();
         let text = format!("{} {}", tr("Segment:"), crate::segments_pane::pick_name(&a, pick));
-        painter.with_clip_rect(rect.with_max_x(rect.center().x - 190.0)).text(
-            pos2(left, y),
-            Align2::LEFT_CENTER,
-            text,
-            Theme::bold(Theme::FONT),
-            Theme::c().text,
-        );
+        painter.with_clip_rect(rect.with_max_x(speed.left() - 12.0)).text(pos2(left, y), Align2::LEFT_CENTER, text, Theme::bold(Theme::FONT), Theme::c().text);
     }
-    // Idle with nothing crawled: only the spider mode, as in the original.
-    if p.total == 0 && shell.message.is_none() {
+    if idle {
         ui.allocate_rect(rect, Sense::hover());
         return;
     }
-    painter.text(
-        pos2(rect.center().x - 60.0, y),
-        Align2::CENTER_CENTER,
-        format!("{} {} {} {} {} {}", tr("Average:"), decimal(p.average_rate, 2), tr("URL/s."), tr("Current:"), decimal(p.current_rate, 2), tr("URL/s.")),
-        Theme::font(Theme::FONT),
-        Theme::c().text,
-    );
     // Progress, with the last message to its left.
-    let bar = Rect::from_min_max(pos2(rect.right() - 330.0, rect.top() + 5.0), pos2(rect.right() - 8.0, rect.bottom() - 5.0));
+    let bar = Rect::from_min_max(pos2(bar, rect.top() + 4.0), pos2(rect.right() - 8.0, rect.bottom() - 4.0));
     let frac = if p.total == 0 { 0.0 } else { p.completed as f32 / p.total as f32 };
     let label = tr(&format!("Completed {} of {} ({:.0}%) {} Remaining", p.completed, p.total, p.percent(), p.remaining()));
     let apis = crate::api_pane::in_use(shell);
@@ -68,21 +76,22 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         (None, Some((name, api))) => crate::api_pane::progress_text(name, api),
         (None, None) => (label, frac),
     };
-    crate::widgets::paint_progress(painter, bar, frac, &label, [Theme::c().header, Theme::accent_alpha(), Theme::c().text]);
+    // Smaller where many digits don't fit.
+    let size = if text_width(&painter, &label, &Theme::font(Theme::FONT)) > bar.width() - 16.0 { Theme::FONT_SMALL } else { Theme::FONT };
+    crate::widgets::paint_progress(&painter, bar, frac, &label, size, [Theme::c().header, Theme::accent_alpha(), Theme::c().text]);
     let archive = shell.session.save_problem().map(|(n, first)| (format!("{} {n}: {}", tr("Files not saved:"), crate::i18n::message(&first)), true));
     let stopped = apis.iter().filter_map(|(name, api)| Some((crate::api_pane::stopped_text(name, api.halted.as_ref()?), true)));
     // All show: the last command's result first, so an old archive failure never hides it.
     let shown: Vec<(String, bool)> = shell.message.iter().map(|(m, e)| (crate::i18n::message(m), *e)).chain(archive).chain(stopped).collect();
     let text = shown.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>().join("  ·  ");
-    let room = Rect::from_min_max(pos2(rect.center().x + if throttling.is_some() { 180.0 } else { 110.0 }, rect.top()), pos2(bar.left() - 10.0, rect.bottom()));
+    let marked = throttling.as_ref().map(|t| crate::throttle_panes::mark(ui, t, speed.right() + GAP, rect));
+    let end = bar.left() - 10.0;
+    let room = Rect::from_min_max(pos2((marked.unwrap_or(speed.right()) + GAP).min(end), rect.top()), pos2(end, rect.bottom()));
     if !text.is_empty() {
         let color = if shown.iter().any(|(_, e)| *e) { Theme::c().danger } else { Theme::c().text };
-        painter.with_clip_rect(room).text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, &text, Theme::font(Theme::FONT), color);
+        painter.with_clip_rect(room).text(pos2(end, y), Align2::RIGHT_CENTER, &text, Theme::font(Theme::FONT), color);
     }
     ui.allocate_rect(rect, Sense::hover());
-    if let Some(t) = &throttling {
-        crate::throttle_panes::mark(ui, t, rect.center().x + 70.0, rect);
-    }
     if !text.is_empty() {
         let error = shown.iter().any(|(_, e)| *e);
         live(ui, room, "status_message", &text, error);
@@ -109,6 +118,22 @@ mod tests {
         out.textures_delta.clear();
         let tree = out.platform_output.accesskit_update.expect("an accessibility tree");
         tree.nodes.iter().filter_map(|(_, n)| Some((n.label().or(n.value())?.to_string(), n.live()))).collect()
+    }
+
+    #[test]
+    fn the_speed_and_the_throttled_mark_stay_clear_of_the_progress_bar() {
+        let (left, speed, mark) = (180.0, 310.0, 80.0);
+        for (width, left) in [(960.0, left), (960.0, 280.0), (1470.0, left)] {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 26.0));
+            for mark in [None, Some(mark)] {
+                let (start, bar) = super::places(rect, left, speed, mark);
+                assert!(start >= left, "{width}: over what is on the left");
+                assert!(start + speed + mark.unwrap_or(0.0) < bar, "{width}: over the bar");
+                assert!(bar < rect.right() - 8.0, "{width}: no bar left");
+            }
+        }
+        let wide = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1470.0, 26.0));
+        assert_eq!(super::places(wide, left, speed, None), super::places(wide, left, speed, Some(mark)), "nothing moves where there is room");
     }
 
     #[test]

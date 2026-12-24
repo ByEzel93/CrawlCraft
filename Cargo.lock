@@ -1252,7 +1252,7 @@ dependencies = [
 
 [[package]]
 name = "crawlcraft"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "clap",
  "crawlcraft-core",
@@ -1271,7 +1271,7 @@ dependencies = [
 
 [[package]]
 name = "crawlcraft-cli"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "clap",
  "crawlcraft-core",
@@ -1283,7 +1283,7 @@ dependencies = [
 
 [[package]]
 name = "crawlcraft-core"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "base64",
  "chrono",
@@ -1299,7 +1299,7 @@ dependencies = [
 
 [[package]]
 name = "crawlcraft-engine"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "aws-lc-rs",
  "base64",
@@ -1332,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "crawlcraft-mcp"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "craft-mcp",
  "craft-mcp-server",
@@ -1343,7 +1343,7 @@ dependencies = [
 
 [[package]]
 name = "crawlcraft-ui-egui"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "arboard",
  "aws-lc-rs",

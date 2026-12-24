@@ -412,6 +412,13 @@ pub fn open_in_browser<S: AsRef<str>>(ctx: &egui::Context, urls: &[S]) {
     }
 }
 
+/// Opens a page this app has just written, which [`open_in_browser`] would refuse as it is no web address.
+pub fn open_own_page(ctx: &egui::Context, page: &std::path::Path) -> Result<(), String> {
+    let address = url::Url::from_file_path(page).map_err(|()| page.display().to_string())?;
+    ctx.open_url(egui::OpenUrl::new_tab(address));
+    Ok(())
+}
+
 /// The width of the edge between two parts that is dragged.
 const EDGE: f32 = 7.0;
 

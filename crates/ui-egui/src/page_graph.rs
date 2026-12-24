@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crawlcraft_core::query::parse_number;
 use crawlcraft_core::{Column, Indexability, ahrefs, analytics, moz, pagespeed, search_console, urls};
-use crawlcraft_engine::graphs::{Graph, LEVELS, Layout, MOST, Missing, Node, Wanted};
+use crawlcraft_engine::graphs::{ALL_SITES, Graph, LEVELS, Layout, MOST, Missing, Node, Wanted};
 use egui::{Color32, RichText, Sense, Ui, Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
@@ -318,6 +318,14 @@ pub struct Asked {
     pub hovered: Option<usize>,
 }
 
+/// What the keyboard did with a node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Go(usize),
+    /// It is to be opened or closed.
+    Toggle(usize),
+}
+
 /// The graph of a window and what is done with it.
 pub struct PageGraph {
     pub layout: Layout,
@@ -340,6 +348,8 @@ pub struct PageGraph {
     pub find: Find,
     /// The node the right-click menu is about.
     pub menu: Option<usize>,
+    /// The node the keyboard went to.
+    picked: Option<usize>,
     /// The size the graph had last.
     pub size: Vec2,
     pub failed: Option<String>,
@@ -363,6 +373,7 @@ impl PageGraph {
             panel: None,
             find: Find::default(),
             menu: None,
+            picked: None,
             size: vec2(900.0, 600.0),
             failed,
         }
@@ -381,7 +392,7 @@ impl PageGraph {
 
     pub fn nodes<'a>(&'a self, look: &'a NodeLook) -> Option<Nodes<'a>> {
         let (graph, segments) = (self.graph()?, &self.segments);
-        Some(Nodes { graph, look, open: &self.open, highlighted: &self.highlighted, segments, found: self.find.current() })
+        Some(Nodes { graph, look, open: &self.open, highlighted: &self.highlighted, segments, found: self.marked() })
     }
 
     /// Begins with another URL, or with the whole crawl.
@@ -413,9 +424,19 @@ impl PageGraph {
         false
     }
 
+    /// The node the keyboard went to, else the one found.
+    fn marked(&self) -> Option<usize> {
+        self.picked.or(self.find.current())
+    }
+
+    /// Whether the graph shown is the one asked for last, so that it can be saved.
+    pub fn is_ready(&self) -> bool {
+        self.running.is_none() && self.graph().is_some()
+    }
+
     /// Opens the levels the settings say.
     pub fn open_levels(&mut self, look: &NodeLook) {
-        self.menu = None;
+        (self.menu, self.picked) = (None, None);
         self.open = self.graph().map(|g| g.nodes.iter().map(|n| n.depth < look.open_levels).collect()).unwrap_or_default();
         self.mark(look);
         self.search();
@@ -444,6 +465,7 @@ impl PageGraph {
     /// Goes to the next node found, or the one before, and opens what it is under.
     pub fn step(&mut self, back: bool) -> Option<usize> {
         let found = self.find.step(back)?;
+        self.picked = None;
         let mut above = self.graph().and_then(|g| g.nodes.get(found)?.parent);
         while let Some(i) = above {
             if let Some(open) = self.open.get_mut(i) {
@@ -461,7 +483,8 @@ impl PageGraph {
     /// Begins the graph with this node.
     fn focus(&mut self, node: usize, asked: &mut Asked) {
         if let Some(address) = self.address_of(node) {
-            self.go(Some(address));
+            // The node above several sites is the whole crawl.
+            self.go(Some(address).filter(|a| a != ALL_SITES));
             asked.run = true;
         }
     }
@@ -504,6 +527,61 @@ impl PageGraph {
         false
     }
 
+    /// The keyboard on a focused graph: the arrows go to the node above, the first one under it and those
+    /// beside it, Home to the first; Enter opens or closes a node, and with Shift begins the graph with it.
+    pub fn keys(&mut self, ui: &Ui, resp: &egui::Response, asked: &mut Asked) -> Option<Key> {
+        if resp.clicked() {
+            resp.request_focus();
+        }
+        if !resp.has_focus() {
+            return None;
+        }
+        ui.painter().rect_stroke(resp.rect.shrink(1.0), 0.0, egui::Stroke::new(2.0, Theme::accent()), egui::StrokeKind::Inside);
+        let arrows = egui::EventFilter { vertical_arrows: true, horizontal_arrows: true, ..Default::default() };
+        ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, arrows));
+        use egui::Key as K;
+        let (pressed, shift) = ui.input(|i| {
+            let keys = [K::ArrowLeft, K::ArrowRight, K::ArrowUp, K::ArrowDown, K::Home, K::Enter, K::Space];
+            (keys.into_iter().find(|k| i.key_pressed(*k)), i.modifiers.shift)
+        });
+        let (pressed, node) = (pressed?, self.marked().unwrap_or(0));
+        if matches!(pressed, K::Enter | K::Space) {
+            if shift {
+                self.focus(node, asked);
+                return None;
+            }
+            self.picked = Some(node);
+            return Some(Key::Toggle(node));
+        }
+        let to = self.beside(node, pressed)?;
+        self.picked = Some(to);
+        Some(Key::Go(to))
+    }
+
+    /// The node an arrow leads to from `node`; the first one when none is marked yet.
+    fn beside(&mut self, node: usize, key: egui::Key) -> Option<usize> {
+        use egui::Key as K;
+        let nodes = &self.graph()?.nodes;
+        if self.marked().is_none() || key == K::Home {
+            return (!nodes.is_empty()).then_some(0);
+        }
+        let at = nodes.get(node)?;
+        let beside = at.parent.and_then(|p| nodes.get(p)).map_or(node..node + 1, |p| p.children.clone());
+        let to = match key {
+            K::ArrowLeft => at.parent,
+            K::ArrowRight => (!at.children.is_empty()).then_some(at.children.start),
+            K::ArrowUp => node.checked_sub(1),
+            _ => Some(node + 1),
+        }?;
+        let there = matches!(key, K::ArrowLeft | K::ArrowRight) || beside.contains(&to);
+        if key == K::ArrowRight
+            && let Some(open) = self.open.get_mut(node)
+        {
+            *open = true;
+        }
+        there.then_some(to)
+    }
+
     /// The mouse on a node: hovering, Shift and a click, the right-click menu with `more` of its own.
     /// Returns whether the node is to be opened or closed.
     pub fn point(&mut self, ui: &Ui, resp: &egui::Response, node: Option<usize>, asked: &mut Asked, more: impl FnOnce(&mut Self, &mut Ui, usize)) -> bool {
@@ -514,7 +592,8 @@ impl PageGraph {
         if let Some(node) = node.filter(|_| !resp.context_menu_opened()) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             asked.hovered = Some(node);
-            if resp.clicked() {
+            // Enter counts as a click too, and is for the node the keyboard is at.
+            if resp.clicked_by(egui::PointerButton::Primary) {
                 if ui.input(|i| i.modifiers.shift) {
                     self.focus(node, asked);
                 } else {
@@ -549,18 +628,19 @@ impl PageGraph {
 
     /// The find panel; returns whether it goes to another node, and which way.
     pub fn find_panel(&mut self, ui: &mut Ui) -> Option<Sought> {
-        let sought = self.find.show(ui, "graph_find");
-        if sought == Some(Sought::Changed) {
+        let mut sought = self.find.show(ui, "graph_find");
+        if sought.contains(&Sought::Changed) {
             self.search();
+            sought.retain(|s| *s != Sought::Changed);
         }
-        sought.filter(|s| *s != Sought::Changed)
+        sought.pop()
     }
 
     /// What the bottom line says, with the `shown` nodes counted.
     pub fn counts(&self, shown: usize) -> Vec<String> {
         let Some(graph) = self.graph() else { return Vec::new() };
         let cut = graph.truncated().then(|| tr("Some pages are left out"));
-        cut.into_iter().chain([tr_args("Nodes: {0}", &[&shown.to_string()])]).collect()
+        self.picked.and_then(|i| self.address_of(i)).into_iter().chain(cut).chain([tr_args("Nodes: {0}", &[&shown.to_string()])]).collect()
     }
 
     /// Says beside the pointer what is known of a node's page.
@@ -609,10 +689,11 @@ pub fn about(ui: &mut Ui, layout: Layout, look: &NodeLook, use_it: &str, more: &
     };
     explain(ui, &[("", first), ("", use_it)]);
     let limit = tr_args(
-        "A graph has at most {0} nodes and {1} levels. A node with more under it than there is room for has the colour of the text: focus on it to see the rest.",
+        "A graph has at most {0} nodes and {1} levels. While it is open, a node with more under it than there is room for has the colour of the text: focus on it to see the rest.",
         &[&MOST.to_string(), &LEVELS.to_string()],
     );
     ui.add(egui::Label::new(limit).wrap());
+    explain(ui, &[("", "With the keyboard, the arrows go from node to node, Enter opens or closes one and Shift+Enter starts the graph at it.")]);
     ui.add_space(8.0);
     let mut key: Vec<(&str, Rgb)> = match look.tint {
         Tint::Indexability => vec![("Indexable", look.node), ("Non-Indexable", look.non_indexable_node)],
@@ -748,6 +829,35 @@ pub(crate) mod tests {
         assert_eq!(p.visited, [None, Some("a".into()), Some("c".into())]);
         p.forget();
         assert_eq!((p.visited.len(), p.at), (1, 0));
+    }
+
+    #[test]
+    fn the_node_above_several_sites_begins_with_the_whole_crawl() {
+        let mut p = PageGraph::new(Layout::Directory, None);
+        let mut g = tree(&[1, 0]);
+        g.nodes[0].address = ALL_SITES.into();
+        p.drawn = Some(Ok(g));
+        for node in [1, 0] {
+            p.focus(node, &mut Asked::default());
+        }
+        assert_eq!(p.visited, [None, Some("https://a.test/1?a&b".into()), None]);
+    }
+
+    #[test]
+    fn the_arrows_go_from_node_to_node() {
+        use egui::Key as K;
+        let mut p = PageGraph::new(Layout::Crawl, None);
+        p.drawn = Some(Ok(tree(&[2, 1, 0, 0])));
+        p.open = vec![false; 4];
+        let mut go = |key| {
+            let to = p.beside(p.marked().unwrap_or(0), key);
+            p.picked = to.or(p.picked);
+            to
+        };
+        let ways = [K::ArrowDown, K::ArrowLeft, K::ArrowDown, K::ArrowRight, K::ArrowUp, K::ArrowDown, K::ArrowDown, K::ArrowRight, K::ArrowUp];
+        assert_eq!(ways.map(&mut go), [Some(0), None, None, Some(1), None, Some(2), None, None, Some(1)]);
+        assert_eq!([K::ArrowRight, K::ArrowLeft, K::Home].map(go), [Some(3), Some(1), Some(0)]);
+        assert_eq!(p.open, [true, true, false, false], "only what was gone into is opened");
     }
 
     #[test]

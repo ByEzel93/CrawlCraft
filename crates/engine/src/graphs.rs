@@ -112,6 +112,11 @@ impl Graph {
     }
 }
 
+/// Whether `r` is what graphs are made of: an HTML page of the site, or a URL that leads to one.
+pub fn is_page(r: &PageRecord) -> bool {
+    r.internal && (r.is_html() || r.redirect_url.is_some())
+}
+
 /// Whether the crawl came by this link to a page a level further down. What a redirect leads to is
 /// at the depth of the URL that redirected.
 pub(crate) fn leads_down(d: &CrawlData, l: &LinkRecord) -> bool {
@@ -128,6 +133,9 @@ fn last_part(address: &str) -> String {
     if part.is_empty() { format!("/{query}") } else { format!("{part}{query}") }
 }
 
+/// The address of the node above several sites.
+pub const ALL_SITES: &str = "/";
+
 /// Builds graphs of one crawl.
 struct Source<'a> {
     data: &'a CrawlData,
@@ -137,12 +145,8 @@ struct Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    /// An HTML page, or a URL that leads to one.
     fn belongs(&self, r: &PageRecord) -> bool {
-        r.internal
-            && (r.is_html() || r.redirect_url.is_some())
-            && (self.shown)(r)
-            && !(self.wanted.indexable_only && r.indexability == Indexability::NonIndexable)
+        is_page(r) && (self.shown)(r) && !(self.wanted.indexable_only && r.indexability == Indexability::NonIndexable)
     }
 
     fn node(&self, address: &str, name: String, page: Option<&PageRecord>) -> Node {
@@ -169,7 +173,8 @@ impl<'a> Source<'a> {
         let d = self.data;
         let first = match &self.wanted.from {
             Some(url) => d.get(url).ok_or(Missing::Unknown)?,
-            None => d.records.iter().find(|r| r.crawl_depth == 0 && self.belongs(r)).ok_or(Missing::Empty)?,
+            // The start page or, when it isn't among those shown, the one nearest to it.
+            None => d.records.iter().filter(|r| self.belongs(r)).min_by_key(|r| r.crawl_depth).ok_or(Missing::Empty)?,
         };
         let mut below: HashMap<&'a str, Vec<&'a str>> = HashMap::new();
         for l in d.links.iter().filter(|l| l.crawlable() && leads_down(d, l)) {
@@ -212,7 +217,7 @@ impl<'a> Source<'a> {
         };
         let node = |i: &Option<usize>| match i.and_then(|i| lines.get(i)) {
             Some(Line { key, label, record, .. }) => self.node(key, label.clone(), record.and_then(|r| records.get(r))),
-            None => self.node("/", "/".into(), None),
+            None => self.node(ALL_SITES, ALL_SITES.into(), None),
         };
         let under = |i: &Option<usize>| match i {
             Some(i) => below.get(*i).into_iter().flatten().copied().map(Some).collect(),
@@ -301,6 +306,10 @@ mod tests {
         let g = graph(&d, Layout::Crawl, Some("b/"), false, MOST).expect("a tree");
         assert_eq!((g.nodes[0].depth, g.nodes.len(), under(&g, "b")), (0, 2, vec!["deep"]));
         assert!(!graph(&d, Layout::Crawl, None, true, MOST).expect("a tree").nodes.iter().any(|n| n.name == "b"));
+        let mut hidden = crawl();
+        Arc::make_mut(&mut hidden.records).iter_mut().filter(|r| r.crawl_depth == 0).for_each(|r| r.indexability = Indexability::NonIndexable);
+        let g = graph(&hidden, Layout::Crawl, None, true, MOST).expect("the pages below the start page are still there");
+        assert_ne!(g.nodes[0].address, SITE);
         for layout in [Layout::Crawl, Layout::Directory] {
             assert_eq!(graph(&d, layout, Some("none"), false, MOST), Err(Missing::Unknown));
             assert_eq!(graph(&CrawlData::default(), layout, None, false, MOST), Err(Missing::Empty));

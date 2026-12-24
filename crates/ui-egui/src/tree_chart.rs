@@ -217,7 +217,7 @@ impl TreeChart<'_> {
         let places = (0..self.nodes.graph.nodes.len()).filter_map(|i| self.place(i));
         let shown = self.nodes.graph.nodes.iter().enumerate().filter(|(i, _)| self.across.get(*i).is_some_and(Option::is_some));
         // Room for the text of the outermost nodes.
-        let room = shown.map(|(_, n)| self.look.text_room(n)).fold(0.0, f32::max).min(600.0);
+        let room = shown.map(|(_, n)| self.look.text_room(n)).fold(0.0, f32::max);
         let whole = places.fold(Rect::NOTHING, |r, p| r.union(Rect::from_min_max(p, p))).expand(room);
         let shapes = self.shapes(whole.size(), &View { scale: 1.0, shift: -whole.min.to_vec2() });
         let about = |i: usize| self.nodes.graph.nodes.get(i).map(|n| n.address.clone()).unwrap_or_default();

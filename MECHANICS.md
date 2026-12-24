@@ -1386,9 +1386,13 @@ as a tree. Steps, ranges and defaults are the original's (jar), unless marked as
 - Directory tree: by the parts of the URL. A folder that is a page itself is one node. Ours: a site is one node, not one for the
   scheme and one for the host, and with one site there is nothing above it.
 - At most 10,000 nodes and 100 levels. Ours: when a page has more under it than there is room for, those that fit are drawn (the
-  original draws none of them) and the page has the colour of the text.
+  original draws none of them) and the page, while it is open, has the colour of the text.
+- Ours: when the start page isn't among the pages shown, the crawl tree begins with the one nearest to it. A URL asked for by name
+  begins the graph even when the segment or the settings leave it out.
 - A click opens or closes a node; Shift and a click, the right-click menu or the address field start the tree at another, and
   Back and Forward go through those. Visualisations in a row's menu starts it at that URL. Find goes to URLs holding a text, the shortest first, and opens what they are under (ours).
+- Ours: with the keyboard on the graph, Left goes to the node above, Right opens a node and goes to the first under it, Up and Down
+  go to those beside it and Home to the first. Enter opens or closes a node, Shift+Enter starts the graph at it.
 - Node Label (crawl tree only), Orientation, Open Levels 10 (0 to 100), Level Spacing 200 (10 to 500), Node Spacing 15 (9 to 500),
   Text Size 12 (1 to 50), Text Angle 0 (-90 to 90), Levels with Text 10 (0 to 500). The font is the app's (ours).
 - The first that applies gives a node's colour: highlighted by the regular expression, has pages left out, closed, then one of

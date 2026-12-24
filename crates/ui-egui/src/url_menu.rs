@@ -272,7 +272,7 @@ fn services(ui: &mut Ui, label: &str, list: &[Service], all: bool, url: &str) {
 
 /// The graphs that can begin with a page of the site, and its word clouds.
 fn visualisations(shell: &mut Shell, ui: &mut Ui, url: &str) {
-    if !shell.session.with_data(|d| d.get(url).is_some_and(|r| r.internal)) || !menu::enabled(shell, MenuAction::Tree(Layout::Crawl)) {
+    if !shell.session.with_data(|d| d.get(url).is_some_and(crawlcraft_engine::graphs::is_page)) || !menu::enabled(shell, MenuAction::Tree(Layout::Crawl)) {
         return;
     }
     ui.menu_button(tr("Visualisations"), |ui| {

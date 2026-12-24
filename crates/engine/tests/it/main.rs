@@ -3252,8 +3252,10 @@ fn pages_alike_in_meaning_are_found_once_the_crawl_ends() {
     let mut drawn: Vec<&str> = plotted.iter().map(|p| p.address.as_str()).collect();
     drawn.sort_unstable();
     assert_eq!(drawn, [format!("{base}/"), format!("{base}/b")]);
-    assert!(s.linked_pages(&format!("{base}/"), LinkTable::Outlinks).contains(&format!("{base}/b")));
-    assert!(s.linked_pages(&format!("{base}/b"), LinkTable::Inlinks).contains(&format!("{base}/")));
+    let (home, b) = (format!("{base}/"), format!("{base}/b"));
+    let urls = [home.clone(), b.clone()];
+    assert!(s.linked_pages(&urls, LinkTable::Outlinks)[&home].contains(&b));
+    assert!(s.linked_pages(&urls, LinkTable::Inlinks)[&b].contains(&home));
     let nobody = s.plot_clusters("Another".into(), ClusterSettings::default(), Default::default()).recv().expect("an answer");
     assert_eq!(nobody, Err(Halt::Empty));
 

@@ -365,7 +365,7 @@ fn links(shell: &Shell, w: &mut ClusterWindow, point: usize, which: LinksWanted)
     use LinksWanted as L;
     let Some(page) = w.points().get(point).cloned() else { return };
     let find = |table: LinkTable, within: bool| {
-        let ends = shell.session.linked_pages(&page.address, table);
+        let ends = shell.session.linked_pages(std::slice::from_ref(&page.address), table).remove(&page.address).unwrap_or_default();
         let wanted = |p: &Point| ends.contains(&p.address) && (!within || p.group == page.group);
         Some(w.points().iter().enumerate().filter(|(_, p)| wanted(p)).map(|p| p.0).collect::<Vec<usize>>())
     };
@@ -414,11 +414,14 @@ fn counts(w: &ClusterWindow) -> [String; 2] {
 fn panels(w: &mut ClusterWindow, ctx: &egui::Context, wanted: &mut Wanted) {
     let mut open = w.panel;
     panel(ctx, egui::Id::unique("cluster_panel"), &mut open, |ui, panel| match panel {
-        Panel::Find => match w.find.show(ui, "cluster_find") {
-            Some(Sought::Changed) => w.search(),
-            Some(way) => w.step(way == Sought::Previous),
-            None => {}
-        },
+        Panel::Find => {
+            for sought in w.find.show(ui, "cluster_find") {
+                match sought {
+                    Sought::Changed => w.search(),
+                    way => w.step(way == Sought::Previous),
+                }
+            }
+        }
         Panel::About => about(ui),
         Panel::Settings => settings(w, ui, wanted),
     });

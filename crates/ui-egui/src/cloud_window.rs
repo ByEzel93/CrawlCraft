@@ -95,6 +95,8 @@ impl CloudWindow {
     }
 
     fn begin(&mut self, shell: &mut Shell) {
+        // What is shown and saved is always the count asked for last.
+        self.forget();
         self.counting = Some(shell.session.words(self.text, self.page.as_deref()));
     }
 
@@ -307,6 +309,16 @@ mod tests {
         }
         assert_eq!(shell.clouds.len(), 4);
         assert!(shell.clouds.iter().any(|w| w.title().ends_with(": https://a.test/")));
+    }
+
+    #[test]
+    fn a_new_count_leaves_nothing_of_the_last_to_save() {
+        let mut shell = Shell::default();
+        let mut w = CloudWindow::new(Text::Body, None);
+        w.cloud = crate::word_cloud::tests::cloud(3, &CloudLook::default(), Vec2::splat(300.0));
+        w.begin(&mut shell);
+        w.go_on(&shell, &egui::Context::default());
+        assert_eq!((w.words.as_ref().map(Vec::len), w.cloud.len()), (Some(0), 0));
     }
 
     #[test]

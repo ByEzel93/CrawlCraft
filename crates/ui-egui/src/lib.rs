@@ -575,6 +575,11 @@ impl Shell {
         self.selection.clear();
         self.anchor_url = None;
         self.semantic = Default::default();
+        self.forget_graphs();
+    }
+
+    /// Another crawl is shown: the graphs drawn aren't of it.
+    pub(crate) fn forget_graphs(&mut self) {
         if let Some(w) = &mut self.clusters {
             w.forget();
         }

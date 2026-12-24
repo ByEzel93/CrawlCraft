@@ -216,7 +216,7 @@ impl Check {
 
 /// A cell or typed value as a number; a percentage counts as its number, and the decimal mark may
 /// be a comma.
-fn parse_number(s: &str) -> Option<f64> {
+pub fn parse_number(s: &str) -> Option<f64> {
     s.trim().trim_end_matches('%').replacen(',', ".", 1).parse::<f64>().ok().filter(|n| n.is_finite())
 }
 

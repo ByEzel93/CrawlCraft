@@ -8,6 +8,7 @@ use egui::{Color32, Pos2, Rect, RichText, Stroke, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::cluster_chart::Look;
+use crate::force_chart::ForceLook;
 use crate::i18n::{settings_file, tr};
 use crate::picture::{Bounds, Rgb, View, colour};
 use crate::theme::Theme;
@@ -16,7 +17,7 @@ use crate::widgets::{self, Glyph, icon_button, icon_button_if, search_field};
 use crate::word_cloud::CloudLook;
 
 /// What is kept between runs.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Kept {
     pub clusters: ClusterSettings,
@@ -24,6 +25,26 @@ pub struct Kept {
     pub crawl_tree: TreeLook,
     pub directory_tree: TreeLook,
     pub word_cloud: CloudLook,
+    pub crawl_force: ForceLook,
+    pub directory_force: ForceLook,
+    pub crawl_space: ForceLook,
+    pub directory_space: ForceLook,
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Kept {
+            clusters: ClusterSettings::default(),
+            look: Look::default(),
+            crawl_tree: TreeLook::default(),
+            directory_tree: TreeLook::default(),
+            word_cloud: CloudLook::default(),
+            crawl_force: ForceLook::usual(false),
+            directory_force: ForceLook::usual(false),
+            crawl_space: ForceLook::usual(true),
+            directory_space: ForceLook::usual(true),
+        }
+    }
 }
 
 impl Kept {
@@ -35,6 +56,10 @@ impl Kept {
         kept.crawl_tree = kept.crawl_tree.in_range();
         kept.directory_tree = kept.directory_tree.in_range();
         kept.word_cloud = kept.word_cloud.in_range();
+        kept.crawl_force = kept.crawl_force.in_range(false);
+        kept.directory_force = kept.directory_force.in_range(false);
+        kept.crawl_space = kept.crawl_space.in_range(true);
+        kept.directory_space = kept.directory_space.in_range(true);
         (kept, problem)
     }
 
@@ -98,6 +123,18 @@ pub fn window(ctx: &egui::Context, id: egui::Id, title: String, open: &mut bool,
         }
         ui.allocate_rect(area, egui::Sense::hover());
     });
+}
+
+/// A number from a settings file, kept in its range.
+pub fn real(v: f32, usual: f32, range: std::ops::RangeInclusive<f32>) -> f32 {
+    if v.is_finite() { v.clamp(*range.start(), *range.end()) } else { usual }
+}
+
+/// The buttons that save a picture and open it in the browser. `page` makes it: an SVG picture
+/// (`true`) or a web page.
+pub fn save_buttons(ui: &mut Ui, on: bool, name: &str, page: impl Fn(bool) -> String) -> Result<(), String> {
+    let saved = save_button(ui, on, name, &page);
+    saved.and(browser_button(ui, on, name, || page(false)))
 }
 
 /// A panel under one of a window's buttons.
@@ -233,14 +270,19 @@ impl Find {
     }
 }
 
+/// How much the wheel or a pinch enlarges in this frame.
+pub fn wheel(ui: &Ui) -> f32 {
+    let (wheel, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
+    (wheel * 0.005).exp() * pinch
+}
+
 /// The wheel and a pinch enlarge, dragging moves; so does a double click where `double` says so.
 pub fn travel(view: &mut View, ui: &Ui, resp: &egui::Response, bounds: Bounds, double: bool) {
     if resp.dragged_by(egui::PointerButton::Primary) {
         view.drag(resp.drag_delta(), bounds);
     }
     if let Some(at) = resp.hover_pos() {
-        let (wheel, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
-        let by = (wheel * 0.005).exp() * pinch * if double && resp.double_clicked() { 2.0 } else { 1.0 };
+        let by = wheel(ui) * if double && resp.double_clicked() { 2.0 } else { 1.0 };
         if by != 1.0 {
             view.zoom(at - resp.rect.min.to_vec2(), by, bounds);
         }
@@ -249,7 +291,7 @@ pub fn travel(view: &mut View, ui: &Ui, resp: &egui::Response, bounds: Bounds, d
 
 /// The button that saves the picture under a name with this start. `write` makes the file, a picture
 /// when the name ends in .svg (`true`), else a web page.
-pub fn save_button(ui: &mut Ui, on: bool, name: &str, write: impl FnOnce(bool) -> String) -> Result<(), String> {
+fn save_button(ui: &mut Ui, on: bool, name: &str, write: impl FnOnce(bool) -> String) -> Result<(), String> {
     if !icon_button_if(ui, on, Glyph::Save, &tr("Save as HTML or SVG")).clicked() {
         return Ok(());
     }
@@ -260,7 +302,7 @@ pub fn save_button(ui: &mut Ui, on: bool, name: &str, write: impl FnOnce(bool) -
 }
 
 /// The button that opens the diagram in the browser.
-pub fn browser_button(ui: &mut Ui, on: bool, name: &str, page: impl FnOnce() -> String) -> Result<(), String> {
+fn browser_button(ui: &mut Ui, on: bool, name: &str, page: impl FnOnce() -> String) -> Result<(), String> {
     if !icon_button_if(ui, on, Glyph::Globe, &tr("Open in Browser")).clicked() {
         return Ok(());
     }

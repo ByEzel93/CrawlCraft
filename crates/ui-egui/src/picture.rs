@@ -91,6 +91,7 @@ pub enum Shape {
         from: Pos2,
         to: Pos2,
         colour: Color32,
+        width: f32,
     },
     /// A line that leaves towards the first of `bend` and comes in from the second.
     Curve {
@@ -105,6 +106,8 @@ pub enum Shape {
         colour: Color32,
         /// Which of the diagram's points it is.
         point: usize,
+        /// Lit from above, as a ball is.
+        round: bool,
     },
     Text {
         at: Pos2,
@@ -177,16 +180,30 @@ impl Picture<'_> {
                     hex(edge)
                 )
             }
-            Shape::Line { from, to, colour } => {
-                write!(out, r#"<line x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{}"/>"#, from.x, from.y, to.x, to.y, hex(*colour))
+            Shape::Line { from, to, colour, width } => {
+                let (stroke, see) = (hex(*colour), opacity(*colour));
+                let _ = write!(out, r#"<line x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" "#, from.x, from.y, to.x, to.y);
+                write!(out, r#"stroke="{stroke}" stroke-opacity="{see}" stroke-width="{width}"/>"#)
             }
             Shape::Curve { from, bend: [a, b], to, colour } => {
                 let _ = write!(out, r#"<path d="M{:.1},{:.1}C{:.1},{:.1} {:.1},{:.1} "#, from.x, from.y, a.x, a.y, b.x, b.y);
                 write!(out, r#"{:.1},{:.1}" fill="none" stroke="{}"/>"#, to.x, to.y, hex(*colour))
             }
-            Shape::Dot { at, radius, colour, point } => {
+            Shape::Dot { at, radius, colour, point, round } => {
                 let about = escape(&(self.about)(*point));
-                write!(out, r#"<circle cx="{:.1}" cy="{:.1}" r="{radius}" fill="{}"><title>{about}</title></circle>"#, at.x, at.y, hex(*colour))
+                let shade = if *round { colour.lerp_to_gamma(Color32::BLACK, SHADED / 2.0) } else { *colour };
+                let _ = write!(out, r#"<circle cx="{:.1}" cy="{:.1}" r="{radius}" fill="{}"><title>{about}</title></circle>"#, at.x, at.y, hex(shade));
+                if *round {
+                    let lit = *at + LIGHT * *radius;
+                    let _ = write!(
+                        out,
+                        r##"<circle cx="{:.1}" cy="{:.1}" r="{:.1}" fill="#fff" fill-opacity="{LIT}" pointer-events="none"/>"##,
+                        lit.x,
+                        lit.y,
+                        radius * 0.3
+                    );
+                }
+                Ok(())
             }
             Shape::Text { at, align, size, colour, text, turn, behind } => {
                 let anchor = match align.x() {
@@ -224,6 +241,30 @@ fn opacity(c: Color32) -> f32 {
     (f32::from(c.a()) / 2.55).round() / 100.0
 }
 
+/// Where the light falls on a ball, in parts of its radius, and how light it is there and dark at the edge.
+const LIGHT: Vec2 = Vec2::new(-0.35, -0.4);
+const LIT: f32 = 0.35;
+const SHADED: f32 = 0.3;
+
+/// A disc that looks like a ball: light where the light falls, dark around the edge.
+fn ball(painter: &egui::Painter, at: Pos2, radius: f32, colour: Color32) {
+    let edge = colour.lerp_to_gamma(Color32::BLACK, SHADED);
+    painter.circle_filled(at, radius, edge);
+    // Too small to see more of.
+    if radius < 2.5 {
+        return;
+    }
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(at + LIGHT * radius, colour.lerp_to_gamma(Color32::WHITE, LIT));
+    let sides = (radius as u32).clamp(12, 48);
+    for i in 0..sides {
+        // The disc under it has the smooth edge.
+        mesh.colored_vertex(at + Vec2::angled(std::f32::consts::TAU * i as f32 / sides as f32) * (radius - 0.5), edge);
+        mesh.add_triangle(0, i + 1, (i + 1) % sides + 1);
+    }
+    painter.add(mesh);
+}
+
 pub fn word_font(size: f32, bold: bool) -> egui::FontId {
     if bold { Theme::bold(size) } else { Theme::font(size) }
 }
@@ -243,13 +284,14 @@ pub fn paint(painter: &egui::Painter, corner: Pos2, shapes: &[Shape]) {
                 let stroke = edge.map_or(Stroke::NONE, |(w, c)| Stroke::new(w, c));
                 painter.rect(rect.translate(by), *round, *fill, stroke, StrokeKind::Middle);
             }
-            Shape::Line { from, to, colour } => {
-                painter.line_segment([*from + by, *to + by], Stroke::new(1.0, *colour));
+            Shape::Line { from, to, colour, width } => {
+                painter.line_segment([*from + by, *to + by], Stroke::new(*width, *colour));
             }
             Shape::Curve { from, bend: [a, b], to, colour } => {
                 let points = [*from + by, *a + by, *b + by, *to + by];
                 painter.add(CubicBezierShape::from_points_stroke(points, false, Color32::TRANSPARENT, Stroke::new(1.0, *colour)));
             }
+            Shape::Dot { at, radius, colour, round: true, .. } => ball(painter, *at + by, *radius, *colour),
             Shape::Dot { at, radius, colour, .. } => {
                 painter.circle_filled(*at + by, *radius, *colour);
             }

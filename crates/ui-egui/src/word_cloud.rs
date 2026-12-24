@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::picture::{Picture, Rgb, Shape, View, colour, paint, word_font};
 use crate::theme::Theme;
-use crate::visualisations::SCHEMES;
+use crate::visualisations::{SCHEMES, real};
 
 pub const WORDS: RangeInclusive<usize> = 1..=1000;
 pub const SIZES: RangeInclusive<f32> = 1.0..=200.0;
@@ -127,7 +127,6 @@ impl CloudLook {
     /// A settings file may say anything.
     pub fn in_range(self) -> CloudLook {
         let d = CloudLook::default();
-        let real = |v: f32, usual: f32, range: RangeInclusive<f32>| if v.is_finite() { v.clamp(*range.start(), *range.end()) } else { usual };
         let turn = |v: i32| v.clamp(*TURNS.start(), *TURNS.end());
         CloudLook {
             words: self.words.clamp(*WORDS.start(), *WORDS.end()),

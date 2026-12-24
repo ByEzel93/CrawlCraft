@@ -15,8 +15,7 @@ use crate::picture::{Bounds, View, paint};
 use crate::segments_pane::bar;
 use crate::theme::Theme;
 use crate::visualisations::{
-    self, Kept, Open, Panel, Part, browser_button, check, explain, footer, line, panel, panel_button, save_button, scheme_line, section, theme_colour, travel,
-    window,
+    self, Kept, Open, Panel, Part, check, explain, footer, line, panel, panel_button, save_buttons, scheme_line, section, theme_colour, travel, window,
 };
 use crate::widgets::{Glyph, icon_button, placeholder};
 use crate::word_cloud::{ANGLES, Cloud, CloudLook, FADE, SIZES, Scale, Spiral, TURNS, WORDS};
@@ -179,11 +178,9 @@ fn toolbar(w: &mut CloudWindow, ui: &mut Ui) -> bool {
     let again = icon_button(&mut row, Glyph::Reset, &tr("Redraw")).clicked();
     panel_button(&mut row, &mut w.panel, Panel::About);
     let (title, name, any) = (w.title(), id(w.text), w.cloud.len() > 0);
-    let page = |picture: bool| w.cloud.saved(&title, &w.look, w.size, picture);
-    let saved = save_button(&mut row, any, name, page);
-    let opened = browser_button(&mut row, any, name, || page(false));
+    let saved = save_buttons(&mut row, any, name, |picture| w.cloud.saved(&title, &w.look, w.size, picture));
     panel_button(&mut row, &mut w.panel, Panel::Settings);
-    if let Err(why) = saved.and(opened) {
+    if let Err(why) = saved {
         w.failed = Some(why);
     }
     again

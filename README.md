@@ -36,7 +36,7 @@ CrawlCraft crawls a website the way a search engine does and shows you what to f
 </tr>
 <tr>
 <td width="25%" valign="top"><img src="docs/images/icons/extract.svg" width="44" alt=""><br><b>Extract your data</b><br>Custom search and extraction with text, regex, CSS and XPath, picked on a live page if you like.</td>
-<td width="25%" valign="top"><img src="docs/images/icons/ai.svg" width="44" alt=""><br><b>Ask AI about each page</b><br>Run your own prompts on pages, PDFs and images with OpenAI, Gemini, Anthropic or Ollama. Text prompts can also use a ChatGPT, Claude or Gemini plan instead of an API key.</td>
+<td width="25%" valign="top"><img src="docs/images/icons/ai.svg" width="44" alt=""><br><b>Ask AI about each page</b><br>Run your own prompts on pages, PDFs and images with OpenAI, Gemini, Anthropic or Ollama. Text prompts can also use a ChatGPT, Claude or Gemini plan instead of an API key (images not with Gemini’s).</td>
 <td width="25%" valign="top"><img src="docs/images/icons/connect.svg" width="44" alt=""><br><b>Bring in your data</b><br>Google Analytics 4, Search Console, PageSpeed Insights and link metrics, next to every URL.</td>
 <td width="25%" valign="top"><img src="docs/images/icons/visualise.svg" width="44" alt=""><br><b>See the structure</b><br>Crawl and directory trees, link diagrams in 3D, word clouds, and a map of your content grouped by meaning.</td>
 </tr>

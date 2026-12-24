@@ -668,7 +668,8 @@ and writes one CSV per supported tab, then prints the issues.
       - Scheduled and other headless crawls have them too. A system that doesn't give the key within a minute is a warning in
         the history, and the crawl goes on without. The command line and the MCP server don't read them.
       - An AI key is kept with the server it was entered for, and given only to settings that name the same one.
-      - Turning it off deletes the file and its key. A file that can't be read is never written over.
+      - Turning it off deletes the file and its key; closing the window waits for that, and a start with it off deletes what is
+        left, unless the settings couldn't be read. A file that can't be read is never written over.
       - The ChatGPT sign-in isn't in it: each use ends the permission before, so two programs would sign each other out.
     - The settings are kept in `settings.json` in the settings folder; the proxy password isn't
       in it. The language keeps its own file; choosing System deletes it.

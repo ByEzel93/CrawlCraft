@@ -20,6 +20,8 @@ const AT_CLOSE: Duration = Duration::from_secs(5);
 pub struct Remembered {
     vault: Option<Arc<Vault>>,
     state: State,
+    /// Whether it was made sure that nothing is left from a time it was on.
+    cleared: bool,
 }
 
 enum State {
@@ -39,9 +41,10 @@ enum State {
     Stopped,
 }
 
-impl Default for Remembered {
-    fn default() -> Remembered {
-        Remembered { vault: Vault::own().map(Arc::new), state: State::Off }
+impl Remembered {
+    /// `known`: whether the settings could be read, so that off means off.
+    pub fn new(known: bool) -> Remembered {
+        Remembered { vault: Vault::own().map(Arc::new), state: State::Off, cleared: !known }
     }
 }
 
@@ -107,8 +110,29 @@ fn look(shell: &mut Shell, vault: &Arc<Vault>, known: SignIns) {
 /// Once a frame: reads at the start, writes what changed and forgets all when it is turned off.
 pub fn tick(shell: &mut Shell, ctx: &egui::Context) {
     let on = shell.app.remember_sign_ins;
-    let Some(vault) = shell.remembered.vault.clone().filter(|_| on || !matches!(shell.remembered.state, State::Off)) else { return };
-    let closing = on && ctx.input(|i| i.viewport().close_requested());
+    let Some(vault) = shell.remembered.vault.clone() else { return };
+    if !on && matches!(shell.remembered.state, State::Off) {
+        // Turning it off may not have come to its end the last time.
+        if std::mem::replace(&mut shell.remembered.cleared, true) || !vault.exists() {
+            return;
+        }
+        shell.remembered.state = State::Stopped;
+    }
+    let closing = ctx.input(|i| i.viewport().close_requested());
+    if closing && !on {
+        // The window goes right after this frame, and its threads with it. What is being written comes first.
+        let done = match std::mem::replace(&mut shell.remembered.state, State::Stopped) {
+            State::Forgetting(done) => done,
+            before => in_background(move || {
+                if let State::Writing { done, .. } = before {
+                    let _ = done.recv();
+                }
+                vault.forget()
+            }),
+        };
+        let _ = done.recv_timeout(AT_CLOSE);
+        return;
+    }
     match std::mem::replace(&mut shell.remembered.state, State::Stopped) {
         State::Off => shell.remembered.state = State::Reading(in_background(move || vault.read())),
         State::Reading(answer) => match answer.try_recv() {
@@ -247,5 +271,25 @@ mod tests {
         enter(&mut first, "another token");
         until(&mut first, |s| matches!(s.remembered.state, State::Stopped));
         assert!(!file.exists());
+
+        // Closed right after it was turned off, with something still being written.
+        let mut last = window();
+        until(&mut last, ready);
+        enter(&mut last, "a third token");
+        until(&mut last, |s| matches!(s.remembered.state, State::Writing { .. }));
+        last.app.remember_sign_ins = false;
+        let mut close = egui::RawInput::default();
+        close.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+        egui::Context::default().run_ui(close, |ui| tick(&mut last, ui.ctx())).textures_delta.clear();
+        assert_eq!((file.exists(), drawer.0.lock().expect("drawer").clone()), (false, None));
+
+        // What was left all the same goes at the next start.
+        let mut c = first.session.config();
+        c.apis.moz_token = Secret("left".into());
+        vault.save(&SignIns::default(), &SignIns::of(&c, "", "")).expect("saves");
+        let mut off = window();
+        off.app.remember_sign_ins = false;
+        until(&mut off, |s| s.remembered.cleared && matches!(s.remembered.state, State::Off));
+        assert_eq!((file.exists(), moz(&off)), (false, String::new()));
     }
 }

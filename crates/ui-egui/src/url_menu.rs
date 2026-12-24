@@ -7,8 +7,9 @@ use std::sync::mpsc::Receiver;
 
 use crawlcraft_core::ai::{Answer, Provider};
 use crawlcraft_core::url_tree;
-use crawlcraft_core::{Column, FilterId, TabId};
-use crawlcraft_engine::graphs::Layout;
+use crawlcraft_core::{Column, FilterId, PageRecord, TabId};
+use crawlcraft_engine::graphs::{Layout, is_page};
+use crawlcraft_engine::ngrams::Text;
 use crawlcraft_engine::{Command, SpiderState, ai, analytics, pagespeed, reports, search_console};
 use egui::{Context, Ui};
 
@@ -272,10 +273,16 @@ fn services(ui: &mut Ui, label: &str, list: &[Service], all: bool, url: &str) {
 
 /// The graphs that can begin with a page of the site, and its word clouds.
 fn visualisations(shell: &mut Shell, ui: &mut Ui, url: &str) {
-    if !shell.session.with_data(|d| d.get(url).is_some_and(crawlcraft_engine::graphs::is_page)) || !menu::enabled(shell, MenuAction::Tree(Layout::Crawl)) {
-        return;
-    }
+    let of = |r: &PageRecord| r.internal.then(|| is_page(r));
+    let Some(is_page) = shell.session.with_data(|d| d.get(url).and_then(of)).filter(|_| menu::enabled(shell, MenuAction::Tree(Layout::Crawl))) else { return };
     ui.menu_button(tr("Visualisations"), |ui| {
+        // Links lead to files too, so there is a cloud of their words.
+        if !is_page {
+            if ui.button(tr(cloud_window::title(Text::Anchors))).clicked() {
+                cloud_window::open(shell, Text::Anchors, Some(url));
+            }
+            return;
+        }
         for layout in [Layout::Crawl, Layout::Directory] {
             if ui.button(tr(tree_window::title(layout))).clicked() {
                 tree_window::open(shell, layout, Some(url));

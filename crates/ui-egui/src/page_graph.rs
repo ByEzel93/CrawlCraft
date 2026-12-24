@@ -451,9 +451,17 @@ impl PageGraph {
     }
 
     pub fn toggle(&mut self, node: usize) {
-        if let Some(open) = self.open.get_mut(node) {
-            *open = !*open;
+        let Some(open) = self.open.get_mut(node) else { return };
+        *open = !*open;
+        // The keyboard doesn't stay at a node that is hidden now.
+        if !*open && self.picked.is_some_and(|picked| self.is_under(picked, node)) {
+            self.picked = Some(node);
         }
+    }
+
+    fn is_under(&self, node: usize, above: usize) -> bool {
+        let parent = |i: &usize| self.graph()?.nodes.get(*i)?.parent;
+        std::iter::successors(parent(&node), parent).any(|i| i == above)
     }
 
     pub fn search(&mut self) {
@@ -858,6 +866,11 @@ pub(crate) mod tests {
         assert_eq!(ways.map(&mut go), [Some(0), None, None, Some(1), None, Some(2), None, None, Some(1)]);
         assert_eq!([K::ArrowRight, K::ArrowLeft, K::Home].map(go), [Some(3), Some(1), Some(0)]);
         assert_eq!(p.open, [true, true, false, false], "only what was gone into is opened");
+        p.picked = Some(3);
+        p.toggle(1);
+        assert_eq!(p.picked, Some(1), "what is closed takes the keyboard from the node in it");
+        p.toggle(2);
+        assert_eq!(p.picked, Some(1));
     }
 
     #[test]

@@ -5,9 +5,11 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, Timelike};
+use crawlcraft_core::config::GoogleService;
 use crawlcraft_engine::Command;
 use crawlcraft_engine::schedule::{self, Api, Interval, ListSource, Mode, Outcome, Run, Task};
 use crawlcraft_engine::scheduler::{self, Launch};
+use crawlcraft_engine::sheet::Format;
 use egui::{Context, RichText, Ui};
 
 use crate::Shell;
@@ -17,7 +19,7 @@ use crate::multi_window;
 use crate::pages_dialog::{self, Browse, Note, PageRow, card, field, header, note, page_row, path_row, switch};
 use crate::row_list;
 use crate::theme::Theme;
-use crate::widgets::{DataTable, TableState, not_yet, primary_button, sort_by_column};
+use crate::widgets::{DataTable, TableState, primary_button, sort_by_column};
 
 /// The Scheduling window and the windows it opens.
 #[derive(Default)]
@@ -35,6 +37,8 @@ pub struct Scheduling {
     delete: Option<Task>,
     /// The tasks that can't be read, with the reasons, to be deleted if that is confirmed.
     invalid: Vec<(String, String)>,
+    /// A task to crawl in this window, once the remembered sign-ins are there.
+    waiting: Option<Task>,
 }
 
 /// The table's columns and their widths.
@@ -563,10 +567,18 @@ fn page(shell: &mut Shell, ui: &mut Ui, e: &mut Editor) {
             });
         }
         TaskPage::Exports => {
-            if e.task.exports.folder.trim().is_empty() {
+            let to_google = e.task.exports.format == Format::Sheets;
+            if to_google {
+                let kept = shell.app.remember_sign_ins || crawlcraft_engine::google::from_environment(GoogleService::Sheets);
+                if !kept {
+                    let why = "The task can sign in to Google only when sign-ins are remembered. Turn that on in Settings › Storage Mode.";
+                    note(ui, Note::Warning, &tr(why), |_| {});
+                }
+                multi_window::google(shell, ui);
+            } else if e.task.exports.folder.trim().is_empty() {
                 note(ui, Note::Info, &tr("Without a folder nothing is exported; the crawl is only saved in the crawl library."), |_| {});
             }
-            multi_window::output(ui, &mut e.task.exports, &crawlcraft_engine::sheet::Format::FILES);
+            multi_window::output(ui, &mut e.task.exports, e.task.compare);
             multi_window::other_files(ui, &mut e.task.exports);
         }
         TaskPage::Tabs => multi_window::picker(ui, &multi_window::tab_picks(shell), &mut e.task.exports.tabs, &mut e.search),
@@ -654,10 +666,13 @@ fn spider(ui: &mut Ui, t: &mut Task) {
         let url = match (t.mode, t.source) {
             (Mode::Spider, _) => Some("The URL the crawl starts at."),
             (Mode::List, ListSource::Sitemap) => Some("The URL of the XML sitemap whose URLs are crawled."),
+            (Mode::List, ListSource::GoogleSheet) => Some("The address of a Google Sheet that anyone with the link can view, or that CrawlCraft made"),
             (Mode::List, ListSource::File) => None,
         };
         if let Some(help) = url {
-            field(ui, &name, &tr(help), |ui| _ = row_list::text(ui, &mut t.seed, "Crawl Seed", "https://www.example.com/"));
+            let sheet = t.mode == Mode::List && t.source == ListSource::GoogleSheet;
+            let hint = if sheet { crate::list_mode::SHEET_HINT } else { "https://www.example.com/" };
+            field(ui, &name, &tr(help), |ui| _ = row_list::text(ui, &mut t.seed, "Crawl Seed", hint));
         } else if let Some(p) = path_row(ui, &name, &tr(file), &mut t.seed, Browse::File("Crawl Seed", &[]), |_| {}) {
             t.seed = p;
         }
@@ -665,9 +680,8 @@ fn spider(ui: &mut Ui, t: &mut Task) {
         if let Some(p) = path_row(ui, &tr("Crawl Config"), &help, &mut t.config, Browse::File("Crawl Config", &["json"]), |_| {}) {
             t.config = p;
         }
-        field(ui, &tr("Auth Config"), "", |ui| {
-            not_yet(ui, egui::Button::new(tr("Choose...")));
-        });
+        let help = tr("Uses the sites' passwords and logins that are remembered (Settings › Storage Mode). The crawl then follows every link that you could.");
+        switch(ui, &mut t.log_in, &tr("Log In to Sites"), &help);
     });
 }
 
@@ -827,18 +841,34 @@ fn history(shell: &mut Shell, ctx: &Context) {
     }
 }
 
+/// Starts the task that waited for the remembered sign-ins.
+pub fn start_waiting(shell: &mut Shell) {
+    if !crate::sign_ins::awaited(shell)
+        && let Some(task) = shell.scheduling.waiting.take()
+    {
+        start(shell, &task);
+    }
+}
+
 /// Starts a scheduled task that crawls in the window: its configuration, its APIs and its seed.
 pub fn start(shell: &mut Shell, task: &Task) {
+    if crate::sign_ins::awaited(shell) {
+        shell.scheduling.waiting = Some(task.clone());
+        return;
+    }
     let config = match task.config.as_str() {
         "" => Ok(crawlcraft_core::CrawlConfig::default()),
         file => std::fs::read_to_string(file).map_err(|e| format!("Couldn't read {file}: {e}")).and_then(|t| crawlcraft_core::CrawlConfig::from_json(&t)),
     };
     let mut c = match config {
-        Ok(c) => c,
+        Ok(c) => c.with_private_of(&shell.session.config()),
         Err(why) => return shell.message = Some((problem(&why), true)),
     };
     for api in &task.apis {
         api.switch_on(&mut c);
+    }
+    if !task.log_in {
+        c.auth = Default::default();
     }
     shell.run(Command::SetConfig(Box::new(c)));
     let seed = task.seed.trim().to_string();
@@ -851,6 +881,7 @@ pub fn start(shell: &mut Shell, task: &Task) {
             crate::list_mode::set_mode(shell, crawlcraft_engine::CrawlMode::List);
             match source {
                 ListSource::Sitemap => shell.run(Command::StartSitemapList(seed)),
+                ListSource::GoogleSheet => return crate::list_mode::crawl_sheet(shell, seed, true),
                 ListSource::File => crate::list_mode::crawl_file(shell, std::path::Path::new(&seed)),
             }
         }

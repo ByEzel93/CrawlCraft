@@ -13,11 +13,13 @@ use std::time::{Duration, Instant};
 use crawlcraft_core::CrawlConfig;
 use crawlcraft_core::config::GoogleService;
 use crawlcraft_core::json::Field;
+use crawlcraft_core::urls;
 use serde_json::{Value, json};
-use url::form_urlencoded;
+use url::{Url, form_urlencoded};
 
+use crate::fetch;
 use crate::google::{self, Account};
-use crate::oauth::Trouble;
+use crate::oauth::{self, Trouble};
 use crate::sheet::{START, number, sheet_name};
 
 const DRIVE: &str = "www.googleapis.com";
@@ -39,6 +41,83 @@ const BATCH: usize = 5_000_000;
 /// How often, and how long, an allowance that is used up is waited for: Google counts by the minute.
 const WAITS: usize = 8;
 const WAIT: Duration = Duration::from_secs(15);
+
+/// How long a list may be, in bytes.
+const LONGEST_LIST: u64 = 200 * 1024 * 1024;
+
+const NOT_SHARED: &str = "Google doesn't show this spreadsheet to everyone. In Google Sheets, choose Share and let anyone with the link view it";
+
+/// The spreadsheet an address names, and the sheet in it.
+fn named(address: &str) -> Option<(String, Option<String>)> {
+    let url = Url::parse(address.trim()).ok().filter(|u| u.scheme() == "https" && u.host_str() == Some("docs.google.com"))?;
+    let mut parts = url.path_segments()?;
+    let id = parts.next().filter(|p| *p == "spreadsheets").and_then(|_| parts.find(|p| *p == "d")).and_then(|_| parts.next())?;
+    let fine = id.len() > 20 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
+    let given = [url.fragment(), url.query()].into_iter().flatten().flat_map(|q| form_urlencoded::parse(q.as_bytes()));
+    let sheet = given.filter(|(k, v)| k == "gid" && !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())).map(|(_, v)| v.into_owned()).next();
+    fine.then(|| (id.to_string(), sheet))
+}
+
+/// Whether `address` is one of a Google spreadsheet.
+pub fn is_address(address: &str) -> bool {
+    named(address).is_some()
+}
+
+/// The URLs in the Google spreadsheet at `address`, as a list to crawl. One that anyone with the link can see needs no
+/// sign-in; one that CrawlCraft made is read with the account signed in to.
+pub fn read_list(config: &CrawlConfig, address: &str) -> Result<String, String> {
+    let (book, sheet) = named(address).ok_or("This isn't the address of a Google spreadsheet")?;
+    match shared(config, &book, sheet.as_deref())? {
+        Some(csv) => Ok(urls::list_file_text(Path::new("list.csv"), csv)),
+        None if google::signed_in(config, GoogleService::Sheets) => own(config, &book, sheet.as_deref()).map_err(|why| match why {
+            Trouble::Question(_) => NOT_SHARED.into(),
+            why => why.words(),
+        }),
+        None => Err(NOT_SHARED.into()),
+    }
+}
+
+/// The sheet as CSV, the way Google gives it to anyone; none when it doesn't.
+fn shared(config: &CrawlConfig, book: &str, sheet: Option<&str>) -> Result<Option<String>, String> {
+    let agent = oauth::agent(config)?;
+    let sheet = sheet.map(|s| format!("&gid={s}")).unwrap_or_default();
+    let mut at = google::address(&config.apis.google, "docs.google.com", &format!("spreadsheets/d/{book}/export?format=csv{sheet}"));
+    // Google sends it from another of its servers.
+    for _ in 0..5 {
+        let got = fetch::get(&agent, &at, LONGEST_LIST, &[]).map_err(|e| e.reason)?;
+        let header = |name: &str| got.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map_or("", |(_, v)| v.as_str());
+        match got.status {
+            300..400 => at = Url::parse(&at).and_then(|u| u.join(header("location"))).map_err(|e| e.to_string())?.into(),
+            200 if header("content-type").starts_with("text/csv") => {
+                return got.body_error.map_or(Ok(Some(String::from_utf8_lossy(&got.body).into_owned())), Err);
+            }
+            429 | 500.. => return Err(format!("Google answered: {} {}", got.status, got.reason)),
+            // A page to sign in on, or a refusal.
+            _ => return Ok(None),
+        }
+    }
+    Ok(None)
+}
+
+/// The sheet of a spreadsheet the account lets CrawlCraft see.
+fn own(config: &CrawlConfig, book: &str, sheet: Option<&str>) -> Result<String, Trouble> {
+    let account = google::account(config, GoogleService::Sheets).map_err(Trouble::Lasting)?;
+    let ask = |path: String| account.ask(SHEETS, &path, None);
+    let about = ask(format!("v4/spreadsheets/{book}?fields=sheets.properties(sheetId,title)"))?;
+    let sheets = about.field("sheets").as_array().into_iter().flatten().map(|s| s.field("properties"));
+    let mut wanted = sheets.filter(|p| sheet.is_none_or(|id| p.field("sheetId").as_u64().unwrap_or(0).to_string() == id));
+    let title = wanted.next().and_then(|p| p.field("title").as_str()).ok_or_else(|| Trouble::Question("The spreadsheet doesn't have this sheet".into()))?;
+    let answer = ask(format!("v4/spreadsheets/{book}/values/{}", range(title, "")))?;
+    let rows: Vec<Vec<&str>> =
+        answer.field("values").as_array().into_iter().flatten().map(|r| r.as_array().into_iter().flatten().filter_map(Value::as_str).collect()).collect();
+    Ok(urls::list_rows_text(rows))
+}
+
+/// The cells `of` a sheet, or all of them, as a part of an address.
+fn range(title: &str, of: &str) -> String {
+    let range = format!("'{}'{of}", title.replace('\'', "''"));
+    form_urlencoded::byte_serialize(range.as_bytes()).collect::<String>().replace('+', "%20")
+}
 
 /// A table that waits in a temporary file, as [`crate::sheet::write`] leaves it.
 pub(crate) struct Table {
@@ -384,8 +463,7 @@ impl Books {
 
     /// The first row of a sheet.
     fn headings(&self, book: &str, sheet: &Sheet) -> Result<Vec<String>, Trouble> {
-        let range = format!("'{}'!1:1", sheet.title.replace('\'', "''"));
-        let range: String = form_urlencoded::byte_serialize(range.as_bytes()).collect::<String>().replace('+', "%20");
+        let range = range(&sheet.title, "!1:1");
         let answer = self.ask(SHEETS, &format!("v4/spreadsheets/{book}/values/{range}"), None)?;
         let row = answer.field("values").as_array().and_then(|r| r.first()).and_then(Value::as_array);
         Ok(row.into_iter().flatten().map(|c| c.as_str().unwrap_or_default().to_string()).collect())
@@ -506,6 +584,19 @@ mod tests {
 
     fn sheets(titles: &[&str]) -> Vec<Sheet> {
         (0u64..).zip(titles).map(|(i, t)| Sheet { id: i * 7, title: (*t).into(), rows: 5, columns: 2 }).collect()
+    }
+
+    #[test]
+    fn an_address_names_a_spreadsheet_and_a_sheet() {
+        const ID: &str = "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms";
+        let of = |rest: &str| named(&format!("https://docs.google.com/spreadsheets/{rest}")).map(|(id, sheet)| (id == ID, sheet));
+        assert_eq!(of(&format!("d/{ID}/edit?gid=5#gid=7")), Some((true, Some("7".into()))), "the one shown");
+        assert_eq!(of(&format!("u/1/d/{ID}/edit?usp=sharing")), Some((true, None)));
+        assert_eq!(of(&format!("d/{ID}/edit#gid=1%26x=2")), Some((true, None)), "only a number goes on");
+        for wrong in ["", "d/", "d/e/pubhtml", "d/../../../../../../../../x/edit"] {
+            assert_eq!(of(wrong), None, "{wrong}");
+        }
+        assert!(!is_address(&format!("https://docs.google.com.a.test/spreadsheets/d/{ID}/edit")) && !is_address("https://a.test/"));
     }
 
     #[test]

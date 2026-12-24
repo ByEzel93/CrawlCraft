@@ -268,7 +268,7 @@ fn page(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
             if w.draft.format == Format::Sheets {
                 google(shell, ui);
             }
-            output(ui, &mut w.draft, &Format::ALL);
+            output(ui, &mut w.draft, false);
         }
         MultiPage::Tabs => picker(ui, &tab_picks(shell), &mut w.draft.tabs, &mut w.search),
         MultiPage::Bulk => picker(ui, &menu::bulk_picks(shell), &mut w.draft.bulk, &mut w.search),
@@ -302,8 +302,8 @@ pub(crate) fn google(shell: &mut Shell, ui: &mut Ui) {
     });
 }
 
-/// Where the exports go, and which of `formats` their tables are in.
-pub(crate) fn output(ui: &mut Ui, m: &mut MultiExport, formats: &[Format]) {
+/// Where the exports go and how. `beside`: files are written next to them, whatever the format.
+pub(crate) fn output(ui: &mut Ui, m: &mut MultiExport, beside: bool) {
     let sheets = m.format == Format::Sheets;
     card(ui, "", None, |ui| {
         if sheets {
@@ -312,7 +312,7 @@ pub(crate) fn output(ui: &mut Ui, m: &mut MultiExport, formats: &[Format]) {
             });
         }
         // With Google Sheets only pages, sitemaps and the crawl itself need one.
-        if m.needs_folder()
+        if (beside || m.needs_folder())
             && let Some(p) = path_row(ui, &tr(if sheets { "Folder for Other Files" } else { "Folder" }), "", &mut m.folder, Browse::Folder, |_| {})
         {
             m.folder = p;
@@ -333,7 +333,7 @@ pub(crate) fn output(ui: &mut Ui, m: &mut MultiExport, formats: &[Format]) {
         });
     });
     card(ui, "Files", None, |ui| {
-        format(ui, &mut m.format, formats);
+        format(ui, &mut m.format, &Format::ALL);
         if m.format != Format::Csv {
             let (name, about) = if sheets {
                 ("One Spreadsheet", "Every table is a sheet of the same spreadsheet.")

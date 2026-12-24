@@ -4499,7 +4499,11 @@ impl FakeDrive {
         let (book, what) = rest.split_once([':', '/']).unwrap_or((rest, ""));
         let sheets = self.books.get_mut(book)?;
         if let Some(range) = what.strip_prefix("values/") {
-            let title = range.strip_prefix('\'')?.strip_suffix("'!1:1")?;
+            let range = range.strip_prefix('\'')?;
+            if let Some(title) = range.strip_suffix('\'').map(|t| t.replace("''", "'")) {
+                return Some(json!({"values": sheets.iter().find(|s| s.title == title)?.rows}));
+            }
+            let title = range.strip_suffix("'!1:1")?;
             let first = sheets.iter().find(|s| s.title == title)?.rows.first().cloned();
             return Some(first.map_or(json!({}), |r| json!({"values": [r]})));
         }
@@ -4561,6 +4565,20 @@ fn serve_drive(drive: std::sync::Arc<std::sync::Mutex<FakeDrive>>) -> String {
             let mut body = vec![0; value("content-length:").and_then(|n| n.parse().ok()).unwrap_or(0)];
             let _ = reader.read_exact(&mut body);
             let path = head.first().and_then(|l| l.split(' ').nth(1)).unwrap_or_default();
+            if let Some(asked) = path.strip_prefix("/docs.google.com/spreadsheets/d/") {
+                // One that everyone may see comes from another server; for others there is a page to sign in on.
+                let to = if asked.starts_with("shared") { "/copies/list.csv" } else { "/accounts.google.com/" };
+                let _ = write!(&stream, "HTTP/1.1 307 Temporary Redirect\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                continue;
+            }
+            if let Some((kind, body)) = match path {
+                "/copies/list.csv" => Some(("text/csv; charset=utf-8", "Address,Note\nhttps://a.test/x,\"one, two\"\nhttps://b.test/,\n")),
+                "/accounts.google.com/" => Some(("text/html", "<title>Sign in</title>")),
+                _ => None,
+            } {
+                let _ = write!(&stream, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                continue;
+            }
             let answer = if path == "/oauth2.googleapis.com/token" {
                 Some(serde_json::json!({"access_token": "pass", "expires_in": 3600}))
             } else if value("authorization:").as_deref() == Some("bearer pass") {
@@ -4574,6 +4592,39 @@ fn serve_drive(drive: std::sync::Arc<std::sync::Mutex<FakeDrive>>) -> String {
         }
     });
     format!("http://{addr}")
+}
+
+#[test]
+fn a_list_is_read_from_a_google_sheet() {
+    use crawlcraft_core::CrawlConfig;
+    use crawlcraft_core::config::{GoogleService, Secret};
+    use crawlcraft_core::urls::read_url_list;
+    use crawlcraft_engine::google_sheets::read_list;
+    let drive = std::sync::Arc::<std::sync::Mutex<FakeDrive>>::default();
+    let mine = "mine_mine_mine_mine_mine_mine";
+    let sheet = |id: u64, title: &str, url: &str| FakeSheet {
+        id,
+        title: title.into(),
+        rows: vec![vec!["Address".into(), "Note".into()], vec![url.into(), "x".into()]],
+        ..FakeSheet::default()
+    };
+    drive.lock().expect("lock").books.insert(mine.into(), vec![sheet(0, "First", "https://first.test/"), sheet(7, "It's & more", "https://c.test/")]);
+    let mut c = CrawlConfig::default();
+    c.apis.google.client_id = "app".into();
+    c.apis.google.endpoint = Some(serve_drive(drive));
+    let read = |c: &CrawlConfig, id: &str, end: &str| {
+        read_list(c, &format!("https://docs.google.com/spreadsheets/d/{id}/edit{end}"))
+            .map(|text| read_url_list(&text).urls.iter().map(ToString::to_string).collect::<Vec<_>>())
+    };
+    // Without a sign-in, one that is shared with everyone.
+    assert_eq!(read(&c, "shared_shared_shared_shared", "#gid=0"), Ok(vec!["https://a.test/x".into(), "https://b.test/".into()]));
+    let refused = read(&c, mine, "").expect_err("not shared");
+    assert!(refused.contains("Share"), "{refused}");
+    // Signed in, also one CrawlCraft made: the sheet the address shows.
+    c.apis.google.permissions.insert(GoogleService::Sheets, Secret("lasting".into()));
+    assert_eq!(read(&c, mine, "?gid=7#gid=7"), Ok(vec!["https://c.test/".into()]));
+    assert_eq!(read(&c, mine, ""), Ok(vec!["https://first.test/".into()]));
+    assert_eq!(read(&c, mine, "#gid=99"), Err(refused));
 }
 
 #[test]

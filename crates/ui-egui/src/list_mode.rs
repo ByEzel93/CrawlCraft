@@ -9,13 +9,15 @@ use crate::i18n::{tr, tr_args};
 use crate::theme::Theme;
 use crate::widgets::{Glyph, glyph, triangle_down};
 use crawlcraft_core::urls::read_url_list;
-use crawlcraft_engine::{Command, CrawlMode, SpiderState, list_file};
+use crawlcraft_engine::{Command, CrawlMode, SpiderState, google_sheets, list_file};
 
 /// What the last upload was, so Start can crawl it again.
 #[derive(Clone, Debug)]
 pub enum ListSource {
     Urls(String),
     Sitemap(String),
+    /// The address of a Google Sheet, read again each time.
+    Sheet(String),
 }
 
 /// What the URL list window is asking for.
@@ -23,7 +25,19 @@ pub enum ListSource {
 pub enum DialogKind {
     Urls,
     Sitemap,
+    Sheet,
 }
+
+/// A Google Sheet being read.
+pub struct Reading {
+    address: String,
+    answer: std::sync::mpsc::Receiver<Result<String, String>>,
+    /// A scheduled task crawls it.
+    by_task: bool,
+}
+
+/// What the address of a Google Sheet looks like.
+pub const SHEET_HINT: &str = "https://docs.google.com/spreadsheets/d/…/edit#gid=0";
 
 pub struct ListDialog {
     pub kind: DialogKind,
@@ -100,7 +114,42 @@ pub fn restart(shell: &mut Shell) {
     match shell.list_source.clone() {
         Some(ListSource::Urls(t)) => crawl_text(shell, t),
         Some(ListSource::Sitemap(t)) => crawl_sitemaps(shell, t),
+        Some(ListSource::Sheet(address)) => crawl_sheet(shell, address, false),
         None => shell.list_dialog = Some(ListDialog::new(DialogKind::Urls)),
+    }
+}
+
+/// Reads the Google Sheet at `address` in the background; [`tick`] crawls its URLs.
+pub fn crawl_sheet(shell: &mut Shell, address: String, by_task: bool) {
+    let (config, from) = (shell.session.config(), address.clone());
+    let answer = crawlcraft_engine::in_background(move || google_sheets::read_list(&config, &from));
+    shell.message = Some((tr("Reading the Google Sheet"), false));
+    shell.sheet_reading = Some(Reading { address, answer, by_task });
+}
+
+/// Once a frame: crawls a Google Sheet that has been read, unless something else was started meanwhile.
+pub fn tick(shell: &mut Shell, ctx: &egui::Context) {
+    let Some(r) = &shell.sheet_reading else { return };
+    let read = match r.answer.try_recv() {
+        Err(std::sync::mpsc::TryRecvError::Empty) => return ctx.request_repaint_after(std::time::Duration::from_millis(200)),
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("Google gave no answer".into()),
+        Ok(read) => read,
+    };
+    let Some(r) = shell.sheet_reading.take() else { return };
+    if !shell.mode.lists() || shell.state() != SpiderState::Idle {
+        return;
+    }
+    match read {
+        Err(why) => shell.message = Some((format!("Google Sheets: {}", crate::i18n::problem(&why)), true)),
+        Ok(text) => {
+            crawl_text(shell, text);
+            if !shell.message.as_ref().is_some_and(|m| m.1) {
+                shell.list_source = Some(ListSource::Sheet(r.address));
+                if r.by_task {
+                    shell.session.started_by_task();
+                }
+            }
+        }
     }
 }
 
@@ -150,7 +199,7 @@ pub fn upload_button(shell: &mut Shell, ui: &mut Ui) {
 fn upload_menu(shell: &mut Shell, resp: &Response) {
     let mut chosen = None;
     egui::Popup::menu(resp).show(|ui| {
-        for (i, l) in ["From a File...", "Enter Manually...", "Paste", "Download XML Sitemap..."].into_iter().enumerate() {
+        for (i, l) in ["From a File...", "Enter Manually...", "Paste", "Download XML Sitemap...", "From Google Sheets..."].into_iter().enumerate() {
             if ui.button(tr(l)).clicked() {
                 chosen = Some(i);
             }
@@ -161,6 +210,7 @@ fn upload_menu(shell: &mut Shell, resp: &Response) {
         Some(1) => shell.list_dialog = Some(ListDialog::new(DialogKind::Urls)),
         Some(2) => paste(shell),
         Some(3) => shell.list_dialog = Some(ListDialog::new(DialogKind::Sitemap)),
+        Some(4) => shell.list_dialog = Some(ListDialog::new(DialogKind::Sheet)),
         _ => {}
     }
 }
@@ -191,8 +241,12 @@ pub fn dialog(shell: &mut Shell, ctx: &egui::Context) {
     let mut open = true;
     let (mut ok, mut cancel) = (false, false);
     let kind = d.kind;
-    let title = if kind == DialogKind::Urls { tr("URL List") } else { tr("Download XML Sitemap") };
-    let found = read_url_list(&d.text).urls.len();
+    let title = match kind {
+        DialogKind::Urls => tr("URL List"),
+        DialogKind::Sitemap => tr("Download XML Sitemap"),
+        DialogKind::Sheet => tr("Download from Google Sheets"),
+    };
+    let found = if kind == DialogKind::Sheet { usize::from(google_sheets::is_address(&d.text)) } else { read_url_list(&d.text).urls.len() };
     crate::widgets::dialog(title, ctx).open(&mut open).resizable(true).default_width(560.0).show(ctx, |ui| {
         match kind {
             DialogKind::Urls => {
@@ -206,9 +260,14 @@ pub fn dialog(shell: &mut Shell, ctx: &egui::Context) {
                 });
                 ui.label(egui::RichText::new(tr(&format!("{found} URLs found"))).color(Theme::c().text_prompt));
             }
-            DialogKind::Sitemap => {
-                ui.label(tr("XML sitemap address (a sitemap index is read too)"));
-                let edit = egui::TextEdit::singleline(&mut d.text).desired_width(f32::INFINITY).hint_text("https://example.com/sitemap.xml");
+            DialogKind::Sitemap | DialogKind::Sheet => {
+                let (label, hint) = if kind == DialogKind::Sheet {
+                    ("The address of a Google Sheet that anyone with the link can view, or that CrawlCraft made", SHEET_HINT)
+                } else {
+                    ("XML sitemap address (a sitemap index is read too)", "https://example.com/sitemap.xml")
+                };
+                ui.label(tr(label));
+                let edit = egui::TextEdit::singleline(&mut d.text).desired_width(f32::INFINITY).hint_text(hint);
                 let r = ui.add(edit);
                 if std::mem::take(&mut d.focus) {
                     r.request_focus();
@@ -231,6 +290,7 @@ pub fn dialog(shell: &mut Shell, ctx: &egui::Context) {
         match kind {
             DialogKind::Urls => crawl_text(shell, text),
             DialogKind::Sitemap => crawl_sitemaps(shell, text),
+            DialogKind::Sheet => crawl_sheet(shell, text, false),
         }
     } else if cancel || !open {
         shell.list_dialog = None;

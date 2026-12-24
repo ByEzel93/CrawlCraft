@@ -80,15 +80,17 @@ pub enum ListSource {
     #[default]
     File,
     Sitemap,
+    GoogleSheet,
 }
 
 impl ListSource {
-    pub const ALL: [ListSource; 2] = [ListSource::File, ListSource::Sitemap];
+    pub const ALL: [ListSource; 3] = [ListSource::File, ListSource::Sitemap, ListSource::GoogleSheet];
 
     pub fn label(self) -> &'static str {
         match self {
             ListSource::File => "File",
             ListSource::Sitemap => "Sitemap URL",
+            ListSource::GoogleSheet => "Google Sheet",
         }
     }
 }
@@ -150,10 +152,12 @@ pub struct Task {
     pub headless: bool,
     pub mode: Mode,
     pub source: ListSource,
-    /// The start URL, the list file or the sitemap's URL.
+    /// The start URL, the list file, or the sitemap's or the Google Sheet's URL.
     pub seed: String,
     /// A configuration profile saved from the window; the default configuration when empty.
     pub config: String,
+    /// Uses the sites' passwords and logins that are remembered.
+    pub log_in: bool,
     pub apis: Vec<Api>,
     /// What a headless run writes when it's done; nothing when no folder is set.
     pub exports: MultiExport,
@@ -184,6 +188,7 @@ impl Default for Task {
             source: ListSource::default(),
             seed: String::new(),
             config: String::new(),
+            log_in: true,
             apis: Vec::new(),
             exports: MultiExport::default(),
             compare: false,
@@ -212,6 +217,7 @@ impl Task {
         let is_url = url::Url::parse(seed).is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
         match (self.mode, self.source) {
             (Mode::Spider, _) | (Mode::List, ListSource::Sitemap) if !is_url => all.push(format!("Crawl seed: {seed}")),
+            (Mode::List, ListSource::GoogleSheet) if !crate::google_sheets::is_address(seed) => all.push(format!("Crawl seed: {seed}")),
             (Mode::List, ListSource::File) if !Path::new(seed).is_file() => all.push(format!("Crawl seed: {seed}")),
             _ => {}
         }
@@ -221,7 +227,8 @@ impl Task {
         if self.exports_wanted() {
             all.extend(self.exports.errors().into_iter().map(|e| format!("Exports: {e}")));
         }
-        if self.compare && (self.project.trim().is_empty() || !self.exports_wanted()) {
+        // The comparison is files, also when the exports go to Google Sheets.
+        if self.compare && (self.project.trim().is_empty() || !self.exports_wanted() || self.exports.folder.trim().is_empty()) {
             all.push("Auto Compare Crawls needs a headless task with a project name and a folder for its exports".to_string());
         }
         if self.emails_wanted() {
@@ -241,7 +248,8 @@ impl Task {
 
     /// Whether a run writes exports.
     pub fn exports_wanted(&self) -> bool {
-        self.headless && !self.exports.folder.trim().is_empty()
+        let to_google = self.exports.format == Format::Sheets && !self.exports.is_empty();
+        self.headless && (to_google || !self.exports.folder.trim().is_empty())
     }
 
     /// Whether a run sends an e-mail.
@@ -526,6 +534,7 @@ fn start(s: &mut Session, task: &Task) -> Result<(), String> {
     let start = match (task.mode, task.source) {
         (Mode::Spider, _) => Command::Start(seed),
         (Mode::List, ListSource::Sitemap) => Command::StartSitemapList(seed),
+        (Mode::List, ListSource::GoogleSheet) => Command::StartList(crate::google_sheets::read_list(&s.config(), &seed)?),
         (Mode::List, ListSource::File) => Command::StartList(crate::list_file::read(Path::new(&seed)).map_err(|e| format!("Couldn't read {seed}: {e}"))?),
     };
     s.dispatch(start).map(drop)
@@ -545,10 +554,13 @@ fn crawl(task: &Task, tasks: Option<&Path>, resume: Option<&str>) -> Result<Done
     };
     let mut s = Session::default();
     s.dispatch(Command::SetConfig(Box::new(config_of(task, resume.is_some())?)))?;
-    let (sign_ins, unread) = match crate::vault::unattended() {
+    let (mut sign_ins, unread) = match crate::vault::unattended() {
         Ok(kept) => (kept, None),
         Err(why) => (Default::default(), Some(format!("Remembered sign-ins: {why}"))),
     };
+    if !task.log_in {
+        sign_ins.auth = Default::default();
+    }
     // Given once the settings are the crawl's own: a key goes only to the server it was entered for.
     let give = |s: &mut Session| {
         let mut c = s.config();
@@ -666,6 +678,33 @@ mod tests {
 
     fn at(text: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(text, TIME).unwrap()
+    }
+
+    #[test]
+    fn exports_to_google_need_no_folder_but_a_comparison_does() {
+        let mut t = Task { name: "Weekly".into(), project: "Site".into(), seed: "https://a.test/".into(), ..Task::default() };
+        assert!(!t.exports_wanted());
+        t.exports.format = Format::Sheets;
+        assert!(!t.exports_wanted(), "nothing is chosen");
+        t.exports.tabs.push("internal".into());
+        assert!(t.exports_wanted() && t.problems().is_empty(), "{:?}", t.problems());
+        t.compare = true;
+        assert_eq!(t.problems().len(), 1);
+        t.exports.folder = "/exports".into();
+        assert!(t.problems().is_empty());
+        t.exports = MultiExport { tabs: t.exports.tabs, ..MultiExport::default() };
+        assert!(!t.exports_wanted(), "files need a folder");
+    }
+
+    #[test]
+    fn a_google_sheet_is_a_list_to_crawl() {
+        let mut t = Task { name: "Weekly".into(), mode: Mode::List, source: ListSource::GoogleSheet, ..Task::default() };
+        for (seed, fine) in
+            [("https://a.test/", false), ("https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit#gid=0", true)]
+        {
+            t.seed = seed.into();
+            assert_eq!(t.problems().is_empty(), fine, "{seed}");
+        }
     }
 
     #[test]

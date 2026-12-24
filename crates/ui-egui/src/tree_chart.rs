@@ -92,7 +92,8 @@ impl TreeLook {
 
     /// About how wide a node's text is, with the room around it.
     pub fn text_room(&self, node: &Node) -> f32 {
-        self.nodes.label.of(node).chars().count() as f32 * self.nodes.text_size * 0.6 + 2.0 * TEXT_AT
+        let written = if node.depth < self.nodes.text_levels { self.nodes.label.of(node).chars().count() } else { 0 };
+        written as f32 * self.nodes.text_size * 0.6 + 2.0 * TEXT_AT
     }
 }
 
@@ -286,6 +287,9 @@ mod tests {
         let svg = c.saved("Tree", true);
         assert_eq!((svg.matches("<circle").count(), svg.matches("<path").count(), svg.matches("<text").count()), (4, 3, 4));
         assert!(svg.contains("?a&amp;b") && c.saved("A & B", false).contains("A &amp; B"));
+        let mut silent = look.clone();
+        silent.nodes.text_levels = 0;
+        assert!(g.nodes.iter().all(|n| silent.text_room(n) < look.text_room(n)), "no room is kept for text that isn't written");
         // In a small room only what is seen is drawn, and it is found where it is.
         let view = View { scale: 1.0, shift: vec2(20.0, 50.0) };
         assert!(c.shapes(vec2(60.0, 100.0), &view).iter().filter(|s| matches!(s, Shape::Dot { .. })).count() < 4);

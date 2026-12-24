@@ -6,7 +6,7 @@ use crawlcraft_engine::graphs::{Graph, Node};
 use egui::{Align2, Pos2, Rect, Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
-use crate::page_graph::{FOUND, NodeLook, Nodes, READABLE, found_radius, text_size};
+use crate::page_graph::{FOUND, NodeLook, Nodes, found_radius, text_size};
 use crate::picture::{Picture, Shape, View, colour};
 use crate::visualisations::real;
 
@@ -92,7 +92,7 @@ impl TreeLook {
 
     /// About how wide a node's text is, with the room around it.
     pub fn text_room(&self, node: &Node) -> f32 {
-        let written = if node.depth < self.nodes.text_levels { self.nodes.label.of(node).chars().count() } else { 0 };
+        let written = self.nodes.written(node, self.nodes.text_size).map_or(0, |text| text.chars().count());
         written as f32 * self.nodes.text_size * 0.6 + 2.0 * TEXT_AT
     }
 }
@@ -188,8 +188,7 @@ impl TreeChart<'_> {
             if room.expand(radius).contains(at) {
                 shapes.push(Shape::Dot { at, radius, colour, point: i, round: false });
             }
-            let written = self.look.nodes.label.of(n);
-            if n.depth < self.look.nodes.text_levels && !written.is_empty() && text >= *READABLE.start() {
+            if let Some(written) = self.look.nodes.written(n, text) {
                 let text = self.text(at, view.scale, !n.children.is_empty(), written);
                 if room.expand(written.chars().count() as f32 * self.look.nodes.text_size * view.scale).contains(at) {
                     shapes.push(text);
@@ -287,9 +286,12 @@ mod tests {
         let svg = c.saved("Tree", true);
         assert_eq!((svg.matches("<circle").count(), svg.matches("<path").count(), svg.matches("<text").count()), (4, 3, 4));
         assert!(svg.contains("?a&amp;b") && c.saved("A & B", false).contains("A &amp; B"));
-        let mut silent = look.clone();
-        silent.nodes.text_levels = 0;
-        assert!(g.nodes.iter().all(|n| silent.text_room(n) < look.text_room(n)), "no room is kept for text that isn't written");
+        for (text_levels, text_size) in [(0, look.nodes.text_size), (look.nodes.text_levels, 1.0)] {
+            let mut silent = look.clone();
+            (silent.nodes.text_levels, silent.nodes.text_size) = (text_levels, text_size);
+            assert!(!chart(&g, &silent, &[true; 4], &across, &none).saved("Tree", true).contains("<text"));
+            assert!(g.nodes.iter().all(|n| silent.text_room(n) == 2.0 * TEXT_AT), "no room is kept for text that isn't written");
+        }
         // In a small room only what is seen is drawn, and it is found where it is.
         let view = View { scale: 1.0, shift: vec2(20.0, 50.0) };
         assert!(c.shapes(vec2(60.0, 100.0), &view).iter().filter(|s| matches!(s, Shape::Dot { .. })).count() < 4);

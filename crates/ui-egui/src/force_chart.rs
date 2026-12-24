@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cluster_chart::Links;
 use crate::forces::{Forces, Place, Rules};
-use crate::page_graph::{FOUND, Measure, NodeLook, Nodes, READABLE, Tint, found_radius, text_size};
+use crate::page_graph::{FOUND, Measure, NodeLook, Nodes, Tint, found_radius, text_size};
 use crate::picture::{Picture, Rgb, Shape, View, colour};
 use crate::visualisations::real;
 
@@ -290,8 +290,7 @@ impl ForceChart<'_> {
         let look = &self.look.nodes;
         for s in &seen {
             let (Some(node), size) = (self.nodes.graph.nodes.get(s.node), look.text_size * s.scale) else { continue };
-            let text = look.label.of(node);
-            if node.depth < look.text_levels && !text.is_empty() && size >= *READABLE.start() {
+            if let Some(text) = look.written(node, size) {
                 let at = s.at + vec2(s.radius + 3.0, 0.0);
                 let (align, size, colour, text) = (Align2::LEFT_CENTER, text_size(size), look.text(), text.to_string());
                 shapes.push(Shape::Text { at, align, size, colour, text, turn: 0.0, behind: None });

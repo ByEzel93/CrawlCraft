@@ -149,6 +149,12 @@ impl NodeLook {
     pub fn text(&self) -> Color32 {
         self.text.map_or(Theme::c().text, colour)
     }
+
+    /// What is written at a node when the text is this large there, if anything.
+    pub fn written<'a>(&self, node: &'a Node, size: f32) -> Option<&'a str> {
+        let shown = node.depth < self.text_levels && size >= *READABLE.start();
+        Some(self.label.of(node)).filter(|text| shown && !text.is_empty())
+    }
 }
 
 /// Text drawn smaller than this can't be read, and larger isn't needed.
@@ -453,8 +459,8 @@ impl PageGraph {
     pub fn toggle(&mut self, node: usize) {
         let Some(open) = self.open.get_mut(node) else { return };
         *open = !*open;
-        // The keyboard doesn't stay at a node that is hidden now.
-        if !*open && self.picked.is_some_and(|picked| self.is_under(picked, node)) {
+        // The keyboard doesn't stay at a node that is hidden now, whether it went there or it was found.
+        if !*open && self.marked().is_some_and(|marked| self.is_under(marked, node)) {
             self.picked = Some(node);
         }
     }
@@ -871,6 +877,13 @@ pub(crate) mod tests {
         assert_eq!(p.picked, Some(1), "what is closed takes the keyboard from the node in it");
         p.toggle(2);
         assert_eq!(p.picked, Some(1));
+        p.find.text = "/3".into();
+        p.search();
+        assert_eq!((p.step(false), p.marked()), (Some(3), Some(3)));
+        p.toggle(2);
+        assert_eq!(p.marked(), Some(3), "it isn't in what was closed");
+        p.toggle(1);
+        assert_eq!(p.marked(), Some(1), "nor does it stay at what was found");
     }
 
     #[test]

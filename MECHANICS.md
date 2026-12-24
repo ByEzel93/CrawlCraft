@@ -236,9 +236,8 @@ and writes one CSV per supported tab, then prints the issues.
   legend box at the left listing only non-empty shares. Title in the band above the graph. The
   original's colours are HTML #82b545, JavaScript #c2dc70, CSS #e1f8c7 and Images #adb7d5. Ours
   are those people know the types by (`Theme::TYPE_COLOURS`): HTML #e34f26, JavaScript #f7df1e and
-  CSS #1572b6 as in their logos, images green, media purple, PDF red, Other grey. The yellow has a
-  dark edge in the light theme, where it is too pale alone. Their legend has a small sign for each type
-  instead of a dot (`type_marks.rs`).
+  CSS #1572b6 as in their logos, images green, media purple, PDF red, Other grey.
+  Their legend has a small sign for each type instead of a dot (`type_marks.rs`).
 - Data-table rows are 20 pt, striped #f9f9f9 / #f4f4f4 with #dbdbdb rules; the row number
   column is 30 pt, bold and centred. Address 500 pt, Content Type 200 pt; each column
   has its own width, most 100 to 400 pt.

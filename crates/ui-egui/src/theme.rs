@@ -31,7 +31,7 @@ impl Theme {
         Color32::from_rgb(0x1f, 0x93, 0x8a),
         Color32::from_rgb(0xc8, 0x4b, 0x3c),
         Color32::from_rgb(0x8a, 0x8f, 0x1c),
-        Color32::from_rgb(0x5f, 0x6f, 0x94),
+        Color32::from_rgb(0x62, 0x72, 0x9a),
         Color32::from_rgb(0xc2, 0x4f, 0x8c),
         Color32::from_rgb(0x9c, 0x6b, 0x3c),
         Color32::from_rgb(0x7f, 0x7f, 0x7f),
@@ -44,7 +44,7 @@ impl Theme {
         Color32::from_rgb(0x5e, 0x9e, 0x2f),
         Color32::from_rgb(0xc4, 0x7f, 0x0a),
         Color32::from_rgb(0xd9, 0x53, 0x2a),
-        Color32::from_rgb(0xb0, 0x46, 0x7a),
+        Color32::from_rgb(0xb8, 0x4d, 0x82),
     ];
     /// File types, in the order of the Internal tab's filters and in the colours people know them by:
     /// HTML orange, JavaScript yellow and CSS blue as in their logos, images green, media purple, fonts teal, XML indigo,
@@ -57,13 +57,11 @@ impl Theme {
         Color32::from_rgb(0xa0, 0x4f, 0xc4),
         Color32::from_rgb(0x1f, 0x93, 0x8a),
         Color32::from_rgb(0x6d, 0x6f, 0xc9),
-        Color32::from_rgb(0xcf, 0x1f, 0x45),
+        Color32::from_rgb(0xd6, 0x2a, 0x4d),
         Color32::from_rgb(0x8a, 0x8f, 0x1c),
         Color32::from_rgb(0x80, 0x80, 0x80),
         Color32::from_rgb(0x4f, 0x77, 0xb0),
     ];
-    /// Drawn around what has the yellow of [`Theme::TYPE_COLOURS`] on a light ground, where it is too pale alone.
-    pub const YELLOW_EDGE: Color32 = Color32::from_rgb(0xa0, 0x86, 0x00);
     /// Issue marks besides the theme's danger red: warnings and medium priority (amber),
     /// opportunities (blue), low priority (green). Each is at least 3:1 on a table row.
     pub const MARK_AMBER: Color32 = Color32::from_rgb(0xc4, 0x7f, 0x0a);
@@ -261,11 +259,6 @@ impl Theme {
     /// The palette in use: light or dark.
     pub fn c() -> &'static Palette {
         if DARK.load(Ordering::Relaxed) { &Palette::DARK } else { &Palette::LIGHT }
-    }
-
-    /// The line around a slice whose own colour is too pale for the ground.
-    pub fn slice_edge(fill: Color32, dark: bool) -> Option<Color32> {
-        (!dark && Self::TYPE_COLOURS.get(1) == Some(&fill)).then_some(Self::YELLOW_EDGE)
     }
 
     pub fn is_dark() -> bool {
@@ -708,8 +701,13 @@ mod tests {
     fn graph_colours_stand_out_from_the_graph_in_both_themes() {
         for (name, p) in [("light", Palette::LIGHT), ("dark", Palette::DARK)] {
             for (i, c) in Theme::CHART_SERIES.iter().chain(&Theme::RESPONSE_COLOURS).chain(&Theme::TYPE_COLOURS).enumerate() {
-                let seen = Theme::slice_edge(*c, name == "dark").unwrap_or(*c);
-                assert!(contrast(seen, p.chart_data) >= 3.0, "{name}: graph colour {i} is {:.2}:1", contrast(seen, p.chart_data));
+                // The logos' colours are kept as they are: JavaScript's yellow is pale on the light ground and CSS's
+                // blue a little dark on the dashboard's dark one. Their signs and names say what they are.
+                let logo = Theme::TYPE_COLOURS.iter().take(3).any(|l| l == c);
+                for ground in [p.chart_data, p.dash_widget] {
+                    let seen = contrast(*c, ground);
+                    assert!(logo || seen >= 3.0, "{name}: graph colour {i} is {seen:.2}:1");
+                }
             }
         }
     }

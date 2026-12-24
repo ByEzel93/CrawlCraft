@@ -421,6 +421,7 @@ impl Default for Shell {
         // The Settings dialog's choices: the accent before anything is drawn, the network and
         // browser in the crawl configuration.
         let (app, problem) = app_settings::AppSettings::load();
+        let remembered = sign_ins::Remembered::new(problem.is_none());
         Theme::set_accent(app.accent());
         let mut c = session.config();
         c.system = app.system();
@@ -485,7 +486,7 @@ impl Default for Shell {
             settings: settings_window::SettingsState::default(),
             sitemap: None,
             multi: None,
-            remembered: sign_ins::Remembered::default(),
+            remembered,
             sheets_sign_in: google_account::SignIn::to(crawlcraft_core::config::GoogleService::Sheets),
             outbox: Default::default(),
             scheduling: scheduling::Scheduling::default(),

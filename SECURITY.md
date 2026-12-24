@@ -15,10 +15,15 @@ within a week, agree a date for the fix and its disclosure with you, and credit 
   nothing in a crawled page runs, except in the optional JavaScript rendering, which runs in an
   installed Chrome or Chromium with its own sandbox.
 - **Passwords** for HTTP authentication, the cookies of sites logged in to, and request headers that
-  hold a key or password, are held in memory only and never written to profiles, saved crawls, settings or logs. A password is sent only to
-  the server it was entered for.
-- **API keys** are held in memory only too. One from an environment variable is sent only to the provider's
-  own server, so a configuration that names another server doesn't get it.
+  hold a key or password, are held in memory only and never written to profiles, saved crawls, settings
+  or logs. A password is sent only to the server it was entered for.
+- **API keys** are held in memory only too, and stay with the server they were entered for. One from an
+  environment variable is sent only to the provider's own server, so a configuration that names another
+  server doesn't get it.
+- **Remember sign-ins and keys** (Settings › Storage Mode, off by default) is the one exception: it keeps
+  passwords, logins, API keys and the Google sign-ins in a file of its own, encrypted with AES-256-GCM.
+  The key is in the system's password store. Turning it off deletes both. Request headers that hold a
+  key and the ChatGPT sign-in are never kept.
 - **AI prompts** send the page content they name to the provider chosen, and only once it is connected.
 - **Exports:** text from a crawled site can't run as a formula in a spreadsheet.
 - **Updates:** an update is downloaded only from this repository's own release. The release's

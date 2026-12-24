@@ -611,14 +611,11 @@ fn ring(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], colour: &dyn Fn(usiz
         let sweep = std::f32::consts::TAU * *n as f32 / total as f32;
         let steps = ((sweep / 0.02).ceil() as usize).max(2);
         let mut mesh = egui::Mesh::default();
-        let (mut far, mut near) = (Vec::new(), Vec::new());
         for s in 0..=steps {
             let a = start + sweep * s as f32 / steps as f32;
             let (sin, cos) = a.sin_cos();
             mesh.colored_vertex(c + vec2(cos, sin) * outer, colour(*i));
             mesh.colored_vertex(c + vec2(cos, sin) * inner, colour(*i));
-            far.push(c + vec2(cos, sin) * outer);
-            near.push(c + vec2(cos, sin) * inner);
             if s > 0 {
                 let b = (2 * s) as u32;
                 mesh.add_triangle(b - 2, b - 1, b);
@@ -626,11 +623,6 @@ fn ring(ui: &mut Ui, rect: Rect, parts: &[(String, usize)], colour: &dyn Fn(usiz
             }
         }
         p.add(egui::Shape::mesh(mesh));
-        if let Some(edge) = Theme::slice_edge(colour(*i), Theme::is_dark()) {
-            for arc in [far, near] {
-                p.add(egui::Shape::line(arc, Stroke::new(1.5, edge)));
-            }
-        }
         edges.push(start);
         start += sweep;
     }

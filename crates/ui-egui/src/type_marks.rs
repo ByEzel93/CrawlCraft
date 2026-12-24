@@ -42,9 +42,6 @@ pub fn mark(p: &Painter, place: usize, c: Pos2) {
         1 => {
             let square = Rect::from_center_size(c, vec2(15.0, 15.0));
             p.rect_filled(square, 0.0, colour);
-            if let Some(edge) = Theme::slice_edge(colour, Theme::is_dark()) {
-                p.rect_stroke(square, 0.0, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-            }
             bold_text(p, square.right_bottom() + vec2(-1.5, 0.5), Align2::RIGHT_BOTTOM, "JS", 9.0, INK);
         }
         2 => shield(p, c, colour, "3"),

@@ -74,8 +74,13 @@ fn strip(ui: &mut Ui, id: &str, tabs: &[TabSpec<'_>], top: bool, reserve_right: 
             let y = if top { tab_rect.bottom() - Theme::TAB_LINE / 2.0 } else { tab_rect.top() + Theme::TAB_LINE / 2.0 };
             clip.line_segment([pos2(tab_rect.left() + 2.0, y), pos2(tab_rect.right() - 2.0, y)], Stroke::new(Theme::TAB_LINE, Theme::accent()));
         }
-        // Every label is measured in bold, so choosing a tab doesn't shift the others.
-        let (font, color) = if t.selected { (Theme::bold(Theme::FONT_TAB), Theme::c().text) } else { (Theme::font(Theme::FONT_TAB), Theme::c().text_muted) };
+        // The window's own strips are bold throughout; in a page only the chosen tab is. Every label is measured
+        // in bold, so choosing a tab doesn't shift the others.
+        let (font, color) = match (t.selected, band) {
+            (true, _) => (Theme::bold(Theme::FONT_TAB), Theme::c().text),
+            (false, true) => (Theme::bold(Theme::FONT_TAB), Theme::c().text_tab),
+            (false, false) => (Theme::font(Theme::FONT_TAB), Theme::c().text_muted),
+        };
         clip.text(pos2(tab_rect.center().x, tab_rect.center().y), Align2::CENTER_CENTER, t.label, font, color);
         if resp.clicked() {
             clicked = Some(i);
@@ -1243,7 +1248,9 @@ impl DataTable<'_> {
     ) -> TableEvents {
         let mut ev = TableEvents::default();
         let widths = state.widths.clone();
-        let lead = if self.row_numbers { Theme::ROW_NUMBER_WIDTH } else { 0.0 };
+        // As wide as the last number needs.
+        let last = text_width(ui.painter(), &self.rows.to_string(), &Theme::bold(Theme::FONT));
+        let lead = if self.row_numbers { (last + 2.0 * Theme::CELL_PAD).max(Theme::ROW_NUMBER_WIDTH) } else { 0.0 };
         let total_w: f32 = lead + widths.iter().sum::<f32>();
         let rh = Theme::ROW_HEIGHT;
         let hh = Theme::HEADER_HEIGHT;
@@ -1307,8 +1314,8 @@ impl DataTable<'_> {
                             pos2(r.right() - Theme::CELL_PAD, r.center().y),
                             Align2::RIGHT_CENTER,
                             (row + 1).to_string(),
-                            Theme::font(Theme::FONT_SMALL),
-                            Theme::c().text_muted,
+                            Theme::bold(Theme::FONT),
+                            Theme::c().text,
                         );
                         x += lead;
                     }
@@ -1937,18 +1944,17 @@ pub fn header_background(p: &egui::Painter, rect: Rect) {
     row_rule(p, rect);
 }
 
-/// One header cell: its name in small, bold, muted type (in the text colour when the table is
-/// sorted by it), aligned like the column's values, with room for a sort arrow if it has one, and a
+/// One header cell: its name (in bold when the table is sorted by it), aligned like the column's values, with room for a sort arrow if it has one, and a
 /// short faint divider on its right.
 pub fn header_cell(p: &egui::Painter, rect: Rect, label: &str, numeric: bool, sorted: bool, arrow: bool) {
     let inner = rect.shrink2(vec2(Theme::CELL_PAD - 3.0, 0.0));
-    let color = if sorted { Theme::c().text } else { Theme::c().text_muted };
-    let font = Theme::bold(Theme::FONT_SMALL);
+    let color = Theme::c().text;
+    let font = if sorted { Theme::bold(Theme::FONT) } else { Theme::font(Theme::FONT) };
     let clip = p.with_clip_rect(inner);
     // The arrow is on the side away from the text.
     let room = inner.width() - if arrow { 14.0 } else { 0.0 };
     // A heading of several lines says where they break.
-    let label = label.split('\n').map(|l| elide(&clip, l.to_string(), room.max(0.0))).collect::<Vec<_>>().join("\n");
+    let label = label.split('\n').map(|l| elide_in(&clip, l.to_string(), room.max(0.0), &font)).collect::<Vec<_>>().join("\n");
     let (x, side) = if numeric { (inner.right(), Align2::RIGHT_CENTER) } else { (inner.left(), Align2::LEFT_CENTER) };
     let halign = side.x();
     let text = clip.layout_job(egui::text::LayoutJob { halign, ..egui::text::LayoutJob::simple(label, font, color, f32::INFINITY) });

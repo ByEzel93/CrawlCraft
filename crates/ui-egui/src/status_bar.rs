@@ -21,13 +21,13 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         crawlcraft_engine::CrawlMode::Spider => "Spider Mode:",
     };
     let mode = format!("{} {}", tr(mode), tr(state.label()));
-    let mode_rect = painter.text(pos2(rect.left() + 8.0, y), Align2::LEFT_CENTER, &mode, Theme::font(Theme::FONT_SMALL), Theme::c().text_muted);
+    let mode_rect = painter.text(pos2(rect.left() + 8.0, y), Align2::LEFT_CENTER, &mode, Theme::font(Theme::FONT), Theme::c().text);
     live(ui, mode_rect, "status_mode", &mode, false);
     let mut left = rect.left() + 180.0;
     if shell.mcp.is_some() {
         let text = tr("MCP Server Active");
         let at = pos2(mode_rect.right() + 16.0, y);
-        let r = painter.text(at, Align2::LEFT_CENTER, &text, Theme::font(Theme::FONT_SMALL), Theme::c().text);
+        let r = painter.text(at, Align2::LEFT_CENTER, &text, Theme::font(Theme::FONT), Theme::c().text);
         live(ui, r, "status_mcp", &text, false);
         left = left.max(r.right() + 16.0);
     }
@@ -40,7 +40,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
             pos2(left, y),
             Align2::LEFT_CENTER,
             text,
-            Theme::bold(Theme::FONT_SMALL),
+            Theme::bold(Theme::FONT),
             Theme::c().text,
         );
     }
@@ -53,8 +53,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         pos2(rect.center().x - 60.0, y),
         Align2::CENTER_CENTER,
         format!("{} {} {} {} {} {}", tr("Average:"), decimal(p.average_rate, 2), tr("URL/s."), tr("Current:"), decimal(p.current_rate, 2), tr("URL/s.")),
-        Theme::font(Theme::FONT_SMALL),
-        Theme::c().text_muted,
+        Theme::font(Theme::FONT),
+        Theme::c().text,
     );
     // Progress, with the last message to its left.
     let bar = Rect::from_min_max(pos2(rect.right() - 330.0, rect.top() + 5.0), pos2(rect.right() - 8.0, rect.bottom() - 5.0));
@@ -76,8 +76,8 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let text = shown.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>().join("  ·  ");
     let room = Rect::from_min_max(pos2(rect.center().x + if throttling.is_some() { 180.0 } else { 110.0 }, rect.top()), pos2(bar.left() - 10.0, rect.bottom()));
     if !text.is_empty() {
-        let color = if shown.iter().any(|(_, e)| *e) { Theme::c().danger } else { Theme::c().text_muted };
-        painter.with_clip_rect(room).text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, &text, Theme::font(11.5), color);
+        let color = if shown.iter().any(|(_, e)| *e) { Theme::c().danger } else { Theme::c().text };
+        painter.with_clip_rect(room).text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, &text, Theme::font(Theme::FONT), color);
     }
     ui.allocate_rect(rect, Sense::hover());
     if let Some(t) = &throttling {

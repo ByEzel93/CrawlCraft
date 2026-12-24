@@ -87,10 +87,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
             }
         }
     });
-    if light_button(&mut child, &tr("Export"), 94.5, Glyph::Upload, !rows.is_empty())
-        .on_hover_text(tr("Export this table to a CSV file in Downloads"))
-        .clicked()
-    {
+    if light_button(&mut child, &tr("Export"), 94.5, Glyph::Upload, !rows.is_empty()).on_hover_text(tr("Export this table")).clicked() {
         let path = shell.table_path(&format!("segments_{}", view.id()));
         shell.run(crawlcraft_engine::Command::ExportSegments(view, path));
     }

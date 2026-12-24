@@ -46,7 +46,7 @@ impl Format {
 
     /// By the file's ending; CSV for any other.
     pub fn of(path: &Path) -> Format {
-        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xlsx")) { Format::Xlsx } else { Format::Csv }
+        Format::ALL.into_iter().find(|f| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(f.extension()))).unwrap_or_default()
     }
 }
 

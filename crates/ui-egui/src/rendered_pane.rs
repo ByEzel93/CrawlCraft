@@ -60,7 +60,7 @@ pub fn toolbar(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     });
     ui.add_space(6.0);
     let one = if let [url] = urls { Some(url.clone()) } else { None };
-    let tip = tr("Export this table to a CSV file in Downloads");
+    let tip = tr("Export this table");
     if light_button(ui, &tr("Export"), 94.5, Glyph::Upload, one.is_some()).on_hover_text(tip).clicked()
         && let Some(url) = one
     {

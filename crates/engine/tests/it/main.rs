@@ -4631,6 +4631,35 @@ fn a_multi_export_writes_its_tables_to_google_sheets() {
     let other = MultiExport { pattern: "page_titles_all{report}".into(), ..add.clone() };
     assert!(s.multi_export(&other).is_ok(), "another name is another spreadsheet");
 
+    // A window's exports: one after the other, each over the spreadsheet of its name.
+    let mut outbox = crawlcraft_engine::google_sheets::Outbox::default();
+    let issues = crawlcraft_engine::bulk::Bulk::from_id("issues.all").expect("bulk");
+    for command in [
+        Command::ExportIssues(outbox.place("found.sheet")),
+        Command::ExportIssues(outbox.place("found.sheet")),
+        Command::ExportBulk(issues, outbox.place("each_issue"), Format::Sheets),
+    ] {
+        s.dispatch(command).expect("written");
+        assert_eq!(outbox.collect().expect("taken in").len(), 1);
+    }
+    let mut sent = Vec::new();
+    while outbox.is_busy() {
+        sent.extend(outbox.poll(&s.config()));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(sent, ["CrawlCraft/found", "CrawlCraft/found", "CrawlCraft/each_issue"].map(|p| Ok(p.to_string())));
+    assert_eq!((at("CrawlCraft/found").len(), at("CrawlCraft/each_issue/issues_overview").len()), (1, 1));
+    let place = outbox.place("left.sheet");
+    std::fs::write(&place, "[").expect("write");
+    outbox.discard();
+    assert!(!place.exists() && outbox.collect() == Ok(Vec::new()), "a failed export isn't sent");
+    s.dispatch(Command::ExportIssues(outbox.place("found.sheet"))).expect("written");
+    outbox.collect().expect("taken in");
+    assert_eq!(outbox.poll(&Default::default()), Some(Err(not_signed_in(GoogleService::Sheets).into())));
+    let folder = place.parent().map(std::path::Path::to_path_buf).expect("folder");
+    drop(outbox);
+    assert!(!folder.exists(), "nothing stays behind");
+
     // What isn't a table goes to a folder of this computer.
     assert!(!MultiExport { sitemap: true, ..m.clone() }.errors().is_empty(), "which must be chosen");
     let dir = std::env::temp_dir().join(format!("crawlcraft-sheets-{}", std::process::id()));

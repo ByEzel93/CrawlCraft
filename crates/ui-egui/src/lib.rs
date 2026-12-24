@@ -359,6 +359,10 @@ pub struct Shell {
     pub sitemap: Option<sitemap_window::SitemapWindow>,
     /// The Multi-Export window, when open.
     pub multi: Option<multi_window::MultiWindow>,
+    /// The sign-in to Google Sheets, for the windows that need it.
+    pub sheets_sign_in: google_account::SignIn,
+    /// Exports on their way to Google Sheets.
+    pub outbox: crawlcraft_engine::google_sheets::Outbox,
     /// File › Scheduling and the windows it opens.
     pub scheduling: scheduling::Scheduling,
     /// The MCP server, while it runs.
@@ -478,6 +482,8 @@ impl Default for Shell {
             settings: settings_window::SettingsState::default(),
             sitemap: None,
             multi: None,
+            sheets_sign_in: google_account::SignIn::to(crawlcraft_core::config::GoogleService::Sheets),
+            outbox: Default::default(),
             scheduling: scheduling::Scheduling::default(),
             mcp: None,
             mailing: None,
@@ -542,6 +548,7 @@ impl Shell {
                     usage::after_command(self, e);
                 }
                 self.message = Some((m, false));
+                self.send_to_sheets();
                 if let Some((list, item)) = remember {
                     // A start URL is remembered as crawled (`kozba.org` as `https://kozba.org/`),
                     // so the same site isn't listed twice.
@@ -552,7 +559,10 @@ impl Shell {
                     self.show_as_crawled();
                 }
             }
-            Err(e) => self.message = Some((e, true)),
+            Err(e) => {
+                self.message = Some((e, true));
+                self.outbox.discard();
+            }
         }
         let ok = !self.message.as_ref().is_some_and(|m| m.1);
         crawls::after_command(self, cmd_id, library_id, ok);
@@ -718,13 +728,49 @@ impl Shell {
     /// Where an export of `report` goes (a folder when `ext` is empty): the Downloads folder, named as Settings › Export File
     /// Name says.
     pub fn table_path(&self, report: &str) -> std::path::PathBuf {
-        self.export_path(report, self.app.export_format.extension())
+        let format = self.app.table_format();
+        if self.app.export_to_sheets { self.outbox.place(&self.export_name(report, format.extension())) } else { self.export_path(report, format.extension()) }
+    }
+
+    /// Where an export of several tables goes: a folder.
+    pub fn tables_path(&self, report: &str) -> std::path::PathBuf {
+        if self.app.export_to_sheets { self.outbox.place(&self.export_name(report, "")) } else { self.export_path(report, "") }
     }
 
     /// Where an export that isn't a table is written.
     pub fn export_path(&self, report: &str, ext: &str) -> std::path::PathBuf {
-        let parts = export_name::NameParts { report, crawl: &self.session.names() };
-        menu::downloads().join(export_name::file_name(&self.app.export_name, &parts, ext))
+        menu::downloads().join(self.export_name(report, ext))
+    }
+
+    fn export_name(&self, report: &str, ext: &str) -> String {
+        export_name::file_name(&self.app.export_name, &export_name::NameParts { report, crawl: &self.session.names() }, ext)
+    }
+
+    /// Sends what a command has just written for Google Sheets.
+    fn send_to_sheets(&mut self) {
+        if !self.app.export_to_sheets {
+            return;
+        }
+        match self.outbox.collect() {
+            Ok(names) if names.is_empty() => {}
+            Ok(names) => self.message = Some((i18n::tr_args("Sending {0} to Google Sheets…", &[&names.join(", ")]), false)),
+            Err(e) => self.message = Some((e, true)),
+        }
+    }
+
+    fn sheets_tick(&mut self, ctx: &egui::Context) {
+        if !self.outbox.is_busy() {
+            return;
+        }
+        match self.outbox.poll(&self.session.config()) {
+            Some(Ok(place)) => self.message = Some((i18n::tr_args("Exported to Google Sheets: {0}", &[&place]), false)),
+            Some(Err(why)) if why == crawlcraft_engine::google::not_signed_in(crawlcraft_core::config::GoogleService::Sheets) => {
+                self.message = Some((i18n::tr("Sign in to Google Sheets first, in Settings › Export Filename."), true));
+            }
+            Some(Err(why)) => self.message = Some((format!("Google Sheets: {}", i18n::problem(&why)), true)),
+            None => {}
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
 
     /// The selected URLs in table order; the focus row alone when no more are selected.
@@ -887,6 +933,7 @@ impl Shell {
             self.apply_theme(ui.ctx(), false);
         }
         compare::tick(self, ui.ctx());
+        self.sheets_tick(ui.ctx());
         let state = self.state();
         // A crawl that ends clears the last command's message: the progress box says it all,
         // as in the original.

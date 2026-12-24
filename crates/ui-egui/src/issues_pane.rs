@@ -147,7 +147,7 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
     child.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let has = counts.get(TabId::Internal, FilterId::All) > 0;
-    if light_button(&mut child, &tr("Export"), 94.5, Glyph::Upload, has).on_hover_text(tr("Export the issues found to a CSV file in Downloads")).clicked() {
+    if light_button(&mut child, &tr("Export"), 94.5, Glyph::Upload, has).on_hover_text(tr("Export the issues found")).clicked() {
         if comparing {
             crate::menu::apply(shell, crate::menu::MenuAction::CompareIssues, ui.ctx());
         } else {

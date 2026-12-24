@@ -141,7 +141,7 @@ fn compared_heads(name: &str) -> Vec<String> {
 fn export(shell: &mut Shell, ui: &mut Ui, sheet: Sheet, enabled: bool) {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let button = light_button(ui, &tr("Export"), 94.5, Glyph::Upload, enabled);
-        if button.on_hover_text(tr("Export this table to a CSV file in Downloads")).clicked() {
+        if button.on_hover_text(tr("Export this table")).clicked() {
             if let Some(both) = both(shell) {
                 let name = if let Sheet::Tree(_) = sheet { "site_structure".into() } else { sheet.id() };
                 let path = shell.table_path(&format!("comparison_{name}"));

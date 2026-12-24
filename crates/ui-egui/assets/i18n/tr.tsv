@@ -24,7 +24,7 @@ Remaining	Kalan
 Crawl finished:	Tarama bitti:
 Filter:	Filtre:
 Export	Dışa Aktar
-Export this tab and filter to a CSV file in Downloads	Bu sekmeyi ve filtreyi İndirilenler klasörüne CSV olarak aktar
+Export this tab and filter	Bu sekmeyi ve filtreyi dışa aktar
 Exporting this table isn't available in this version yet.	Bu tabloyu dışa aktarma bu sürümde henüz yok.
 Search...	Ara...
 Back	Geri
@@ -1226,7 +1226,7 @@ Open Source in Browser	Kaynağı Tarayıcıda Aç
 Open Target in Browser	Hedefi Tarayıcıda Aç
 Crawl Source Again	Kaynağı Yeniden Tara
 Crawl Target Again	Hedefi Yeniden Tara
-Export this table for the selected URLs to a CSV file in Downloads	Seçili URL'ler için bu tabloyu İndirilenler klasörüne CSV olarak aktar
+Export this table for the selected URLs	Seçili URL'ler için bu tabloyu dışa aktar
 Scope:	Kapsam:
 Crawling again: {}	Yeniden taranıyor: {}
 Removed: {}	Kaldırıldı: {}
@@ -1388,7 +1388,7 @@ Disabled:	Devre Dışı:
 Enable Issue	Sorunu Etkinleştir
 Disable Issue	Sorunu Devre Dışı Bırak
 No matching issues	Eşleşen sorun yok
-Export the issues found to a CSV file in Downloads	Bulunan sorunları İndirilenler'de bir CSV dosyasına aktar
+Export the issues found	Bulunan sorunları dışa aktar
 Reset all issues to their defaults	Tüm sorunları varsayılana döndür
 Also read the images an image or picture source lists in srcset, not only its src.	Bir görselin ya da picture kaynağının yalnızca src'sini değil, srcset'te listelediği görselleri de oku.
 Keep the part after # in links, so page#a and page#b are crawled as URLs of their own.	Bağlantılarda # sonrasını koru; böylece sayfa#a ve sayfa#b ayrı URL'ler olarak taranır.
@@ -1533,7 +1533,7 @@ The segment has no rules yet	Segmentin henüz kuralı yok
 The page couldn't be read	Sayfa okunamadı
 This segment needs Crawl Analysis: run it first	Bu segment Tarama Analizi'ni gerektiriyor: önce onu çalıştır
 There are no segments: add them under Configuration, Segments	Segment yok: Yapılandırma, Segmentler altından ekle
-Export this table to a CSV file in Downloads	Bu tabloyu İndirilenler'e CSV olarak aktar
+Export this table	Bu tabloyu dışa aktar
 All Segments	Tüm Segmentler
 Unsegmented	Segmentsiz
 Segment	Segment
@@ -3060,7 +3060,7 @@ No n-grams on these pages	Bu sayfalarda n-gram yok
 Only available when HTML is stored. Turn it on in Configuration > Crawl > Extraction.	Yalnızca HTML saklanınca kullanılabilir. Yapılandırma > Tarama > Çıkarma bölümünden açın.
 Word Cloud	Kelime Bulutu
 No n-gram selected	N-gram seçilmedi
-Export the rows shown to a CSV file in Downloads	Gösterilen satırları İndirilenler'e CSV olarak aktar
+Export the rows shown	Gösterilen satırları dışa aktar
 # --- PageSpeed Details ---
 Diagnostics	Tanılama
 No data for the selected item	Seçilen öğe için veri yok
@@ -4254,6 +4254,10 @@ Folder for Other Files	Diğer Dosyaların Klasörü
 Name a folder in Google Drive.	Google Drive'da bir klasör adı yazın.
 Google Account	Google Hesabı
 The spreadsheets go to this account's Google Drive. CrawlCraft sees only the files it made there; the sign-in is kept until it quits.	E-tablolar bu hesabın Google Drive'ına gider. CrawlCraft orada yalnızca kendi oluşturduğu dosyaları görür; oturum, program kapanana kadar açık kalır.
+Tables go to the folder CrawlCraft in Google Drive. A spreadsheet with the same name is written over.	Tablolar Google Drive'daki CrawlCraft klasörüne gider. Aynı adlı e-tablonun üzerine yazılır.
+Sending {0} to Google Sheets…	{0} Google E-Tablolar'a gönderiliyor…
+Exported to Google Sheets: {0}	Google E-Tablolar'a aktarıldı: {0}
+Sign in to Google Sheets first, in Settings › Export Filename.	Önce Google E-Tablolar'da oturum açın: Ayarlar › Dışa Aktarma Dosya Adı.
 Google Sheets isn't signed in	Google E-Tablolar'da oturum açılmamış
 A Google spreadsheet can't hold more than 10,000,000 cells: choose CSV	Bir Google e-tablosu en çok 10.000.000 hücre tutabilir: CSV seçin
 Keeps each file and its text: for View Source, the exports and the word count.	Her dosyayı ve metnini saklar: Kaynağı Görüntüle, dışa aktarmalar ve kelime sayısı için.

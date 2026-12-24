@@ -162,7 +162,7 @@ fn percent(part: u32, whole: u32) -> String {
 /// The source and length choices beside Export.
 pub fn toolbar(shell: &mut Shell, ui: &mut Ui, urls: &[String]) {
     let ready = !urls.is_empty() && !shell.ngrams.grams.shown.is_empty();
-    let tip = if urls.is_empty() { "No URL selected" } else { "Export the rows shown to a CSV file in Downloads" };
+    let tip = if urls.is_empty() { "No URL selected" } else { "Export the rows shown" };
     if widgets::light_button(ui, &tr("Export"), 94.5, Glyph::Upload, ready).on_hover_text(tr(tip)).clicked() {
         let (table, path) = (shell.ngrams.grams.export(&HEADERS), shell.table_path("ngrams"));
         shell.run(Command::ExportTable { table, path });

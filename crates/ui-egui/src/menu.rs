@@ -146,8 +146,12 @@ impl Output {
             Output::Tab(tab) => Command::ExportCsv { tab, filter: FilterId::All, path: path(&format!("{}_all", tab.id())) },
             Output::Bulk(b) => {
                 let name = b.id().replace('.', "_");
-                let path = if b.is_folder() { shell.export_path(&format!("{name}{of}"), "") } else { path(&name) };
-                Command::ExportBulk(b, path, shell.app.export_format)
+                let path = match (b.is_folder(), b.is_files()) {
+                    (_, true) => shell.export_path(&format!("{name}{of}"), ""),
+                    (true, _) => shell.tables_path(&format!("{name}{of}")),
+                    _ => path(&name),
+                };
+                Command::ExportBulk(b, path, shell.app.table_format())
             }
             Output::CrawlOverview => Command::ExportOverview(path("crawl_overview")),
             Output::IssuesOverview => Command::ExportIssues(path("issues_overview")),

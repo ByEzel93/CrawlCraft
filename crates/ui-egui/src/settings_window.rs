@@ -436,12 +436,25 @@ fn network(shell: &mut Shell, ui: &mut Ui) {
 }
 
 fn export_name(shell: &mut Shell, ui: &mut Ui) {
+    if shell.settings.draft.export_to_sheets {
+        crate::multi_window::google(shell, ui);
+    }
     let d = &mut shell.settings.draft;
     card(ui, "", None, |ui| {
-        crate::multi_window::format(ui, &mut d.export_format, &crawlcraft_engine::sheet::Format::FILES);
-        crate::multi_window::pattern(ui, &mut d.export_name, d.export_format);
+        let mut format = d.table_format();
+        crate::multi_window::format(ui, &mut format, &crawlcraft_engine::sheet::Format::ALL);
+        d.export_to_sheets = format == crawlcraft_engine::sheet::Format::Sheets;
+        if !d.export_to_sheets {
+            d.export_format = format;
+        }
+        crate::multi_window::pattern(ui, &mut d.export_name, format);
     });
-    note(ui, Note::Info, &tr("Exports are written to the Downloads folder. A file with the same name is replaced."), |_| {});
+    let about = if d.export_to_sheets {
+        "Tables go to the folder CrawlCraft in Google Drive. A spreadsheet with the same name is written over."
+    } else {
+        "Exports are written to the Downloads folder. A file with the same name is replaced."
+    };
+    note(ui, Note::Info, &tr(about), |_| {});
 }
 
 fn storage(shell: &mut Shell, ui: &mut Ui) {

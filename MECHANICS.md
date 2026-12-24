@@ -1243,7 +1243,9 @@ Multi-Export can write its tables to spreadsheets in a person's Google Drive. On
   person's spreadsheets. The Google Sheets API and the Google Drive API must be on in the Google Cloud project.
 - For the command line, `crawlcraft-cli google-sign-in sheets` prints a permission for `CRAWLCRAFT_GOOGLE_SHEETS_TOKEN`,
   and a `--multi` file with `"format": "sheets"` uses it.
-- Not yet: the Export buttons, scheduled tasks and lists read from a spreadsheet.
+- The Export buttons and menus send their tables there too when Settings › Export Filename says so, to the folder
+  CrawlCraft and over a spreadsheet of the same name (ours; the original asks where to at each export).
+- Not yet: scheduled tasks and lists read from a spreadsheet.
 
 ## Custom Link Positions
 

@@ -1920,14 +1920,14 @@ pub fn separator(ui: &mut Ui, height: f32) {
 /// A thin, round-ended horizontal progress bar with a label on it.
 pub fn progress_bar(ui: &mut Ui, size: Vec2, fraction: f32, label: &str, track: Color32, bar: Color32, text: Color32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
-    paint_progress(ui.painter(), rect, fraction, label, [track, bar, text]);
+    paint_progress(ui.painter(), rect, fraction, label, Theme::FONT_SMALL, [track, bar, text]);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, label));
     resp
 }
 
 /// Paints a progress bar in `rect`: the track, the filled part and the label, in `colors`
 /// (track, bar, text). Fully rounded ends; a bar shorter than it is tall is drawn as a dot.
-pub fn paint_progress(p: &egui::Painter, rect: Rect, fraction: f32, label: &str, colors: [Color32; 3]) {
+pub fn paint_progress(p: &egui::Painter, rect: Rect, fraction: f32, label: &str, size: f32, colors: [Color32; 3]) {
     let [track, bar, text] = colors;
     p.rect_filled(rect, rect.height() / 2.0, track);
     if fraction > 0.0 {
@@ -1935,7 +1935,7 @@ pub fn paint_progress(p: &egui::Painter, rect: Rect, fraction: f32, label: &str,
         let w = (inner.width() * fraction.clamp(0.0, 1.0)).max(inner.height());
         p.rect_filled(Rect::from_min_size(inner.min, vec2(w, inner.height())), inner.height() / 2.0, bar);
     }
-    p.text(rect.center(), Align2::CENTER_CENTER, label, Theme::font(Theme::FONT_SMALL), text);
+    p.text(rect.center(), Align2::CENTER_CENTER, label, Theme::font(size), text);
 }
 
 /// A table header's background: the header colour with a faint rule under it.
@@ -1944,8 +1944,8 @@ pub fn header_background(p: &egui::Painter, rect: Rect) {
     row_rule(p, rect);
 }
 
-/// One header cell: its name (in bold when the table is sorted by it), aligned like the column's values, with room for a sort arrow if it has one, and a
-/// short faint divider on its right.
+/// One header cell: its name (in bold when the table is sorted by it), aligned like the column's
+/// values, with room for a sort arrow if it has one, and a short faint divider on its right.
 pub fn header_cell(p: &egui::Painter, rect: Rect, label: &str, numeric: bool, sorted: bool, arrow: bool) {
     let inner = rect.shrink2(vec2(Theme::CELL_PAD - 3.0, 0.0));
     let color = Theme::c().text;

@@ -28,11 +28,16 @@ fn describe(t: &Throttling) -> String {
     [Some(now), last, count].into_iter().flatten().collect::<Vec<_>>().join("\n")
 }
 
+/// How wide [`mark`] is.
+pub fn mark_width(p: &egui::Painter) -> f32 {
+    12.0 + crate::widgets::text_width(p, &tr("Throttled"), &Theme::font(Theme::FONT))
+}
+
 /// The mark, from `left` on; hovering it says which host and why. Returns where it ends.
 pub fn mark(ui: &mut Ui, t: &Throttling, left: f32, bar: Rect) -> f32 {
     let text = tr("Throttled");
-    let color = if t.now == Slowed::Recovered { Theme::c().text_muted } else { Theme::c().danger };
-    let galley = ui.painter().layout_no_wrap(text.clone(), Theme::font(Theme::FONT_SMALL), color);
+    let color = if t.now == Slowed::Recovered { Theme::c().text } else { Theme::c().danger };
+    let galley = ui.painter().layout_no_wrap(text.clone(), Theme::font(Theme::FONT), color);
     let rect = Rect::from_min_max(pos2(left, bar.top()), pos2(left + 12.0 + galley.size().x, bar.bottom()));
     ui.painter().circle_filled(pos2(left + 4.0, bar.center().y), 4.0, color);
     let at = Align2::LEFT_CENTER.anchor_size(pos2(left + 12.0, bar.center().y), galley.size()).min;

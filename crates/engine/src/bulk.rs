@@ -339,7 +339,7 @@ impl Bulk {
     }
 
     /// It writes files as they are, not tables.
-    pub(crate) fn is_files(self) -> bool {
+    pub fn is_files(self) -> bool {
         matches!(self, Bulk::Pages(_) | Bulk::ArchivedSite | Bulk::AiImages | Bulk::AiSpeech)
     }
 

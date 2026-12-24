@@ -65,6 +65,8 @@ pub struct AppSettings {
     pub export_name: String,
     /// The kind of file a table is exported to.
     pub export_format: Format,
+    /// Tables go to Google Sheets instead. On its own, as 0.1.10 can't read a file with a format it doesn't know.
+    pub export_to_sheets: bool,
     /// The browser to render with; empty finds an installed one.
     pub browser: String,
     /// Never start a browser.
@@ -135,6 +137,11 @@ impl RetentionChoice {
 }
 
 impl AppSettings {
+    /// Where an export of a table goes.
+    pub fn table_format(&self) -> Format {
+        if self.export_to_sheets { Format::Sheets } else { self.export_format }
+    }
+
     /// The crawl library folder.
     pub fn library_folder(&self) -> Option<PathBuf> {
         let chosen = self.library_dir.trim();
@@ -167,6 +174,7 @@ impl Default for AppSettings {
             ipv4_only: true,
             export_name: export_name::DEFAULT.into(),
             export_format: Format::Csv,
+            export_to_sheets: false,
             browser: String::new(),
             no_browser: false,
             trusted_certificates: Vec::new(),

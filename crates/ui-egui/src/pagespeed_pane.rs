@@ -59,7 +59,7 @@ impl State {
 pub fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     let s = &shell.pagespeed_details;
     let ready = !s.found.is_empty();
-    let tip = if ready { "Export the rows shown to a CSV file in Downloads" } else { "No item selected" };
+    let tip = if ready { "Export the rows shown" } else { "No item selected" };
     if widgets::light_button(ui, &tr("Export"), 94.5, Glyph::Upload, ready).on_hover_text(tr(tip)).clicked() {
         let table = Table { headers: s.columns().0.iter().map(|h| (*h).to_string()).collect(), rows: s.found.as_ref().clone() };
         let path = shell.table_path("pagespeed_details");

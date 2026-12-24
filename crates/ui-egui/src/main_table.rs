@@ -182,7 +182,7 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     ui.add_space(5.0);
     let has_rows = shell.shown_count(tab, current) > 0;
     let export = light_button(ui, &tr("Export"), 94.5, Glyph::Upload, has_rows);
-    if export.on_hover_text(tr("Export this tab and filter to a CSV file in Downloads")).clicked() {
+    if export.on_hover_text(tr("Export this tab and filter")).clicked() {
         let mut name = format!("{}_{}", tab.id(), current.label_in(tab, &th, &a).to_lowercase().replace([' ', '(', ')', '/'], "_"));
         if let Some(shown) = shell.compare.shown() {
             name = format!("{name}_{}", shown.label().to_lowercase());

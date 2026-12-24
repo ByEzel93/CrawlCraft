@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::bulk::Bulk;
 use crate::crawl_overview::Column;
 use crate::export_name::{self, CrawlNames, NameParts};
-use crate::google_sheets::{Sending, Table};
+use crate::google_sheets::{DRIVE_FOLDER, Sending, Table};
 use crate::reports::Report;
 use crate::session::Session;
 use crate::sheet::{Book, Dest, Format};
@@ -79,9 +79,6 @@ pub const CRAWL_OVERVIEW: &str = "crawl_overview";
 pub const ISSUES_OVERVIEW: &str = "issues_overview";
 /// The file name of the overview with chosen columns.
 const CUSTOM_OVERVIEW: &str = "custom_crawl_overview";
-
-/// The folder in Google Drive, unless another is chosen.
-pub const DRIVE_FOLDER: &str = "CrawlCraft";
 
 /// What the one workbook is called, in place of a report's name.
 pub const WORKBOOK: &str = "crawlcraft_exports";
@@ -444,16 +441,8 @@ impl Run {
     /// Sends the table at `path`, or the tables in it, to Google.
     fn send(&mut self, report: String, path: &Path) {
         let Some((sending, drive)) = &mut self.sheets else { return };
-        let stem = |p: &Path| p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let to = |names: &[String]| [&drive.folders[..], drive.one.as_slice(), if drive.one.is_none() { names } else { &[] }].concat();
-        let tables = if path.is_dir() {
-            let folder = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let mut files: Vec<PathBuf> = std::fs::read_dir(path).into_iter().flatten().flatten().map(|f| f.path()).collect();
-            files.sort();
-            files.into_iter().map(|file| Table { name: stem(&file), to: to(&[folder.clone(), stem(&file)]), file }).collect()
-        } else {
-            vec![Table { name: report.clone(), to: to(&[stem(path)]), file: path.into() }]
-        };
+        let tables = Table::at(path, Some(&report), to);
         sending.send(report, tables);
     }
 

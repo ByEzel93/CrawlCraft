@@ -221,10 +221,7 @@ pub fn pane(shell: &mut Shell, ui: &mut Ui) {
     let row = Rect::from_min_size(pos2(bar.left() + 6.5, bar.top() + Theme::BAR_INSET), vec2(bar.width() - 13.0, Theme::CONTROL_HEIGHT));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
     child.spacing_mut().item_spacing = vec2(6.0, 0.0);
-    if light_button(&mut child, &tr("Export"), 94.5, Glyph::Upload, !found.is_empty())
-        .on_hover_text(tr("Export this table to a CSV file in Downloads"))
-        .clicked()
-    {
+    if light_button(&mut child, &tr("Export"), 94.5, Glyph::Upload, !found.is_empty()).on_hover_text(tr("Export this table")).clicked() {
         let path = shell.table_path(Report::LanguageErrorsSummary.id());
         shell.run(Command::ExportReport(Report::LanguageErrorsSummary, path));
     }

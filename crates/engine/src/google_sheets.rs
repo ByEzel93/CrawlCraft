@@ -25,6 +25,11 @@ const SHEETS: &str = "sheets.googleapis.com";
 const FOLDER: &str = "application/vnd.google-apps.folder";
 const SPREADSHEET: &str = "application/vnd.google-apps.spreadsheet";
 
+/// The folder in Google Drive, unless another is chosen.
+pub const DRIVE_FOLDER: &str = "CrawlCraft";
+/// The folder of an [`Outbox`] with the exports it has taken in.
+const SENT: &str = "sent";
+
 /// What a spreadsheet, a cell and a sheet's name can hold.
 const MOST_CELLS: u64 = 10_000_000;
 const LONGEST_TEXT: usize = 50_000;
@@ -42,6 +47,21 @@ pub(crate) struct Table {
     pub name: String,
     /// The folders in Google Drive and then the spreadsheet it goes to. Tables with the same one share it.
     pub to: Vec<String>,
+}
+
+impl Table {
+    /// The table at `path`, or those of the folder there. `to` says where in Google Drive one goes, by its folder and name.
+    pub fn at(path: &Path, name: Option<&str>, to: impl Fn(&[String]) -> Vec<String>) -> Vec<Table> {
+        let stem = |p: &Path| p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if !path.is_dir() {
+            let own = stem(path);
+            return vec![Table { name: name.unwrap_or(&own).into(), to: to(std::slice::from_ref(&own)), file: path.into() }];
+        }
+        let folder = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut files: Vec<PathBuf> = std::fs::read_dir(path).into_iter().flatten().flatten().map(|f| f.path()).collect();
+        files.sort();
+        files.into_iter().map(|file| Table { name: stem(&file), to: to(&[folder.clone(), stem(&file)]), file }).collect()
+    }
 }
 
 /// An export's tables, and what the export is called.
@@ -118,6 +138,90 @@ impl Drop for Sending {
             && let Some(thread) = self.thread.take()
         {
             let _ = thread.join();
+        }
+    }
+}
+
+/// What a window's Export buttons send to Google Sheets, one export after the other.
+#[derive(Default)]
+pub struct Outbox {
+    /// Where the exports are written first.
+    folder: std::sync::OnceLock<PathBuf>,
+    /// Each in a folder of its own, so the next export of the same name can already be written.
+    waiting: std::collections::VecDeque<PathBuf>,
+    moved: usize,
+    sending: Option<Sending>,
+}
+
+impl Outbox {
+    /// Where the export `file` is to be written.
+    pub fn place(&self, file: &str) -> PathBuf {
+        // Without a folder the export says that it couldn't be written.
+        self.folder.get_or_init(|| crate::private_temp::folder("exports").unwrap_or_default()).join(file)
+    }
+
+    /// Takes in the exports written since the last time; returns their names.
+    pub fn collect(&mut self) -> Result<Vec<String>, String> {
+        let Some(folder) = self.folder.get().filter(|f| f.is_dir()) else { return Ok(Vec::new()) };
+        let sent = folder.join(SENT);
+        let mut names = Vec::new();
+        for path in new_in(folder) {
+            self.moved += 1;
+            let own = sent.join(self.moved.to_string());
+            let name = path.file_name().unwrap_or_default();
+            std::fs::create_dir_all(&own).and_then(|()| std::fs::rename(&path, own.join(name))).map_err(|e| e.to_string())?;
+            names.push(path.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+            self.waiting.push_back(own.join(name));
+        }
+        Ok(names)
+    }
+
+    /// Drops what an export that failed has left.
+    pub fn discard(&mut self) {
+        for path in self.folder.get().into_iter().flat_map(|f| new_in(f)) {
+            let _ = if path.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) };
+        }
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.sending.is_some() || !self.waiting.is_empty()
+    }
+
+    /// Begins with the next export when none is under way. Returns one that was sent, by its place in Google Drive, or why
+    /// it couldn't be.
+    pub fn poll(&mut self, config: &CrawlConfig) -> Option<Result<String, String>> {
+        if let Some(sending) = &mut self.sending {
+            let (export, sent) = sending.next(Duration::ZERO)?;
+            self.sending = None;
+            return Some(sent.map(|()| export));
+        }
+        let path = self.waiting.pop_front()?;
+        // Each is a run of its own, so that one of the same name takes the earlier one's place.
+        match Sending::start(config, None) {
+            Err(why) => {
+                let _ = path.parent().map(std::fs::remove_dir_all);
+                Some(Err(why))
+            }
+            Ok(mut sending) => {
+                let tables = Table::at(&path, None, |names| [&[DRIVE_FOLDER.to_string()], names].concat());
+                let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                sending.send(format!("{DRIVE_FOLDER}/{name}"), tables);
+                self.sending = Some(sending);
+                None
+            }
+        }
+    }
+}
+
+/// What was written in an outbox's folder and isn't taken in yet.
+fn new_in(folder: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| !p.ends_with(SENT)).collect()
+}
+
+impl Drop for Outbox {
+    fn drop(&mut self) {
+        if let Some(folder) = self.folder.get().filter(|f| f.is_dir()) {
+            let _ = std::fs::remove_dir_all(folder);
         }
     }
 }

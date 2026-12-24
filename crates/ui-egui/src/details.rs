@@ -108,7 +108,7 @@ fn toolbar(shell: &mut Shell, ui: &mut Ui) {
     let tip = if urls.is_empty() {
         tr("No URL selected")
     } else if exportable {
-        tr("Export this table for the selected URLs to a CSV file in Downloads")
+        tr("Export this table for the selected URLs")
     } else {
         tr("Exporting this table isn't available in this version yet.")
     };

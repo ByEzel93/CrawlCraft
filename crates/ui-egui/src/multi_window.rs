@@ -12,7 +12,6 @@ use egui::{RichText, Ui};
 use serde::{Deserialize, Serialize};
 
 use crate::Shell;
-use crate::google_account::SignIn;
 use crate::i18n::{tr, tr_args};
 use crate::menu::{self, Pick};
 use crate::page_icons::Icon;
@@ -124,21 +123,19 @@ pub struct MultiWindow {
     /// The preset picked in the list.
     row: Option<usize>,
     run: Option<Run>,
-    google: SignIn,
 }
 
 /// The choices the window opens with.
 fn blank(shell: &Shell, kept: &Result<Kept, String>) -> MultiExport {
     let folder = kept.as_ref().map(|k| k.folder.clone()).unwrap_or_default();
     let folder = if folder.trim().is_empty() { menu::downloads().display().to_string() } else { folder };
-    MultiExport { folder, pattern: shell.app.export_name.clone(), format: shell.app.export_format, ..MultiExport::default() }
+    MultiExport { folder, pattern: shell.app.export_name.clone(), format: shell.app.table_format(), ..MultiExport::default() }
 }
 
 pub fn open(shell: &mut Shell) {
     let kept = Kept::load();
     let draft = blank(shell, &kept);
-    shell.multi =
-        Some(MultiWindow { page: MultiPage::default(), draft, search: String::new(), kept, row: None, run: None, google: SignIn::to(GoogleService::Sheets) });
+    shell.multi = Some(MultiWindow { page: MultiPage::default(), draft, search: String::new(), kept, row: None, run: None });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -269,7 +266,7 @@ fn page(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
         MultiPage::Output => {
             // Nothing can be sent without it, so it comes first.
             if w.draft.format == Format::Sheets {
-                google(shell, ui, w);
+                google(shell, ui);
             }
             output(ui, &mut w.draft, &Format::ALL);
         }
@@ -293,12 +290,12 @@ pub(crate) fn other_files(ui: &mut Ui, m: &mut MultiExport) {
 }
 
 /// The account whose Google Drive the spreadsheets go to.
-fn google(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
+pub(crate) fn google(shell: &mut Shell, ui: &mut Ui) {
     let about = "The spreadsheets go to this account's Google Drive. CrawlCraft sees only the files it made there; the sign-in is kept until it quits.";
     card_about(ui, "Google Account", about, None, |ui| {
         let before = shell.session.config();
         let mut c = before.clone();
-        w.google.show(ui, &mut c);
+        shell.sheets_sign_in.show(ui, &mut c);
         if c.apis != before.apis {
             shell.session.set_config(c);
         }

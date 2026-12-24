@@ -19,6 +19,7 @@ use crate::headless::{self, Going, Note, Pause};
 use crate::library::Entry;
 use crate::multi::MultiExport;
 use crate::session::{CrawlMode, Session, SpiderState};
+use crate::sheet::Format;
 
 /// The tasks' folder, in the app folder.
 pub const FOLDER: &str = "scheduling";
@@ -632,7 +633,10 @@ fn compare(s: &mut Session, library: &Path, [current, previous]: [String; 2], ru
     let mut before = Session::default();
     before.open_crawl(&crate::library::file(library, &previous))?;
     let options = CompareOptions { checks: Check::ALL.into(), ..CompareOptions::default() };
-    Comparison::new(Side::of(s), Side::of(&mut before), options.clone())?.write(&run.folder, run.format)?;
+    // Exports sent to Google leave no folder of their own.
+    std::fs::create_dir_all(&run.folder).map_err(|e| format!("Couldn't write {}: {e}", run.folder.display()))?;
+    let format = if run.format == Format::Sheets { Format::Csv } else { run.format };
+    Comparison::new(Side::of(s), Side::of(&mut before), options.clone())?.write(&run.folder, format)?;
     crate::library::keep_comparison(library, Compared { current, previous, options }).map(drop)
 }
 

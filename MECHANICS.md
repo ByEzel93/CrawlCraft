@@ -858,7 +858,7 @@ and writes one CSV per supported tab, then prints the issues.
   Multi-Export in one file.
 - Ours: any cell that is a plain number (no zeros in front, 15 digits at most) is stored as one, crawled text too; the
   original does so for its number columns only. Text is never a formula, so it gets no `'` in front.
-- Not there: the old `.xls` format, which holds 65,536 rows and 256 columns, and Google Sheets.
+- Not there: writing the old `.xls` format, which holds 65,536 rows and 256 columns.
 
 ## Crawl library (File › Crawls, Storage Mode, Crawl Retention)
 
@@ -1220,10 +1220,30 @@ when a Retry-After is over two minutes (on).
     more", as in Crawl Overview. The original names them Depth 1 to 10+ and has no column for 9 to 10 seconds.
 - Several crawls can go in the same files: each adds its rows under the earlier ones', with the time the crawl started in
   a first column, Crawl Start Timestamp. The headings are written once, and the file name can't hold a date (jar). So a
-  scheduled task with a Custom Crawl Overview keeps a table of its crawls, a row for each. Ours: this is for CSV files,
-  where the original adds to Google Sheets only; a file whose columns have changed is left alone and the export says so,
+  scheduled task with a Custom Crawl Overview keeps a table of its crawls, a row for each. Ours: this works for CSV
+  files too, where the original adds to Google Sheets only; a file whose columns have changed is left alone and the export says so,
   where the original's columns may shift. Sitemaps, saved crawls and pages are replaced.
-- Not yet: Google Sheets.
+
+### Google Sheets
+
+Multi-Export can write its tables to spreadsheets in a person's Google Drive. Only tried with a stand-in for Google yet.
+
+- Each table is a spreadsheet, or with One Spreadsheet a sheet of the same one; sheets are named by number and export
+  (jar). They go to the folder CrawlCraft (ours: another can be named), in a new folder each time or in the folder itself.
+- In the folder itself a spreadsheet of the same name is written over: its first sheet is emptied and renamed, the others
+  go (jar). So its address, and what is linked to that sheet, stay good.
+- Adding rows: a first column holds the time the crawl started, the headings are written once (jar). Ours: the sheet is
+  found by its name, wherever it was moved to, and other headings than the export's are an error.
+- A spreadsheet holds 10,000,000 cells; a table that doesn't fit is an error that points to CSV (jar). Ours: this is
+  known before anything is sent. A text over 50,000 characters is replaced by a note.
+- Ours: text is stored as text, numbers and percentages as in Excel files. The original lets Google read each cell as if
+  it was typed, so crawled text can become a formula or a date.
+- Rows are sent about 5 MB at a time. When the minute's allowance is used up, the export waits and goes on.
+- The permission asked for is `drive.file`: only the files CrawlCraft made. The original also asks for all of the
+  person's spreadsheets. The Google Sheets API and the Google Drive API must be on in the Google Cloud project.
+- For the command line, `crawlcraft-cli google-sign-in sheets` prints a permission for `CRAWLCRAFT_GOOGLE_SHEETS_TOKEN`,
+  and a `--multi` file with `"format": "sheets"` uses it.
+- Not yet: the Export buttons, scheduled tasks and lists read from a spreadsheet.
 
 ## Custom Link Positions
 

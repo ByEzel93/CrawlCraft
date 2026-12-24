@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use crawlcraft_core::config::GoogleService;
 use crawlcraft_engine::crawl_overview::Column;
 use crawlcraft_engine::export_name::{self, CrawlNames, NameParts};
 use crawlcraft_engine::multi::{BULK, MultiExport, OVERVIEW, REPORT, Run, TAB, tab_id};
@@ -11,10 +12,11 @@ use egui::{RichText, Ui};
 use serde::{Deserialize, Serialize};
 
 use crate::Shell;
+use crate::google_account::SignIn;
 use crate::i18n::{tr, tr_args};
 use crate::menu::{self, Pick};
 use crate::page_icons::Icon;
-use crate::pages_dialog::{self, Browse, NamedList, PageRow, card, choice, field, page_row, path_row, row, switch};
+use crate::pages_dialog::{self, Browse, NamedList, PageRow, card, card_about, choice, field, page_row, path_row, row, switch};
 use crate::row_list;
 use crate::theme::Theme;
 use crate::tick_rows::{Fold, Tick, TickRow, inside, tick_columns};
@@ -122,6 +124,7 @@ pub struct MultiWindow {
     /// The preset picked in the list.
     row: Option<usize>,
     run: Option<Run>,
+    google: SignIn,
 }
 
 /// The choices the window opens with.
@@ -134,7 +137,8 @@ fn blank(shell: &Shell, kept: &Result<Kept, String>) -> MultiExport {
 pub fn open(shell: &mut Shell) {
     let kept = Kept::load();
     let draft = blank(shell, &kept);
-    shell.multi = Some(MultiWindow { page: MultiPage::default(), draft, search: String::new(), kept, row: None, run: None });
+    shell.multi =
+        Some(MultiWindow { page: MultiPage::default(), draft, search: String::new(), kept, row: None, run: None, google: SignIn::to(GoogleService::Sheets) });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -148,6 +152,7 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
     let Some(mut w) = shell.multi.take() else { return };
     let before = w.kept.clone();
     let (mut open, mut done) = (true, None);
+    let signed_in = w.draft.format != Format::Sheets || crawlcraft_engine::google::signed_in(&shell.session.config(), GoogleService::Sheets);
     pages_dialog::window(tr("Multi-Export"), ctx)
         .id(egui::Id::unique("multi_export"))
         .open(&mut open)
@@ -158,7 +163,7 @@ pub fn show(shell: &mut Shell, ctx: &egui::Context) {
                 ui,
                 "multi_export",
                 &mut w,
-                |ui, w| done = footer(ui, w),
+                |ui, w| done = footer(ui, w, signed_in),
                 list,
                 |ui, w| {
                     ui.add_enabled_ui(w.run.is_none(), |ui| {
@@ -214,9 +219,12 @@ fn start(shell: &mut Shell, w: &mut MultiWindow) {
     }
 }
 
-fn footer(ui: &mut Ui, w: &MultiWindow) -> Option<Done> {
+fn footer(ui: &mut Ui, w: &MultiWindow, signed_in: bool) -> Option<Done> {
     let mut done = None;
-    let errors: Vec<String> = w.draft.errors().into_iter().map(tr).collect();
+    let mut errors: Vec<String> = w.draft.errors().into_iter().map(tr).collect();
+    if w.draft.format == Format::Sheets && !w.draft.is_empty() && !signed_in {
+        errors.push(tr("Google Sheets isn't signed in"));
+    }
     ui.horizontal(|ui| {
         match &w.run {
             Some(run) => {
@@ -258,7 +266,13 @@ fn list(ui: &mut Ui, w: &mut MultiWindow) {
 fn page(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
     pages_dialog::header(ui, None, &tr(w.page.label()), &tr(w.page.description()));
     match w.page {
-        MultiPage::Output => output(ui, &mut w.draft),
+        MultiPage::Output => {
+            // Nothing can be sent without it, so it comes first.
+            if w.draft.format == Format::Sheets {
+                google(shell, ui, w);
+            }
+            output(ui, &mut w.draft, &Format::ALL);
+        }
         MultiPage::Tabs => picker(ui, &tab_picks(shell), &mut w.draft.tabs, &mut w.search),
         MultiPage::Bulk => picker(ui, &menu::bulk_picks(shell), &mut w.draft.bulk, &mut w.search),
         MultiPage::Reports => picker(ui, &menu::report_picks(), &mut w.draft.reports, &mut w.search),
@@ -278,9 +292,32 @@ pub(crate) fn other_files(ui: &mut Ui, m: &mut MultiExport) {
     });
 }
 
-pub(crate) fn output(ui: &mut Ui, m: &mut MultiExport) {
+/// The account whose Google Drive the spreadsheets go to.
+fn google(shell: &mut Shell, ui: &mut Ui, w: &mut MultiWindow) {
+    let about = "The spreadsheets go to this account's Google Drive. CrawlCraft sees only the files it made there; the sign-in is kept until it quits.";
+    card_about(ui, "Google Account", about, None, |ui| {
+        let before = shell.session.config();
+        let mut c = before.clone();
+        w.google.show(ui, &mut c);
+        if c.apis != before.apis {
+            shell.session.set_config(c);
+        }
+    });
+}
+
+/// Where the exports go, and which of `formats` their tables are in.
+pub(crate) fn output(ui: &mut Ui, m: &mut MultiExport, formats: &[Format]) {
+    let sheets = m.format == Format::Sheets;
     card(ui, "", None, |ui| {
-        if let Some(p) = path_row(ui, &tr("Folder"), "", &mut m.folder, Browse::Folder, |_| {}) {
+        if sheets {
+            field(ui, &tr("Google Drive Folder"), &tr("Made when it isn't there. A / parts folders in folders."), |ui| {
+                row_list::text(ui, &mut m.drive_folder, "Google Drive Folder", "");
+            });
+        }
+        // With Google Sheets only pages, sitemaps and the crawl itself need one.
+        if m.needs_folder()
+            && let Some(p) = path_row(ui, &tr(if sheets { "Folder for Other Files" } else { "Folder" }), "", &mut m.folder, Browse::Folder, |_| {})
+        {
             m.folder = p;
         }
         row(ui, |ui| {
@@ -292,16 +329,21 @@ pub(crate) fn output(ui: &mut Ui, m: &mut MultiExport) {
                 (m.overwrite, m.append) = (true, false);
             }
             ui.add_space(6.0);
-            let about = tr("CSV only. Each crawl's rows go under the earlier ones', with the time it started in front. The columns must stay the same.");
+            let about = tr("Not for Excel. Each crawl's rows go under the earlier ones', with the time it started in front. The columns must stay the same.");
             if choice(ui, m.append, &tr("This folder, adding to its files"), &about).clicked() {
                 (m.overwrite, m.append) = (false, true);
             }
         });
     });
     card(ui, "Files", None, |ui| {
-        format(ui, &mut m.format);
-        if m.format == Format::Xlsx {
-            switch(ui, &mut m.one_workbook, &tr("One Workbook"), &tr("Every table is a sheet of the same Excel file."));
+        format(ui, &mut m.format, formats);
+        if m.format != Format::Csv {
+            let (name, about) = if sheets {
+                ("One Spreadsheet", "Every table is a sheet of the same spreadsheet.")
+            } else {
+                ("One Workbook", "Every table is a sheet of the same Excel file.")
+            };
+            switch(ui, &mut m.one_workbook, &tr(name), &tr(about));
         }
         pattern(ui, &mut m.pattern, m.format);
         switch(ui, &mut m.skip_empty, &tr("Skip Empty Exports"), &tr("No file is made for an export without a row."));
@@ -309,9 +351,9 @@ pub(crate) fn output(ui: &mut Ui, m: &mut MultiExport) {
 }
 
 /// The kind of file tables go to.
-pub(crate) fn format(ui: &mut Ui, format: &mut Format) {
+pub(crate) fn format(ui: &mut Ui, format: &mut Format, formats: &[Format]) {
     field(ui, &tr("File format"), &tr("For tables; pages, sitemaps and pictures keep their own."), |ui| {
-        crate::custom_window::combo(ui, "export_format", format, &Format::ALL, Format::label, Theme::FIELD);
+        crate::custom_window::combo(ui, "export_format", format, formats, Format::label, Theme::FIELD);
     });
 }
 
@@ -325,7 +367,7 @@ pub(crate) fn pattern(ui: &mut Ui, pattern: &mut String, format: Format) {
         row_list::text(ui, pattern, "File name", "");
     });
     let parts = NameParts { report: "internal_all", crawl: &CrawlNames::example() };
-    let example = format!("{} {}", tr("Example:"), export_name::file_name(pattern, &parts, format.extension()));
+    let example = format!("{} {}", tr("Example:"), export_name::file_name(pattern, &parts, if format == Format::Sheets { "" } else { format.extension() }));
     field(ui, &tr("Add token"), &example, |ui| {
         let button = crate::widgets::menu_button(ui, &tr("Add token"), Theme::FIELD);
         crate::widgets::dropdown(&button, |ui| {

@@ -17,15 +17,21 @@ pub enum Format {
     #[default]
     Csv,
     Xlsx,
+    /// Spreadsheets in the person's Google Drive, for Multi-Export only.
+    Sheets,
 }
 
 impl Format {
-    pub const ALL: [Format; 2] = [Format::Csv, Format::Xlsx];
+    pub const ALL: [Format; 3] = [Format::Csv, Format::Xlsx, Format::Sheets];
+    /// Those that make files.
+    pub const FILES: [Format; 2] = [Format::Csv, Format::Xlsx];
 
     pub fn extension(self) -> &'static str {
         match self {
             Format::Csv => "csv",
             Format::Xlsx => "xlsx",
+            // Only the file it waits in has one.
+            Format::Sheets => "sheet",
         }
     }
 
@@ -34,6 +40,7 @@ impl Format {
         match self {
             Format::Csv => "CSV",
             Format::Xlsx => "Excel (.xlsx)",
+            Format::Sheets => "Google Sheets",
         }
     }
 
@@ -82,6 +89,17 @@ pub(crate) fn write<H: AsRef<str>, R: AsRef<[String]>>(to: Dest<'_>, headers: &[
             book.save(to.path)?;
             Ok(n)
         }
+        // One line of JSON for the headings and one for each row; `google_sheets` sends them.
+        (None, Format::Sheets) => replace_file(to.path, |f| {
+            let headers: Vec<&str> = headers.iter().map(AsRef::as_ref).collect();
+            writeln!(f, "{}", serde_json::to_string(&headers)?)?;
+            let mut n = 0;
+            for r in rows {
+                writeln!(f, "{}", serde_json::to_string(r.as_ref())?)?;
+                n += 1;
+            }
+            Ok(n)
+        }),
         (None, Format::Csv) if let Some(start) = to.add => add(to.path, start, headers, rows),
         (None, Format::Csv) => replace_file(to.path, |f| {
             f.write_all(BOM)?;
@@ -99,7 +117,7 @@ pub(crate) fn write<H: AsRef<str>, R: AsRef<[String]>>(to: Dest<'_>, headers: &[
 }
 
 /// The column that says which crawl a row came from, in a file several crawls add to.
-const START: &str = "Crawl Start Timestamp";
+pub(crate) const START: &str = "Crawl Start Timestamp";
 
 /// Writes the rows under those the file at `path` has. Its columns must be the same, or they would no longer line up.
 fn add<H: AsRef<str>, R: AsRef<[String]>>(path: &Path, start: &str, headers: &[H], rows: impl Iterator<Item = R>) -> Result<usize> {
@@ -180,7 +198,7 @@ impl Book {
         loop {
             self.sheets += 1;
             let sheet = self.workbook.add_worksheet_with_constant_memory().map_err(Error::other)?;
-            sheet.set_name(sheet_name(self.sheets, name)).map_err(Error::other)?;
+            sheet.set_name(sheet_name(self.sheets, name, LONGEST_NAME)).map_err(Error::other)?;
             let mut at = 0;
             if !headers.is_empty() {
                 fill(sheet, at, headers, &percent)?;
@@ -207,10 +225,10 @@ impl Book {
     }
 }
 
-/// A sheet's name: numbered, as no two may be the same, without what Excel refuses, and no longer than it allows.
-fn sheet_name(number: usize, name: &str) -> String {
+/// A sheet's name: numbered, as no two may be the same, without what Excel refuses, and of `longest` characters at most.
+pub(crate) fn sheet_name(number: usize, name: &str, longest: usize) -> String {
     let safe = name.chars().map(|c| if c.is_control() || "[]:*?/\\'".contains(c) { '_' } else { c });
-    format!("{number} - ").chars().chain(safe).take(LONGEST_NAME).collect()
+    format!("{number} - ").chars().chain(safe).take(longest).collect()
 }
 
 fn fill<S: AsRef<str>>(sheet: &mut Worksheet, row: u32, cells: &[S], percent: &CellFormat) -> Result<()> {
@@ -241,7 +259,7 @@ fn put(sheet: &mut Worksheet, row: u32, column: u16, cell: &str, percent: &CellF
 }
 
 /// A plain number that reads the same as a number: no zeros in front, no exponent, and not more digits than Excel keeps.
-fn number(s: &str) -> Option<f64> {
+pub(crate) fn number(s: &str) -> Option<f64> {
     let digits = s.strip_prefix('-').unwrap_or(s);
     let (whole, part) = digits.split_once('.').unwrap_or((digits, "0"));
     let plain = |d: &str| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit());
@@ -345,8 +363,8 @@ mod tests {
 
     #[test]
     fn sheet_names_are_ones_excel_takes() {
-        assert_eq!(sheet_name(1, "internal_all"), "1 - internal_all");
-        assert_eq!(sheet_name(2, "a/b:c'"), "2 - a_b_c_");
-        assert_eq!(sheet_name(12, &"ş".repeat(60)).chars().count(), LONGEST_NAME);
+        assert_eq!(sheet_name(1, "internal_all", LONGEST_NAME), "1 - internal_all");
+        assert_eq!(sheet_name(2, "a/b:c'", LONGEST_NAME), "2 - a_b_c_");
+        assert_eq!(sheet_name(12, &"ş".repeat(60), LONGEST_NAME).chars().count(), LONGEST_NAME);
     }
 }

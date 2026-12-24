@@ -497,6 +497,8 @@ impl std::fmt::Debug for ChatGptAccount {
 pub enum GoogleService {
     Analytics,
     SearchConsole,
+    /// Writing exports to spreadsheets.
+    Sheets,
 }
 
 /// The connection to a person's Google account. Google asks the person in the browser, for the app
@@ -506,7 +508,7 @@ pub struct GoogleAccess {
     /// The app registered with Google, when it isn't the one this version comes with.
     pub client_id: String,
     pub client_secret: Secret,
-    /// What Google gave for reading a service of the person's; it gets a new pass for every hour.
+    /// What Google gave for a service of the person's; it gets a new pass for every hour.
     /// Each service can be another account's.
     pub permissions: std::collections::BTreeMap<GoogleService, Secret>,
     /// Where Google's services are, when not at Google (the tests' own server).

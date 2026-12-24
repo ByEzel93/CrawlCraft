@@ -566,7 +566,7 @@ fn page(shell: &mut Shell, ui: &mut Ui, e: &mut Editor) {
             if e.task.exports.folder.trim().is_empty() {
                 note(ui, Note::Info, &tr("Without a folder nothing is exported; the crawl is only saved in the crawl library."), |_| {});
             }
-            multi_window::output(ui, &mut e.task.exports);
+            multi_window::output(ui, &mut e.task.exports, &crawlcraft_engine::sheet::Format::FILES);
             multi_window::other_files(ui, &mut e.task.exports);
         }
         TaskPage::Tabs => multi_window::picker(ui, &multi_window::tab_picks(shell), &mut e.task.exports.tabs, &mut e.search),

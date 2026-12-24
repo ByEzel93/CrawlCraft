@@ -43,8 +43,13 @@ const SCOPE_W: f32 = 196.5;
 const START_W: f32 = 75.0;
 const CLEAR_W: f32 = 88.0;
 const PROGRESS_W: f32 = 269.5;
+/// The least room for the progress box, so that its words fit.
+const PROGRESS_MIN: f32 = 130.0;
 const NAME_W: f32 = 123.5;
 const FIELD_X: f32 = 231.5;
+const FIELD_MIN: f32 = 160.0;
+/// What stands between the address field and the progress box.
+const CONTROLS_W: f32 = 4.0 + SCOPE_W + 4.5 + START_W + 10.0 + CLEAR_W + 10.0;
 /// List mode: where Upload starts, and the wider Start button beside it.
 const LIST_X: f32 = 431.5;
 const LIST_START_W: f32 = 95.5;
@@ -57,13 +62,15 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     // List and SERP mode have an upload where the address field is.
     let list = shell.mode != CrawlMode::Spider && !shell.compare.on;
     let compare = shell.compare.on;
+    // In a narrow window the progress box has the product name's place.
+    let named = bar.width() >= FIELD_X + FIELD_MIN + CONTROLS_W + PROGRESS_MIN + NAME_W;
+    let end = bar.right() - if named { NAME_W } else { 12.0 };
     let left = if compare {
         bar.left() + FIELD_X
     } else if list {
         bar.left() + LIST_X
     } else {
-        let right_part = 4.0 + SCOPE_W + 4.5 + START_W + 10.0 + CLEAR_W + 10.0 + PROGRESS_W + NAME_W;
-        let field_w = (bar.width() - FIELD_X - right_part).max(160.0);
+        let field_w = (bar.width() - FIELD_X - CONTROLS_W - PROGRESS_W - NAME_W).max(FIELD_MIN);
         let field = Rect::from_min_size(pos2(bar.left() + FIELD_X, top), vec2(field_w, h));
         url_field(shell, ui, field);
         field.right() + 4.0
@@ -74,15 +81,18 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let ui = &mut child;
     ui.spacing_mut().item_spacing.x = 0.0;
     if compare {
-        crate::compare::bar(shell, ui, bar.right() - NAME_W - 70.0);
+        crate::compare::bar(shell, ui, end - 10.0 - PROGRESS_MIN);
     } else {
         crawl_controls(shell, ui, list);
     }
     ui.add_space(10.0);
     let (frac, label) = if compare { shell.compare.progress() } else { progress(shell) };
     // What wider buttons take comes off the progress bar.
-    let progress_w = (bar.right() - NAME_W - ui.cursor().left()).clamp(60.0, PROGRESS_W);
+    let progress_w = (end - ui.cursor().left()).clamp(60.0, PROGRESS_W);
     progress_bar(ui, vec2(progress_w, h), frac, &label, Theme::c().toolbar_control, Theme::accent(), Color32::WHITE);
+    if !named {
+        return;
+    }
     let name = Rect::from_min_size(pos2(bar.right() - NAME_W, top), vec2(NAME_W, h));
     let painter = ui.painter();
     let r = painter.text(pos2(name.left() + 22.0, name.center().y), Align2::LEFT_CENTER, "SEO", Theme::font(Theme::FONT_TOOLBAR + 1.0), Theme::accent());

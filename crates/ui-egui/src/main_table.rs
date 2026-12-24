@@ -96,6 +96,21 @@ pub(crate) fn waiting(shell: &mut Shell, tab: TabId, filter: FilterId) -> Option
     })
 }
 
+const LIST_W: f32 = 142.5;
+const EXPORT_W: f32 = 94.5;
+/// The least room for the search field: its mark, some letters and its buttons.
+const SEARCH_MIN: f32 = 110.0;
+
+/// How wide each of the `lists` drop-downs of the filter bar is in `room`, and whether Export has
+/// its word. In a narrow window Export is only its sign first, then the lists get shorter.
+fn bar_widths(room: f32, lists: f32) -> (f32, bool) {
+    // The separators and the two views, the gap before the search field, and those between the lists.
+    let rest = 2.0 * 19.0 + 66.5 + 11.0 + 5.0 * (lists - 1.0) + SEARCH_MIN;
+    let worded = room >= rest + EXPORT_W + lists * LIST_W;
+    let export = if worded { EXPORT_W } else { 30.0 };
+    (((room - rest - export) / lists).clamp(60.0, LIST_W), worded)
+}
+
 fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), Theme::FILTER_BAR_HEIGHT), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, Theme::c().background);
@@ -117,7 +132,10 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
         tr(&f.label_in(tab, &th, &a))
     };
     let label = name(current);
-    let (r, resp) = ui.allocate_exact_size(vec2(142.5, Theme::CONTROL_HEIGHT), Sense::click());
+    let second = shell.compare.shown().is_some() || !a.segments.is_empty();
+    let lists = 1.0 + f32::from(tab == TabId::ResponseCodes) + f32::from(second);
+    let (list_w, worded) = bar_widths(row.width(), lists);
+    let (r, resp) = ui.allocate_exact_size(vec2(list_w, Theme::CONTROL_HEIGHT), Sense::click());
     let fill = if resp.hovered() { Theme::c().control_hover } else { Theme::c().control };
     ui.painter().rect_filled(r, Theme::radius(), fill);
     ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), egui::StrokeKind::Inside);
@@ -131,6 +149,8 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     );
     triangle_down(ui.painter(), pos2(r.right() - 12.0, r.center().y), 4.5, Theme::c().icon);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{} {label}", tr("Filter:"))));
+    // A shorter list may cut what is chosen.
+    let resp = if list_w < LIST_W { resp.on_hover_text(&label) } else { resp };
     // On Response Codes the list holds one side's filters; the scope list next to it picks the side.
     let side = current.response_parts().map(|p| p.0);
     let listed = |f: &FilterId| tab != TabId::ResponseCodes || f.response_parts().map(|p| p.0) == side;
@@ -145,14 +165,14 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     });
     if tab == TabId::ResponseCodes {
         ui.add_space(5.0);
-        scope_list(shell, ui, current, &a);
+        scope_list(shell, ui, list_w, current, &a);
     }
     if let Some(shown) = shell.compare.shown() {
         ui.add_space(5.0);
-        kind_list(shell, ui, shown);
+        kind_list(shell, ui, list_w, shown);
     } else if !a.segments.is_empty() {
         ui.add_space(5.0);
-        segment_list(shell, ui, &a);
+        segment_list(shell, ui, list_w, &a);
     }
     ui.add_space(5.0);
     separator(ui, 26.0);
@@ -181,7 +201,8 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
     separator(ui, 26.0);
     ui.add_space(5.0);
     let has_rows = shell.shown_count(tab, current) > 0;
-    let export = light_button(ui, &tr("Export"), 94.5, Glyph::Upload, has_rows);
+    let export = if worded { light_button(ui, &tr("Export"), EXPORT_W, Glyph::Upload, has_rows) } else { light_button(ui, "", 30.0, Glyph::Upload, has_rows) };
+    export.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, has_rows, tr("Export")));
     if export.on_hover_text(tr("Export this tab and filter")).clicked() {
         let mut name = format!("{}_{}", tab.id(), current.label_in(tab, &th, &a).to_lowercase().replace([' ', '(', ')', '/'], "_"));
         if let Some(shown) = shell.compare.shown() {
@@ -203,11 +224,11 @@ fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
 
 /// The Response Codes scope list: internal and external URLs, internal only or external only. A
 /// pick keeps the check (Client Error stays Client Error) and moves it to the other side.
-fn scope_list(shell: &mut Shell, ui: &mut Ui, current: FilterId, a: &crawlcraft_core::Analysis) {
+fn scope_list(shell: &mut Shell, ui: &mut Ui, width: f32, current: FilterId, a: &crawlcraft_core::Analysis) {
     let Some((side, kind)) = current.response_parts() else { return };
     let label = |s: Option<Side>| s.map_or_else(|| tr("Internal & External"), |s| tr(s.label()));
     let shown = label(side);
-    let resp = list_button(ui, None, &shown, &tr("Scope:"));
+    let resp = list_button(ui, width, None, &shown, &tr("Scope:"));
     let filters = TabId::ResponseCodes.filters_in(a);
     crate::widgets::dropdown(&resp, |ui| {
         for s in [None, Some(Side::Internal), Some(Side::External)] {
@@ -222,8 +243,8 @@ fn scope_list(shell: &mut Shell, ui: &mut Ui, current: FilterId, a: &crawlcraft_
 }
 
 /// A list's closed button in the filter bar: a colour mark when there is one, and what's chosen.
-fn list_button(ui: &mut Ui, mark: Option<egui::Color32>, shown: &str, name: &str) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(142.5, Theme::CONTROL_HEIGHT), Sense::click());
+fn list_button(ui: &mut Ui, width: f32, mark: Option<egui::Color32>, shown: &str, name: &str) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(width, Theme::CONTROL_HEIGHT), Sense::click());
     let fill = if resp.hovered() { Theme::c().control_hover } else { Theme::c().control };
     ui.painter().rect_filled(r, Theme::radius(), fill);
     ui.painter().rect_stroke(r, Theme::radius(), Stroke::new(1.0, Theme::c().control_border), egui::StrokeKind::Inside);
@@ -241,12 +262,12 @@ fn list_button(ui: &mut Ui, mark: Option<egui::Color32>, shown: &str, name: &str
     );
     triangle_down(ui.painter(), pos2(r.right() - 12.0, r.center().y), 4.5, Theme::c().icon);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{name} {shown}")));
-    resp
+    if width < LIST_W { resp.on_hover_text(shown) } else { resp }
 }
 
 /// The list of kinds in Compare mode: all the filter shows in one of the crawls, or what moved.
-fn kind_list(shell: &mut Shell, ui: &mut Ui, shown: Shown) {
-    let resp = list_button(ui, None, &tr(shown.label()), &tr("Comparison:"));
+fn kind_list(shell: &mut Shell, ui: &mut Ui, width: f32, shown: Shown) {
+    let resp = list_button(ui, width, None, &tr(shown.label()), &tr("Comparison:"));
     crate::widgets::dropdown(&resp, |ui| {
         // A page that changed is in both crawls: none came or went.
         let moves = shell.tab != TabId::ChangeDetection;
@@ -262,9 +283,9 @@ fn kind_list(shell: &mut Shell, ui: &mut Ui, shown: Shown) {
 
 /// The segment list: the whole crawl, the URLs in no segment, or one segment. The choice counts
 /// for the whole window.
-fn segment_list(shell: &mut Shell, ui: &mut Ui, a: &crawlcraft_core::Analysis) {
+fn segment_list(shell: &mut Shell, ui: &mut Ui, width: f32, a: &crawlcraft_core::Analysis) {
     let current = shell.session.pick();
-    let resp = list_button(ui, crate::segments_pane::pick_colour(a, current), &crate::segments_pane::pick_name(a, current), &tr("Segment:"));
+    let resp = list_button(ui, width, crate::segments_pane::pick_colour(a, current), &crate::segments_pane::pick_name(a, current), &tr("Segment:"));
     crate::widgets::dropdown(&resp, |ui| {
         for (pick, _) in Pick::choices(&a.segments) {
             if crate::widgets::dropdown_item(ui, pick == current, &crate::segments_pane::pick_name(a, pick), None).clicked() {
@@ -539,6 +560,22 @@ fn pick_rows(shell: &mut Shell, ev: &TableEvents, keys: &[Option<String>], focus
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_filter_bar_fits_a_narrow_window() {
+        use super::{EXPORT_W, LIST_W, SEARCH_MIN, bar_widths};
+        assert_eq!(bar_widths(700.0, 1.0), (LIST_W, true), "nothing changes where there is room");
+        // As narrow as the table gets in the smallest window, with every number of lists.
+        for lists in [1.0, 2.0, 3.0] {
+            let (list, worded) = bar_widths(444.0, lists);
+            assert!(!worded, "Export is only its sign");
+            let taken = lists * list + 5.0 * (lists - 1.0) + 2.0 * 19.0 + 66.5 + 30.0 + 11.0;
+            assert!(list >= 60.0 && taken < 444.0, "{lists} lists take {taken}");
+        }
+        let all = |room: f32| if bar_widths(room, 1.0).1 { EXPORT_W } else { 30.0 } + bar_widths(room, 1.0).0;
+        assert!(all(400.0) < all(500.0), "a wider table shows more");
+        assert!(bar_widths(444.0, 1.0).0 + 145.5 + SEARCH_MIN <= 444.0, "the search field keeps its room");
+    }
 
     #[test]
     fn the_lines_are_kept_until_the_rows_or_the_closed_folders_change() {

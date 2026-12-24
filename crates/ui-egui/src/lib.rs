@@ -1011,9 +1011,11 @@ impl Shell {
         let dashboard = self.tab == TabId::Dashboard;
         // The 7 pt gap left of the right pane is the splitter (DESIGN.md).
         if !dashboard {
+            // The table keeps some room in a narrow window.
+            let most = (ui.available_width() - 460.0).clamp(260.0, 900.0);
             egui::Panel::right("overview")
                 .default_size(Theme::RIGHT_PANE + Theme::SPLITTER)
-                .size_range(260.0..=900.0)
+                .size_range(260.0..=most)
                 .show_separator_line(false)
                 .frame(egui::Frame::new().fill(Theme::c().background).inner_margin(egui::Margin { left: Theme::SPLITTER as i8, ..Default::default() }))
                 .show(ui, |ui| overview::show(self, ui));

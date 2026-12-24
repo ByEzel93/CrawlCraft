@@ -25,6 +25,10 @@ Coordinates are points from the top-left of the window's content area (below the
 The focused table has a 1 pt #82b544 border. Splitter between the left area and the right pane: 7 pt of
 #ececec; right pane 612 pt wide (`theme.rs` RIGHT_PANE; the original's is 615, see MECHANICS.md), lower pane 318 pt high (`LOWER_PANE`; the original's is 315).
 
+In a narrow window (the smallest is 960 pt wide) the main table keeps 460 pt, which the right pane gives up; the
+original's right pane keeps its width. Export in the filter bar is only its sign then, and the lists get shorter. In the
+header the progress box, which the original never narrows (270 pt), takes the place of the product name.
+
 ## Top bar (controls 32 pt high, y 5–37)
 
 | Control | x | Width | Look |

@@ -108,7 +108,7 @@ fn bar_widths(room: f32, lists: f32) -> (f32, bool) {
     let rest = 2.0 * 19.0 + 66.5 + 11.0 + 5.0 * (lists - 1.0) + SEARCH_MIN;
     let worded = room >= rest + EXPORT_W + lists * LIST_W;
     let export = if worded { EXPORT_W } else { 30.0 };
-    (((room - rest - export) / lists).clamp(60.0, LIST_W), worded)
+    (((room - rest - export) / lists).clamp(55.0, LIST_W), worded)
 }
 
 fn filter_bar(shell: &mut Shell, ui: &mut Ui) {
@@ -570,7 +570,7 @@ mod tests {
             let (list, worded) = bar_widths(444.0, lists);
             assert!(!worded, "Export is only its sign");
             let taken = lists * list + 5.0 * (lists - 1.0) + 2.0 * 19.0 + 66.5 + 30.0 + 11.0;
-            assert!(list >= 60.0 && taken < 444.0, "{lists} lists take {taken}");
+            assert!(444.0 - taken >= SEARCH_MIN, "{lists} lists leave the search field {}", 444.0 - taken);
         }
         let all = |room: f32| if bar_widths(room, 1.0).1 { EXPORT_W } else { 30.0 } + bar_widths(room, 1.0).0;
         assert!(all(400.0) < all(500.0), "a wider table shows more");

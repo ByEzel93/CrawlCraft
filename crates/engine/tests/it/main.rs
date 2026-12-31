@@ -2780,7 +2780,7 @@ fn pages_rendered_with_javascript_come_through_the_proxy() {
                 let mut reader = BufReader::new(&stream);
                 let mut known = false;
                 let mut s = &stream;
-                // Our own requests open a tunnel first; the browser names the whole address.
+                // A tunnel is opened for https:// only; for http:// the whole address is named.
                 loop {
                     let lines: Vec<String> = (&mut reader).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
                     let Some(first) = lines.first() else { return };

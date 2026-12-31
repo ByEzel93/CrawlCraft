@@ -159,7 +159,8 @@ jobs:
       - name: Build tools
         run: |
           dnf install -y epel-release
-          dnf install -y --setopt=install_weak_deps=False git gcc gcc-c++ make pkgconf-pkg-config perl cmake binutils rpm-build dpkg file findutils tar gzip which
+          dnf install -y --setopt=install_weak_deps=False git gcc gcc-c++ make pkgconf-pkg-config perl cmake binutils rpm-build dpkg file findutils tar gzip which patchelf libXcursor libXi libxcb-devel bison dnf-plugins-core
+          dnf --enablerepo=powertools install -y --setopt=install_weak_deps=False meson ninja-build
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install Rust (rust-toolchain.toml)
         run: |
@@ -187,8 +188,11 @@ jobs:
           echo "${{ matrix.tool_sha256 }}  /usr/local/bin/appimagetool" | sha256sum -c -
           echo "${{ matrix.runtime_sha256 }}  /usr/local/share/appimage-runtime" | sha256sum -c -
           chmod +x /usr/local/bin/appimagetool
+      - name: Keyboard library for the AppImage (pinned)
+        run: scripts/build-xkbcommon.sh target/xkbcommon
       - name: Make the AppImage, .deb, .rpm and tar.gz
         env:
+          XKBCOMMON: target/xkbcommon
           APPIMAGETOOL: /usr/local/bin/appimagetool
           APPIMAGE_RUNTIME: /usr/local/share/appimage-runtime
         run: scripts/linux-package.sh target/release "${{ steps.version.outputs.version }}" "${{ matrix.arch }}" dist
@@ -198,10 +202,35 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # The AppImage must carry what a desktop may lack: started here on a bare system.
+  appimage:
+    name: AppImage starts (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    needs: linux
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:22.04
+    steps:
+      - name: A screen and the graphics driver
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb x11-utils libgl1 libegl1 libgl1-mesa-dri libgcc-s1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist
+      - name: Start it
+        run: scripts/check-appimage.sh dist/*.AppImage
+
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [macos, windows, linux]
+    needs: [macos, windows, linux, appimage]
     runs-on: ubuntu-latest
     permissions:
       contents: write

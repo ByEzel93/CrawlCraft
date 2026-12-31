@@ -30,13 +30,24 @@ done
 app=$!
 pids="$pids $app"
 n=0
-until xwininfo -root -tree | grep -q '"CrawlCraft'; do
+window() { xwininfo -root -tree | grep -q '"CrawlCraft'; }
+until window; do
   n=$((n + 1))
   if [ $n -ge 30 ] || ! kill -0 $app 2>/dev/null; then echo "No window:" >&2; cat "$work/app.log" >&2; exit 1; fi
   sleep 1
 done
 # It must stay open, not only appear.
 sleep 5
-kill -0 $app 2>/dev/null || { echo "It quit after showing its window:" >&2; cat "$work/app.log" >&2; exit 1; }
+if ! kill -0 $app 2>/dev/null || ! window; then
+  echo "Its window didn't stay open:" >&2; cat "$work/app.log" >&2; exit 1
+fi
+# The tools used here bring some of these libraries along (x11-utils needs libXi): the program must run with its own.
+for so in libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1 libXcursor.so.1 libXrender.so.1 libXfixes.so.3 libXi.so.6 libXext.so.6; do
+  used=$(awk '{print $6}' /proc/$app/maps | grep -F "/$so" | sort -u) || true
+  case "$used" in
+    "$work/squashfs-root/usr/lib/$so") ;;
+    *) echo "$so isn't the AppImage's own: ${used:-not loaded}" >&2; exit 1 ;;
+  esac
+done
 [ -z "$picture" ] || import -window root "$picture"
 echo "The window opened."

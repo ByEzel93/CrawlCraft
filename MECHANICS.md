@@ -638,7 +638,8 @@ and writes one CSV per supported tab, then prints the issues.
       window in its colours; accent colour from eight ready-made colours or a hue slider, with
       Reset to default; Focus mode, see below), Language (System follows the
       computer's language, or a fixed one), Network (an HTTP proxy with address, port and optional
-      user name and password, for the crawl and the browser alike; Use IPv4 only, on by default), Export Filename (a pattern with the
+      user name and password, for the crawl and the browser alike: an `http://` address is asked of the proxy itself,
+      so its own errors show as the page's, an `https://` one goes through a tunnel; Use IPv4 only, on by default), Export Filename (a pattern with the
       tokens Date, Date and Time, Domain, Crawl Name, Project and Report Name, an example line and Reset),
       Storage Mode (two options: Crawl library, the default, which saves each crawl to a folder you choose, or Memory only) and Embedded Browser (find Chrome or
       Chromium, use a chosen file, or use none; used for JavaScript rendering and logging in) and Trusted Certificates

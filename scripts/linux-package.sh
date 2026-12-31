@@ -7,7 +7,8 @@
 #
 # Usage: scripts/linux-package.sh <folder with crawlcraft and crawlcraft-cli> <version> <x86_64|aarch64> <out>
 # Needs dpkg-deb, rpmbuild and, in $APPIMAGETOOL, appimagetool; $APPIMAGE_RUNTIME, if set, is the
-# AppImage runtime to use instead of the one appimagetool would download.
+# AppImage runtime to use instead of the one appimagetool would download. The AppImage also needs patchelf, the
+# packages libXcursor and libXi, and in $XKBCOMMON the folder that scripts/build-xkbcommon.sh filled.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 bins=$1
@@ -137,6 +138,27 @@ tree "$app/usr"
 cp "$root/packaging/linux/$id.desktop" "$app/$id.desktop"
 cp "$root/assets/app-icon/hicolor/256x256/apps/crawlcraft.png" "$app/$id.png"
 ln -s usr/bin/crawlcraft "$app/AppRun"
+# The window loads these while it runs, and not every desktop has them. The graphics driver's libraries, libX11,
+# libxcb (with its libXau) and libwayland-client must be the system's own (AppImage's excludelist): not carried.
+# libxkbcommon and libxkbcommon-x11 share their inner structures: always both, from the same version.
+carried="libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1 libXcursor.so.1 libXrender.so.1 libXfixes.so.3 libXi.so.6 libXext.so.6"
+system="libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 libX11.so.6 libxcb.so.1 libXau.so.6 ld-linux-aarch64.so.1 ld-linux-x86-64.so.2"
+mkdir -p "$app/usr/lib"
+# Their licences ask that the texts go with them.
+install -m644 "$root/packaging/linux/appimage-libraries.txt" "$app/usr/share/doc/crawlcraft/"
+for so in $carried; do
+  case "$so" in libxkbcommon*) from=$XKBCOMMON ;; *) from=/usr/lib64 ;; esac
+  install -m755 "$from/$so" "$app/usr/lib/$so"
+  # Found through the files themselves, not LD_LIBRARY_PATH, which Chrome and other programs we start would get too.
+  patchelf --set-rpath '$ORIGIN' "$app/usr/lib/$so"
+  for need in $(patchelf --print-needed "$app/usr/lib/$so"); do
+    case " $carried $system " in
+      *" $need "*) ;;
+      *) echo "$so needs $need, which the AppImage doesn't carry" >&2; exit 1 ;;
+    esac
+  done
+done
+patchelf --set-rpath '$ORIGIN/../lib' "$app/usr/bin/crawlcraft"
 # appimagetool is itself an AppImage; unpacking it to run needs no FUSE (as in a container).
 APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$arch" "$APPIMAGETOOL" --no-appstream ${APPIMAGE_RUNTIME:+--runtime-file "$APPIMAGE_RUNTIME"} "$app" "$out/$name.AppImage" >/dev/null
 echo "$out"

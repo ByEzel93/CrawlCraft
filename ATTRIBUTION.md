@@ -18,6 +18,7 @@ Every asset in this repository, where it came from and its licence.
 | README icons | `docs/images/icons/` | Our own work, drawn by hand as SVG | MIT OR Apache-2.0, as CrawlCraft |
 | README download buttons | `docs/images/download/` | Our own work, drawn by hand as SVG. The apple and the four panes stand for the Apple and Microsoft Windows marks, which belong to their owners and are shown only to say which system a file is for; the penguin is our own drawing | MIT OR Apache-2.0, as CrawlCraft (the marks themselves are not licensed) |
 | Signs of the file types in the graphs | `crates/ui-egui/src/type_marks.rs` | Our own work, drawn in code. The shields with 5 and 3 and the square with JS stand for the HTML5, CSS3 and JavaScript logos (the HTML5 logo is by the [W3C](https://www.w3.org/html/logo/), CC BY 3.0) and are shown only to say which type a file is | MIT OR Apache-2.0, as CrawlCraft (the logos they stand for keep their owners' terms) |
+| Libraries the Linux AppImage carries (libxkbcommon, libxkbcommon-x11, libxcb-xkb, libXcursor, libXrender, libXfixes, libXi, libXext) | not in the repository: `scripts/linux-package.sh` puts them in the AppImage | The first two built by `scripts/build-xkbcommon.sh` from [libxkbcommon](https://github.com/xkbcommon/libxkbcommon) 1.9.2, the others from [AlmaLinux 8](https://almalinux.org)'s packages | MIT and similar ([texts](packaging/linux/appimage-libraries.txt)) |
 
 Dependencies keep their own licences; `deny.toml` lists the ones the project accepts, and
 `cargo deny-check` checks the tree against it.

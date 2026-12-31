@@ -147,7 +147,7 @@ pub fn agent(config: &CrawlConfig) -> Result<Client, String> {
         builder = builder.proxy(Some(proxy(p)?));
     }
     builder = builder.tls_config(ureq::tls::TlsConfig::builder().root_certs(crate::certs::roots(&sys.trusted_certs)).build());
-    let wire = Wire::default();
+    let wire = Wire::new(sys.proxy.is_some());
     let connector = DefaultConnector::default().chain(wire.clone());
     let agent = ureq::Agent::with_parts(builder.build(), connector, DefaultResolver::default());
     Ok(Client { line: Line { agent, wire }, helper: None })
@@ -279,5 +279,36 @@ mod tests {
         let mut config = CrawlConfig::default();
         config.system.proxy = Some(ProxySettings { host: "bad host".into(), port: 3128, credentials: None });
         assert!(agent(&config).is_err());
+    }
+
+    #[test]
+    fn behind_a_proxy_the_pages_own_request_and_answer_are_kept_not_the_tunnels() {
+        use std::io::{BufRead, BufReader, Write};
+        const BODY: &str = "through the proxy";
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        // Opens a tunnel if asked for one, and answers the request itself. Returns whether it was told the password.
+        let proxy = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut told = false;
+            loop {
+                let head: Vec<String> = (&mut reader).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
+                told |= head.iter().any(|l| l.eq_ignore_ascii_case("proxy-authorization: Basic dTpw"));
+                if head.first().is_some_and(|l| l.starts_with("CONNECT ")) {
+                    stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").expect("opened");
+                    continue;
+                }
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{BODY}", BODY.len()).expect("answered");
+                return told;
+            }
+        });
+        let mut config = CrawlConfig::default();
+        config.system.proxy = Some(ProxySettings { host: "127.0.0.1".into(), port, credentials: Some(("u".into(), "p".into())) });
+        let got = get(&agent(&config).expect("agent"), "http://by-proxy.test/", 1024, &[]).expect("answer");
+        assert!(proxy.join().expect("proxy"), "the proxy got the password");
+        let host = got.asked.iter().find(|(k, _)| k.eq_ignore_ascii_case("host")).map(|(_, v)| v.as_str());
+        assert_eq!(host, Some("by-proxy.test"), "{:?}", got.asked);
+        assert_eq!((got.body.as_slice(), got.transferred), (BODY.as_bytes(), BODY.len() as u64));
     }
 }

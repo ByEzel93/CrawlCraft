@@ -67,12 +67,20 @@ impl Answer {
 }
 
 /// Shared by an agent's connections. An agent here serves one request at a time.
-#[derive(Debug, Clone, Default)]
-pub struct Wire(Arc<Mutex<Answer>>);
+#[derive(Debug, Clone)]
+pub struct Wire {
+    answer: Arc<Mutex<Answer>>,
+    /// The agent goes through a proxy.
+    proxied: bool,
+}
 
 impl Wire {
+    pub fn new(proxied: bool) -> Wire {
+        Wire { answer: Arc::default(), proxied }
+    }
+
     fn with<T>(&self, f: impl FnOnce(&mut Answer) -> T) -> T {
-        f(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+        f(&mut self.answer.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     /// Forgets the last answer, before a request.
@@ -99,8 +107,11 @@ impl Wire {
 impl<In: Transport> Connector<In> for Wire {
     type Out = Watched<In>;
 
-    fn connect(&self, _: &ConnectionDetails, chained: Option<In>) -> Result<Option<Watched<In>>, ureq::Error> {
-        Ok(chained.map(|inner| Watched { inner, wire: self.clone() }))
+    fn connect(&self, details: &ConnectionDetails, chained: Option<In>) -> Result<Option<Watched<In>>, ureq::Error> {
+        // Behind a proxy ureq makes two connections, one in the other: to the proxy, with settings that name none, and
+        // to the site through it. Only the site's is looked at.
+        let to_proxy = self.proxied && details.config.proxy().is_none();
+        Ok(chained.map(|inner| Watched { inner, wire: (!to_proxy).then(|| self.clone()) }))
     }
 }
 
@@ -108,7 +119,8 @@ impl<In: Transport> Connector<In> for Wire {
 #[derive(Debug)]
 pub struct Watched<T> {
     inner: T,
-    wire: Wire,
+    /// None for the connection to a proxy.
+    wire: Option<Wire>,
 }
 
 impl<T: Transport> Transport for Watched<T> {
@@ -117,8 +129,10 @@ impl<T: Transport> Transport for Watched<T> {
     }
 
     fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
-        if let Some(bytes) = self.inner.buffers().output().get(..amount) {
-            self.wire.with(|a| a.ask(bytes));
+        if let Some(wire) = &self.wire
+            && let Some(bytes) = self.inner.buffers().output().get(..amount)
+        {
+            wire.with(|a| a.ask(bytes));
         }
         self.inner.transmit_output(amount, timeout)
     }
@@ -126,8 +140,10 @@ impl<T: Transport> Transport for Watched<T> {
     fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
         let before = self.inner.buffers().input().len();
         let progress = self.inner.await_input(timeout)?;
-        if let Some(new) = self.inner.buffers().input().get(before..) {
-            self.wire.with(|a| a.add(new));
+        if let Some(wire) = &self.wire
+            && let Some(new) = self.inner.buffers().input().get(before..)
+        {
+            wire.with(|a| a.add(new));
         }
         Ok(progress)
     }

@@ -62,7 +62,7 @@ winit = { version = "=0.30.13", default-features = false }
 # The icon and the version details of the Windows program (MIT).
 winresource = { version = "0.1.34", default-features = false }
 # Excel workbooks, with rows kept in a temporary file (MIT OR Apache-2.0).
-rust_xlsxwriter = { version = "0.106", features = ["constant_memory"] }
+rust_xlsxwriter = { version = "0.107", features = ["constant_memory"] }
 # Reads Excel workbooks, .xlsx and .xls (MIT).
 calamine = "0.40"
 # Reads PDF files (MIT OR Apache-2.0).

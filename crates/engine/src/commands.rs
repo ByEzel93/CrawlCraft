@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crawlcraft_core::keywords::{Limits, List};
 use crawlcraft_core::{FilterId, Scope, TabId};
 
 use crate::export;
@@ -34,6 +35,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "crawl.remove", description: "Take the given URLs out of the results" },
     CommandInfo { id: "pagespeed.request", description: "Ask the PageSpeed API about crawled pages" },
     CommandInfo { id: "analytics.request", description: "Ask Google Analytics about the crawled site" },
+    CommandInfo { id: "keywords.request", description: "Ask Google Search Console which words the site was found with" },
+    CommandInfo { id: "keywords.stop", description: "Stop asking for keywords" },
     CommandInfo { id: "search_console.request", description: "Ask Google Search Console about the crawled site" },
     CommandInfo { id: "ai.request", description: "Run the AI prompts on crawled pages" },
     CommandInfo { id: "spelling.check", description: "Check the spelling and grammar of crawled pages again, with the settings as they are now" },
@@ -60,6 +63,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { id: "export.sitemap", description: "Write an XML sitemap of the internal pages, as the sitemap export settings say" },
     CommandInfo { id: "export.images_sitemap", description: "Write an XML sitemap of the images on the internal pages, as its own export settings say" },
     CommandInfo { id: "export.list", description: "List mode: export the uploaded URLs in upload order" },
+    CommandInfo { id: "export.keywords", description: "Write a list of the keywords, or of the pages shown for them, to a CSV or Excel file" },
     CommandInfo { id: "export.issues", description: "Write the Issues list to a CSV file" },
     CommandInfo { id: "export.overview", description: "Write every tab and filter count (the crawl overview) to a CSV file" },
     CommandInfo { id: "segments.show", description: "Show only one segment's URLs in the tables, counts and exports, or the whole crawl" },
@@ -119,6 +123,9 @@ pub enum Command {
     RequestAnalytics(Vec<String>),
     /// Asks Search Console again about these crawled pages; none means the whole site.
     RequestSearchConsole(Vec<String>),
+    /// Asks Search Console for the keywords of the site.
+    RequestKeywords,
+    StopKeywords,
     /// Runs the AI prompts, or one provider's, on these crawled pages; none means every one without an answer.
     RequestAi(Vec<String>, Option<crawlcraft_core::ai::Provider>),
     /// Checks the spelling and grammar of these crawled pages again; none means every page.
@@ -187,6 +194,13 @@ pub enum Command {
     ExportSitemap(PathBuf),
     ExportImagesSitemap(PathBuf),
     ExportList(PathBuf),
+    /// Writes a list of keywords, or with `pages` the pages shown for each of them.
+    ExportKeywords {
+        list: List,
+        limits: Limits,
+        pages: bool,
+        path: PathBuf,
+    },
     ExportIssues(PathBuf),
     ExportOverview(PathBuf),
     ExportReport(crate::reports::Report, PathBuf),
@@ -302,6 +316,8 @@ impl Command {
             Command::RequestMoz(_) => "moz.request",
             Command::RequestAnalytics(_) => "analytics.request",
             Command::RequestSearchConsole(_) => "search_console.request",
+            Command::RequestKeywords => "keywords.request",
+            Command::StopKeywords => "keywords.stop",
             Command::RequestAi(..) => "ai.request",
             Command::CheckLanguage(_) => "spelling.check",
             Command::AcceptWord { .. } => "spelling.accept",
@@ -325,6 +341,7 @@ impl Command {
             Command::ExportSitemap(_) => "export.sitemap",
             Command::ExportImagesSitemap(_) => "export.images_sitemap",
             Command::ExportList(_) => "export.list",
+            Command::ExportKeywords { .. } => "export.keywords",
             Command::ExportIssues(_) => "export.issues",
             Command::ExportOverview(_) => "export.overview",
             Command::ExportReport(..) => "export.report",
@@ -424,6 +441,8 @@ impl Session {
                 Ok("Title and description changed".into())
             }
             Command::RequestAnalytics(urls) => self.request_analytics(&urls).map(|n| format!("Asking Google Analytics: {n}")),
+            Command::RequestKeywords => self.request_keywords().map(|()| "Asking Search Console for the keywords".into()),
+            Command::StopKeywords => self.stop_keywords().map(|()| "Stopped".into()),
             Command::RequestSearchConsole(urls) => self.request_search_console(&urls).map(|n| format!("Asking Search Console: {n}")),
             Command::RequestAi(urls, only) => self.request_ai(&urls, only).map(|n| format!("AI requests to send: {n}")),
             Command::RequestPageSpeed(urls) => self.request_pagespeed(&urls).map(|n| format!("Asking the PageSpeed API: {n}")),
@@ -497,6 +516,7 @@ impl Session {
                 let n = self.with_data(|d| export::list_rows(d, &a, Dest::file(&path))).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
                 Ok(format!("Exported {n} rows to {}", path.display()))
             }
+            Command::ExportKeywords { list, limits, pages, path } => self.export_keywords(list, &limits, pages, &path),
             Command::ExportIssues(path) => self.write_issues_overview(Dest::file(&path)).map(|n| format!("Exported {n} issues to {}", path.display())),
             Command::LibrarySave { dir, id, headless } => {
                 crate::library::still(&dir, &id)?;

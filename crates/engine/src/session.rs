@@ -574,6 +574,7 @@ pub struct Session {
     pick: Pick,
     /// What a comparison with another crawl found.
     changes: Option<ShownChanges>,
+    pub(crate) keywords: crate::keywords::Asking,
 }
 
 /// During a crawl every finished URL changes the data; the cross-page analysis and the filter
@@ -627,6 +628,7 @@ impl Session {
             counts: (u64::MAX, Arc::new(FilterCounts::default())),
             pick: Pick::All,
             changes: None,
+            keywords: Default::default(),
         }
     }
 

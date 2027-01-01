@@ -28,6 +28,7 @@ pub mod google_sheets;
 pub mod graphs;
 pub mod headless;
 pub mod issues;
+pub mod keywords;
 pub mod library;
 pub mod links;
 pub mod list_file;

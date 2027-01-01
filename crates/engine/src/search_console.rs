@@ -58,7 +58,7 @@ pub fn check(config: &CrawlConfig) -> Result<(), String> {
     query(account, &asker.config, &asker.config.body(asker.days()?, None, 0, 1)).map(|_| ()).map_err(Trouble::words)
 }
 
-fn query(account: &Account, c: &SearchConsoleConfig, body: &Value) -> Result<Value, Trouble> {
+pub(crate) fn query(account: &Account, c: &SearchConsoleConfig, body: &Value) -> Result<Value, Trouble> {
     let site: String = url::form_urlencoded::byte_serialize(c.property.as_bytes()).collect();
     account.ask(SERVICE, &format!("webmasters/v3/sites/{site}/searchAnalytics/query"), Some(body))
 }

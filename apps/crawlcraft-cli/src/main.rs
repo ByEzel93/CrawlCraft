@@ -7,6 +7,8 @@ use clap::{Parser, Subcommand};
 use crawlcraft_core::changes::{Check, CompareOptions};
 use crawlcraft_core::config::UrlRewrite;
 use crawlcraft_core::custom::{CustomSearch, ExtractBy, ExtractWhat, Extractor, SearchMode, search_pattern};
+use crawlcraft_core::google::Range;
+use crawlcraft_core::keywords::{Limits, List};
 use crawlcraft_core::pagespeed::Strategy;
 use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
 use crawlcraft_core::spelling::{is_tag, normal_tag};
@@ -41,6 +43,10 @@ enum Cmd {
     /// changed on the pages. Writes `comparison_overview`, `comparison_issues`, `comparison_urls` and
     /// `change_detection` (empty without `--detect`).
     Compare(CompareArgs),
+    /// Ask Google Search Console which words the site was found with, and write the lists: `keywords_all`,
+    /// `keywords_near-top`, `keywords_low-ctr`, `keywords_several-pages` and `keywords_pages`. Needs the
+    /// permission `google-sign-in search-console` prints, in CRAWLCRAFT_SEARCH_CONSOLE_TOKEN. Crawls nothing.
+    Keywords(KeywordArgs),
     /// List the command ids the app registers.
     Commands,
     /// List the languages spelling can be checked in, or download one's dictionary.
@@ -114,6 +120,48 @@ struct CompareArgs {
     /// order): a regex, a space and what replaces it, such as `"https://staging\. https://www."`.
     #[arg(long = "map", value_name = "REGEX REPLACEMENT", value_parser = mapping)]
     maps: Vec<(String, String)>,
+}
+
+#[derive(clap::Args)]
+struct KeywordArgs {
+    /// The Search Console property: its address, or its domain.
+    property: String,
+    /// Folder for the tables (created if missing).
+    #[arg(long, default_value = "crawlcraft-keywords")]
+    output: PathBuf,
+    /// The tables' format: csv or xlsx.
+    #[arg(long, value_parser = table_format, default_value = "csv")]
+    format: Format,
+    /// A configuration profile saved from the window, whose Search Console dates and filters are used.
+    #[arg(long)]
+    config: Option<PathBuf>,
+    /// The months to ask about, instead of the profile's dates (usually the past 30 days): 3, 6, 12 or 16.
+    #[arg(long, value_parser = months)]
+    months: Option<Range>,
+    /// Leave keywords shown less often out of every list but `keywords_all`.
+    #[arg(long, value_name = "NUMBER", default_value_t = Limits::default().impressions)]
+    min_impressions: u64,
+    /// The average positions of `keywords_near-top`.
+    #[arg(long, value_name = "FIRST-LAST", value_parser = positions, default_value = "5-20")]
+    near_top: (f64, f64),
+}
+
+fn months(text: &str) -> Result<Range, String> {
+    Ok(match text {
+        "3" => Range::Past3Months,
+        "6" => Range::Past6Months,
+        "12" => Range::Past12Months,
+        "16" => Range::Past16Months,
+        _ => return Err("choose 3, 6, 12 or 16".into()),
+    })
+}
+
+fn positions(text: &str) -> Result<(f64, f64), String> {
+    let read = || {
+        let (first, last) = text.split_once('-')?;
+        Some((first.trim().parse::<u32>().ok()?, last.trim().parse::<u32>().ok()?))
+    };
+    read().filter(|(first, last)| first <= last).map(|(a, b)| (a.into(), b.into())).ok_or_else(|| "write two positions, such as 5-20".into())
 }
 
 /// One check, or all of them.
@@ -335,6 +383,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Cmd::Compare(a) => ended(compare(a)),
+        Cmd::Keywords(a) => ended(keywords(&a)),
         Cmd::Languages(a) => ended(languages(&a)),
         Cmd::Task { file } => match scheduled(&file) {
             Ok(true) => ExitCode::SUCCESS,
@@ -442,9 +491,7 @@ fn main() -> ExitCode {
                 (Some(u), None, None) => Source::Url(u),
                 (None, None, None) => return ExitCode::FAILURE,
             };
-            let base = match config.map(|p| {
-                std::fs::read_to_string(&p).map_err(|e| format!("Couldn't read {}: {e}", p.display())).and_then(|t| crawlcraft_core::CrawlConfig::from_json(&t))
-            }) {
+            let base = match config.as_deref().map(profile) {
                 Some(Ok(c)) => c,
                 Some(Err(e)) => {
                     eprintln!("{e}");
@@ -617,6 +664,34 @@ fn compare(a: CompareArgs) -> Result<(), String> {
     }
     for path in c.write(&a.output, a.format)? {
         println!("{}", path.display());
+    }
+    Ok(())
+}
+
+/// The configuration profile in a file.
+fn profile(path: &std::path::Path) -> Result<crawlcraft_core::CrawlConfig, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
+    crawlcraft_core::CrawlConfig::from_json(&text)
+}
+
+fn keywords(a: &KeywordArgs) -> Result<(), String> {
+    let mut c = a.config.as_deref().map(profile).transpose()?.unwrap_or_default();
+    c.search_console.property = crawlcraft_engine::search_console::find(&c, &a.property)?;
+    if let Some(range) = a.months {
+        c.search_console.period.range = range;
+    }
+    let k = crawlcraft_engine::keywords::ask(&c, &Default::default(), &Default::default())?;
+    eprintln!("{} from {} to {}: {} keywords", k.property, k.days.0, k.days.1, k.len());
+    if k.cut {
+        eprintln!("There may be more: the row limit of {} was reached", c.search_console.matching.most_rows);
+    }
+    std::fs::create_dir_all(&a.output).map_err(|e| format!("{}: {e}", a.output.display()))?;
+    let limits = Limits { impressions: a.min_impressions, near: a.near_top };
+    let tables = List::ALL.map(|l| (l, false, l.id())).into_iter().chain([(List::All, true, "pages")]);
+    for (list, pages, name) in tables {
+        let path = a.output.join(format!("keywords_{name}.{}", a.format.extension()));
+        let n = crawlcraft_engine::keywords::write(&k, list, &limits, pages, &path)?;
+        println!("{} ({n})", path.display());
     }
     Ok(())
 }

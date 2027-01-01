@@ -3399,7 +3399,15 @@ fn serve_google(host: String, asked: std::sync::Arc<std::sync::Mutex<Vec<serde_j
             {
                 let ask: Value = serde_json::from_slice(&body).unwrap_or_default();
                 let page = |path: &str, clicks: f64| json!({"keys": [format!("http://{host}{path}")], "clicks": clicks, "impressions": 100.0, "ctr": clicks / 100.0, "position": 2.5});
+                let word = |words: &str, page: Option<&str>, shown: f64, position: f64| {
+                    let keys: Vec<String> = [Some(words.to_string()), page.map(|p| format!("http://{host}{p}"))].into_iter().flatten().collect();
+                    json!({"keys": keys, "clicks": 2.0, "impressions": shown, "ctr": 2.0 / shown, "position": position})
+                };
                 let rows = match ask["dimensionFilterGroups"][0]["filters"][0]["expression"].as_str() {
+                    _ if ask["dimensions"] == json!(["query"]) => vec![word("home", None, 50.0, 1.0), word("red shoes", None, 40.0, 8.0)],
+                    _ if ask["dimensions"] == json!(["query", "page"]) => {
+                        vec![word("home", Some("/"), 50.0, 1.0), word("red shoes", Some("/"), 30.0, 9.0), word("red shoes", Some("/shoes"), 35.0, 8.0)]
+                    }
                     Some(one) if one.contains("/unlinked") => vec![page("/unlinked", 6.0)],
                     _ => vec![page("", 7.0), page("/unlinked", 0.0), json!({"keys": ["https://elsewhere.test/x"], "clicks": 1.0})],
                 };
@@ -3530,6 +3538,55 @@ fn analytics_numbers_join_the_crawl_and_bring_pages_no_link_leads_to() {
     let last = asked.lock().expect("lock").get(before).cloned().expect("asked again");
     assert!(last["dimensionFilter"].to_string().contains("/unlinked"), "{last}");
     assert_eq!(sessions(&s, "/unlinked"), Some(Some(4.0)));
+}
+
+#[test]
+fn keywords_come_from_search_console_without_a_crawl() {
+    use crawlcraft_core::config::{GoogleService, Secret};
+    use crawlcraft_core::keywords::{Limits, List};
+    use crawlcraft_core::search_console::Results;
+    let asked = std::sync::Arc::default();
+    let mut s = Session::default();
+    assert!(s.dispatch(Command::RequestKeywords).is_err(), "not signed in");
+    let mut c = s.config();
+    c.apis.google.client_id = "app".into();
+    c.apis.google.permissions.insert(GoogleService::SearchConsole, Secret("lasting".into()));
+    c.apis.google.endpoint = Some(serve_google("127.0.0.1:1".into(), std::sync::Arc::clone(&asked)));
+    c.search_console.property = "http://127.0.0.1:1/".into();
+    c.search_console.results = Results::Discover;
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    assert_eq!(s.dispatch(Command::RequestKeywords), Err(crawlcraft_engine::keywords::NO_WORDS.into()));
+    c.search_console.results = Results::Web;
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    let folder = std::env::temp_dir().join(format!("crawlcraft-keywords-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    let file = folder.join("several.csv");
+    let export = || Command::ExportKeywords { list: List::SeveralPages, limits: Limits::default(), pages: true, path: file.clone() };
+    assert!(s.dispatch(export()).is_err(), "nothing to write yet");
+
+    s.dispatch(Command::RequestKeywords).expect("asked");
+    wait_until(CRAWL_LIMIT, || !s.keyword_progress().asking);
+    assert_eq!(s.keyword_progress().failed, None);
+    let k = s.keywords().expect("keywords");
+    let names = |list| k.list(list, &Limits::default()).into_iter().map(|k| k.words.clone()).collect::<Vec<_>>();
+    assert_eq!((names(List::All).len(), names(List::NearTop), k.cut), (2, vec!["red shoes".to_string()], false));
+    s.dispatch(export()).expect("written");
+    let text = std::fs::read_to_string(&file).expect("file");
+    assert!(text.lines().count() == 3 && text.contains("/shoes") && !text.contains("home"), "{text}");
+    let _ = std::fs::remove_dir_all(&folder);
+
+    // An answer as long as the limit may have more after it. What is known stays while new ones are asked for.
+    c.search_console.matching.most_rows = 2;
+    s.dispatch(Command::SetConfig(Box::new(c.clone()))).expect("config");
+    s.dispatch(Command::RequestKeywords).expect("asked");
+    assert!(s.keywords().is_some());
+    wait_until(CRAWL_LIMIT, || !s.keyword_progress().asking);
+    assert!(s.keywords().expect("keywords").cut);
+    c.search_console.property = "https://elsewhere.test/".into();
+    s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
+    s.dispatch(Command::RequestKeywords).expect("asked");
+    wait_until(CRAWL_LIMIT, || !s.keyword_progress().asking);
+    assert!(s.keyword_progress().failed.is_some() && s.keywords().is_some(), "the failure is told and the earlier ones stay");
 }
 
 #[test]

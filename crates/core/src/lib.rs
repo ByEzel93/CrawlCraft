@@ -45,6 +45,7 @@ pub mod html;
 pub mod image_size;
 pub mod issue;
 pub mod json;
+pub mod keywords;
 pub mod link_header;
 pub mod link_list;
 pub mod link_score;

@@ -55,9 +55,14 @@ impl ListDialog {
 /// Switches between the modes, but for Compare. The crawl data belongs to one mode, so it is cleared
 /// (a running crawl is stopped first).
 pub fn set_mode(shell: &mut Shell, mode: CrawlMode) {
+    let keywords = crate::keyword_mode::leave(shell);
     if shell.compare.on {
         crate::compare::leave(shell);
     } else if shell.mode == mode {
+        // The crawl that stood behind Keywords mode is there again.
+        if keywords {
+            shell.message = None;
+        }
         return;
     }
     if shell.session.progress().total > 0 || shell.state() != SpiderState::Idle {

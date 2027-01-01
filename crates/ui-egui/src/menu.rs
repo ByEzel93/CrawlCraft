@@ -37,6 +37,8 @@ pub enum MenuAction {
     Mode(CrawlMode),
     /// Mode › Compare.
     Compare,
+    /// Mode › Keywords.
+    Keywords,
     /// Opens the configuration dialog at a page.
     Config(Page),
     /// Configuration > Crawl Config: the dialog at the page last shown.
@@ -240,7 +242,7 @@ impl MenuAction {
         ];
         v.extend(Page::all().into_iter().map(A::Config));
         v.extend(CrawlMode::ALL.map(A::Mode));
-        v.push(A::Compare);
+        v.extend([A::Compare, A::Keywords]);
         v.push(A::Settings(None));
         v.extend(SettingsPage::ALL.map(|p| A::Settings(Some(p))));
         v.extend(HelpLink::ALL.map(A::Link));
@@ -268,6 +270,7 @@ impl MenuAction {
             A::FocusMode => "view.focus_mode".into(),
             A::Mode(m) => format!("mode.{}", m.label().to_ascii_lowercase()),
             A::Compare => "mode.compare".into(),
+            A::Keywords => "mode.keywords".into(),
             A::Config(p) => format!("config.page.{}", p.id()),
             A::ProfileLoad => "config.profiles.load".into(),
             A::ProfileSaveAs => "config.profiles.save_as".into(),
@@ -675,6 +678,7 @@ pub fn model(shell: &Shell) -> Vec<(String, Vec<Entry>)> {
         (tr("Mode"), {
             let mut v: Vec<Entry> = CrawlMode::ALL.into_iter().map(|m| Entry::Check(tr(m.label()), A::Mode(m))).collect();
             v.insert(v.len() - 1, Entry::Check(tr("Compare"), A::Compare));
+            v.push(Entry::Check(tr("Keywords"), A::Keywords));
             v
         }),
         (tr("Configuration"), config_menu()),
@@ -729,6 +733,29 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
     if shell.compare.on && changes_the_crawl {
         return false;
     }
+    // The crawl behind Keywords mode isn't shown, so nothing acts on it.
+    if shell.keywords.on
+        && matches!(
+            a,
+            A::New
+                | A::Export
+                | A::Analyse
+                | A::RequestApiData
+                | A::MultiExport
+                | A::Write(..)
+                | A::XmlSitemap
+                | A::ImagesSitemap
+                | A::ContentClusters
+                | A::Tree(_)
+                | A::Force(_)
+                | A::Cloud(_)
+                | A::Close
+                | A::Rename
+                | A::Delete
+        )
+    {
+        return false;
+    }
     // A file of titles and descriptions says nothing about links, sitemaps or what a server answered.
     if crate::serp_mode::on(shell) {
         match a {
@@ -769,7 +796,7 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
     }
     match a {
         // These change what the crawl goes by, so one under way or paused keeps them off.
-        A::Mode(_) | A::Compare | A::ProfileLoad | A::ProfileClearDefault | A::Recent(List::Profiles, _) => state == SpiderState::Idle,
+        A::Mode(_) | A::Compare | A::Keywords | A::ProfileLoad | A::ProfileClearDefault | A::Recent(List::Profiles, _) => state == SpiderState::Idle,
         A::Import | A::Recent(..) | A::LibraryRecent(_) => crate::crawls::may_open(shell),
         A::New | A::Crawls | A::XmlSitemap | A::ImagesSitemap => state != SpiderState::Active,
         // These write what a crawl found, once it stands still.
@@ -786,8 +813,9 @@ pub fn enabled(shell: &Shell, a: MenuAction) -> bool {
 /// Whether a ticked entry is on.
 pub fn checked(shell: &Shell, a: MenuAction) -> bool {
     match a {
-        MenuAction::Mode(m) => !shell.compare.on && shell.mode == m,
+        MenuAction::Mode(m) => !shell.compare.on && !shell.keywords.on && shell.mode == m,
         MenuAction::Compare => shell.compare.on,
+        MenuAction::Keywords => shell.keywords.on,
         MenuAction::AutoUpdates => shell.updates.prefs.auto,
         MenuAction::FocusMode => shell.app.focus_mode,
         _ => false,
@@ -828,6 +856,7 @@ pub fn apply(shell: &mut Shell, a: MenuAction, ctx: &egui::Context) {
         A::FocusMode => shell.set_focus_mode(!shell.app.focus_mode),
         A::Mode(m) => crate::list_mode::set_mode(shell, m),
         A::Compare => _ = crate::compare::enter(shell),
+        A::Keywords => crate::keyword_mode::enter(shell),
         A::New => shell.run(Command::Clear),
         A::NewWindow => new_window(shell, &[]),
         A::Config(p) => crate::config_window::open(shell, p),

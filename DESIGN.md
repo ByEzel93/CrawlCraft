@@ -93,6 +93,13 @@ The lower tabs start their toolbar with a 92 pt list for the crawl; "Showing:" s
 does in the main one. Compare splits the tab in two halves with the current crawl on the left. URL Details' columns are
 260, 450 and 450 pt.
 
+## Keywords mode
+
+Ours. In the top bar, from the address field's place: the site (up to 300 pt, opens the Search Console settings), the days
+(165 pt) and the green Get Keywords, which is Stop while it asks. The lists are buttons with their counts in the filter bar,
+with the limits, Export and the search field after them; a line under the bar says what the chosen list is for. The lower pane
+has the pages of the picked keywords. There is no right pane, and the status bar has only the mode and the last message.
+
 ## Dialogs
 
 Ours, not measured: the main window follows the original, its dialogs have a look of their own (#512). They are built from

@@ -42,6 +42,7 @@ mod html_tree;
 pub mod i18n;
 pub mod issue_details;
 pub mod issues_pane;
+pub mod keyword_mode;
 mod library;
 mod link_panes;
 pub mod list_mode;
@@ -381,6 +382,8 @@ pub struct Shell {
     pub mode: CrawlMode,
     /// Compare mode, which takes the place of the other two while it is on.
     pub compare: compare::Compare,
+    /// Keywords mode, with the crawl kept behind it while it is on.
+    pub keywords: keyword_mode::KeywordMode,
     /// The Compare settings, when open.
     pub compare_window: Option<compare_window::CompareWindow>,
     /// The last list uploaded in list mode, crawled again by Start.
@@ -501,6 +504,7 @@ impl Default for Shell {
             library: crawls::Library::default(),
             mode: CrawlMode::Spider,
             compare: Default::default(),
+            keywords: Default::default(),
             compare_window: None,
             list_source: None,
             serp_source: None,
@@ -526,18 +530,10 @@ impl Shell {
         if self.compare.on && !compare::lets(self, &cmd) {
             return;
         }
-        let is_clear = matches!(
-            cmd,
-            Command::Clear
-                | Command::Start(_)
-                | Command::StartList(_)
-                | Command::StartSitemapList(_)
-                | Command::OpenSerp(_)
-                | Command::AskApis(_)
-                | Command::AskApisSitemap(_)
-                | Command::OpenCrawl(_)
-                | Command::LibraryOpen { .. }
-        );
+        if self.keywords.on && !keyword_mode::lets(self, &cmd) {
+            return;
+        }
+        let is_clear = matches!(cmd, Command::Clear) || opens_a_crawl(&cmd);
         let opened = matches!(cmd, Command::OpenCrawl(_) | Command::LibraryOpen { .. });
         let cmd_id = cmd.id();
         let library_id = if let Command::LibraryOpen { id, .. } = &cmd { Some(id.clone()) } else { None };
@@ -750,7 +746,11 @@ impl Shell {
     }
 
     fn export_name(&self, report: &str, ext: &str) -> String {
-        export_name::file_name(&self.app.export_name, &export_name::NameParts { report, crawl: &self.session.names() }, ext)
+        let mut names = self.session.names();
+        if let Some(k) = self.session.keywords().filter(|_| self.keywords.on) {
+            names = export_name::CrawlNames::of_site(k.property.trim_start_matches("sc-domain:"));
+        }
+        export_name::file_name(&self.app.export_name, &export_name::NameParts { report, crawl: &names }, ext)
     }
 
     /// Sends what a command has just written for Google Sheets.
@@ -940,6 +940,7 @@ impl Shell {
             self.apply_theme(ui.ctx(), false);
         }
         compare::tick(self, ui.ctx());
+        keyword_mode::tick(self, ui.ctx());
         self.sheets_tick(ui.ctx());
         sign_ins::tick(self, ui.ctx());
         scheduling::start_waiting(self);
@@ -1008,9 +1009,18 @@ impl Shell {
             .show(ui, |ui| status_bar::show(self, ui));
         // The Dashboard has the window to itself: the right pane and the lower pane step aside
         // (keeping their sizes) while it is shown.
+        let keywords = self.keywords.on;
         let dashboard = self.tab == TabId::Dashboard;
+        if keywords {
+            egui::Panel::bottom("keyword_pages")
+                .default_size(Theme::LOWER_PANE * 0.7)
+                .show_separator_line(false)
+                .size_range(120.0..=600.0)
+                .frame(egui::Frame::new().fill(Theme::c().background))
+                .show(ui, |ui| keyword_mode::pages(self, ui));
+        }
         // The 7 pt gap left of the right pane is the splitter (DESIGN.md).
-        if !dashboard {
+        if !dashboard && !keywords {
             // The table keeps some room in a narrow window.
             let most = (ui.available_width() - 460.0).clamp(260.0, 900.0);
             egui::Panel::right("overview")
@@ -1026,7 +1036,7 @@ impl Shell {
                 .frame(egui::Frame::new().fill(Theme::c().background))
                 .show(ui, |ui| details::show(self, ui));
         }
-        egui::CentralPanel::no_frame().show(ui, |ui| main_table::show(self, ui));
+        egui::CentralPanel::no_frame().show(ui, |ui| if keywords { keyword_mode::show(self, ui) } else { main_table::show(self, ui) });
         config_window::show(self, ui.ctx());
         settings_window::show(self, ui.ctx());
         sitemap_window::show(self, ui.ctx());
@@ -1066,6 +1076,21 @@ fn cell_popup(shell: &mut Shell, ctx: &egui::Context) {
     if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         shell.cell_popup = None;
     }
+}
+
+/// Whether a command puts another crawl in the window.
+pub(crate) fn opens_a_crawl(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::Start(_)
+            | Command::StartList(_)
+            | Command::StartSitemapList(_)
+            | Command::OpenSerp(_)
+            | Command::AskApis(_)
+            | Command::AskApisSitemap(_)
+            | Command::OpenCrawl(_)
+            | Command::LibraryOpen { .. }
+    )
 }
 
 /// "<crawl name> - CrawlCraft <version>", the crawl named after its start address with every

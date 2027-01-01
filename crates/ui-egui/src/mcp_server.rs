@@ -180,6 +180,7 @@ pub fn tick(shell: &mut Shell, ctx: &egui::Context) {
             if shell.compare.on {
                 crate::compare::leave(shell);
             }
+            crate::keyword_mode::leave(shell);
             crate::crawls::save_if_changed(shell);
         }
         let Some(server) = &mut shell.mcp else { return };

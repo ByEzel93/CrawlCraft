@@ -30,6 +30,12 @@ pub struct CrawlNames {
 }
 
 impl CrawlNames {
+    /// For tables about a whole site that come from no crawl; `site` is its address or domain.
+    pub fn of_site(site: &str) -> CrawlNames {
+        let domain = url::Url::parse(site).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| site.to_string());
+        CrawlNames { domain, name: crawl_name(site), project: String::new(), started: chrono::Local::now().naive_local() }
+    }
+
     /// What a pattern's example line is filled with.
     pub fn example() -> CrawlNames {
         CrawlNames { domain: "example.com".into(), name: "my_crawl".into(), project: "my_project".into(), started: chrono::Local::now().naive_local() }

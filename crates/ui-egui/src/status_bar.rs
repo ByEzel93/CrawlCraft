@@ -22,13 +22,15 @@ fn places(rect: Rect, left: f32, speed: f32, mark: Option<f32>) -> (f32, f32) {
 
 pub fn show(shell: &mut Shell, ui: &mut Ui) {
     let rect = ui.available_rect_before_wrap();
-    let p = shell.session.progress();
-    let state = shell.state();
+    // The crawl behind Keywords mode has no part in it.
+    let p = if shell.keywords.on { Default::default() } else { shell.session.progress() };
+    let state = if shell.keywords.on { crate::keyword_mode::state(shell) } else { shell.state() };
     let throttling = shell.session.throttling();
     let painter = ui.painter().clone();
     let y = rect.center().y;
     let mode = match shell.mode {
         _ if shell.compare.on => "Compare Mode:",
+        _ if shell.keywords.on => "Keywords Mode:",
         crawlcraft_engine::CrawlMode::List => "List Mode:",
         crawlcraft_engine::CrawlMode::Apis => "APIs Mode:",
         crawlcraft_engine::CrawlMode::Serp => "SERP Mode:",
@@ -44,6 +46,17 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
         let r = painter.text(at, Align2::LEFT_CENTER, &text, Theme::font(Theme::FONT), Theme::c().text);
         live(ui, r, "status_mcp", &text, false);
         left = left.max(r.right() + 16.0);
+    }
+    if shell.keywords.on {
+        // Nothing crawls here: no speed and no URLs to count.
+        ui.allocate_rect(rect, Sense::hover());
+        if let Some((text, error)) = shell.message.as_ref().map(|(m, e)| (crate::i18n::message(m), *e)) {
+            let room = Rect::from_min_max(pos2(left, rect.top()), pos2(rect.right() - 8.0, rect.bottom()));
+            let color = if error { Theme::c().danger } else { Theme::c().text };
+            painter.with_clip_rect(room).text(pos2(room.right(), y), Align2::RIGHT_CENTER, &text, Theme::font(Theme::FONT), color);
+            live(ui, room, "status_message", &text, error);
+        }
+        return;
     }
     // Idle with nothing crawled: only the spider mode, as in the original.
     let idle = p.total == 0 && shell.message.is_none();

@@ -140,8 +140,8 @@ pub struct Keyword {
 impl Keyword {
     /// The pages with a real part of its impressions.
     pub fn competing(&self) -> usize {
-        let all: u64 = self.pages.iter().map(|(_, s)| s.impressions).sum();
-        self.pages.iter().filter(|(_, s)| s.impressions as f64 >= COMPETES * all as f64).count()
+        // Not of the pages' sum: a search that shows two of them counts for both.
+        self.pages.iter().filter(|(_, s)| s.impressions as f64 >= COMPETES * self.shown.impressions as f64).count()
     }
 
     fn missed(&self) -> f64 {
@@ -304,15 +304,18 @@ mod tests {
     #[test]
     fn pages_compete_only_with_a_real_part_of_the_impressions() {
         let k = keywords(
-            vec![row("shoes", None, 9, 100, 4.0), row("boots", None, 9, 100, 4.0)],
+            vec![row("shoes", None, 9, 100, 4.0), row("boots", None, 9, 100, 4.0), row("socks", None, 9, 100, 4.0)],
             vec![
                 row("shoes", Some("https://a.test/old"), 1, 40, 9.0),
                 row("shoes", Some("https://a.test/shoes"), 8, 90, 4.0),
                 row("boots", Some("https://a.test/boots"), 9, 99, 4.0),
                 row("boots", Some("https://a.test/"), 0, 3, 50.0),
+                // A tenth of the keyword's impressions, though less of both pages' together.
+                row("socks", Some("https://a.test/socks"), 9, 100, 4.0),
+                row("socks", Some("https://a.test/sale"), 0, 10, 9.0),
             ],
         );
-        assert_eq!(names(&k, List::SeveralPages), ["shoes"]);
+        assert_eq!(names(&k, List::SeveralPages), ["shoes", "socks"]);
         let shoes = k.list(List::SeveralPages, &Limits::default())[0];
         assert_eq!(shoes.pages[0].0, "https://a.test/shoes", "the most shown first");
         assert_eq!(shoes.shown.impressions, 100, "a search that shows both pages counts once");

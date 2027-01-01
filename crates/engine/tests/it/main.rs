@@ -3581,12 +3581,14 @@ fn keywords_come_from_search_console_without_a_crawl() {
     s.dispatch(Command::RequestKeywords).expect("asked");
     assert!(s.keywords().is_some());
     wait_until(CRAWL_LIMIT, || !s.keyword_progress().asking);
-    assert!(s.keywords().expect("keywords").cut);
+    let earlier = s.keywords().expect("keywords");
+    assert!(earlier.cut);
     c.search_console.property = "https://elsewhere.test/".into();
     s.dispatch(Command::SetConfig(Box::new(c))).expect("config");
     s.dispatch(Command::RequestKeywords).expect("asked");
     wait_until(CRAWL_LIMIT, || !s.keyword_progress().asking);
-    assert!(s.keyword_progress().failed.is_some() && s.keywords().is_some(), "the failure is told and the earlier ones stay");
+    assert!(s.keyword_progress().failed.is_some(), "the failure is told");
+    assert_eq!(s.keywords(), Some(earlier), "and the earlier answer stays");
 }
 
 #[test]

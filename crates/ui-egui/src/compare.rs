@@ -157,6 +157,7 @@ pub fn enter(shell: &mut Shell) -> bool {
     if shell.session.progress().total > 0 && !crate::crawls::close(shell) {
         return false;
     }
+    crate::keyword_mode::leave(shell);
     shell.list_dialog = None;
     shell.show_config = false;
     shell.compare = Compare { on: true, ..Compare::default() };
@@ -194,14 +195,7 @@ fn clear(shell: &mut Shell) {
 pub fn lets(shell: &mut Shell, cmd: &Command) -> bool {
     let id = cmd.id();
     match cmd {
-        Command::OpenCrawl(_)
-        | Command::LibraryOpen { .. }
-        | Command::Start(_)
-        | Command::StartList(_)
-        | Command::StartSitemapList(_)
-        | Command::OpenSerp(_)
-        | Command::AskApis(_)
-        | Command::AskApisSitemap(_) => {
+        _ if crate::opens_a_crawl(cmd) => {
             leave(shell);
             true
         }

@@ -4590,3 +4590,38 @@ Average response time: {0} seconds, before {1}	Ortalama yanıt süresi: {0} sani
 Use Another Content Area	Başka Bir İçerik Alanı Kullan
 Reads the HTML both crawls kept again. Pages without it (Store HTML) are compared as they were crawled.	İki taramanın sakladığı HTML yeniden okunur. HTML'i olmayan sayfalar (HTML'yi Sakla) tarandıkları hâliyle karşılaştırılır.
 One of the two crawls compared isn't in the library any more.	Karşılaştırılan iki taramadan biri artık kitaplıkta değil.
+Keyword	Anahtar Kelime
+Keywords Mode:	Anahtar Kelimeler Modu:
+Close to the Top	Zirveye Yakın
+Rarely Clicked	Az Tıklanan
+Several Pages	Birden Çok Sayfa
+Usual Clicks	Olağan Tıklama
+Top Page	Önde Gelen Sayfa
+Every keyword Search Console gave, the most clicked first. Google leaves out rare searches.	Search Console'un verdiği bütün anahtar kelimeler, en çok tıklananlar önde. Google nadir aramaları vermez.
+Shown just below the best places. A better page or more internal links may be enough to move up.	En iyi sıraların hemen altında gösteriliyor. Daha iyi bir sayfa veya daha çok iç bağlantı yükselmeye yetebilir.
+Clicked less than half as often as your other keywords at the same position. A better title or description may help.	Aynı sıradaki diğer anahtar kelimelerinize göre yarısından az tıklanıyor. Daha iyi bir başlık veya açıklama işe yarayabilir.
+Google shows more than one of your pages for these. Check whether they compete, and which one should answer.	Google bunlar için birden fazla sayfanızı gösteriyor. Birbiriyle yarışıp yarışmadıklarına ve hangisinin çıkması gerektiğine bakın.
+Not available in Keywords mode	Anahtar Kelimeler modunda kullanılamaz
+{0} keywords found	{0} anahtar kelime bulundu
+{0} rows so far	Şimdiye dek {0} satır
+{0} keywords	{0} anahtar kelime
+Opens the Search Console settings	Search Console ayarlarını açar
+Get Keywords	Kelimeleri Getir
+Export this list	Bu listeyi dışa aktar
+Search keywords and pages...	Kelime ve sayfalarda ara...
+List Limits	Liste Sınırları
+Least Impressions	En Az Gösterim
+Close to the Top: First Position	Zirveye Yakın: İlk Sıra
+Close to the Top: Last Position	Zirveye Yakın: Son Sıra
+Asking Search Console...	Search Console'a soruluyor...
+Asking Search Console for the keywords	Anahtar kelimeler Search Console'a soruluyor
+See which words people find your site with, from Google Search Console.	İnsanların sitenizi hangi kelimelerle bulduğunu Google Search Console'dan görün.
+Search Console Settings...	Search Console Ayarları...
+No keywords in this list	Bu listede anahtar kelime yok
+There are more: the row limit in the Search Console settings was reached	Daha fazlası var: Search Console ayarlarındaki satır sınırına ulaşıldı
+Export the pages of every keyword in this list	Bu listedeki her anahtar kelimenin sayfalarını dışa aktar
+Pick a keyword to see the pages shown for it	Gösterilen sayfaları görmek için bir anahtar kelime seçin
+Discover and Google News have no keywords. Choose other results in the Search Console settings.	Discover ve Google Haberler'de anahtar kelime yoktur. Search Console ayarlarında başka sonuçlar seçin.
+Search Console is still being asked	Search Console'a hâlâ soruluyor
+Search Console isn't being asked about keywords	Search Console'a anahtar kelime sorulmuyor
+Search Console hasn't been asked about keywords yet	Search Console'a henüz anahtar kelime sorulmadı

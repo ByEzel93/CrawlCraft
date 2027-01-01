@@ -62,10 +62,11 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     // List and SERP mode have an upload where the address field is.
     let list = shell.mode != CrawlMode::Spider && !shell.compare.on;
     let compare = shell.compare.on;
+    let keywords = shell.keywords.on;
     // In a narrow window the progress box has the product name's place.
     let named = bar.width() >= FIELD_X + FIELD_MIN + CONTROLS_W + PROGRESS_MIN + NAME_W;
     let end = bar.right() - if named { NAME_W } else { 12.0 };
-    let left = if compare {
+    let left = if compare || keywords {
         bar.left() + FIELD_X
     } else if list {
         bar.left() + LIST_X
@@ -82,11 +83,17 @@ pub fn show(shell: &mut Shell, ui: &mut Ui) {
     ui.spacing_mut().item_spacing.x = 0.0;
     if compare {
         crate::compare::bar(shell, ui, end - 10.0 - PROGRESS_MIN);
+    } else if keywords {
+        crate::keyword_mode::bar(shell, ui, end - 10.0 - PROGRESS_MIN);
     } else {
         crawl_controls(shell, ui, list);
     }
     ui.add_space(10.0);
-    let (frac, label) = if compare { shell.compare.progress() } else { progress(shell) };
+    let (frac, label) = match (compare, keywords) {
+        (true, _) => shell.compare.progress(),
+        (_, true) => crate::keyword_mode::progress(shell),
+        _ => progress(shell),
+    };
     // What wider buttons take comes off the progress bar.
     let progress_w = (end - ui.cursor().left()).clamp(60.0, PROGRESS_W);
     progress_bar(ui, vec2(progress_w, h), frac, &label, Theme::c().toolbar_control, Theme::accent(), Color32::WHITE);
@@ -161,17 +168,27 @@ fn crawl_controls(shell: &mut Shell, ui: &mut Ui, list: bool) {
     }
 }
 
-fn scope_dropdown(shell: &mut Shell, ui: &mut Ui) {
-    let scope = shell.scope();
-    let label = tr(scope.label());
-    let (rect, resp) = ui.allocate_exact_size(vec2(SCOPE_W, Theme::TOOLBAR_CONTROL_HEIGHT), Sense::click());
+/// A closed drop-down list in the top bar. `name` is what screen readers call it.
+pub(crate) fn bar_list(ui: &mut Ui, width: f32, mark: Option<Glyph>, shown: &str, name: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, Theme::TOOLBAR_CONTROL_HEIGHT), Sense::click());
     let fill = if resp.hovered() { Theme::c().toolbar_control_hover } else { Theme::c().toolbar_control };
     let p = ui.painter();
     p.rect_filled(rect, 0.0, fill);
-    glyph(p, Glyph::Scope, pos2(rect.left() + 18.0, rect.center().y), Color32::WHITE);
-    p.text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, &label, Theme::font(Theme::FONT_TOOLBAR), Color32::WHITE);
+    let mut x = rect.left() + 12.0;
+    if let Some(g) = mark {
+        glyph(p, g, pos2(rect.left() + 18.0, rect.center().y), Color32::WHITE);
+        x = rect.left() + 36.0;
+    }
+    p.text(pos2(x, rect.center().y), Align2::LEFT_CENTER, shown, Theme::font(Theme::FONT_TOOLBAR), Color32::WHITE);
     triangle_down(p, pos2(rect.right() - 16.0, rect.center().y), 6.0, Color32::WHITE);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, if name == shown { shown.to_string() } else { format!("{name} {shown}") }));
+    resp
+}
+
+fn scope_dropdown(shell: &mut Shell, ui: &mut Ui) {
+    let scope = shell.scope();
+    let label = tr(scope.label());
+    let resp = bar_list(ui, SCOPE_W, Some(Glyph::Scope), &label, &label);
     crate::widgets::dropdown(&resp, |ui| {
         for s in Scope::ALL {
             if crate::widgets::dropdown_item(ui, s == scope, &tr(s.label()), None).clicked() {

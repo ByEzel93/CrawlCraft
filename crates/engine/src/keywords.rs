@@ -180,6 +180,11 @@ impl Session {
         lock(&self.keywords.state).found.clone()
     }
 
+    /// Shows keywords that were found before, in place of the last answer.
+    pub fn show_keywords(&mut self, found: Keywords) {
+        self.keywords = Asking::new(State { found: Some(Arc::new(found)), ..State::default() });
+    }
+
     pub fn keyword_progress(&self) -> KeywordProgress {
         let s = lock(&self.keywords.state);
         KeywordProgress { asking: s.asking, rows: self.keywords.rows.load(Ordering::Relaxed), failed: s.failed.clone() }

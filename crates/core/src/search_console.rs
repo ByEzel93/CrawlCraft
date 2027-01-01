@@ -72,6 +72,11 @@ impl Results {
         }
     }
 
+    /// Whether Google says what was searched for. Discover and Google News show results without a search.
+    pub fn searched(self) -> bool {
+        !matches!(self, Results::Discover | Results::GoogleNews)
+    }
+
     fn id(self) -> &'static str {
         match self {
             Results::Discover => "discover",
@@ -176,6 +181,11 @@ pub struct SearchConsoleConfig {
 impl SearchConsoleConfig {
     /// What to send for `rows` rows from the one numbered `from`, of every page or of one.
     pub fn body(&self, days: (NaiveDate, NaiveDate), only: Option<&str>, from: u32, rows: u32) -> Value {
+        self.body_by(&["page"], days, only, from, rows)
+    }
+
+    /// The same, with a row for each different `dimensions`.
+    pub fn body_by(&self, dimensions: &[&str], days: (NaiveDate, NaiveDate), only: Option<&str>, from: u32, rows: u32) -> Value {
         let mut filters = Vec::new();
         let mut filter = |dimension: &str, operator: &str, text: &str| {
             filters.push(json!({"dimension": dimension, "operator": operator, "expression": text}));
@@ -195,7 +205,7 @@ impl SearchConsoleConfig {
         let mut body = json!({
             "startDate": days.0.to_string(),
             "endDate": days.1.to_string(),
-            "dimensions": ["page"],
+            "dimensions": dimensions,
             "type": self.results.id(),
             "rowLimit": rows,
             "startRow": from,
@@ -273,18 +283,21 @@ impl Measure {
     }
 }
 
+/// A whole number, which Google writes as a decimal.
+pub(crate) fn number(v: &Value) -> Option<u64> {
+    v.as_f64().filter(|n| *n >= 0.0).map(|n| n.round() as u64)
+}
+
 /// The pages of one answer with their numbers, and how many rows it had.
 pub fn read(answer: &Value) -> (Vec<(String, SearchNumbers)>, u32) {
     let rows = answer.field("rows").as_array().map(Vec::as_slice).unwrap_or_default();
-    // Google writes whole numbers as decimals.
-    let count = |v: &Value| v.as_f64().filter(|n| *n >= 0.0).map(|n| n.round() as u64);
     let one = |row: &Value| {
         let page = row.field("keys").as_array()?.first()?.as_str()?;
         // Discover shows some sites' apps too, by their own kind of address.
         (without_scheme(page) != page).then(|| {
             let numbers = SearchNumbers {
-                clicks: count(row.field("clicks")),
-                impressions: count(row.field("impressions")),
+                clicks: number(row.field("clicks")),
+                impressions: number(row.field("impressions")),
                 ctr: row.field("ctr").as_f64(),
                 position: row.field("position").as_f64(),
             };

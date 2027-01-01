@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use craft_mcp::roots::{Access, Roots};
 pub use craft_mcp_server::Server;
 use craft_mcp_server::{Effect, Info, Options, Tools, object, string, text_result, tool};
+use crawlcraft_core::keywords::{HEADINGS, Limits, List, cells};
 use crawlcraft_core::query::{Field, Op};
 use crawlcraft_core::snippets::{self, Snippet, SnippetKind};
 use crawlcraft_core::spelling::{ErrorKind, LanguageError, rule_of};
@@ -79,6 +80,10 @@ fn segment_views() -> Vec<&'static str> {
 
 fn filter_prop() -> Value {
     string("The filter's label as `overview` lists it, for example \"Missing\" or \"Client Error (4xx)\". Leave out for All.")
+}
+
+fn list_prop() -> Value {
+    json!({"type": "string", "enum": List::ALL.map(List::id), "description": "Which keywords (default all)."})
 }
 
 fn path_prop(access: Access) -> Value {
@@ -173,6 +178,23 @@ impl Tools for Crawler {
                 "Ask Google Search Console again for the clicks, impressions, CTR and position of the crawled pages in `urls`, or of the whole site. `crawl_status` shows the progress and the search_console tab the results. The permission comes from the environment variable CRAWLCRAFT_SEARCH_CONSOLE_TOKEN of this server; the configuration's `search_console` names the `property` (an address, or \"sc-domain:DOMAIN\"), the dates and the filters, and asks as each crawl starts when `enabled`. With its `inspection.enabled` Google's URL Inspection is asked about each page too (2,000 a day).",
                 object(json!({"urls": {"type": "array", "items": {"type": "string"}, "description": "Crawled URLs (default: the whole site)."}}), &[]),
                 Effect::Edits,
+            ),
+            tool(
+                "keywords_request",
+                "Ask for the keywords",
+                "Ask Google Search Console which words people searched for when the site was shown. Needs no crawl. `keywords` shows the progress and the lists. The permission, the property, the dates and the filters are those of `search_console_request`; a filter on the query can leave out the site's own name.",
+                object(json!({}), &[]),
+                Effect::Edits,
+            ),
+            tool(
+                "keywords",
+                "Keywords",
+                "A list of the keywords `keywords_request` found, with clicks, impressions, CTR, position, the clicks usual for the site at that position, and how many pages are shown, with the most shown one. `all`: every one; `near-top`: an average position from `first` to `last`; `low-ctr`: clicked less than half as often as the site's others at the same position; `several-pages`: more than one page is shown. Search Console has no search volume or difficulty, and leaves out rare searches.",
+                object(
+                    json!({"list": list_prop(), "impressions": integer("Leave out keywords shown less often (default 10; not for `all`)."), "first": integer("First position of `near-top` (default 5)."), "last": integer("Last position of `near-top` (default 20)."), "offset": integer("Keywords to skip."), "limit": integer("Most keywords to return (default 100, at most 1000).")}),
+                    &[],
+                ),
+                Effect::ReadOnly,
             ),
             tool(
                 "analytics_request",
@@ -480,6 +502,16 @@ impl Tools for Crawler {
                 Effect::Files,
             ),
             tool(
+                "export_keywords",
+                "Export the keywords",
+                "Write a list of `keywords` to a CSV or Excel file, or with `pages` the pages shown for each of them.",
+                object(
+                    json!({"list": list_prop(), "pages": {"type": "boolean", "description": "A line for each page shown for a keyword (default false)."}, "impressions": integer("As for `keywords`."), "first": integer("As for `keywords`."), "last": integer("As for `keywords`."), "path": path_prop(Access::Write)}),
+                    &["path"],
+                ),
+                Effect::Files,
+            ),
+            tool(
                 "export_issues",
                 "Export the issues",
                 "Write the issues list to a CSV file.",
@@ -550,6 +582,21 @@ fn merge_settings(target: &mut Value, changes: &Value) {
 
 fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str)
+}
+
+/// How many rows to skip, and the most to return.
+fn part_arg(args: &Value) -> (usize, usize) {
+    let number = |name: &str| args.get(name).and_then(Value::as_u64);
+    (number("offset").unwrap_or(0) as usize, number("limit").unwrap_or(DEFAULT_ROWS).min(MAX_ROWS) as usize)
+}
+
+/// The list of keywords asked for, and its limits.
+fn keywords_arg(args: &Value) -> Result<(List, Limits), String> {
+    let id = str_arg(args, "list").unwrap_or(List::All.id());
+    let list = List::from_id(id).ok_or_else(|| format!("There is no list `{id}`"))?;
+    let (usual, number) = (Limits::default(), |name: &str| args.get(name).and_then(Value::as_u64));
+    let near = (number("first").map_or(usual.near.0, |n| n as f64), number("last").map_or(usual.near.1, |n| n as f64));
+    Ok((list, Limits { impressions: number("impressions").unwrap_or(usual.impressions), near }))
 }
 
 fn urls_arg(args: &Value) -> Vec<String> {
@@ -685,6 +732,29 @@ impl Crawler {
             "crawl_stop" => command(s, Command::Stop),
             "crawl_analyse" => command(s, Command::Analyse),
             "search_console_request" => command(s, Command::RequestSearchConsole(urls_arg(args))),
+            "keywords_request" => command(s, Command::RequestKeywords),
+            "keywords" => {
+                let (list, limits) = keywords_arg(args)?;
+                let (offset, limit) = part_arg(args);
+                let p = s.keyword_progress();
+                let mut v = json!({"asking": p.asking, "rows_so_far": p.rows, "error": p.failed});
+                if let Some(k) = s.keywords()
+                    && let Some(map) = v.as_object_mut()
+                {
+                    let listed = k.list(list, &limits);
+                    let rows: Vec<Vec<String>> = listed.iter().skip(offset).take(limit).map(|k| cells(k)).collect();
+                    map.insert("property".into(), json!(k.property));
+                    map.insert("days".into(), json!([k.days.0.to_string(), k.days.1.to_string()]));
+                    map.insert("row_limit_reached".into(), json!(k.cut));
+                    map.extend([
+                        ("columns".into(), json!(HEADINGS)),
+                        ("total".into(), json!(listed.len())),
+                        ("offset".into(), json!(offset)),
+                        ("rows".into(), json!(rows)),
+                    ]);
+                }
+                Ok(v)
+            }
             "analytics_request" => command(s, Command::RequestAnalytics(urls_arg(args))),
             "ai_request" => command(s, Command::RequestAi(urls_arg(args), None)),
             "pagespeed_request" => command(s, Command::RequestPageSpeed(urls_arg(args))),
@@ -900,8 +970,7 @@ impl Crawler {
                 let a = s.analysis();
                 let th = s.config().thresholds;
                 let filter = filter_arg(args, tab, &a, &th)?;
-                let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
-                let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(DEFAULT_ROWS).min(MAX_ROWS) as usize;
+                let (offset, limit) = part_arg(args);
                 let columns = tab.columns_in(filter, &a);
                 Ok(s.with_data(|d| {
                     let total = export::shown(d, &a, &th, tab, filter).count();
@@ -1047,6 +1116,12 @@ impl Crawler {
                 let path = self.path(args, Access::Write)?;
                 command(&mut self.session, Command::ExportReport(report, path))
             }
+            "export_keywords" => {
+                let (list, limits) = keywords_arg(args)?;
+                let pages = args.get("pages").and_then(Value::as_bool).unwrap_or(false);
+                let path = self.path(args, Access::Write)?;
+                command(&mut self.session, Command::ExportKeywords { list, limits, pages, path })
+            }
             "export_overview" => {
                 let path = self.path(args, Access::Write)?;
                 command(&mut self.session, Command::ExportOverview(path))
@@ -1087,8 +1162,7 @@ fn language_errors(s: &Session, args: &Value) -> Result<Value, String> {
         Some("grammar") => Some(ErrorKind::Grammar),
         Some(other) => return Err(format!("There is no kind `{other}`")),
     };
-    let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(DEFAULT_ROWS).min(MAX_ROWS) as usize;
+    let (offset, limit) = part_arg(args);
     let urls = urls_arg(args);
     let line = |language: &str, e: &LanguageError| {
         let rule = (e.kind == ErrorKind::Grammar).then(|| rule_of(&e.detail));

@@ -1776,6 +1776,25 @@ Cloud project. For the command line, `crawlcraft-cli google-sign-in search-conso
 `CRAWLCRAFT_SEARCH_CONSOLE_TOKEN`, and `crawl --search-console PROPERTY`
 uses it; `--inspect-urls` adds URL Inspection.
 
+## Keywords
+
+The words people searched for when the site was shown in Google. All of this is ours: the original has nothing like it. It needs
+only the Search Console sign-in, no crawl and no keyword service.
+
+- The property, days, device, country, kind of results, query filter and row limit are those of the Search Console settings.
+  Discover and Google News have no keywords, so they are refused. A query filter can leave out the site's own name.
+- Two questions are asked, by keyword and by keyword with page. The totals come from the first: a search that shows two pages of the
+  site is one impression of the site but one for each page, so the second's rows would count too much.
+- Close to the Top: an average position from 5 to 20 (both can be changed).
+- Rarely Clicked: fewer than half the usual clicks. Usual is the clicks per impression of the site's other keywords at the same whole
+  position, up to 20, known from at least 5 of them, times the keyword's impressions. Under 5 usual clicks the
+  difference may be chance, so those are left out.
+- Several Pages: more than one page has at least a tenth of the keyword's impressions.
+- Keywords with fewer than 10 impressions are in no list but All (can be changed).
+- Google leaves out rare searches, and has no search volume, cost or difficulty. We show none and don't guess.
+- A failed or stopped question keeps the earlier answer. It isn't saved with a crawl.
+- `keywords.request`, `keywords.stop`, `export.keywords`; `crawlcraft-cli keywords PROPERTY` writes every list.
+
 ## AI
 
 Configuration › API Access › AI and the AI tab: prompts a person writes run on each internal page, PDF or

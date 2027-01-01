@@ -580,6 +580,24 @@ mod tests {
     }
 
     #[test]
+    fn a_crawl_deleted_while_keywords_are_shown_does_not_come_back() {
+        let dir = crawlcraft_engine::private_temp::folder("deleted").expect("folder");
+        let mut shell = Shell::default();
+        shell.app.storage = StorageChoice::Library;
+        shell.app.library_dir = dir.display().to_string();
+        shell.run(Command::StartList("http://127.0.0.1:1/a".into()));
+        shell.session.wait(|_| {});
+        assert!(save_if_changed(&mut shell));
+        let id = shell.library.id.clone().expect("in the library");
+        crate::keyword_mode::enter(&mut shell);
+        delete_confirmed(&mut shell, Key::Crawl(id));
+        assert_eq!((shell.session.progress().total, shell.keywords.on), (0, true), "{:?}", shell.message);
+        assert!(save_if_changed(&mut shell));
+        assert!(library::list(&dir).is_empty(), "nothing is left to save again");
+        std::fs::remove_dir_all(dir).expect("removed");
+    }
+
+    #[test]
     fn a_failed_library_delete_keeps_the_crawl_shown() {
         let mut shell = Shell::default();
         shell.library.id = Some("bad/id".into());

@@ -1794,7 +1794,7 @@ only the Search Console sign-in, no crawl and no keyword service.
 - Google leaves out rare searches, and has no search volume, cost or difficulty. We show none and don't guess.
 - A failed or stopped question keeps the earlier answer. It isn't saved with a crawl.
 - In the window it is Mode › Keywords. The crawl shown before stays behind it and is there again when the mode is left; until then
-  nothing can clear, analyse or export it. Opening or starting a crawl leaves the mode.
+  the menus can't clear, analyse or export it. Deleting it from the library or going to Compare closes it as everywhere. Opening or starting a crawl leaves the mode.
 - The days chosen in the top bar are those of the Search Console settings, so they count for the next crawl too.
 - `keywords.request`, `keywords.stop`, `export.keywords`; `crawlcraft-cli keywords PROPERTY` writes every list.
 

@@ -104,10 +104,11 @@ pub fn leave(shell: &mut Shell) -> bool {
 }
 
 /// Whether a command may run in this mode. One that opens or starts a crawl leaves it. The crawl behind it can't be seen,
-/// so nothing else may change or export it.
+/// so nothing else may change or export it. Clear may: no button or menu entry here does it, only what has to, such as
+/// deleting that crawl from the library or going to Compare mode.
 pub fn lets(shell: &mut Shell, cmd: &Command) -> bool {
     let id = cmd.id();
-    if matches!(id, "crawl.clear" | "crawl.remove" | "crawl.respider" | "crawl.analyse") || id.starts_with("export.") && id != "export.keywords" {
+    if matches!(id, "crawl.remove" | "crawl.respider" | "crawl.analyse") || id.starts_with("export.") && id != "export.keywords" {
         shell.message = Some((tr("Not available in Keywords mode"), true));
         return false;
     }
@@ -531,14 +532,16 @@ mod tests {
         shell.run(Command::StartList("http://127.0.0.1:1/".into()));
         shell.session.wait(|_| {});
         enter(&mut shell);
-        shell.run(Command::Clear);
-        assert!(shell.message.as_ref().is_some_and(|m| m.1), "the crawl can't be seen, so it isn't cleared");
+        assert!(!crate::menu::enabled(&shell, crate::menu::MenuAction::New), "the crawl can't be seen, so it isn't cleared");
+        shell.run(Command::Remove(vec!["http://127.0.0.1:1/".into()]));
+        assert!(shell.message.as_ref().is_some_and(|m| m.1), "nor changed");
         let mode = shell.mode;
         crate::list_mode::set_mode(&mut shell, mode);
         assert_eq!((shell.keywords.on, shell.session.progress().total), (false, 1));
 
         enter(&mut shell);
         assert!(crate::compare::enter(&mut shell) && !shell.keywords.on, "one mode at a time");
+        assert_eq!(shell.session.progress().total, 0, "Compare closes the crawl, also from here");
         enter(&mut shell);
         assert!(shell.keywords.on && !shell.compare.on);
         shell.run(Command::StartList("http://127.0.0.1:1/other".into()));
